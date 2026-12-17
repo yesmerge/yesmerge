@@ -1,0 +1,54 @@
+[
+ {
+  "total_count": 3,
+  "check_runs": [
+   {
+    "id": 154520400052,
+    "name": "tests (ubuntu-latest)",
+    "head_sha": "8caa1d1f3c08f395f5658bfff4ca1bfe5223a3f1",
+    "url": "https://api.github.com/repos/acme/shop-app/check-runs/154520400052",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-12-17T17:30:53Z",
+    "completed_at": "2026-12-17T17:34:44Z",
+    "output": {"title": null, "summary": null, "text": null, "annotations_count": 0},
+    "check_suite": {"id": 135448220083},
+    "app": {"id": 15368, "slug": "github-actions", "name": "GitHub Actions"},
+    "pull_requests": []
+   },
+   {
+    "id": 154520400053,
+    "name": "platform-check (windows-latest)",
+    "head_sha": "8caa1d1f3c08f395f5658bfff4ca1bfe5223a3f1",
+    "url": "https://api.github.com/repos/acme/shop-app/check-runs/154520400053",
+    "status": "in_progress",
+    "conclusion": null,
+    "started_at": "2026-12-17T17:30:55Z",
+    "completed_at": null,
+    "output": {"title": null, "summary": null, "text": null, "annotations_count": 0},
+    "check_suite": {"id": 135448220083},
+    "app": {"id": 15368, "slug": "github-actions", "name": "GitHub Actions"},
+    "pull_requests": []
+   }
+  ]
+ },
+ {
+  "total_count": 3,
+  "check_runs": [
+   {
+    "id": 154520400054,
+    "name": "lint",
+    "head_sha": "8caa1d1f3c08f395f5658bfff4ca1bfe5223a3f1",
+    "url": "https://api.github.com/repos/acme/shop-app/check-runs/154520400054",
+    "status": "completed",
+    "conclusion": "skipped",
+    "started_at": "2026-12-17T17:30:53Z",
+    "completed_at": "2026-12-17T17:30:44Z",
+    "output": {"title": null, "summary": null, "text": null, "annotations_count": 0},
+    "check_suite": {"id": 135448220083},
+    "app": {"id": 15368, "slug": "github-actions", "name": "GitHub Actions"},
+    "pull_requests": []
+   }
+  ]
+ }
+]

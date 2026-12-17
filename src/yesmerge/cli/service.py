@@ -1,0 +1,211 @@
+"""`yesmerge service install` and `yesmerge service uninstall`: the scheduled jobs, `yesmerge backup`
+every day at 03:00 local time, the dashboard server always and a runner's pass every 300 seconds,
+under launchd on macOS, under systemd on Linux and WSL2, and under the Task Scheduler on Windows."""
+
+import os
+from collections.abc import Generator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Protocol
+
+from yesmerge.cli.doctor import REQUIRED_PROGRAMS
+from yesmerge.config import load_machine_config
+from yesmerge.domain.guard.state import TOOL_COMMAND
+from yesmerge.domain.runner import PASS_INTERVAL
+from yesmerge.models import YesMergeError
+from yesmerge.models.scheduled_jobs import JobSettings, LoadedJob, ScheduledJob, remove_existing
+from yesmerge.names import TOOL_NAME
+from yesmerge.origins import git, launchd, systemd, task_scheduler
+from yesmerge.platform import Platform, current_platform, program_on_path
+from yesmerge.store.connection import (
+    DATABASE_PATH_VARIABLE,
+    DatabaseOperationalError,
+    database_path,
+    open_database,
+    take_lock,
+)
+from yesmerge.store.logs import log_folder
+from yesmerge.store.projects import registered_project
+
+#: The lock that `install` and `uninstall` hold from their first unload to their last load, and that
+#: the deploy of `scripts/release.py` holds while it installs a release.
+MOVE_LOCK = Path.home() / ".local/state" / f".{TOOL_NAME}-move.lock"
+RUNNER_JOB_NAME = "runner"
+#: The launchd label of the scheduled runner job, which the release script restarts.
+RUNNER_LABEL = launchd.label(RUNNER_JOB_NAME)
+BACKUP_JOB_NAME = "backup"
+DASHBOARD_JOB_NAME = "dashboard"
+#: The launchd label of the dashboard job, the one dashboard whose runner watchdog runs.
+DASHBOARD_LABEL = launchd.label(DASHBOARD_JOB_NAME)
+#: The system's own program folders on POSIX, which hold none of the programs the tool calls. A job's
+#: PATH ends with them.
+_SYSTEM_PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
+#: The system's own program folders on Windows, below the Windows folder, such as `C:\Windows`. They
+#: hold `cmd.exe`, `powershell.exe` and `schtasks.exe`.
+_WINDOWS_SYSTEM_PATH = ("System32", ".", "System32/Wbem", "System32/WindowsPowerShell/v1.0")
+#: The Windows folder when the variable `SYSTEMROOT` does not name it.
+_DEFAULT_WINDOWS_FOLDER = "C:/Windows"
+
+#: The jobs that `install` writes. `docs/architecture.md` names each job, and a test checks that.
+JOBS = (
+    ScheduledJob(name=BACKUP_JOB_NAME, arguments=("backup",), hour=3),
+    ScheduledJob(name=DASHBOARD_JOB_NAME, arguments=("dashboard", "serve"), always_on=True),
+    ScheduledJob(
+        name=RUNNER_JOB_NAME,
+        arguments=("runner", "pass"),
+        interval_seconds=int(PASS_INTERVAL.total_seconds()),
+        shell_path=True,
+    ),
+)
+
+
+class Scheduler(Protocol):
+    """What `install`, the job check and the watchdog need of a platform's scheduler, such as the
+    module `yesmerge.origins.systemd`."""
+
+    @property
+    def NAME(self) -> str:  # noqa: N802 -- the module constant `NAME` of each scheduler fills it
+        """The scheduler's name in a report of the job check, such as `launchd`."""
+        ...
+
+    def label(self, job_name: str) -> str: ...
+
+    def definition_folder(self) -> Path: ...
+
+    def definition_files(self, job_name: str, folder: Path) -> list[Path]: ...
+
+    def write(self, job: ScheduledJob, settings: JobSettings) -> list[Path]: ...
+
+    def install(self, job: ScheduledJob, settings: JobSettings, timeout: float) -> list[Path]: ...
+
+    def remove(self, job_name: str, timeout: float) -> list[Path]: ...
+
+    def loaded_jobs(self, timeout: float) -> dict[str, LoadedJob]: ...
+
+    def restart(self, job_name: str, timeout: float) -> None: ...
+
+    def job_name_of_this_process(self) -> str | None: ...
+
+
+#: The scheduler of each platform.
+_SCHEDULERS: dict[Platform, Scheduler] = {
+    "macos": launchd,
+    "linux": systemd,
+    "wsl": systemd,
+    "windows": task_scheduler,
+}
+
+
+def scheduler() -> Scheduler:
+    """The scheduler of this platform: launchd on macOS, systemd on Linux and WSL2, and the Task
+    Scheduler on Windows."""
+    return _SCHEDULERS[current_platform()]
+
+
+def job_name_of_this_process() -> str | None:
+    """The name of the scheduled job that this process runs, such as `runner`, or None outside such a
+    job."""
+    return scheduler().job_name_of_this_process()
+
+
+def install(folder_in_project: Path, definition_folder: Path | None) -> int:
+    """Write each job's definition into the scheduler's folder, and load the job into this user's
+    scheduler. Each job runs in the primary checkout of the registered project that holds
+    `folder_in_project`. With `definition_folder`, write the definitions there and load nothing,
+    because the scheduler loads a job only from its own folder. On Linux and WSL2, let the jobs run
+    before any login, or print the command that lets them."""
+    timeout = load_machine_config().call_timeout_seconds
+    checkout = git.primary_checkout(folder_in_project.expanduser().resolve(), timeout)
+    with open_database() as connection:
+        registered_project(connection, checkout)
+    jobs = scheduler()
+    settings = _job_settings(checkout, definition_folder or jobs.definition_folder())
+    settings.logs.mkdir(parents=True, exist_ok=True)
+    settings.definitions.mkdir(parents=True, exist_ok=True)
+    if definition_folder is not None:
+        for job in JOBS:
+            _print_written(job, jobs.write(job, settings))
+        return 0
+    with move_locked(MOVE_LOCK, timeout):
+        for job in JOBS:
+            _print_written(job, jobs.install(job, settings, timeout))
+            print(f"loaded {jobs.label(job.name)}")
+    if jobs is systemd and (command := systemd.enable_lingering(timeout)) is not None:
+        print(f"systemd runs the jobs only while you are logged in; run `{command}` to run them after a restart")
+    return 0
+
+
+def _print_written(job: ScheduledJob, written: list[Path]) -> None:
+    for path in written:
+        print(f"wrote {path}: {TOOL_NAME} {' '.join(job.arguments)}, {job.schedule}")
+
+
+def uninstall(definition_folder: Path | None) -> int:
+    """Unload each job, then remove its definition from the scheduler's folder. With
+    `definition_folder`, remove the definitions from there and unload nothing."""
+    jobs = scheduler()
+    if definition_folder is not None:
+        for job in JOBS:
+            _print_removed(remove_existing(jobs.definition_files(job.name, definition_folder)))
+        return 0
+    timeout = load_machine_config().call_timeout_seconds
+    with move_locked(MOVE_LOCK, timeout):
+        for job in JOBS:
+            _print_removed(jobs.remove(job.name, timeout))
+    return 0
+
+
+def _print_removed(removed: list[Path]) -> None:
+    for path in removed:
+        print(f"removed {path}")
+
+
+@contextmanager
+def move_locked(lock: Path, timeout: float) -> Generator[None]:
+    """Hold the lock `MOVE_LOCK` until the block ends, so that no
+    second install or uninstall and no install of a release runs meanwhile. A lock not taken
+    within `timeout` seconds raises, and a `timeout` of 0 tries once."""
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open("a", encoding="utf-8") as handle:
+        try:
+            take_lock(handle, timeout)
+        except DatabaseOperationalError as error:
+            raise YesMergeError(
+                f"another run holds {lock} after {timeout:g} s; run the command again when it ends"
+            ) from error
+        yield
+
+
+def _job_settings(checkout: Path, definitions: Path) -> JobSettings:
+    """The settings every job shares. The jobs run `TOOL_COMMAND`, with a PATH that finds it and each
+    program of the tool that this command's PATH finds. They use this command's database, and their
+    output lands in that database's `logs` folder."""
+    found: dict[str, Path] = {}
+    missing: list[str] = []
+    for program in (str(TOOL_COMMAND), *REQUIRED_PROGRAMS):
+        location = program_on_path(program)
+        if location is None:
+            missing.append(program)
+        else:
+            found[program] = Path(location)
+    if missing:
+        raise YesMergeError(f"the jobs run {', '.join(missing)}, which the PATH does not find")
+    folders = [str(location.parent) for location in found.values()]
+    environment = {"PATH": os.pathsep.join(dict.fromkeys([*folders, *_system_path()]))}
+    if os.environ.get(DATABASE_PATH_VARIABLE):
+        environment[DATABASE_PATH_VARIABLE] = str(database_path().absolute())
+    return JobSettings(
+        program=TOOL_COMMAND,
+        working_folder=checkout,
+        environment=environment,
+        logs=log_folder().absolute(),
+        definitions=definitions,
+    )
+
+
+def _system_path() -> list[str]:
+    """The system's own program folders, which end a job's PATH."""
+    if current_platform() != "windows":
+        return list(_SYSTEM_PATH)
+    windows = Path(os.environ.get("SYSTEMROOT", _DEFAULT_WINDOWS_FOLDER))
+    return [str(windows / folder) for folder in _WINDOWS_SYSTEM_PATH]

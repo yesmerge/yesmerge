@@ -1,0 +1,94 @@
+[
+  [
+    {
+      "id": 5309175361,
+      "user": {
+        "login": "acme"
+      },
+      "author_association": "OWNER",
+      "state": "COMMENTED",
+      "submitted_at": "2026-09-24T19:28:43Z",
+      "body": "[Claude] Clean-code review of PR #709: 2 must-fix, 5 nit. Findings are inline."
+    },
+    {
+      "id": 5309188665,
+      "user": {
+        "login": "acme"
+      },
+      "author_association": "OWNER",
+      "state": "COMMENTED",
+      "submitted_at": "2026-09-24T19:29:56Z",
+      "body": ""
+    },
+    {
+      "id": 5309189357,
+      "user": {
+        "login": "acme"
+      },
+      "author_association": "OWNER",
+      "state": "COMMENTED",
+      "submitted_at": "2026-09-24T19:30:00Z",
+      "body": ""
+    },
+    {
+      "id": 5309190008,
+      "user": {
+        "login": "acme"
+      },
+      "author_association": "OWNER",
+      "state": "COMMENTED",
+      "submitted_at": "2026-09-24T19:30:04Z",
+      "body": ""
+    },
+    {
+      "id": 5309190598,
+      "user": {
+        "login": "acme"
+      },
+      "author_association": "OWNER",
+      "state": "COMMENTED",
+      "submitted_at": "2026-09-24T19:30:08Z",
+      "body": ""
+    },
+    {
+      "id": 5309191205,
+      "user": {
+        "login": "acme"
+      },
+      "author_association": "OWNER",
+      "state": "COMMENTED",
+      "submitted_at": "2026-09-24T19:30:11Z",
+      "body": ""
+    },
+    {
+      "id": 5309191817,
+      "user": {
+        "login": "acme"
+      },
+      "author_association": "OWNER",
+      "state": "COMMENTED",
+      "submitted_at": "2026-09-24T19:30:15Z",
+      "body": ""
+    },
+    {
+      "id": 5309192341,
+      "user": {
+        "login": "acme"
+      },
+      "author_association": "OWNER",
+      "state": "COMMENTED",
+      "submitted_at": "2026-09-24T19:30:19Z",
+      "body": ""
+    },
+    {
+      "id": 5309216030,
+      "user": {
+        "login": "acme"
+      },
+      "author_association": "OWNER",
+      "state": "COMMENTED",
+      "submitted_at": "2026-09-24T19:32:20Z",
+      "body": "[Claude] Review cycle 2. The seven cycle-1 findings are fixed. Four new findings follow, one must-fix."
+    }
+  ]
+]

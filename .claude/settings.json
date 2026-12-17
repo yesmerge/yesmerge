@@ -1,0 +1,6 @@
+{
+  "enabledPlugins": {
+    "yesmerge@yesmerge": true
+  },
+  "outputStyle": "yesmerge:yesmerge-standards"
+}

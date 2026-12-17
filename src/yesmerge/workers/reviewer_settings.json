@@ -1,0 +1,37 @@
+{
+  "outputStyle": "yesmerge:yesmerge-reader",
+  "permissions": {
+    "allow": [
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git fetch:*)",
+      "Bash(git blame:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr diff:*)",
+      "Bash(yesmerge backlog file:*)",
+      "Bash(uv run pytest:*)",
+      "Bash(uv run python:*)",
+      "WebSearch",
+      "WebFetch",
+      "Read(~/.local/share/yesmerge/**)",
+      "Read(~/.local/share/yesmerge/**)",
+      "Read(//tmp/**)",
+      "Read(//private/tmp/**)",
+      "Edit(//tmp/**)",
+      "Edit(//private/tmp/**)",
+      "Read(~/AppData/Local/Temp/**)",
+      "Edit(~/AppData/Local/Temp/**)"
+    ],
+    "deny": [
+      "Bash(gh pr merge:*)",
+      "Bash(gh pr close:*)",
+      "Bash(gh pr comment:*)",
+      "Bash(gh api:*)",
+      "Bash(git push:*)",
+      "Bash(git commit:*)",
+      "Edit(./**)"
+    ]
+  }
+}

@@ -1,0 +1,136 @@
+{% from "_tier_mark.html" import tier_mark -%}
+{% from "_row_attributes.html" import row_attributes with context -%}
+{% from "_status_arrow.html" import status_arrow -%}
+{# The rows of the Tasks tab in their groups. Every group's table shares the columns of the head, so
+   the columns line up across the groups. A group is a <details>, so the human can collapse it, and the
+   Done group says so with a Show and Hide button. A plan's section hides its merged tasks behind a Show
+   merged button. In Group by Plan, a plan whose parent issue is a row of another plan shows its rows
+   under that row, one level deeper, and the row's caret hides or shows them. `board.js` keeps the
+   human's choices across new readings, those of Collapse all and Expand all among them. `board.js` opens
+   the detail of a row in a row under it. #}
+{% macro columns() %}
+  <colgroup>
+    <col class="col-select"><col class="col-id"><col class="col-title"><col class="col-status"><col class="col-deps">
+    <col class="col-unblocks"><col class="col-pr">{% if addon_cells %}<col class="col-addon">{% endif %}<col class="col-activity"><col class="col-menu">
+  </colgroup>
+{% endmacro %}
+
+{# The title of a row and the line under it, after the badge of an urgent issue. In the tree of a plan's
+   section the indent shows the row's plan, so the line under the title shows only the progress of the
+   nested plan that the row heads. #}
+{% macro row_text(row, entry=None) -%}
+{%- if "urgent" in row.marks %}<span class="badge urgent" data-hint="the issue has the label urgent, so the runner starts it first and past the daily cap">urgent</span>{% endif -%}
+<span class="clamp" data-hint="{{ row.title }}">{{ row.title }}</span>
+{%- if not entry %}<span class="row-source">{{ row.source }}</span>
+{%- elif entry.node %}<span class="row-source"><span class="tree-progress" data-hint="{{ entry.node.subtitle }}">{{ entry.node.progress }}</span></span>
+{%- endif %}
+{%- endmacro %}
+
+{# `entry` is the row's place in the tree of a plan's section, None outside Group by Plan. #}
+{% macro task_row(row, merged=False, entry=None) %}
+{% set node = entry.node if entry else None %}
+<tr class="task-row{% if merged %} merged-row{% endif %}"
+    {%- if entry and entry.ancestors %} data-tree-ancestors="{{ entry.ancestors | join(' ') }}"{% endif %}
+    {%- if node %} data-tree-node="{{ node.key }}" data-open-default="{{ node.open | lower }}"{% if not node.open %} data-collapsed{% endif %}{% endif %}
+    {{ row_attributes(row) }}>
+  <td><input type="checkbox" class="row-select" aria-label="Select {{ row.id }}"></td>
+  <td class="row-id whole-value">{{ row.id }}</td>
+  {% if entry %}
+  <td class="row-title tree-title" style="--depth: {{ entry.depth }}"><div class="tree-cell">
+    {%- if node %}<button type="button" class="tree-toggle" aria-expanded="{{ node.open | lower }}" aria-label="Show or hide the tasks under {{ row.id }}" data-hint="Show or hide the tasks under {{ row.id }}"><span class="caret" aria-hidden="true"></span></button>
+    {%- else %}<span class="tree-spacer" aria-hidden="true"></span>{% endif %}
+    <div class="tree-text">{{ row_text(row, entry) }}</div></div></td>
+  {% else %}
+  <td class="row-title">{{ row_text(row) }}</td>
+  {% endif %}
+  <td class="row-status">
+    {%- if row.status.group == "needs-you" %}
+    <button type="button" class="status status-button" data-hint="{{ row.status_title }}">{{ row.status.label }}{{ status_arrow() }}</button>
+    {%- else %}
+    <span class="status status-{{ row.status.group }}">{{ row.status.label }}</span>
+    {%- endif %}
+    {% if row.status.detail %}<span class="status-detail" data-hint="{{ row.status.detail }}">{{ row.status.detail }}</span>{% endif %}
+  </td>
+  <td class="row-deps">
+    {%- for dependency in row.depends_on %}<span class="dep-chip dep-{{ dependency.group or 'none' }}">{{ dependency.label }}</span>{% else %}<span class="none">—</span>{% endfor -%}
+  </td>
+  <td class="row-unblocks whole-value">
+    {%- if row.unblocks %}
+    {% set count = row.unblocks | length %}
+    <span class="unblocks{% if count >= 3 %} many{% endif %}" data-hint="{{ count }} unfinished row{{ '' if count == 1 else 's' }} wait{{ 's' if count == 1 else '' }} on {{ row.id }}:{% for one in row.unblocks %}&#10;{{ one.id }} · {{ one.label }} · {{ one.title }}{% endfor %}">{{ count }}</span>
+    {%- else %}<span class="none">—</span>{% endif -%}
+  </td>
+  <td class="whole-value">{% if row.pr %}<a href="{{ pull_url(row.repo, row.pr) }}" target="_blank" rel="noopener" data-hint="{{ row.pr_title or 'PR ' ~ row.pr }}">#{{ row.pr }}</a>{% else %}<span class="none">—</span>{% endif %}{{ tier_mark(row.tier, word=False) }}</td>
+  {% if addon_cells %}<td class="addon-cell" data-repository="{{ row.repo }}" data-branch="{{ row.branch }}"></td>{% endif %}
+  <td class="whole-value"><span class="activity activity-{{ row.activity.tone }}" data-hint="{% for name, moment in row.activity.times %}{{ name }}: {{ moment | local_time }}{% if not loop.last %}&#10;{% endif %}{% endfor %}"><span class="dot"></span>{{ row.activity.text }}</span></td>
+  <td class="whole-value"><button type="button" class="row-menu-button" aria-label="Actions for {{ row.id }}">…</button></td>
+</tr>
+{% endmacro %}
+
+<div id="task-list">
+{% if page.row_count == 0 and filters.narrows_rows %}
+<p class="empty-result">No row matches these filters. <a href="{{ clear_url }}">Clear them</a> to see every row.</p>
+{% endif %}
+<div class="task-table-scroll">
+<div class="task-table">
+  <table class="tasks task-head">
+{{ columns() }}
+    <thead>
+      <tr>
+        <th></th><th>ID</th><th>title</th>
+        <th data-hint="click a status that waits for you to open the row's session in Claude Code">status</th>
+        <th data-hint="the open rows this row waits on">depends on</th>
+        <th data-hint="how many unfinished rows wait on this row, directly or through other rows">unblocks</th>
+        <th data-hint="the PR, and a raised hand when the PR is at tier human">PR</th>
+        {% if addon_cells %}<th class="addon-head"></th>{% endif %}
+        <th data-hint="how long since anyone acted on the row, and blue while a session works on it">last activity</th>
+        <th></th>
+      </tr>
+    </thead>
+  </table>
+  {% for group in page.groups %}
+  <details class="task-group" data-group="{{ group.key }}" data-open-default="{{ group.open | lower }}"
+           data-merged-default="{{ group.merged_open | lower }}"{% if group.merged_open %} data-merged-shown{% endif %}{% if group.open %} open{% endif %}>
+    {# The heading of a plan's section takes a checkbox, a right-click and a menu, as a row does, for the plan's parent issue. #}
+    <summary{% if group.issue %} class="plan-heading" data-repository="{{ group.repo }}" data-number="{{ group.issue }}" data-plan-url="{{ issue_url(group.repo, group.issue) }}" data-actions="approve"{% endif %}>
+      {% if group.issue %}<input type="checkbox" class="row-select" aria-label="Select the plan {{ group.title }}">{% endif %}
+      <span class="dot color-{{ group.color }}"></span><strong>{{ group.title }}</strong>
+      <span class="group-count">{{ group.rows | length }}</span>
+      <span class="group-sub">{{ group.subtitle }}</span>
+      {% if group.has_toggle %}<span class="group-toggle" aria-hidden="true"><span class="when-closed">Show {{ group.rows | length }}</span><span class="when-open">Hide</span></span>{% endif %}
+      {% if group.issue %}<button type="button" class="row-menu-button group-menu-button" aria-label="Actions for the plan {{ group.title }}">…</button>{% endif %}
+      {% if group.merged %}<button type="button" class="group-toggle merged-toggle"><span class="when-merged-hidden">Show {{ group.merged }} merged</span><span class="when-merged-shown">Hide merged</span></button>{% endif %}
+    </summary>
+    {% if group.rows %}
+    <table class="tasks">
+{{ columns() }}
+      <tbody>
+        {% if group.tree %}
+        {% for entry in group.tree %}{{ task_row(entry.row, group.merged and entry.row.status.group == "done", entry) }}{% endfor %}
+        {% else %}
+        {% for row in group.rows %}{{ task_row(row, group.merged and row.status.group == "done") }}{% endfor %}
+        {% endif %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="group-empty">{{ group.empty_text }}</p>
+    {% endif %}
+  </details>
+  {% endfor %}
+</div>
+</div>
+{% for repo, worktrees in page.other_worktrees %}
+<section class="other-worktrees" data-repository="{{ repo }}">
+  <h3>Worktrees that no row names{% if page.other_worktrees | length > 1 or project_links %} in {{ repo }}{% endif %}</h3>
+  <ul>
+    {% for branch, path in worktrees %}
+    <li data-repository="{{ repo }}" data-worktree-path="{{ path }}">
+      {# Revealing a folder is a POST to `/api/reveal`, so the name is a button painted as a link. #}
+      <button type="button" class="reveal-link" data-path="{{ path }}" data-hint="Reveal {{ path }} in Finder">{{ branch }}</button>
+      <button type="button" class="row-menu-button" aria-label="Actions">…</button>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+</div>

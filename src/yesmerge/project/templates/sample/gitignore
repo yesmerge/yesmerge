@@ -1,0 +1,5 @@
+__pycache__/
+.coverage
+coverage.xml
+tasks.db
+uv.lock

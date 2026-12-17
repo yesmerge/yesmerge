@@ -1,0 +1,210 @@
+"""The settings file and the prompt templates that the tool carries for its workers."""
+
+import json
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+from conftest import an_open_issue
+
+from yesmerge import workers
+from yesmerge.cli import main
+from yesmerge.models.github import Comment, DiffComment, Issue, IssueReference, NamedItemState
+from yesmerge.prompts import filled_prompt
+
+#: The rules that end the prompt of every worker.
+HEADLESS_RULES = filled_prompt("worker/headless_rules.md").strip()
+
+
+def test_the_settings_file_keeps_background_shells_raises_the_bash_timeout_allows_every_worker_tool_and_denies_root_edits() -> (
+    None
+):
+    settings = json.loads(workers.SETTINGS_FILE.read_text())
+    assert settings == {
+        "env": {"CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP": "1", "BASH_MAX_TIMEOUT_MS": "3600000"},
+        "permissions": {
+            "allow": ["Bash", "Monitor", "Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"],
+            "deny": ["Edit(//*.*)"],
+        },
+    }
+
+
+@pytest.mark.parametrize("settings_file", [workers.REVIEWER_SETTINGS_FILE, workers.CHALLENGER_SETTINGS_FILE])
+def test_a_reader_run_loads_the_reader_output_style_in_place_of_the_project_style(settings_file: Path) -> None:
+    assert json.loads(settings_file.read_text(encoding="utf-8"))["outputStyle"] == "yesmerge:yesmerge-reader"
+
+
+def test_the_reviewer_settings_command_prints_a_file_that_denies_every_write_to_a_pr(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["review", "reviewer-settings"]) == 0
+    printed = Path(capsys.readouterr().out.strip())
+    deny = json.loads(printed.read_text(encoding="utf-8"))["permissions"]["deny"]
+    assert {
+        "Bash(gh pr merge:*)",
+        "Bash(gh pr close:*)",
+        "Bash(gh pr comment:*)",
+        "Bash(gh api:*)",
+        "Bash(git push:*)",
+        "Bash(git commit:*)",
+        "Edit(./**)",
+    } <= set(deny)
+
+
+def test_a_claude_reviewer_may_search_and_read_the_web() -> None:
+    allow = json.loads(workers.REVIEWER_SETTINGS_FILE.read_text())["permissions"]["allow"]
+    assert {"WebSearch", "WebFetch"} <= set(allow)
+
+
+def test_a_backlog_issue_s_prompt_names_each_item_of_its_after_line_and_how_it_closed() -> None:
+    named: dict[int, NamedItemState] = {125: "merged", 150: "closed as not planned", 160: "open", 170: "not on GitHub"}
+    prompt = workers.backlog_issue_prompt(142, an_open_issue("The fix"), "backlog/142", named)
+    assert (
+        "\n\n- #125 merged\n- #150 undone: closed as not planned\n- #160 still open\n- #170 undone: not on GitHub\n\n"
+        in prompt
+    )
+    assert "The After line of the issue names these items, each with its state:" in prompt
+    assert "After line" not in workers.backlog_issue_prompt(142, an_open_issue("The fix"), "backlog/142", {})
+
+
+@pytest.mark.parametrize(
+    ("issue", "line"),
+    [
+        (an_open_issue("The fix", parent=140), "Issue #142 is a sub-issue of the parent issue #140."),
+        (
+            an_open_issue("The fix", outside_parent=IssueReference(repo="acme/shop-app", number=9)),
+            "Issue #142 is a sub-issue of the parent issue acme/shop-app#9.",
+        ),
+    ],
+    ids=["same repository", "other repository"],
+)
+def test_a_sub_issue_s_prompt_names_its_parent_issue(issue: Issue, line: str) -> None:
+    assert f"\n\n{line}\n\n" in workers.backlog_issue_prompt(142, issue, "backlog/142", {})
+
+
+def test_an_issue_without_a_parent_s_prompt_names_no_parent() -> None:
+    assert "sub-issue" not in workers.backlog_issue_prompt(142, an_open_issue("The fix"), "backlog/142", {})
+
+
+@pytest.mark.parametrize(
+    ("issue_name", "opening"),
+    [
+        (None, "Pull request #7 holds the human's yes, given on the pull request."),
+        ("#40", "Pull request #7 holds the human's yes, given on issue #40."),
+        ("acme/other#40", "Pull request #7 holds the human's yes, given on issue acme/other#40."),
+    ],
+)
+def test_the_paragraph_of_the_yes_names_where_the_human_gave_it(issue_name: str | None, opening: str) -> None:
+    assert workers.standing_yes_paragraph(7, issue_name).startswith(opening)
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        workers.backlog_issue_prompt(142, an_open_issue("The fix"), "backlog/142", {}),
+        workers.resumed_pull_request_prompt(150, "The fix", "backlog/142"),
+    ],
+    ids=["backlog issue", "resumed pull request"],
+)
+def test_a_worker_s_prompt_says_that_the_runner_did_stage_a_and_copies_no_step_of_the_standard(prompt: str) -> None:
+    assert prompt.endswith(HEADLESS_RULES)
+    assert "Skip stage A, setup:" in prompt
+    for copied in (
+        "Triage the findings of stage E.",
+        "yesmerge approval show",
+        "as *Task tiers*",
+        "Leave the tier label",
+        "tier label gives your tier",
+        "Carry the task through the development cycle",
+        "Read CLAUDE.md",
+        "memory pressure",
+        "--trigger failed-fixes",
+        "demote the PR",
+    ):
+        assert copied not in prompt
+
+
+def test_a_backlog_issue_s_prompt_sends_the_worker_to_the_standard_s_rules() -> None:
+    prompt = workers.backlog_issue_prompt(142, an_open_issue("The fix"), "backlog/142", {})
+    assert "Work the issue as *Working a backlog issue* of the cycle standard says." in prompt
+    for moved in (
+        "The Where line",
+        "--parent",
+        "--add-label escape",
+        "yesmerge backlog after",
+        "filesystem root",
+        "production-check",
+        "Weekly vendor check",
+    ):
+        assert moved not in prompt
+
+
+@pytest.mark.parametrize(
+    ("title", "production_check"),
+    [("Check the delivery of #91 in production", True), ("Check the direction of a.py", False)],
+    ids=["production-check issue", "other issue"],
+)
+def test_only_a_production_check_issue_s_prompt_sends_the_worker_to_the_production_check_skill(
+    title: str, production_check: bool
+) -> None:
+    prompt = workers.backlog_issue_prompt(142, an_open_issue(title), "backlog/142", {})
+    paragraph = (
+        "Issue #142 is a production-check issue. Invoke the `production-check-issue` skill, and follow its section "
+        "*The worker of a production-check issue* in place of stages B to G, from the design spec to the delivery."
+    )
+    assert (f"\n\n{paragraph}\n\n" in prompt) is production_check
+
+
+def test_a_new_comment_that_is_a_finding_goes_to_the_triage_and_every_other_comment_is_applied() -> None:
+    comment = Comment(
+        id=1,
+        body="Fix it.",
+        author="msoikis",
+        author_role="OWNER",
+        created_at=datetime(2026, 10, 20, tzinfo=ZoneInfo("UTC")),
+    )
+    prompt = workers.after_the_new_comments({647: [comment]}, "The task.")
+    assert (
+        "- When the comment is a reviewer's finding, or quotes one, invoke the `independent-review` skill, and triage "
+        "the finding as *Triage* of the skill says.\n- Do what every other comment asks.\n\n"
+    ) in prompt
+
+
+def test_the_comments_since_the_last_turn_began_go_before_the_prompt_quoted_whole_with_author_and_time() -> None:
+    at = datetime(2026, 10, 20, 13, 9, tzinfo=ZoneInfo("Asia/Jerusalem"))
+    comment = Comment(
+        id=1, body="Put it at the right end.\n\nKeep the colour.", author="msoikis", author_role="OWNER", created_at=at
+    )
+    prompt = workers.after_the_new_comments({647: [comment]}, "The task.")
+    quoted = "Comment on #647 by msoikis at 2026-10-20 10:09 UTC:\n\n> Put it at the right end.\n>\n> Keep the colour."
+    on_file = DiffComment(
+        id=2,
+        in_reply_to_id=None,
+        path="a.py",
+        line=None,
+        original_line=None,
+        body="x",
+        author="msoikis",
+        created_at=at,
+        author_role="OWNER",
+    )
+    on_line = on_file.model_copy(update={"original_line": 7})
+    assert prompt.startswith("GitHub received the comments below after your last turn began.")
+    assert prompt.endswith(f"{quoted}\n\nThe task.")
+    assert "Comment on #647 at a.py by" in workers.after_the_new_comments({647: [on_file]}, "")
+    assert "Comment on #647 at a.py:7 by" in workers.after_the_new_comments({647: [on_line]}, "")
+    assert workers.after_the_new_comments({}, "The task.") == "The task."
+
+
+def test_a_direction_issue_s_prompt_sends_the_worker_to_the_skill_once_and_not_to_the_development_cycle() -> None:
+    prompt = workers.direction_issue_prompt(60, "Check the direction of a.py", "backlog/60")
+    backlog = workers.backlog_issue_prompt(61, an_open_issue("A finding"), "backlog/61", {})
+    assert prompt.count("`direction-check` skill") == 1
+    assert (
+        "Invoke the `direction-check` skill, and follow its section *The direction check of a file* in place of stages B to G"
+        in prompt
+    )
+    assert "Working a backlog issue" not in prompt
+    assert prompt.endswith(HEADLESS_RULES)
+    assert "tier" not in prompt.split("\n\n")[0] + backlog.split("\n\n")[0]

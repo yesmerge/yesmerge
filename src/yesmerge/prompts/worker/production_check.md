@@ -1,0 +1,1 @@
+Issue #$number is a production-check issue. Invoke the `production-check-issue` skill, and follow its section *The worker of a production-check issue* in place of stages B to G, from the design spec to the delivery.

@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="560" viewBox="0 0 900 560" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <rect width="900" height="560" fill="#ffffff"/>
+  <style>
+    .tab { fill: #f1f3f5; stroke: #adb5bd; }
+    .now { fill: #dbe7ff; stroke: #4c6ef5; }
+    .addon { fill: #fff4e6; stroke: #f08c00; stroke-dasharray: 5 3; }
+    .core { fill: #f8f9fa; stroke: #868e96; }
+    .head { font-weight: bold; font-size: 15px; }
+    .note { fill: #495057; font-size: 12px; }
+  </style>
+
+  <!-- Left column: the core alone -->
+  <text x="20" y="30" class="head">The core alone (public repository, a stranger's machine)</text>
+  <rect x="20" y="45" width="70" height="26" class="tab"/><text x="35" y="63">Tasks</text>
+  <rect x="94" y="45" width="70" height="26" class="now"/><text x="109" y="63">Usage</text>
+  <rect x="168" y="45" width="78" height="26" class="tab"/><text x="180" y="63">Reviews</text>
+  <rect x="250" y="45" width="70" height="26" class="tab"/><text x="266" y="63">Terms</text>
+
+  <rect x="20" y="85" width="410" height="150" class="core"/>
+  <text x="32" y="106">Usage tab: the chart of the week</text>
+  <text x="32" y="126" class="note">the lines of the three vendors, the even pace, the launch limit,</text>
+  <text x="32" y="142" class="note">the projection, the merges and the lanes of the refusal reasons</text>
+  <text x="32" y="172" class="note">nothing below the chart: no add-on fills the slot</text>
+
+  <rect x="20" y="250" width="410" height="110" class="core"/>
+  <text x="32" y="271">Reviews tab: the category chips and the five score tiles</text>
+  <text x="32" y="301" class="note">nothing below the tiles: no add-on fills the slot</text>
+
+  <rect x="20" y="375" width="410" height="110" class="core"/>
+  <text x="32" y="396">No guard tab: the guard confirmations leave the History tab</text>
+  <text x="32" y="416" class="note">yesmerge inbox counts those of the last 24 hours,</text>
+  <text x="32" y="432" class="note">and yesmerge confirmations lists them</text>
+
+  <text x="20" y="510" class="note">Tasks rows: no strip column, and no "Agent blocks this week" in the detail pane.</text>
+
+  <!-- Right column: the core with both add-ons -->
+  <text x="470" y="30" class="head">The core with both add-ons (the human's machine)</text>
+  <rect x="470" y="45" width="60" height="26" class="tab"/><text x="480" y="63">Tasks</text>
+  <rect x="534" y="45" width="60" height="26" class="now"/><text x="544" y="63">Usage</text>
+  <rect x="598" y="45" width="70" height="26" class="tab"/><text x="608" y="63">Reviews</text>
+  <rect x="672" y="45" width="66" height="26" class="addon"/><text x="682" y="63">History</text>
+  <rect x="742" y="45" width="60" height="26" class="tab"/><text x="752" y="63">Terms</text>
+
+  <rect x="470" y="85" width="410" height="150" class="core"/>
+  <text x="482" y="106">Usage tab: the same chart</text>
+  <rect x="482" y="150" width="386" height="75" class="addon"/>
+  <text x="494" y="170">slot under the chart, filled by insights:</text>
+  <text x="494" y="190" class="note">the strips, the exchange rate, the tables by role, plan, phase</text>
+  <text x="494" y="206" class="note">and time bucket</text>
+
+  <rect x="470" y="250" width="410" height="110" class="core"/>
+  <text x="482" y="271">Reviews tab: the same chips and tiles</text>
+  <rect x="482" y="282" width="386" height="68" class="addon"/>
+  <text x="494" y="302">slot under the tiles, filled by insights:</text>
+  <text x="494" y="322" class="note">triage, escapes by class, the reviewer comparison,</text>
+  <text x="494" y="338" class="note">cost and failures, inventors</text>
+
+  <rect x="470" y="375" width="410" height="110" class="core"/>
+  <text x="482" y="396">The guard list: the same command, yesmerge confirmations</text>
+  <text x="482" y="426" class="note">History tab (insights): the table of closed work items,</text>
+  <text x="482" y="442" class="note">its outcome counts and its detail pane, without the guard list</text>
+
+  <text x="470" y="510" class="note">Tasks rows: the strip column and the detail section come from insights.</text>
+  <text x="470" y="530" class="note">A weekly report link opens the report page of weekly-report, as today.</text>
+  <rect x="20" y="540" width="14" height="10" class="addon"/><text x="40" y="549" class="note">dashed orange: what an add-on adds</text>
+</svg>

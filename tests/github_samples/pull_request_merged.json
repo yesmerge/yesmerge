@@ -1,0 +1,36 @@
+[
+  {
+    "data": {
+      "repository": {
+        "pullRequest": {
+          "number": 708,
+          "title": "Design spec and plan: move the dev cycle tooling into its ow",
+          "body": "Tier: C — C list: \"a design spec at gate 1 of stage B\"\n\nChose not to build: any code. This PR carries the proposal pages, the design spec and the plan only.\n\n##",
+          "state": "MERGED",
+          "isDraft": false,
+          "headRefName": "dev-infra-repo",
+          "headRefOid": "28a92af2b61f7d0bc1a44377f51a8381880f2383",
+          "baseRefName": "master",
+          "mergeable": "UNKNOWN",
+          "mergedAt": "2026-09-24T16:19:06Z",
+          "mergeCommit": {
+            "oid": "794a1d8710a6072dcafaa745121382ce086ce614"
+          },
+          "author": {
+            "__typename": "User",
+            "login": "acme"
+          },
+          "authorAssociation": "OWNER",
+          "labels": {
+            "totalCount": 1,
+            "nodes": [
+              {
+                "name": "tier:human"
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+]

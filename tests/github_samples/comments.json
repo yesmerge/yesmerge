@@ -1,0 +1,72 @@
+[
+  [
+    {
+      "url": "https://api.github.com/repos/acme/shop-app/issues/comments/5822091725",
+      "html_url": "https://github.com/acme/shop-app/pull/709#issuecomment-5822091725",
+      "issue_url": "https://api.github.com/repos/acme/shop-app/issues/709",
+      "id": 5822091725,
+      "node_id": "IC_kwDOPh8WZM8AAAABWwYRzQ",
+      "user": {
+        "login": "acme",
+        "id": 20292993,
+        "node_id": "MDQ6VXNlcjIwMjkyOTkz",
+        "avatar_url": "https://avatars.githubusercontent.com/u/20292993?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/acme",
+        "html_url": "https://github.com/acme",
+        "followers_url": "https://api.github.com/users/acme/followers",
+        "following_url": "https://api.github.com/users/acme/following{/other_user}",
+        "gists_url": "https://api.github.com/users/acme/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/acme/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/acme/subscriptions",
+        "organizations_url": "https://api.github.com/users/acme/orgs",
+        "repos_url": "https://api.github.com/users/acme/repos",
+        "events_url": "https://api.github.com/users/acme/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/acme/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "created_at": "2026-09-24T20:54:44Z",
+      "updated_at": "2026-09-24T21:20:41Z",
+      "body": "<!-- complexity-summary -->\n### 🧮 Complexity & size — whole PR\n\n**Tier:** `tier:human`\n\nMeasured from merge-base `794a1d87` to head `5be4849d`, the whole branch.\n\n*",
+      "author_association": "OWNER",
+      "performed_via_github_app": null,
+      "minimized": null
+    },
+    {
+      "url": "https://api.github.com/repos/acme/shop-app/issues/comments/5822357379",
+      "html_url": "https://github.com/acme/shop-app/pull/709#issuecomment-5822357379",
+      "issue_url": "https://api.github.com/repos/acme/shop-app/issues/709",
+      "id": 5822357379,
+      "node_id": "IC_kwDOPh8WZM8AAAABWwofgw",
+      "user": {
+        "login": "acme",
+        "id": 20292993,
+        "node_id": "MDQ6VXNlcjIwMjkyOTkz",
+        "avatar_url": "https://avatars.githubusercontent.com/u/20292993?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/acme",
+        "html_url": "https://github.com/acme",
+        "followers_url": "https://api.github.com/users/acme/followers",
+        "following_url": "https://api.github.com/users/acme/following{/other_user}",
+        "gists_url": "https://api.github.com/users/acme/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/acme/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/acme/subscriptions",
+        "organizations_url": "https://api.github.com/users/acme/orgs",
+        "repos_url": "https://api.github.com/users/acme/repos",
+        "events_url": "https://api.github.com/users/acme/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/acme/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "created_at": "2026-09-24T21:14:41Z",
+      "updated_at": "2026-09-24T21:14:41Z",
+      "body": "[Claude] A third review cycle runs on this PR because the changes since the second cycle are significant: the PR now changes code, the model catalog in `common/",
+      "author_association": "OWNER",
+      "performed_via_github_app": null,
+      "minimized": null
+    }
+  ]
+]

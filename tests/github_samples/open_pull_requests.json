@@ -1,0 +1,108 @@
+[
+  {
+    "data": {
+      "repository": {
+        "defaultBranchRef": {
+          "name": "master",
+          "target": {
+            "oid": "794a1d8710a6072dcafaa745121382ce086ce614"
+          }
+        },
+        "pullRequests": {
+          "pageInfo": {
+            "hasNextPage": true,
+            "endCursor": "Y3Vyc29yOnYyOpHOAAAAAQ=="
+          },
+          "nodes": [
+            {
+              "number": 495,
+              "title": "T7: design spec for the delivery field group",
+              "createdAt": "2026-09-12T11:34:51Z",
+              "updatedAt": "2026-09-13T12:19:04Z",
+              "headRefName": "analysis-field-groups/T7",
+              "headRefOid": "ac4b9175896f2ffafca2da238897838033269a69",
+              "isDraft": false,
+              "authorAssociation": "OWNER",
+              "labels": {
+                "totalCount": 1,
+                "nodes": [
+                  {
+                    "name": "tier:human"
+                  }
+                ]
+              },
+              "author": {
+                "__typename": "User",
+                "login": "acme"
+              }
+            },
+            {
+              "number": 496,
+              "title": "Design spec: the payment field group",
+              "createdAt": "2026-09-12T11:35:43Z",
+              "updatedAt": "2026-09-13T12:19:33Z",
+              "headRefName": "analysis-field-groups/T5",
+              "headRefOid": "86840d7ed0c373f286dec6e877d84258e34a8362",
+              "isDraft": false,
+              "authorAssociation": "OWNER",
+              "labels": {
+                "totalCount": 1,
+                "nodes": [
+                  {
+                    "name": "tier:human"
+                  }
+                ]
+              },
+              "author": {
+                "__typename": "User",
+                "login": "acme"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "data": {
+      "repository": {
+        "defaultBranchRef": {
+          "name": "master",
+          "target": {
+            "oid": "794a1d8710a6072dcafaa745121382ce086ce614"
+          }
+        },
+        "pullRequests": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpHOAAAAAg=="
+          },
+          "nodes": [
+            {
+              "number": 499,
+              "title": "T9: design spec for the returns field group",
+              "createdAt": "2026-09-12T12:47:19Z",
+              "updatedAt": "2026-09-13T12:24:53Z",
+              "headRefName": "analysis-field-groups/T9",
+              "headRefOid": "c458fd8f25e491583aeb87bfd4c169e85046f781",
+              "isDraft": false,
+              "authorAssociation": "OWNER",
+              "labels": {
+                "totalCount": 1,
+                "nodes": [
+                  {
+                    "name": "tier:human"
+                  }
+                ]
+              },
+              "author": {
+                "__typename": "User",
+                "login": "acme"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

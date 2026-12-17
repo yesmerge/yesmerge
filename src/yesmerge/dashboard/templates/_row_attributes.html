@@ -1,0 +1,19 @@
+{% from "_open_session.html" import open_session_attributes -%}
+{# The attributes of a row of the list and of a card of the graph, which `board.js` reads to open the
+   row's detail pane, its menu and its actions. #}
+{% macro row_attributes(row) -%}
+    data-repository="{{ row.repo }}"
+    data-branch="{{ row.branch }}"
+    data-id="{{ row.id }}"
+    data-number="{{ row.issue or '' }}"
+    data-pr-url="{{ pull_url(row.repo, row.pr) if row.pr else '' }}"
+    data-plan-url="{{ row.plan_url }}"
+    data-issue-url="{{ issue_url(row.repo, row.issue) if row.issue else '' }}"
+    data-status-url="{{ row.status_url }}"
+    data-worktree-path="{{ row.worktree or '' }}"
+    data-worker="{{ row.branch if row.has_work else '' }}"
+    data-actions="{{ row.menu_actions | join(' ') }}"
+    {% if row.starting %}data-start-in-flight="1"{% endif %}
+    {{ open_session_attributes(row.branch, row.open_session) }}
+    tabindex="0"
+{%- endmacro %}

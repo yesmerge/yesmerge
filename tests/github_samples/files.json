@@ -1,0 +1,43 @@
+[
+  [
+    {
+      "sha": "aea959289519aad786ba3b71cb310e65a4f61514",
+      "filename": "apps/order_insights/src/order_insights/batch_providers/_claude_schema.py",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 2,
+      "changes": 3,
+      "blob_url": "https://github.com/acme/shop-app/blob/4b9d38fd28b99b80dcede3238221baa6fee927d2/apps%2Forder_insights%2Fsrc%2Forder_insights%2Fbatch_providers%2F_claude_schema.py",
+      "raw_url": "https://github.com/acme/shop-app/raw/4b9d38fd28b99b80dcede3238221baa6fee927d2/apps%2Forder_insights%2Fsrc%2Forder_insights%2Fbatch_providers%2F_claude_schema.py",
+      "contents_url": "https://api.github.com/repos/acme/shop-app/contents/apps%2Forder_insights%2Fsrc%2Forder_insights%2Fbatch_providers%2F_claude_schema.py?ref=4b9d38fd28b99b80dcede3238221baa6fee927d2",
+      "patch": "@@ -52,8 +52,7 @@\n from typing import Any\n \n from common.llm_schemas.order_analyses import CommonOrderAnalysis\n-\n-"
+    }
+  ],
+  [
+    {
+      "sha": "b74c74451d5dc8fcbcfb3f29b2c0f44e5e131349",
+      "filename": "common/src/common/schema_refs.py",
+      "status": "renamed",
+      "additions": 17,
+      "deletions": 0,
+      "changes": 17,
+      "blob_url": "https://github.com/acme/shop-app/blob/4b9d38fd28b99b80dcede3238221baa6fee927d2/common%2Fsrc%2Fcommon%2Fschema_refs.py",
+      "raw_url": "https://github.com/acme/shop-app/raw/4b9d38fd28b99b80dcede3238221baa6fee927d2/common%2Fsrc%2Fcommon%2Fschema_refs.py",
+      "contents_url": "https://api.github.com/repos/acme/shop-app/contents/common%2Fsrc%2Fcommon%2Fschema_refs.py?ref=4b9d38fd28b99b80dcede3238221baa6fee927d2",
+      "patch": "@@ -12,15 +12,32 @@\n and a field's own description always wins over the type's.\n \"\"\"\n \n+from functools import lru_cache\n",
+      "previous_filename": "apps/order_insights/src/order_insights/schema_refs.py"
+    },
+    {
+      "sha": "516c1c471bfc4497ffc4a37b25b579dbe13636f3",
+      "filename": "apps/order_insights/src/order_insights/providers/gemini.py",
+      "status": "modified",
+      "additions": 3,
+      "deletions": 18,
+      "changes": 21,
+      "blob_url": "https://github.com/acme/shop-app/blob/4b9d38fd28b99b80dcede3238221baa6fee927d2/apps%2Forder_insights%2Fsrc%2Forder_insights%2Fproviders%2Fgemini.py",
+      "raw_url": "https://github.com/acme/shop-app/raw/4b9d38fd28b99b80dcede3238221baa6fee927d2/apps%2Forder_insights%2Fsrc%2Forder_insights%2Fproviders%2Fgemini.py",
+      "contents_url": "https://api.github.com/repos/acme/shop-app/contents/apps%2Forder_insights%2Fsrc%2Forder_insights%2Fproviders%2Fgemini.py?ref=4b9d38fd28b99b80dcede3238221baa6fee927d2",
+      "patch": "@@ -1,10 +1,10 @@\n import itertools\n import time\n-from functools import lru_cache\n from typing import Any\n \n from common"
+    }
+  ]
+]

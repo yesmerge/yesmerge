@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if page.header.needs_you %}({{ page.header.needs_you }}) {% endif %}YesMerge board</title>
+  <link rel="stylesheet" href="/static/dashboard.css?v={{ version }}">
+</head>
+<body>
+  {% with noun = "board" %}{% include "_updating_banner.html" %}{% endwith %}
+  <div id="page-header">
+    {% include "_header.html" %}
+  </div>
+  {# The filters apply as soon as they change, so the form has no Apply button. The filters, the Group by
+     switch and the bulk bar sit outside the parts that a new reading replaces, so they keep what the
+     human types. #}
+  <form id="filters-form" class="filter-bar" method="get" action="/board" data-view="{{ filters.view }}">
+    {% if filters.project %}<input type="hidden" name="project" value="{{ filters.project }}">{% endif %}
+    <label>Plan
+      <select name="plan">
+        <option value="">all</option>
+        {% for name in page.plan_names %}
+        <option value="{{ name }}" {% if filters.plan == name %}selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Tier
+      <select name="tier">
+        <option value="">all</option>
+        {% for tier in tiers %}
+        <option value="{{ tier }}" {% if filters.tier == tier %}selected{% endif %}>{{ tier }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Search
+      <input type="search" name="query" value="{{ filters.query }}" placeholder="title, ID or PR number">
+    </label>
+    <span class="filter-gap"></span>
+    <span class="group-by" role="group" aria-label="Group by">Group by
+      <a href="{{ group_by_urls['next'] }}" data-param="group_by" data-value="next"
+         aria-pressed="{{ 'true' if filters.group_by == 'next' else 'false' }}">Next step</a><a
+         href="{{ group_by_urls['plan'] }}" data-param="group_by" data-value="plan"
+         aria-pressed="{{ 'true' if filters.group_by == 'plan' else 'false' }}">Plan</a>
+    </span>
+    {# The graph draws one band per plan, so Group by does nothing while the graph shows. #}
+    <span class="group-by view-switch" role="group" aria-label="View">View
+      <a href="{{ view_urls['list'] }}" data-param="view" data-value="list"
+         aria-pressed="{{ 'true' if filters.view == 'list' else 'false' }}">List</a><a
+         href="{{ view_urls['graph'] }}" data-param="view" data-value="graph"
+         aria-pressed="{{ 'true' if filters.view == 'graph' else 'false' }}">Graph</a>
+    </span>
+    {# The list keeps its own Done section, so this switch does nothing while the list shows. #}
+    <span class="group-by done-switch" role="group" aria-label="Merged and closed tasks in the graph">Merged and closed
+      <a href="{{ done_urls[false] }}" data-param="done" data-value=""
+         aria-pressed="{{ 'false' if filters.done else 'true' }}">Hide</a><a
+         href="{{ done_urls[true] }}" data-param="done" data-value="1"
+         aria-pressed="{{ 'true' if filters.done else 'false' }}">Show</a>
+    </span>
+    <span class="collapse-all">
+      <button type="button" class="group-toggle" data-open-all="false">Collapse all</button>
+      <button type="button" class="group-toggle" data-open-all="true">Expand all</button>
+    </span>
+  </form>
+  <div id="bulk-bar" hidden>
+    <b class="bulk-count"></b>
+    <button type="button" data-bulk="approve">Approve… (<span>0</span>)</button>
+    <button type="button" data-bulk="start">Start now (<span>0</span>)</button>
+    <button type="button" data-bulk="step">Mark my step done (<span>0</span>)</button>
+    <button type="button" data-bulk="hold">Hold (<span>0</span>)</button>
+    <label>Reason <input type="text" class="bulk-reason" placeholder="why these are dropped"></label>
+    <button type="button" data-bulk="drop">Drop (<span>0</span>)</button>
+    <span class="bulk-note"></span>
+    <button type="button" class="bulk-clear">Clear selection</button>
+  </div>
+
+  <div id="board-layout">
+    <div id="page-list">
+      {% include "_graph.html" if filters.view == "graph" else "_list.html" %}
+      {{ addon_slot }}
+    </div>
+    <div id="pane-resizer" role="separator" aria-orientation="vertical" aria-label="Drag to resize the detail pane" data-hint="Drag to resize the detail pane"></div>
+    <aside id="detail-pane" hidden aria-label="Details"></aside>
+  </div>
+  {# Approve… asks here which items of the tier-human list the yes covers, before the page posts it. #}
+  <dialog id="approve-dialog">
+    <form method="dialog">
+      <p class="approve-issues"></p>
+      {% for item, words in approvable_items %}
+      <label class="approve-item"><input type="checkbox" value="{{ item }}"{% if item in default_items %} checked{% endif %}> {{ item }}. {{ words }}</label>
+      {% endfor %}
+      <div class="approve-buttons">
+        <button type="submit" value="cancel">Cancel</button>
+        <button type="submit" value="approve">Approve</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="context-menu" data-editor-name="{{ editor_name }}" hidden></div>
+  <div id="log-panel" hidden>
+    <pre id="log-panel-content"></pre>
+    <button id="log-panel-close" type="button">Close</button>
+  </div>
+  <div id="toast" role="status" hidden></div>
+
+  <script src="/static/header.js?v={{ version }}"></script>
+  <script src="/static/hint.js?v={{ version }}"></script>
+  <script src="/static/poll.js?v={{ version }}"></script>
+  <script src="/static/board.js?v={{ version }}"></script>
+  {% include "_addon_scripts.html" %}
+</body>
+</html>

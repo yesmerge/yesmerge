@@ -1,0 +1,49 @@
+[
+  [
+    {
+      "id": 5747880562,
+      "user": {
+        "login": "acme"
+      },
+      "created_at": "2026-09-20T05:30:35Z",
+      "body": "<!-- complexity-summary -->\n### 🧮 Complexity & size — whole PR\n\n**Tier:** `tier:human`\n\nMeasured from merge-base `892e603a` to head `7fa06f5e`, the whole branch.\n\n**head − baseline +0 cognitive src** · tier-A budget 30 · review fixes +0 (n/a)\n\n",
+      "author_association": "OWNER"
+    },
+    {
+      "id": 5747900335,
+      "user": {
+        "login": "acme"
+      },
+      "created_at": "2026-09-20T05:35:22Z",
+      "body": "[Claude] **nit** — a fixture outside the diff still spells the Grafana MCP process the old way\n\nThis one has no line in the diff to hang off, so it goes here.\n\n**Principle** — *Boy Scout rule*.\n\n**Problem** — `tests/dev_cycle/test_programme",
+      "author_association": "OWNER"
+    },
+    {
+      "id": 5747974126,
+      "user": {
+        "login": "acme"
+      },
+      "created_at": "2026-09-20T05:53:31Z",
+      "body": "[Claude] **Accepted** — gate 1 real, and I had it wrong at gate 2.\n\nI first declined this as low value, on the ground that neither test asserts anything about row 400. That is true, and it is also why the spelling only ever had to stay repr",
+      "author_association": "OWNER"
+    },
+    {
+      "id": 5747997842,
+      "user": {
+        "login": "acme"
+      },
+      "created_at": "2026-09-20T05:59:25Z",
+      "body": "[Claude] **nit** — the design spec that owns this prompt still says the Grafana MCP wrapper launches a Docker container\n\nThis file is not in the diff, so the finding goes here.\n\n**Principle** — *Boy Scout rule*, and *A rule lives in one pla",
+      "author_association": "OWNER"
+    },
+    {
+      "id": 5748020137,
+      "user": {
+        "login": "acme"
+      },
+      "created_at": "2026-09-20T06:04:31Z",
+      "body": "[Claude] **Declined at gate 2**, for the same reason as the round-1 nit that raised it.\n\nThe design spec at `docs/superpowers/specs/2026-08-11-daily-log-review-agent-design.md:140` does say the wrapper launches a Docker container, and that ",
+      "author_association": "OWNER"
+    }
+  ]
+]

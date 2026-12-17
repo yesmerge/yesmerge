@@ -1,0 +1,9 @@
+{
+  "enabledPlugins": {
+    "yesmerge@yesmerge": true
+  },
+  "outputStyle": "yesmerge:yesmerge-standards",
+  "env": {
+    "CLAUDE_CODE_USE_POWERSHELL_TOOL": "0"
+  }
+}

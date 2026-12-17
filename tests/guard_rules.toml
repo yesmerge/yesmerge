@@ -1,0 +1,39 @@
+# A full sample [guard] table for the tests.
+
+[guard]
+protected_paths = [
+    ".agent/",
+    "CLAUDE.md",
+    "AGENTS.md",
+    "GEMINI.md",
+    ".claude/settings",
+    ".agents/skills/",
+    ".claude/skills/",
+    ".codex/",
+    ".gemini/",
+    ".mcp.json",
+    ".pre-commit-config.yaml",
+    "scripts/plists/",
+    "scripts/daily_log_review/settings.json",
+    "scripts/daily_log_review/mcp.json",
+    "scripts/daily_log_review/prompt.md",
+    "scripts/daily_log_review/decisions.md",
+    "yesmerge.toml",
+]
+primary_checkout_live_paths = ["scripts/dev_cycle/", "scripts/production_healthcheck/"]
+masked_flags = ["--name", "-n"]
+
+[guard.routes]
+merge = "uv run python -m scripts.dev_cycle.merge_gate deliver <pr>"
+demote = "uv run python -m scripts.dev_cycle.merge_gate demote <pr> --to <B|C> --trigger <trigger> --reason \"...\""
+promote = "uv run python -m scripts.dev_cycle.merge_gate promote <pr> --to <A|B> --ground <misread-list|scope-reduced> --reason \"...\""
+
+[guard.state]
+paths = ["~/.config/shop-app/dev_cycle", "~/.config/shop-app/dev_dashboard"]
+
+[guard.production]
+environment = ["SHOP_ENV=production", "DB_USER=dev"]
+database = "db"
+read_only_roles = ["shop_dev"]
+migrate = { module = "database.migrate", target = "production", read_commands = ["list"] }
+read_commands = ["uv run python -m scripts.live_read"]

@@ -1,0 +1,15 @@
+{
+  "name": "yesmerge",
+  "owner": {
+    "name": "YesMerge",
+    "email": "hello@yesmerge.dev"
+  },
+  "description": "The marketplace of YesMerge, which holds its one Claude Code plugin.",
+  "plugins": [
+    {
+      "name": "yesmerge",
+      "source": "./plugin",
+      "description": "The development cycle of YesMerge for Claude Code: its skills, its output styles, and the hooks that run the guard, the turn-end check and the message time stamp."
+    }
+  ]
+}

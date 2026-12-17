@@ -1,0 +1,1 @@
+In the order of the steps, give each numbered step one `##` heading that holds the step's number and its name, the words before the step's first period. Write only the facts and the reasons that support the verdict. Keep the whole report under 3,000 words.

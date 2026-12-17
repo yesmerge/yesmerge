@@ -1,0 +1,12 @@
+{
+  "name": "yesmerge",
+  "description": "The development cycle of YesMerge for Claude Code: its skills, its output styles, and the hooks that run the guard, the turn-end check and the message time stamp.",
+  "author": {
+    "name": "YesMerge",
+    "email": "hello@yesmerge.dev"
+  },
+  "homepage": "https://github.com/yesmerge/yesmerge",
+  "repository": "https://github.com/yesmerge/yesmerge",
+  "license": "Apache-2.0",
+  "version": "0.1093.0"
+}

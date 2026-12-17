@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YesMerge {{ page.title }}</title>
+  <link rel="stylesheet" href="/static/dashboard.css?v={{ version }}">
+</head>
+<body>
+  {# The frame of an add-on's tab: the header with the add-on's header choices, the limit bars, the tabs
+     and the change count of the add-on's view, then the add-on's page body. The add-on's script polls
+     its own route through `pollPageParts` of poll.js. #}
+  {% with noun = page.title %}{% include "_updating_banner.html" %}{% endwith %}
+  <header id="board-header" data-passes="{{ page.passes }}">
+    {% with choice_label = page.title, choice_links = (), choice_html = header_choices %}{% include "_header_choice.html" %}{% endwith %}
+    {% with needs_you = none %}{% include "_layout_nav.html" %}{% endwith %}
+  </header>
+  {{ body }}
+  <script src="/static/header.js?v={{ version }}"></script>
+  <script src="/static/hint.js?v={{ version }}"></script>
+  <script src="/static/poll.js?v={{ version }}"></script>
+  {% include "_addon_scripts.html" %}
+</body>
+</html>

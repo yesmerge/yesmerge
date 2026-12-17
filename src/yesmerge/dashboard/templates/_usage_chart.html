@@ -1,0 +1,140 @@
+{# The chart of the Usage tab. `chart` is the chart of the whole week or of one day, and every coordinate is in the
+   units of its viewBox. `day_steps` holds the steps of the chart of one day, and `day_url` gives the address of the
+   chart of a day. `selection` is the period that a drag on the chart picked, which the band `period-band` marks.
+   `usage.js` moves the elements of class `hover` under the pointer, reads `data-readout`, draws the band of a drag,
+   and follows a step link on its `data-key`. #}
+{% macro merge_shape(x, y) -%}
+<path class="merge" d="M{{ x | px }} {{ (y - 6) | px }} l5 6 l-5 6 l-5 -6 z"></path>
+{%- endmacro %}
+{# The label and the line of a lane under the dates, at height y. #}
+{% macro lane_row(frame, label, y) -%}
+<text class="axis lane-label" x="{{ (frame.left - frame.label_gap) | px }}" y="{{ y | px }}" text-anchor="end" dominant-baseline="middle">{{ label }}</text>
+  <line class="grid" x1="{{ frame.left | px }}" x2="{{ frame.right | px }}" y1="{{ y | px }}" y2="{{ y | px }}"></line>
+{%- endmacro %}
+{% macro key_shape(shape) -%}
+<svg class="key-mark" viewBox="-7 -7 14 14" aria-hidden="true">{{ shape }}</svg>
+{%- endmacro %}
+{% macro lane_swatch(cause) -%}
+<rect class="lane lane-{{ cause }}" x="-6" y="-4" width="12" height="8"></rect>
+{%- endmacro %}
+{% macro day_step(url, key, words) -%}
+{% if url %}<a href="{{ url }}" data-key="{{ key }}">{{ words }}</a>{% else %}<span class="none">{{ words }}</span>{% endif %}
+{%- endmacro %}
+{# The stretches of a vendor's line, each faint and dashed where no reading came. #}
+{% macro usage_line(vendor_line, panel) -%}
+{% for stretch in vendor_line.line.stretches %}<polyline class="{{ vendor_line.line_class }}{% if stretch.estimated %} estimated{% endif %}" points="{{ chart.svg_points(stretch.points, panel) }}" data-hint="{{ vendor_line.hint }}{% if stretch.estimated %}, estimated without a reading{% endif %}"></polyline>{% endfor %}
+{%- endmacro %}
+{# The grid lines, the title and the lines of one plot. A panel that fits a day leaves out a line outside its range. #}
+{% macro panel_plot(panel, index) -%}
+{% set frame = chart.frame %}
+  <clipPath id="usage-panel-{{ index }}"><rect x="{{ frame.left | px }}" y="{{ (panel.top - frame.line_room) | px }}" width="{{ (frame.right - frame.left) | px }}" height="{{ (panel.height + 2 * frame.line_room) | px }}"></rect></clipPath>
+  {% for percent in panel.ticks %}
+  {% set y = panel.y(percent) %}
+  <line class="grid" x1="{{ frame.left | px }}" x2="{{ frame.right | px }}" y1="{{ y | px }}" y2="{{ y | px }}"></line>
+  <text class="axis" x="{{ (frame.left - frame.label_gap) | px }}" y="{{ y | px }}" text-anchor="end" dominant-baseline="middle">{{ percent }}%</text>
+  {% endfor %}
+  {% for label in chart.hour_labels %}
+  <line class="grid" x1="{{ chart.x(label.at) | px }}" x2="{{ chart.x(label.at) | px }}" y1="{{ panel.top | px }}" y2="{{ panel.bottom | px }}"></line>
+  {% endfor %}
+  {% if panel.title %}<text class="axis panel-title" x="{{ frame.left | px }}" y="{{ (panel.top - frame.title_gap) | px }}" dominant-baseline="middle">{{ panel.title }}</text>{% endif %}
+  {% if panel.notes %}<text class="axis panel-note" x="{{ frame.right | px }}" y="{{ (panel.top - frame.title_gap) | px }}" text-anchor="end" dominant-baseline="middle">{{ panel.notes | join("; ") }}</text>{% endif %}
+  <g clip-path="url(#usage-panel-{{ index }})">
+  {% if panel.paced %}
+  <polyline class="even-pace" points="{{ chart.svg_points(chart.even_pace, panel) }}" data-hint="the even pace, from 0% at the week's start to 100% at the reset"></polyline>
+  <polyline class="limit" points="{{ chart.svg_points(chart.launch_limit, panel) }}" data-hint="the launch limit"></polyline>
+  {% if chart.projection %}<polyline class="projection" points="{{ chart.svg_points(chart.projection, panel) }}"></polyline>{% endif %}
+  {% endif %}
+  {# The last line lies on top, so the first line, the Claude line of the week, comes last. #}
+  {% for line in panel.lines[1:] + panel.lines[:1] %}
+  {{ usage_line(line, panel) }}
+  {% endfor %}
+  </g>
+{%- endmacro %}
+{% set frame = chart.frame %}
+{% set shown_day = chart.shown_day %}
+{% if shown_day %}
+<nav class="day-steps" aria-label="Day" data-hint="the ← and → keys step a day">
+  {{ day_step(day_steps.previous, "ArrowLeft", "‹ the day before") }}
+  <b>{{ shown_day.label }}, from {{ shown_day.start | clock }} to {{ shown_day.end | clock }}</b>
+  {{ day_step(day_steps.next, "ArrowRight", "the day after ›") }}
+  <a href="{{ day_steps.week }}">the whole week</a>
+</nav>
+{% endif %}
+<svg viewBox="0 0 {{ frame.width | px }} {{ frame.height | px }}" role="img" data-readout="{{ chart.readout.model_dump_json() }}"
+     aria-label="the week's percentage over time{% if shown_day %} on {{ shown_day.label }}{% endif %} against the launch limit and the even pace{% if chart.codex_line.points %}, with the ChatGPT week's percentage{% endif %}{% if chart.gemini_lines %}, with the Gemini week's percentage of each group of models{% endif %}, the projection to the reset, the launch blocks and the merges">
+  {# The plot shows only the moments between its left and right edges, so the lines of the week stop at the edges of a day. #}
+  <clipPath id="usage-plot-span"><rect x="{{ frame.left | px }}" y="0" width="{{ (frame.right - frame.left) | px }}" height="{{ frame.height | px }}"></rect></clipPath>
+  {% for panel in chart.panels %}
+  {{ panel_plot(panel, loop.index) }}
+  {% endfor %}
+  {% for day in chart.days %}
+  {% set start, end = chart.x(day.start), chart.x(day.end) %}
+  {% if not loop.first %}<line class="grid day" x1="{{ start | px }}" x2="{{ start | px }}" y1="{{ frame.top | px }}" y2="{{ frame.bottom | px }}"></line>{% endif %}
+  {% for tick in day.ticks %}
+  {% set x = chart.x(tick) %}
+  <line class="tick" x1="{{ x | px }}" x2="{{ x | px }}" y1="{{ frame.bottom | px }}" y2="{{ (frame.bottom + frame.tick_length) | px }}"></line>
+  {% endfor %}
+  {% if day.labeled %}
+  {% if not shown_day %}<a class="day-link" href="{{ day_url(day.day) }}" data-hint="open the chart of {{ day.label }}"><text class="axis date" x="{{ ((start + end) / 2) | px }}" y="{{ frame.date_y | px }}" text-anchor="middle" dominant-baseline="middle">{{ day.label }}</text></a>{% endif %}
+  {% if day.rise is not none %}<text class="axis rise" x="{{ (frame.left + frame.title_width if shown_day else (start + end) / 2) | px }}" y="{{ frame.rise_y | px }}" text-anchor="{{ "start" if shown_day else "middle" }}" dominant-baseline="middle" data-hint="the week's percentage {{ "fell" if day.rise < 0 else "rose" }} {{ "%.1f" | format(day.rise | abs) }} points on {{ day.label }}">{{ "%+.1f" | format(day.rise) }}%</text>{% endif %}
+  {% endif %}
+  {% endfor %}
+  {% for label in chart.hour_labels %}
+  <text class="axis hour" x="{{ chart.x(label.at) | px }}" y="{{ frame.date_y | px }}" text-anchor="middle" dominant-baseline="middle">{{ label.text }}</text>
+  {% endfor %}
+  <g clip-path="url(#usage-plot-span)">
+  <line class="reset" x1="{{ chart.x(chart.week.reset) | px }}" x2="{{ chart.x(chart.week.reset) | px }}" y1="{{ frame.top | px }}" y2="{{ frame.bottom | px }}" data-hint="the reset, {{ chart.week.reset | local_time }}"></line>
+  {% if selection %}<rect class="period-band" x="{{ chart.x(selection.start) | px }}" y="{{ frame.top | px }}" width="{{ (chart.x(selection.end) - chart.x(selection.start)) | px }}" height="{{ (frame.bottom - frame.top) | px }}"></rect>{% endif %}
+  {% if chart.now %}
+  {% set x = chart.x(chart.now) %}
+  <line class="now" x1="{{ x | px }}" x2="{{ x | px }}" y1="{{ frame.top | px }}" y2="{{ frame.bottom | px }}"></line>
+  <text class="axis now-label" x="{{ (x + frame.label_gap) | px }}" y="{{ (frame.top + frame.label_gap) | px }}" dominant-baseline="hanging">now {{ chart.now | clock }}</text>
+  {% endif %}
+  </g>
+  {# The merges take the first lane under the dates, and the causes the lanes after it. #}
+  {% set y = frame.lane_middle_y(0) %}
+  {{ lane_row(frame, "merged", y) }}
+  <g clip-path="url(#usage-plot-span)">
+  {% for merge in chart.merges %}
+  <g data-hint="merged {{ merge.label }} at {{ merge.at | clock }}">{{ merge_shape(chart.x(merge.at), y) }}</g>
+  {% endfor %}
+  </g>
+  {% for lane in chart.lanes %}
+  {% set lane_index = loop.index %}{% set y = frame.lane_middle_y(lane_index) %}
+  {{ lane_row(frame, lane.cause, y) }}
+  <g clip-path="url(#usage-plot-span)">
+  {% for span in lane.spans %}
+  {% set start = chart.x(span.start) %}
+  <rect class="lane lane-{{ lane.cause }}" x="{{ start | px }}" y="{{ frame.lane_bar_y(lane_index) | px }}" width="{{ [chart.x(span.end) - start, frame.lane_bar_min_width] | max | px }}" height="{{ frame.lane_bar_height | px }}" data-hint="{{ lane.cause }} from {{ span.start | clock }} to {{ span.end | clock }}: {{ span.reason }}"></rect>
+  {% endfor %}
+  </g>
+  {% endfor %}
+  <line class="hover hover-line" x1="0" x2="0" y1="{{ frame.top | px }}" y2="{{ frame.bottom | px }}"></line>
+  {% for line in chart.readout.lines %}
+  <circle class="hover hover-dot" cx="0" cy="0" r="4"></circle>
+  {% endfor %}
+</svg>
+<p class="hover chart-readout" aria-hidden="true"></p>
+<figcaption>
+  <span data-hint="Claude reads whole percents. Between the readings, the list price of the tokens that Claude Code recorded on this machine shapes the line. Usage elsewhere, such as a chat on a phone, shows only in the readings, so its part of a rise runs straight."><span class="key key-week"></span>the week's percentage: the readings set the level, and the recorded tokens shape the line between them</span>
+  <span><span class="key key-estimated"></span>faint and dashed: an estimate, where no reading came for over an hour or since the newest reading</span>
+  <span data-hint="the pacing rule refuses a launch once the week's percentage, plus the launch margin, passes the pace line or the ceiling of 100 minus the reserve"><span class="key key-limit"></span>launch limit: the lower of the pace line and 100 minus the reserve, less the launch margin of {{ chart.launch_margin | percent }}</span>
+  <span><span class="key key-even-pace"></span>the even pace: 0% at the week's start to 100% at the reset</span>
+  {% if chart.codex_line.points %}<span data-hint="the line runs straight from reading to reading and drops to 0 at the ChatGPT week's own reset"><span class="key key-codex"></span>the ChatGPT week's percentage, from each Codex reading</span>{% endif %}
+  {% for line in chart.gemini_lines %}<span data-hint="the models of the group {{ line.group }} share one week of the Gemini subscription, with its own reset, where the line drops to 0"><span class="key key-gemini key-gemini-{{ loop.index }}"></span>the Gemini week's percentage of {{ line.group }}, from each Antigravity reading</span>{% endfor %}
+  {% if chart.projection %}<span><span class="key key-projection"></span>the pace of the last 6 hours, to the reset{% if chart.projection[1].percent >= 100 %}: reaches 100% at {{ chart.projection[1].at | clock }}{% endif %}</span>{% endif %}
+  {% if chart.now %}<span><span class="key key-now"></span>now</span>{% endif %}
+  {% if shown_day %}
+  <span>one panel per vendor, each with its own range of percentages; beside the name Claude, the rise of its week's percentage on {{ shown_day.label }}; a tick every hour and an hour label every {{ tick_spacing }} hours</span>
+  {% if shown_day.end == chart.week.reset %}<span>the solid line marks the reset, {{ chart.week.reset | local_time }}</span>{% endif %}
+  {% else %}
+  <span>above each day, the rise of the week's percentage that day; a tick every {{ tick_spacing }} hours; click a date to see that day</span>
+  <span>the right edge is the reset, {{ chart.week.reset | local_time }}</span>
+  {% endif %}
+  <ul class="lane-key">
+    <li>{{ key_shape(merge_shape(0, 0)) }}<b>merged:</b> a diamond for each pull request that merged</li>
+    {% for lane in chart.lanes %}
+    <li>{{ key_shape(lane_swatch(lane.cause)) }}<b>{{ lane.cause }}:</b> a bar for each time launches were blocked because {{ lane.meaning }}</li>
+    {% endfor %}
+  </ul>
+</figcaption>

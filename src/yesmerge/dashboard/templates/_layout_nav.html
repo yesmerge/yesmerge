@@ -1,0 +1,17 @@
+{# The tabs of every page, with the tabs of the add-ons before the Terms tab. `current_tab` names the
+   page's own tab, or the path of an add-on's tab, and `needs_you` is the count of the rows that need the
+   human on the Tasks tab, or none. The link of an add-on's tab carries `chosen_project`. #}
+<nav class="layout-switch" aria-label="Tabs">
+  <a href="{{ tasks_url }}"{% if current_tab == "tasks" %} aria-current="page"{% endif %}
+     data-hint="every backlog issue and PR, and what waits for you">Tasks{% if needs_you %} <span class="pill" data-hint="rows that need you">{{ needs_you }}</span>{% endif %}</a>
+  <a href="{{ usage_url }}"{% if current_tab == "usage" %} aria-current="page"{% endif %}
+     data-hint="the machine's spend of the week, its limits and its launch blocks">Usage</a>
+  <a href="{{ reviews_url }}"{% if current_tab == "reviews" %} aria-current="page"{% endif %}
+     data-hint="the cost and the verdicts of the stage-E reviews of the four newest weeks, by the category of a file">Reviews</a>
+  {% for loaded in addons %}{% for tab in loaded.addon.tabs %}
+  <a href="{{ tab.path }}{% if chosen_project %}?{{ {'project': chosen_project} | urlencode }}{% endif %}"{% if current_tab == tab.path %} aria-current="page"{% endif %}
+     data-hint="{{ tab.hint }}">{{ tab.label }}</a>
+  {% endfor %}{% endfor %}
+  <a href="{{ terms_url }}"{% if current_tab == "terms" %} aria-current="page"{% endif %}
+     data-hint="each term of the Terms sections of the standards, the skills, the prompts and each project's docs/architecture.md">Terms</a>
+</nav>

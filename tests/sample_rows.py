@@ -1,0 +1,383 @@
+"""Rows written straight into the tables, for the schema tests and for the reads of tables that
+no store function writes yet."""
+
+import sqlite3
+from collections.abc import Mapping
+
+from yesmerge.models import ProcessRow
+from yesmerge.store.rows import utc_text
+
+T0 = "2026-09-24T10:00:00.000000+00:00"
+T1 = "2026-09-24T11:00:00.000000+00:00"
+EIGHT_HOURS_AFTER_T0 = "2026-09-24T18:00:00.000000+00:00"
+
+#: The rows every other row of the samples points at: project 1, work item 1, review run 1 and review finding 1.
+PARENT_ROWS: tuple[tuple[str, Mapping[str, object]], ...] = (
+    ("projects", {"id": 1, "repo": "acme/widget", "primary_checkout": "/src/widget"}),
+    ("work_items", {"id": 1, "project_id": 1, "branch": "parent", "started_at": T0}),
+    (
+        "review_runs",
+        {
+            "id": 1,
+            "work_item_id": 1,
+            "head_sha": "parent-head",
+            "review_number": 1,
+            "vendor": "codex",
+            "model": "gpt-5.6-sol",
+            "implementer_model": "claude-opus-5-5",
+            "role": "scheduled",
+            "status": "ok",
+            "independence": "clean",
+            "started_at": T0,
+            "recorded_at": T1,
+        },
+    ),
+    (
+        "review_findings",
+        {
+            "id": 1,
+            "run_id": 1,
+            "artifact": "code",
+            "dedup_key": "7-code-00",
+            "severity_claimed": "must-fix",
+            "gate_failed": "none",
+            "score": 8,
+            "fix_disposition": "escalated",
+        },
+    ),
+    (
+        "health_signatures",
+        {
+            "id": 1,
+            "project_id": 1,
+            "hash": "0" * 16,
+            "signature": "parent",
+            "source": "app",
+            "level_class": "issue",
+            "first_at": T0,
+            "last_at": T0,
+            "count": 1,
+            "state": "waiting",
+            "samples": "[]",
+        },
+    ),
+)
+#: The rows that the samples of the tables of the judge's ranked list point at: a judge's row, two
+#: inventors' rows, the report A of the judge and its entry of rank 1.
+RANKED_LIST_PARENT_ROWS: tuple[tuple[str, Mapping[str, object]], ...] = (
+    *(
+        (
+            "challenges",
+            {
+                "id": number,
+                "project_id": 1,
+                "kind": kind,
+                "path": "src/a.py",
+                "model": "claude-opus-5-5",
+                "report": f"the report of the {kind}",
+                "started_at": T0,
+                "ended_at": T1,
+            },
+        )
+        for number, kind in [(1, "judge"), (2, "inventor"), (3, "inventor")]
+    ),
+    (
+        "judged_reports",
+        {
+            "judge_id": 1,
+            "letter": "A",
+            "report_id": 2,
+            "claims_confirmed": 0,
+            "claims_wrong": 0,
+            "claims_not_checkable": 0,
+        },
+    ),
+    ("ranked_entries", {"judge_id": 1, "rank": 1, "title": "Keep the design", "kind": "symptom", "untested": 0}),
+)
+
+#: One valid row of each table after `projects`, with every optional column filled and each
+#: bounded value at its limit.
+VALID_ROWS: dict[str, dict[str, object]] = {
+    "work_items": {
+        "project_id": 1,
+        "branch": "feature",
+        "pr_number": 7,
+        "started_at": T0,
+        "closed_at": T1,
+        "outcome": "completed",
+        "usage": '{"claude-opus-5-5": {"input": 10, "output": 20}}',
+    },
+    "leases": {
+        "work_item_id": 1,
+        "session_id": "session-1",
+        "acquired_by": "human",
+        "started_at": T0,
+        "ended_at": T1,
+        "end_reason": "takeover by session-2: the holder stopped answering",
+    },
+    "approvals": {
+        "work_item_id": 1,
+        "decision": "yes",
+        "said_at": T0,
+        "words": "y" * 200,
+        "said_in_session": "session-1",
+        "head_sha": "abc",
+        "recorded_at": T1,
+    },
+    "issue_approvals": {
+        "project_id": 1,
+        "issue_number": 1460,
+        "decision": "yes",
+        "items": "1,2,3,5,8",
+        "said_at": T0,
+        "words": "y" * 200,
+        "said_in_session": "session-1",
+        "source": "command",
+        "recorded_at": T1,
+    },
+    "launch_notes": {
+        "project_id": 1,
+        "branch": "plan/T7",
+        "kind": "capped",
+        "reason": "the third wedge in a row",
+        "since": T0,
+    },
+    "tier_changes": {"work_item_id": 1, "tier": "human", "cause": "list-item", "reason": "a UI change", "at": T0},
+    "evidence_checks": {
+        "work_item_id": 1,
+        "head_sha": "abc",
+        "check": "tests",
+        "passed": 1,
+        "detail": "212 passed",
+        "at": T0,
+        "test_command": "uv run pytest",
+        "changed_line_coverage": 100.0,
+        "exercised": None,
+    },
+    "complexity_checkpoints": {
+        "work_item_id": 1,
+        "kind": "review_round",
+        "label": "round2-simplified",
+        "base_sha": "def",
+        "head_sha": "abc",
+        "recorded_at": T0,
+        "cognitive_src": 10,
+        "cognitive_tests": 4,
+        "cyclomatic_src": 12,
+        "source_lines": 900,
+        "source_functions": 40,
+        "source_classes": 20,
+        "source_parameters": 90,
+        "per_file": '{"src/a.py": {"base": {"cognitive": 1, "cyclomatic": 2}, "head": {"cognitive": 3, "cyclomatic": 4}}}',
+    },
+    "review_runs": {
+        "work_item_id": 1,
+        "head_sha": "abc",
+        "review_number": 1,
+        "vendor": "claude",
+        "model": "claude-opus-5-5",
+        "effort": "high",
+        "implementer_model": "claude-opus-5-5",
+        "role": "substitute",
+        "status": "timeout",
+        "independence": "unknown",
+        "independence_note": "stood in for the codex arm",
+        "started_at": T0,
+        "recorded_at": T1,
+        "duration_s": 0.0,
+        "reviewer_session_id": "session-3",
+        "page": 1,
+        "usage": '{"gpt-5.6-sol": {"input": 1, "output": 2, "cache_write": 0, "cache_read": 3}}',
+    },
+    "review_findings": {
+        "run_id": 1,
+        "artifact": "spec",
+        "dedup_key": "7-spec-01",
+        "comment_url": "https://github.com/acme/widget/pull/7#discussion_r1",
+        "path": "docs/design.md",
+        "line": 12,
+        "principle": "Once",
+        "severity_claimed": "must-fix",
+        "gate_failed": "3",
+        "score": 10,
+        "fix_disposition": "escalated",
+        "note": "sent to the human",
+    },
+    "deliveries": {
+        "work_item_id": 1,
+        "evaluated_head": "abc",
+        "stage": 4,
+        "merge_sha": "fed",
+        "merged_at": T0,
+        "deployed_at": T1,
+        "verification": '{"measured_at": null, "probes": [{"name": "site", "passed": true, "detail": "200"}]}',
+        "note": "the page renders",
+        "closed_at": T1,
+        "owner_pid": 4242,
+        "owner_started_at": T0,
+        "migration_files": '["database/schema_migrations/0042_add_index.py"]',
+    },
+    "notice_clocks": {
+        "project_id": 1,
+        "item_key": "approval:7",
+        "notified_at": T0,
+    },
+    "obs_github": {
+        "project_id": 1,
+        "kind": "diff",
+        "key": "7",
+        "payload": '"diff --git a/x b/x"',
+        "observed_at": T0,
+    },
+    "usage_samples": {
+        "vendor": "claude",
+        "at": T1,
+        "failed": 0,
+        "kind": None,
+        "five_hour_percent": 2.0,
+        "five_hour_resets_at": EIGHT_HOURS_AFTER_T0,
+        "seven_day_percent": 100.0,
+        "seven_day_resets_at": EIGHT_HOURS_AFTER_T0,
+        "window_started_at": T0,
+        "fable_percent": 33.0,
+    },
+    "usage_attributions": {
+        "message_id": "msg_1",
+        "session_id": "session-1",
+        "file_created_at": T0,
+        "at": T1,
+        "model": "claude-opus-5-5",
+        "cwd": "/src/widget",
+        "input": 10,
+        "output": 20,
+        "cache_write": 30,
+        "cache_read": 40,
+        "answered": '[{"kind": "result", "at": "2026-09-24T16:19:03.517Z", "label": "", "call_id": "toolu_B"}]',
+        "called": '[{"id": "toolu_C", "label": "Bash: uv run pytest", "background": true}]',
+        "agent_id": "a13e494176bd97bed",
+        "turn_end": "GATE: done",
+    },
+    "usage_cursors": {
+        "path": "/home/.claude/projects/widget/session-1.jsonl",
+        "offset": 4096,
+        "title": "backlog/1979",
+        "entrypoint": "sdk-cli",
+    },
+    "launch_blocks": {
+        "cause": "pace",
+        "project_id": None,
+        "branch": None,
+        "reason": "pace: agents spent 1.1% in the last hour, budget 0.73%",
+        "started_at": T0,
+        "ended_at": T1,
+    },
+    "challenges": {
+        "project_id": 1,
+        "kind": "pr",
+        "work_item_id": 1,
+        "signal": "escalation",
+        "event_key": "finding:1",
+        "path": "src/a.py",
+        "issue": 12,
+        "model": "claude-opus-5-5",
+        "session_id": "session-4",
+        "answer": "keep-fix",
+        "cause": "code",
+        "outside_path": "src/b.py",
+        "report": "the fix belongs here",
+        "started_at": T0,
+        "ended_at": T1,
+        "usage": '{"gpt-5.6-sol": {"input": 1, "output": 2, "cache_write": 0, "cache_read": 3}}',
+    },
+    "failed_challenge_runs": {
+        "project_id": 1,
+        "kind": "inventor",
+        "work_item_id": 1,
+        "signal": "sequence",
+        "event_key": None,
+        "path": "src/a.py",
+        "issue": 12,
+        "model": "gpt-5.6-sol",
+        "session_id": "session-5",
+        "failure": "the run exited 1",
+        "usage": '{"gpt-5.6-sol": {"input": 1, "output": 2, "cache_write": 0, "cache_read": 3}}',
+        "started_at": T0,
+        "ended_at": T1,
+    },
+    "judged_reports": {
+        "judge_id": 1,
+        "letter": "B",
+        "report_id": 3,
+        "claims_confirmed": 6,
+        "claims_wrong": 1,
+        "claims_not_checkable": 2,
+    },
+    "ranked_entries": {
+        "judge_id": 1,
+        "rank": 2,
+        "title": "Move the rule into the hook",
+        "kind": "cause",
+        "untested": 1,
+    },
+    "ranked_entry_reports": {"judge_id": 1, "rank": 1, "letter": "A", "place": 1},
+    "ranked_choices": {"judge_id": 1, "rank": 1, "chosen_at": T1},
+    "escapes": {
+        "work_item_id": 1,
+        "introduced_pr": 1,
+        "stage": "D",
+        "cause": "other",
+        "cause_note": "n" * 200,
+    },
+    "health_signatures": {
+        "project_id": 1,
+        "hash": "a" * 16,
+        "signature": "app: KeyError: <n>",
+        "source": "app",
+        "level_class": "issue",
+        "first_at": T0,
+        "last_at": T1,
+        "count": 3,
+        "reported_count": 3,
+        "state": "issued",
+        "issue_number": 1,
+        "closed_at": None,
+        "urgent": 1,
+        "samples": '[{"at": "2026-09-24T11:00:00Z", "level": "ERROR", "service": "app", "text": "KeyError: 1"}]',
+    },
+    "health_cursors": {
+        "project_id": 1,
+        "source": "app",
+        "cursor": '{"/logs/app.jsonl": 120}',
+    },
+    "health_signature_days": {"signature_id": 1, "day": "2026-09-24", "count": 2},
+    "guard_confirmations": {
+        "code": "K7Q2",
+        "project_id": 1,
+        "session_id": "session-1",
+        "rules": "merge-route",
+        "fingerprint": "f" * 64,
+        "excerpt": "gh pr merge 12",
+        "warned_at": T0,
+        "reason": "the task merges its own scratch PR",
+        "confirmed_at": T0,
+        "used_at": T1,
+    },
+}
+
+
+def insert(connection: sqlite3.Connection, table: str, row: Mapping[str, object]) -> None:
+    columns = ", ".join(f'"{column}"' for column in row)
+    placeholders = ", ".join("?" for _ in row)
+    connection.execute(f"INSERT INTO {table} ({columns}) VALUES ({placeholders})", tuple(row.values()))
+
+
+def insert_a_running_delivery(connection: sqlite3.Connection, owner: ProcessRow) -> None:
+    """A stage-0 delivery of work item 1 that the process `owner` runs."""
+    row = {
+        "work_item_id": 1,
+        "evaluated_head": "abc",
+        "stage": 0,
+        "owner_pid": owner.pid,
+        "owner_started_at": utc_text(owner.started_at),
+    }
+    insert(connection, "deliveries", row)

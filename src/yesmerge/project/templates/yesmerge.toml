@@ -1,0 +1,173 @@
+# yesmerge.toml: the whole contract between YesMerge and this project.
+#
+# YesMerge reads this file only from the project's primary checkout, so a change takes effect
+# after it merges. Item 8 of the tier-human list of *Task tiers* of cycle-standards.md says which
+# change to this file is a tier-human change.
+# `yesmerge doctor --project .` validates the file and prints what it found.
+# A key this file does not know is refused. A timeout is a whole number with s, m or h: 90s, 30m, 2h.
+
+[project]
+# default_branch = "main"
+# worktrees_root = "~/dev/worktrees/PROJECT"
+# plans_dir      = "docs/plans"               # the plan documents whose tasks yesmerge deliver files as sub-issues
+# specs_dir      = "docs/specs"               # the design specs
+
+[setup]
+# Run in each new worktree, in order. A retry runs every step again, so every step must
+# survive a rerun.
+steps = [
+    # { name = "sync", run = "uv sync", timeout = "30m" },
+]
+
+# [teardown]
+# Run when a work item closes, in its worktree.
+# steps = [ { name = "clean", run = "make clean", timeout = "5m" } ]
+
+# [checks]
+# The whole-suite commands whose results the gate demands for every PR. The table needs all three.
+# Keep diff-cover as the coverage command in every language: YesMerge reads its line `Coverage: <n>%`.
+# In another language, let the tests command write a report that diff-cover reads, such as a
+# Cobertura coverage.xml. *Set up a project* of docs/manual.md in the YesMerge repository shows the
+# commands of a Go project.
+# precommit = "uv run pre-commit run --all-files"
+# tests     = "uv run pytest --cov --cov-report=xml:coverage.xml"
+# coverage  = "uv run diff-cover coverage.xml --compare-branch=origin/main"
+# min_changed_line_coverage = 80              # the gate refuses a tests record below this changed-line coverage, in percent; left out, 80; 0 accepts any coverage
+# tested_documents = ["docs/architecture.md"] # the documents under docs/ that a test reads; a PR that changes one runs the tests
+# ci_jobs = ["tests"]                         # the GitHub Actions jobs that must end green at a PR's head before the merge; left out, none
+
+# [deliver]
+# The steps of a delivery after the merge, run in the primary checkout. A step left out passes at
+# once. A delivery that blocks longer than the sum of the timeouts is stuck.
+# deploy  = { run = "git pull --ff-only", timeout = "2m" }
+# migrate = { run = "make migrate", timeout = "15m" }
+# migrations = "db/migrations/*.py"          # the files migrate applies; migrate needs it
+# verify  = { run = "make healthcheck", timeout = "5m" }  # prints {"probes": [{"name", "passed", "detail"}]}
+#
+# [deliver.merge_result]
+# The rerun of [checks] precommit and tests on the default branch merged with the PR's head,
+# before a merge whose head does not contain the default branch.
+# setup       = ["sync"]                      # names of [setup] steps, run in the scratch worktree
+# environment = { SKIP = "lychee" }           # added to the environment of the two checks
+# timeout     = "30m"                         # of each check
+
+# [guard]
+# The project's own guard rules. The tool's general rules apply whatever this section says.
+# protected_paths             = ["CLAUDE.md", ".claude/settings.json"]  # warned on the default branch
+# primary_checkout_live_paths = ["yesmerge.toml"]  # warned in the primary checkout on any branch
+# masked_flags                = ["--name"]    # flags of private values: the guard keeps "--name [masked]" of a command
+#
+# [guard.routes]                              # the commands a warning or a refusal names; the tool's own by default
+# merge = "yesmerge deliver <pr>"
+#
+# [guard.state]                               # the project's own state, which only the human writes
+# paths = ["~/.config/PROJECT/state"]
+#
+# [guard.production]
+# environment      = ["APP_ENV=production"]   # assignments that reach production as its owner role; warned
+# database         = "prod"                   # dropping it is refused; psql to it as a writing role is warned
+# read_only_roles  = ["reader"]
+# migrate          = { module = "db.migrate", target = "production", read_commands = ["list"] }  # warned outside a delivery
+# read_commands    = ["app probe"]          # production reads, logins included: no production warning; list no command that can change production data
+
+# [runner]
+# enabled             = false                 # the runner's pass covers this project
+# backlog_auto_start  = false
+# job_command_markers = []                    # command-line fragments of the project's long jobs
+# environment_file    = "~/.config/PROJECT/project.env"  # the project's own KEY=value lines, which override the machine's worker environment file
+# worker_model        = "yesmerge model claude-strong"  # prints the workers' model id; this role's model is the default
+
+# [attention]
+# The project's override of the machine's notices file, `[notices] environment_file` of
+# ~/.config/yesmerge/config.toml, which holds SLACK_YESMERGE_WEBHOOK_URL,
+# SLACK_YESMERGE_REPORTS_WEBHOOK_URL and NTFY_TOPIC_URL for every project. A dotenv file relative to
+# this folder. Its variable of a class's Slack channel wins over the machine's file. Without either,
+# the first of webhook_variables that the file sets holds the webhook. ntfy_variables names the
+# variables of the same file that may hold the URL of the ntfy topic, such as
+# https://ntfy.sh/<the topic>.
+# webhook_env_file  = ".env"
+# webhook_variables = ["SLACK_WEBHOOK_URL"]
+# ntfy_variables    = ["NTFY_TOPIC_URL"]
+
+# [health]
+# The logs the runner's pass reads every pass. Each new error signature becomes a backlog issue with
+# the label log-error. A source with no stored cursor starts at the time of the pass.
+# error_levels   = ["ERROR", "CRITICAL"]      # the levels whose signatures get an issue
+# urgent_levels  = ["CRITICAL"]               # the issue is urgent and the line posts at once
+# warning_levels = ["WARNING"]                # the levels only counted, for the weekly report
+#
+# [[health.sources]]                          # kind jsonl, text, loki or command
+# name    = "app"
+# kind    = "jsonl"
+# glob    = "~/logs/app-*.jsonl"              # read in name order
+# time    = "json:ts"                         # json:<key>, label:<key>, entry or value:<text>
+# level   = "json:level"
+# message = "json:msg"
+# service = "value:app"                       # optional
+# where   = ["logger!=access"]                # key=value and key!=value on the line's JSON
+# message_pattern = "^(.*?) \\(request"       # optional: its one group is the message
+# labels  = ["human-action"]                  # optional: more labels of the source's issues
+#
+# [[health.sources]]
+# name = "stderr"
+# kind = "text"
+# path = "~/logs/app.err.log"                 # each traceback is an error
+# error_pattern = "^fatal: "                  # and each line this matches
+#
+# [[health.sources]]
+# name = "production"
+# kind = "loki"
+# url = "http://localhost:3100"
+# selector = "{env=\"production\"}"
+# time = "entry"
+# level = "label:level"
+# message = "json:message"
+#
+# [[health.sources]]
+# name = "jobs"
+# kind = "command"
+# run = "make error-lines"                    # gets --since <ISO time>; prints JSON lines with
+#                                             # at, level, message, service and text
+
+# [vendors]
+# The opt-in of the weekly vendor check: the runner pass files one vendor-check issue a week, whose
+# worker files one backlog issue for each change of the AI vendors that the project uses.
+# pin_files = ["src/app/models.py"]           # the files that pin model ids, efforts, prices and CLI versions
+
+# [review]
+# models_by_round = [["first-round-model", "other-first-round-model"], ["second-round-model"]]
+# coding_standards = "docs/coding-standards.md"  # the project's own coding rules, read beside YesMerge's
+#
+# [review.round1]
+# all = ["codex", "claude"]                   # the reviewer vendors of round 1 on every PR that `code` leaves, in launch order
+# code = ["codex", "claude", "gemini"]       # the reviewer vendors of round 1 on a PR that changes code or test code
+
+[tiers]
+approve_every_pr = true  # every PR waits for your yes; remove this line after the first week
+# auto_max_cognitive_delta  = 30              # an overrun triggers one simplification pass
+# auto_daily_cap            = 30              # the most backlog and tier-auto starts of one local day that open a PR or still run
+# forecast_overrun_multiple = 2               # at this multiple of a task's forecast, the checkpoint warns
+# small_change_paths            = []          # protected markdown files that a tier-auto PR may change a little
+# small_change_max_growth_bytes = 300         # a small change grows the file by at most this many bytes
+
+# [direction]
+# The numbers of the signals on one file. A signal files a direction issue, and the runner then
+# starts no other backlog issue that names the file until the direction issue closes.
+# sequence_issues    = 1                      # new issues of a sequence after its first agent-filed issue
+# same_cause_answers = 2                      # challengers that name one file as the cause within same_cause_days
+# same_cause_days    = 7
+# repeated_problems  = 3                      # escape repairs and escalated findings of one report week on one file
+# ignored_paths      = ["pyproject.toml", "uv.lock"]  # files that most pull requests change
+# evidence           = []                     # files that a run reads as evidence from real use
+# inventors          = ["claude", "codex"]    # vendors whose inventor `yesmerge challenge designs` starts
+
+# [complexity]
+# The commands that start ruff and complexipy in this project's environment. YesMerge adds the
+# arguments itself. `yesmerge complexity checkpoint` needs this section.
+# ruff       = "uv run ruff"
+# complexipy = "uv run complexipy"
+# test_paths = ["**/tests/**", "**/test_*.py", "**/conftest.py"]  # the files that count as tests
+# timeout    = "5m"                           # for each measuring command
+# review_fix_floor = 8                        # the alarm numbers
+# review_fix_ratio = 0.20
+# size_smell       = 45

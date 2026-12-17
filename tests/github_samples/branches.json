@@ -1,0 +1,38 @@
+[
+  {
+    "data": {
+      "repository": {
+        "pulls0": {
+          "nodes": [
+            {
+              "number": 708,
+              "title": "Design spec and plan: move the dev cycle tooling into its ow",
+              "isDraft": false,
+              "authorAssociation": "OWNER",
+              "createdAt": "2026-09-24T13:57:45Z",
+              "closedAt": "2026-09-24T16:19:06Z",
+              "mergedAt": "2026-09-24T16:19:06Z",
+              "author": {
+                "__typename": "User",
+                "login": "acme"
+              }
+            }
+          ]
+        },
+        "ref0": {
+          "name": "dev-infra-repo"
+        },
+        "pulls1": {
+          "nodes": []
+        },
+        "ref1": {
+          "name": "master"
+        },
+        "pulls2": {
+          "nodes": []
+        },
+        "ref2": null
+      }
+    }
+  }
+]

@@ -1,0 +1,5 @@
+CREATE TABLE projects (
+    id INTEGER PRIMARY KEY,
+    repo TEXT NOT NULL UNIQUE,
+    primary_checkout TEXT NOT NULL UNIQUE
+) STRICT;

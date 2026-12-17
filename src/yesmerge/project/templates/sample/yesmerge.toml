@@ -1,0 +1,24 @@
+# yesmerge.toml of the sample project: the contract between YesMerge and this project.
+#
+# YesMerge reads this file only from the primary checkout. `yesmerge init` writes a template that
+# names every key, and `yesmerge doctor --project .` prints the value of each key.
+
+[project]
+default_branch = "main"
+
+[setup]
+steps = [
+    { name = "sync", run = "uv sync", timeout = "10m" },
+]
+
+[checks]
+precommit = "uv run ruff check"
+tests     = "uv run pytest --cov=tasklist --cov-report=xml:coverage.xml"
+coverage  = "uv run diff-cover coverage.xml --compare-branch=origin/main"
+
+[deliver.merge_result]
+setup = ["sync"]
+
+[complexity]
+ruff       = "uv run ruff"
+complexipy = "uv run complexipy"

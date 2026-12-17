@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YesMerge terms</title>
+  <link rel="stylesheet" href="/static/dashboard.css?v={{ version }}">
+</head>
+<body>
+  <header id="board-header">
+    {% with choice_label = "Project", choice_links = () %}{% include "_header_choice.html" %}{% endwith %}
+    {% with current_tab = "terms", needs_you = none %}{% include "_layout_nav.html" %}{% endwith %}
+  </header>
+
+  {# One row per entry of a *Terms* section, in the order of the term. A term that two documents define
+     shows one row per document. #}
+  <div id="board-layout">
+    <div id="page-list">
+      <div class="task-table-scroll">
+      <table class="tasks">
+        <thead>
+          <tr>
+            <th>term</th>
+            <th>definition</th>
+            <th data-hint="the document of the Terms section: a path below the folder of the yesmerge package, or a project's docs/architecture.md">document</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for entry in entries %}
+          <tr class="term-row">
+            <td class="whole-value">{{ entry.term }}</td>
+            <td>{{ entry.meaning }}</td>
+            <td class="whole-value">{{ entry.document }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </div>
+  <script src="/static/header.js?v={{ version }}"></script>
+  <script src="/static/hint.js?v={{ version }}"></script>
+  {% include "_addon_scripts.html" %}
+</body>
+</html>

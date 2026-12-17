@@ -1,0 +1,28 @@
+{# The header of the Tasks tab: the project list with the limit bars and the computed line, the tabs, and
+   the chips. A chip lists the rows of its group or of its mark, and shows its count. The chips of a
+   mark show only above 0. The page reads a chip's address in place, as `board.js` says. #}
+<header id="board-header" data-needs-you="{{ page.header.needs_you }}" data-passes="{{ passes }}">
+  {% with choice_label = "Project", choice_links = project_links %}{% include "_header_choice.html" %}{% endwith %}
+  {% with current_tab = "tasks", needs_you = page.header.needs_you %}{% include "_layout_nav.html" %}{% endwith %}
+  <div id="header-chips">
+    {% macro chip(show, words, count, color, hint="") -%}
+    <a class="chip" href="{{ show_urls[show] }}" data-param="show" data-value="{{ show }}"
+       aria-pressed="{{ 'true' if filters.show == show else 'false' }}"{% if hint %} data-hint="{{ hint }}"{% endif %}>
+      <span class="dot color-{{ color }}"></span>{{ words }} <b>{{ count }}</b></a>
+    {%- endmacro %}
+    {{ chip("", "All", page.header.total, "fg", "every row of the projects shown, whatever the other filters list") }}
+    {% for group, count in page.header.counts %}
+    {{ chip(group, group_titles[group][0], count, group_colors[group]) }}
+    {% endfor %}
+    {% if page.header.wedged %}{{ chip("wedged", "wedged workers", page.header.wedged, "red", "a worker in a turn that has made no progress") }}{% endif %}
+    {% if page.header.throttled %}{{ chip("throttled", "throttled", page.header.throttled, "amber", "a launch that a limit refused for now") }}{% endif %}
+    {% if page.header.approved_undelivered %}{{ chip("approved", "approved, undelivered", page.header.approved_undelivered, "amber", "approved by you an hour ago or more, and not yet delivered") }}{% endif %}
+    {% if page.header.urgent %}{{ chip("urgent", "urgent", page.header.urgent, "red", "an issue with the label urgent, which the runner starts first and past the daily cap") }}{% endif %}
+    {% if page.header.observations_owed %}
+    <span class="chip counter" data-hint="merged and deployed, and nobody has confirmed yet that the change did what it was for">production checks owed <b>{{ page.header.observations_owed }}</b></span>
+    {% endif %}
+  </div>
+  {% for repo, problem in page.problems %}
+  <p class="error-line">{{ repo }}: {{ problem }}</p>
+  {% endfor %}
+</header>

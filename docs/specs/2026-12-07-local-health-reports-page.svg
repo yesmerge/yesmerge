@@ -1,0 +1,37 @@
+<svg width="760" height="460" viewBox="0 0 760 460" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    text{font:13px -apple-system,BlinkMacSystemFont,sans-serif;fill:#1a1a1a}
+    .bar{font-size:12px;fill:#495057}
+    .title{font-size:20px;font-weight:600}
+    .heading{font-size:16px;font-weight:600}
+    .link{fill:#2a5db0;text-decoration:underline}
+    .note{font-size:11px;fill:#6b7280;font-style:italic}
+  </style>
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  <rect x="0.5" y="0.5" width="759" height="459" fill="none" stroke="#9a9a9a"/>
+  <rect x="1" y="1" width="758" height="30" fill="#f1f3f5"/>
+  <circle cx="16" cy="16" r="5" fill="#d0d4d9"/><circle cx="32" cy="16" r="5" fill="#d0d4d9"/><circle cx="48" cy="16" r="5" fill="#d0d4d9"/>
+  <rect x="70" y="7" width="600" height="18" rx="4" fill="#ffffff" stroke="#d0d4d9"/>
+  <text x="80" y="20" class="bar">127.0.0.1:8010/health-reports/msoikis/devcycle/2026-12-06.md</text>
+
+  <text x="32" y="58">The tables of this report: <tspan class="link">2026-12-06-numbers.md</tspan></text>
+  <line x1="32" x2="728" y1="72" y2="72" stroke="#d0d4d9"/>
+
+  <text x="32" y="104" class="title">Weekly health report of msoikis/devcycle, 2026-11-29 to 2026-12-05</text>
+  <text x="32" y="130">This report covers the week from Sunday 2026-11-29 to Saturday 2026-12-05. …</text>
+
+  <text x="32" y="168" class="heading">1. The summary</text>
+  <text x="44" y="192">• Escapes: 2, from 4 the week before.</text>
+  <text x="44" y="214">• Open incident: the runner's pass failed 3 times on GitHub timeouts, #2601.</text>
+  <text x="44" y="236">• Act first: the reviewer of Codex accepted 41% of its findings, from 58%.</text>
+  <text x="44" y="258">• Issues filed: #2640 (decision), #2642, #2643.</text>
+
+  <text x="32" y="296" class="heading">2. The conclusions</text>
+  <text x="44" y="320">The escapes fell for the second week, and both came from one file, …</text>
+
+  <text x="32" y="358" class="heading">3. The incidents</text>
+  <text x="44" y="382">#2601: the runner's pass failed on a GitHub timeout on 2026-12-02, 3 times, open.</text>
+
+  <text x="32" y="412" class="heading">…</text>
+  <text x="32" y="440" class="note">Below the link line, the page renders the whole report file: its title, its opening paragraph, sections 1 to 6 and Terms. The rows are an example.</text>
+</svg>

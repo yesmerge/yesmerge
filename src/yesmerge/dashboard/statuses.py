@@ -1,0 +1,90 @@
+"""The statuses of the Tasks tab: the groups of the page, the label and the detail of each row's status,
+and the tables of the status words of the board's rows, the asks and the backlog issues."""
+
+from typing import Literal, get_args
+
+from yesmerge.domain import board as board_rules
+from yesmerge.domain.backlog import BacklogWaitKind
+from yesmerge.models import FrozenModel
+from yesmerge.models.board import AskWords, BoardState, BranchFacts
+
+#: The groups of the Tasks tab by the next step of a row, in the order of the page. Each is also the
+#: value of the address's `show` filter that lists the group alone.
+Group = Literal["needs-you", "running", "up-next", "waiting", "done"]
+GROUPS: tuple[Group, ...] = get_args(Group)
+#: The short label of a row's status. A status that waits for the human is one of the first four.
+StatusLabel = Literal[
+    "Approve", "Decide", "Look", "Your step", "Running", "Blocked", "Waits", "Held", "Scheduled", "Merged", "Closed"
+]
+
+
+class Status(FrozenModel):
+    """What a row of the Tasks tab waits for: its short label, the group of the page that lists it,
+    and one line of detail."""
+
+    label: StatusLabel
+    group: Group
+    detail: str = ""
+
+
+class BacklogStatus(FrozenModel):
+    """The status of the work on a backlog issue whose branch has no row on the board."""
+
+    status: Status
+    #: The PR that the work opened.
+    pr: int | None = None
+    #: A Start now of the issue runs, so the page reads the list again until it ends.
+    starting: bool = False
+    #: A throttled launch note of the issue's branch gave the status.
+    throttled: bool = False
+    #: A holder keeps the issue's branch while it drives nothing, so `yesmerge runner launch` refuses the
+    #: branch.
+    kept: bool = False
+
+
+def idle_session_words(facts: BranchFacts) -> str:
+    """What the session of a branch that no holder drives did last: the turn-end line of its last turn,
+    or that it keeps the branch between turns, or that no session holds the branch."""
+    line = facts.last_turn_end_line
+    if line:
+        return f"its session ended at {line}"
+    return "its session holds it between turns" if facts.kept else "no session holds it"
+
+
+def up_next(detail: str) -> BacklogStatus:
+    """The status of a backlog issue in the group Up next, with `detail`."""
+    return BacklogStatus(status=Status(label="Waits", group="up-next", detail=detail))
+
+
+#: The statuses of a backlog issue with no PR, no Start now, no lease and no launch note.
+RUNNER_OFF = up_next("for Start now: [runner] enabled is off")
+AUTO_START_OFF = up_next("for Start now: [runner] backlog_auto_start is off")
+OUT_OF_LINE = up_next("for the runner pass: its branch has a PR or an open work item but no worker")
+#: The label, the group and the start of the detail of each wait of `backlog_wait`.
+WAIT_STATUSES: dict[BacklogWaitKind, tuple[StatusLabel, Group, str]] = {
+    "held": ("Held", "waiting", ""),
+    "human action": ("Your step", "needs-you", ""),
+    "not before": ("Scheduled", "waiting", "not before "),
+    "sub-issues": ("Waits", "waiting", board_rules.PARENT_WAIT_PREFIX),
+    "after": ("Waits", "waiting", "for "),
+}
+#: The detail of an issue that carries the label `human-action`.
+YOUR_STEP = "a step that only you can do"
+#: The status of each ask: the ask's verb is the label, and the rest of its words the detail. A
+#: decision's detail is the start of its text.
+ASK_STATUSES: dict[AskWords, tuple[StatusLabel, str]] = {
+    "Approve the spec": ("Approve", "the spec"),
+    "Approve the implementation": ("Approve", "the implementation"),
+    "Decide a demoted PR": ("Decide", "a demoted PR"),
+    "Decide": ("Decide", ""),
+    "Look — nobody is driving it": ("Look", "nobody is driving it"),
+}
+#: The status of each state of a board row whose status names no fact of the row.
+STATE_STATUSES: dict[BoardState, Status] = {
+    "done": Status(label="Merged", group="done"),
+    "merged": Status(label="Merged", group="done"),
+    "abandoned": Status(label="Closed", group="done", detail="its PR closed without a merge"),
+    "held": Status(label="Held", group="waiting", detail="you said hold"),
+    "orphaned": Status(label="Waits", group="up-next", detail="the next runner pass resumes its worker"),
+    "ready": Status(label="Waits", group="up-next", detail="the next runner pass starts it"),
+}

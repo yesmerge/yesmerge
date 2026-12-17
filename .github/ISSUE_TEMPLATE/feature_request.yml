@@ -1,0 +1,27 @@
+name: Feature request
+description: Ask for a change in what YesMerge does.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The maintainer decides what YesMerge includes, as CONTRIBUTING.md says.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you tried to do, and how YesMerge stood in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: The change you ask for
+      description: What YesMerge should do instead.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What you do today
+      description: The way around the problem that you use now, if any.

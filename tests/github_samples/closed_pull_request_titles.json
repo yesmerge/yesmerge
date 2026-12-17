@@ -1,0 +1,50 @@
+[
+  {
+    "data": {
+      "search": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "Y3Vyc29yOjM="
+        },
+        "nodes": [
+          {
+            "closedAt": "2026-09-26T05:28:00Z",
+            "headRefName": "yesmerge-phase4-spec",
+            "mergedAt": "2026-09-26T05:28:00Z",
+            "number": 737,
+            "title": "Design spec and plan: yesmerge phase 4, authority and delivery",
+            "author": {
+              "__typename": "User",
+              "login": "acme"
+            },
+            "authorAssociation": "OWNER"
+          },
+          {
+            "closedAt": "2026-09-25T20:10:02Z",
+            "headRefName": "yesmerge-phase3/T11",
+            "mergedAt": "2026-09-25T20:10:02Z",
+            "number": 725,
+            "title": "Switch attention to yesmerge",
+            "author": {
+              "__typename": "User",
+              "login": "acme"
+            },
+            "authorAssociation": "OWNER"
+          },
+          {
+            "closedAt": "2026-09-12T20:54:20Z",
+            "headRefName": "runner-phantom-worker",
+            "mergedAt": null,
+            "number": 500,
+            "title": "Require a live worker's pid to sit in its own worktree",
+            "author": {
+              "__typename": "User",
+              "login": "acme"
+            },
+            "authorAssociation": "OWNER"
+          }
+        ]
+      }
+    }
+  }
+]

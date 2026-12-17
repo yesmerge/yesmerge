@@ -1,0 +1,493 @@
+import json
+import re
+import sqlite3
+import sys
+from collections.abc import Generator, Sequence
+from pathlib import Path
+
+import pytest
+from conftest import GH_VERSION_CALL, LATEST_VERSION, FakePlugin, path_without
+
+from yesmerge.cli import doctor, main, standards
+from yesmerge.cli.doctor import REQUIRED_PROGRAMS, REVIEWER_PROGRAMS, platform_problem, windows_drive_problem
+from yesmerge.models import YesMergeError
+from yesmerge.names import PLUGIN_ID
+from yesmerge.origins import agent_clis, github, systemd
+from yesmerge.platform import Platform, current_platform
+from yesmerge.store import connection as database_connection
+from yesmerge.store.connection import open_database
+from yesmerge.store.projects import add_project
+
+#: The error of `project_shell` on Windows without Git for Windows.
+NO_GIT_BASH = "the project steps run in Git Bash; install Git for Windows"
+
+#: What gh prints on its standard error when it holds no sign-in.
+SIGNED_OUT = "You are not logged into any GitHub hosts. To log in, run: gh auth login"
+
+
+@pytest.fixture(autouse=True)
+def doctor_signed_in(gh_signed_in: list[Sequence[str]]) -> None:
+    """Every doctor of this module finds gh signed in."""
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+def test_doctor_reports_the_database_and_exits_zero(temporary_state: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["doctor"]) == 0
+    line = f"database {temporary_state}, schema version {LATEST_VERSION}, newest migration of this YesMerge {LATEST_VERSION}"
+    output = capsys.readouterr().out
+    assert line in output
+    assert output.splitlines()[0] == f"platform: {current_platform()}"
+
+
+def test_doctor_reports_every_problem_and_exits_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing = tmp_path / "missing" / "yesmerge.db"
+    monkeypatch.setenv("YESMERGE_DB", str(missing))
+    empty = tmp_path / "empty-path"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    assert main(["doctor"]) == 1
+    output = capsys.readouterr().out
+    assert f"database: no database at {missing}" in output
+    assert not missing.parent.exists()
+    assert output.count("missing from the PATH") == len(REQUIRED_PROGRAMS) + len(REVIEWER_PROGRAMS)
+    assert "jq" not in output
+
+
+@pytest.mark.usefixtures("programs_found")
+def test_doctor_passes_a_fresh_install_without_a_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing = tmp_path / "state" / "yesmerge.db"
+    monkeypatch.delenv("YESMERGE_DB", raising=False)
+    monkeypatch.setattr(database_connection, "DEFAULT_DATABASE_PATH", missing)
+    monkeypatch.setattr(doctor, "DEFAULT_DATABASE_PATH", missing)
+    assert main(["doctor"]) == 0
+    output = capsys.readouterr().out
+    assert f"database: none yet at {missing}; `yesmerge project add` creates it" in output
+    assert not missing.parent.exists()
+
+
+@pytest.mark.parametrize(
+    ("platform", "database", "refused"),
+    [
+        ("wsl", "/mnt/c/Users/me/yesmerge.db", True),
+        ("wsl", "/home/me/.local/state/yesmerge/yesmerge.db", False),
+        ("linux", "/mnt/data/yesmerge.db", False),
+    ],
+    ids=["wsl on a drive of Windows", "wsl in the Linux home folder", "linux under /mnt"],
+)
+def test_the_database_on_a_drive_of_windows_fails_only_under_wsl(  # noqa: PLR0913 -- pytest passes each fixture and each parameter
+    monkeypatch: pytest.MonkeyPatch, platform: Platform, database: str, refused: bool
+) -> None:
+    monkeypatch.setattr(doctor, "current_platform", lambda: platform)
+    assert (windows_drive_problem(Path(database)) is not None) == refused
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+def test_doctor_fails_under_wsl_on_a_database_on_a_drive_of_windows(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(doctor, "current_platform", lambda: "wsl")
+    database = Path("/mnt/c/yesmerge.db")
+    monkeypatch.setattr(doctor, "chosen_database_path", lambda: database)
+    assert main(["doctor"]) == 1
+    assert f"database: {database} lies on a drive of Windows" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("platform", "systemd_runs", "git_bash_found", "problem"),
+    [
+        ("wsl", False, True, doctor.NO_SYSTEMD_LINE),
+        ("wsl", True, False, None),
+        ("windows", False, False, f"project shell: {NO_GIT_BASH}"),
+        ("windows", False, True, None),
+        ("macos", False, False, None),
+    ],
+    ids=["wsl without systemd", "wsl with systemd", "windows without git bash", "windows with git bash", "macos"],
+)
+def test_the_platform_problem_names_what_the_platform_lacks(  # noqa: PLR0913 -- pytest passes each fixture and each parameter
+    monkeypatch: pytest.MonkeyPatch, platform: Platform, systemd_runs: bool, git_bash_found: bool, problem: str | None
+) -> None:
+    def project_shell() -> list[str]:
+        if not git_bash_found:
+            raise YesMergeError(NO_GIT_BASH)
+        return ["bash.exe", "-lc"]
+
+    monkeypatch.setattr(doctor, "current_platform", lambda: platform)
+    monkeypatch.setattr(systemd, "runs", lambda: systemd_runs)
+    monkeypatch.setattr(doctor, "project_shell", project_shell)
+    assert platform_problem() == problem
+
+
+@pytest.fixture
+def on_windows(monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
+    """The process runs on native Windows, for the doctor and for `project_shell`."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    current_platform.cache_clear()
+    yield
+    current_platform.cache_clear()
+
+
+@pytest.mark.usefixtures("connection", "on_windows")
+def test_doctor_on_windows_without_git_for_windows_names_it_and_exits_one(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def found(program: str) -> str:
+        return f"/usr/bin/{program}"
+
+    monkeypatch.setattr(doctor, "program_on_path", found)
+    monkeypatch.setattr("yesmerge.platform.program_on_path", found)
+    assert main(["doctor"]) == 1
+    assert f"project shell: {NO_GIT_BASH}" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("connection", "on_windows")
+def test_doctor_on_windows_with_git_for_windows_exits_zero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bash = tmp_path / "Git" / "bin" / "bash.exe"
+    bash.parent.mkdir(parents=True)
+    bash.touch()
+
+    def found(program: str) -> str:
+        return str(tmp_path / "Git" / "cmd" / f"{program}.exe")
+
+    monkeypatch.setattr(doctor, "program_on_path", found)
+    monkeypatch.setattr("yesmerge.platform.program_on_path", found)
+    assert main(["doctor"]) == 0
+    assert "Git for Windows" not in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("connection")
+def test_doctor_names_each_missing_reviewer_cli_and_exits_zero(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Round 1 goes without the reviewers of Codex and Gemini, so their missing CLIs fail nothing."""
+
+    def found_but_reviewers(program: str) -> str | None:
+        return None if program in REVIEWER_PROGRAMS else f"/usr/bin/{program}"
+
+    monkeypatch.setattr(doctor, "program_on_path", found_but_reviewers)
+    assert main(["doctor"]) == 0
+    output = capsys.readouterr().out.splitlines()
+    assert "codex: missing from the PATH, so round 1 runs no reviewer of the vendor codex" in output
+    assert "agy: missing from the PATH, so round 1 runs no reviewer of the vendor gemini" in output
+
+
+@pytest.mark.usefixtures("programs_found")
+def test_doctor_warns_about_each_model_of_the_stored_usage_that_has_no_price(
+    connection: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    usage = '{"claude-opus-5-5": {"input": 1}, "claude-new": {"input": 2}}'
+    connection.execute("UPDATE work_items SET closed_at = started_at, outcome = 'completed', usage = ?", (usage,))
+    assert main(["doctor"]) == 0
+    warnings = [line for line in capsys.readouterr().out.splitlines() if line.startswith("warning: the stored usage")]
+    assert warnings == [
+        "warning: the stored usage names claude-new, which has no price in yesmerge.domain.model_prices.MODEL_PRICES"
+    ]
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+def test_doctor_reports_a_refused_machine_config_and_exits_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "config.toml").write_text("history_days = 0\n", encoding="utf-8")
+    assert main(["doctor"]) == 1
+    assert "machine config: " in capsys.readouterr().out
+
+
+def test_doctor_with_a_registered_project_and_a_refused_machine_config_prints_every_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The refused config keeps the old Claude Code parts, so the doctor checks them and goes on."""
+    with open_database() as connection:
+        add_project(connection, "acme/widget", tmp_path / "widget")
+    (tmp_path / "config.toml").write_text("history_days = 0\n", encoding="utf-8")
+    assert main(["doctor"]) == 1
+    assert [line for line in capsys.readouterr().out.splitlines() if line.startswith("guard entry:")]
+
+
+def installed_file_warnings(output: str) -> list[str]:
+    return [line for line in output.splitlines() if line.startswith("warning: the installed file")]
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+def test_doctor_warns_about_each_installed_file_that_is_missing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["doctor"]) == 0
+    installed = tmp_path / "home" / ".local" / "share" / "yesmerge"
+    install = "`yesmerge standards install` writes it"
+    assert {path.name for path in standards.skill_files(tmp_path / "home")} >= {"SKILL.md", "RUBRIC.md"}
+    assert installed_file_warnings(capsys.readouterr().out) == [
+        f"warning: the installed file {installed / 'coding-standards.md'} is missing; {install}",
+        f"warning: the installed file {installed / 'cycle-standards.md'} is missing; {install}",
+        f"warning: the installed file {installed / 'writing-standards.md'} is missing; {install}",
+        *(
+            f"warning: the installed file {path} is missing; {install}"
+            for path in standards.skill_files(tmp_path / "home")
+        ),
+        f"warning: the installed file {installed / 'hooks' / 'message_display_hook.sh'} is missing; {install}",
+        *(
+            f"warning: the installed file {tmp_path / 'home' / '.claude/output-styles' / style} is missing; {install}"
+            for style in (
+                "plain-writing.md",
+                "yesmerge-standards.md",
+                "yesmerge-reader.md",
+            )
+        ),
+    ]
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+def test_doctor_checks_no_old_part_once_every_registered_project_loads_the_plugin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(standards, "old_parts_reasons", list)
+    assert main(["doctor"]) == 0
+    printed = capsys.readouterr().out
+    assert not [line for line in printed.splitlines() if line.startswith("guard entry:")]
+    assert {path.name for path in map(Path, re.findall(r"installed file (\S+) is missing", printed))} == {
+        "coding-standards.md",
+        "cycle-standards.md",
+        "writing-standards.md",
+        *(path.name for path in standards.skill_files(tmp_path / "home")),
+    }
+    assert not settings_warnings(printed)
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+def test_doctor_prints_no_warning_about_an_installed_file_after_the_install(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["standards", "install"]) == 0
+    capsys.readouterr()
+    assert main(["doctor"]) == 0
+    assert installed_file_warnings(capsys.readouterr().out) == []
+
+
+_LACKS_THE_ENTRY = "lacks the MessageDisplay entry of YesMerge; `yesmerge standards install` adds it"
+
+
+def settings_warnings(output: str) -> list[str]:
+    return [line for line in output.splitlines() if "settings.json" in line and line.startswith("warning: ")]
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+@pytest.mark.parametrize(
+    ("settings_bytes", "warning"),
+    [
+        (None, _LACKS_THE_ENTRY),
+        (b'{"hooks": {"Stop": []}}', _LACKS_THE_ENTRY),
+        (
+            b'{"hooks": {"MessageDisplay": [{"hooks": [{"type": "command", "command": "echo message_display_hook.sh"}]}]}}',
+            _LACKS_THE_ENTRY,
+        ),
+        (
+            json.dumps(
+                {"hooks": {"MessageDisplay": [{"hooks": [{"command": standards.MESSAGE_DISPLAY_COMMAND}]}]}}
+            ).encode(),
+            _LACKS_THE_ENTRY,
+        ),
+        (b'{"hooks": ', "is not a settings file"),
+        (b'{"model": "\xff"}', "is not a settings file"),
+    ],
+)
+def test_doctor_warns_about_a_user_settings_file_that_lacks_the_entry(  # noqa: PLR0913
+    tmp_path: Path, settings_bytes: bytes | None, warning: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings_path = tmp_path / "home" / ".claude" / "settings.json"
+    if settings_bytes is not None:
+        settings_path.parent.mkdir(parents=True)
+        settings_path.write_bytes(settings_bytes)
+    assert main(["doctor"]) == 0
+    [line] = settings_warnings(capsys.readouterr().out)
+    assert line.startswith(f"warning: {settings_path}")
+    assert warning in line
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+def test_doctor_prints_no_settings_warning_after_the_install(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["standards", "install"]) == 0
+    capsys.readouterr()
+    assert main(["doctor"]) == 0
+    assert settings_warnings(capsys.readouterr().out) == []
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+def test_doctor_warns_about_an_installed_file_that_differs_from_the_package(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["standards", "install"]) == 0
+    changed = tmp_path / "home" / ".local" / "share" / "yesmerge" / "cycle-standards.md"
+    changed.write_text("changed by hand\n", encoding="utf-8")
+    capsys.readouterr()
+    assert main(["doctor"]) == 0
+    assert installed_file_warnings(capsys.readouterr().out) == [
+        f"warning: the installed file {changed} differs from the file of this release; "
+        "`yesmerge standards install` replaces it"
+    ]
+
+
+@pytest.mark.usefixtures("programs_found")
+def test_doctor_reports_a_file_that_is_no_database_and_exits_one(
+    temporary_state: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    temporary_state.parent.mkdir(parents=True, exist_ok=True)
+    temporary_state.write_bytes(b"not a database" * 512)
+    assert main(["doctor"]) == 1
+    assert "database: file is not a database" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("in_the_cache", "error", "line"),
+    [
+        (True, None, f"plugin {PLUGIN_ID}: in the plugin cache"),
+        (False, None, f"plugin {PLUGIN_ID}: not in the plugin cache; `yesmerge project add` installs it"),
+        (
+            True,
+            "`claude plugin list --json` exited 1: boom",
+            f"plugin {PLUGIN_ID}: `claude plugin list --json` exited 1: boom",
+        ),
+    ],
+    ids=["in-the-cache", "not-in-the-cache", "read-fails"],
+)
+@pytest.mark.usefixtures("programs_found", "connection")
+def test_doctor_prints_whether_the_plugin_is_in_the_plugin_cache(  # noqa: PLR0913 -- the fixtures and the case
+    fake_plugin: FakePlugin, capsys: pytest.CaptureFixture[str], in_the_cache: bool, error: str | None, line: str
+) -> None:
+    if not in_the_cache:
+        fake_plugin.row = None
+    fake_plugin.error = error
+    assert main(["doctor"]) == 0
+    assert line in capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+def test_doctor_checks_the_gh_version_and_sign_in(
+    gh_signed_in: list[Sequence[str]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["doctor"]) == 0
+    assert gh_signed_in == [GH_VERSION_CALL, ["gh", "auth", "status", "--hostname", "github.com", "--active"]]
+    output = capsys.readouterr().out.splitlines()
+    assert "gh version: 2.96.0" in output
+    assert "gh sign-in: signed in" in output
+
+
+@pytest.mark.parametrize(
+    ("version_output", "line"),
+    [
+        (
+            "gh version 2.45.0 (2024-03-04)\nhttps://github.com/cli/cli/releases/tag/v2.45.0",
+            "gh version: 2.45.0, older than 2.94.0, the oldest that YesMerge works with; "
+            "install a newer gh as https://github.com/cli/cli#installation says",
+        ),
+        ("gh version DEV", "gh version: `gh --version` printed no version: 'gh version DEV'"),
+    ],
+    ids=["older-than-the-oldest", "no-version"],
+)
+@pytest.mark.usefixtures("programs_found", "connection")
+def test_doctor_fails_on_an_old_gh_without_its_sign_in_check(  # noqa: PLR0913 -- the fixtures and the case
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], version_output: str, line: str
+) -> None:
+    calls: list[Sequence[str]] = []
+
+    def old_gh(command: Sequence[str], timeout: float) -> str:
+        calls.append(command)
+        return version_output
+
+    monkeypatch.setattr(github, "run", old_gh)
+    assert main(["doctor"]) == 1
+    assert calls == [GH_VERSION_CALL]
+    output = capsys.readouterr().out.splitlines()
+    assert line in output
+    assert not [printed for printed in output if printed.startswith("gh sign-in")]
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+def test_doctor_reports_a_gh_without_a_sign_in_and_exits_one(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def signed_out(command: Sequence[str], timeout: float) -> str:
+        if list(command) == GH_VERSION_CALL:
+            return "gh version 2.94.0 (2026-06-10)"
+        raise YesMergeError(f"`gh auth status` exited 1: {SIGNED_OUT}")
+
+    monkeypatch.setattr(github, "run", signed_out)
+    assert main(["doctor"]) == 1
+    line = f"gh sign-in: `gh auth status` exited 1: {SIGNED_OUT}"
+    assert line in capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.usefixtures("connection")
+def test_doctor_runs_no_sign_in_check_without_gh(
+    gh_signed_in: list[Sequence[str]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def found_but_gh(program: str) -> str | None:
+        return None if program == "gh" else f"/usr/bin/{program}"
+
+    monkeypatch.setattr(doctor, "program_on_path", found_but_gh)
+    assert main(["doctor"]) == 1
+    assert gh_signed_in == []
+    output = capsys.readouterr().out.splitlines()
+    assert "gh: missing from the PATH" in output
+    assert not [line for line in output if line.startswith(("gh sign-in", "gh version"))]
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+@pytest.mark.parametrize(
+    ("content", "exit_status", "line"),
+    [
+        (None, 1, "worker environment file: {path} cannot be read: "),
+        ("OTHER=1\n", 0, "warning: the worker environment file {path} holds no CLAUDE_CODE_OAUTH_TOKEN; "),
+        (
+            "CLAUDE_CODE_OAUTH_TOKEN=\n",
+            0,
+            "warning: the worker environment file {path} holds no CLAUDE_CODE_OAUTH_TOKEN; ",
+        ),
+        (
+            "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-x\n",
+            0,
+            "worker environment file: {path}, with CLAUDE_CODE_OAUTH_TOKEN",
+        ),
+    ],
+)
+def test_doctor_checks_the_claude_token_of_the_worker_environment_file(  # noqa: PLR0913 -- pytest passes each fixture and each parametrized value as a parameter of its own
+    tmp_path: Path, content: str | None, exit_status: int, line: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only a file that cannot be read fails, because each project's `[runner] environment_file` can
+    hold the token."""
+    path = tmp_path / "worker.env"
+    (tmp_path / "config.toml").write_text(f"[usage]\nworker_environment_file = '{path}'\n", encoding="utf-8")
+    if content is None:
+        path.unlink()
+    else:
+        path.write_text(content, encoding="utf-8")
+    assert main(["doctor"]) == exit_status
+    output = capsys.readouterr().out
+    assert line.format(path=path) in output
+    assert "sk-ant-oat01-x" not in output
+
+
+def link_warnings(output: str) -> list[str]:
+    return [line for line in output.splitlines() if line.startswith("warning: the skill link")]
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+def test_doctor_warns_about_each_missing_link_of_a_cli_on_the_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A link of a CLI that the PATH does not find gets no warning, because the install skips it."""
+    monkeypatch.setattr(agent_clis, "on_the_path", path_without("agy"))
+    assert main(["standards", "install"]) == 0
+    home = tmp_path / "home"
+    removed = home / ".codex" / "skills" / "escape-line"
+    removed.unlink()
+    capsys.readouterr()
+    assert main(["doctor"]) == 0
+    target = home / ".local" / "share" / "yesmerge" / "skills" / "escape-line"
+    assert link_warnings(capsys.readouterr().out) == [
+        f"warning: the skill link {removed} does not point at {target}; `yesmerge standards install` links it"
+    ]

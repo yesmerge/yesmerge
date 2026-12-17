@@ -1,0 +1,42 @@
+name: Bug report
+description: YesMerge did something wrong or failed.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Report a security hole in private, as SECURITY.md says, and not in this form.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The command that you ran, what it printed, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps that show the bug
+      description: The shortest list of steps after which the bug occurs.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: YesMerge version
+      description: The output of `yesmerge version`.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system
+      description: Such as macOS 26.1, Ubuntu 24.04, Windows 11 or WSL2.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of yesmerge doctor
+      description: Remove every private value, such as a path with your name or a token, before you post.
+      render: text

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YesMerge usage</title>
+  <link rel="stylesheet" href="/static/dashboard.css?v={{ version }}">
+</head>
+<body>
+  {% with noun = "usage view" %}{% include "_updating_banner.html" %}{% endwith %}
+  <header id="board-header" data-passes="{{ passes }}">
+    {% with choice_label = "Week", choice_links = week_links %}{% include "_header_choice.html" %}{% endwith %}
+    {% with current_tab = "usage", needs_you = none %}{% include "_layout_nav.html" %}{% endwith %}
+    <div id="header-counts">{% include "_week_scope.html" %}</div>
+  </header>
+
+  {% include "_usage_panel.html" %}
+  <script src="/static/header.js?v={{ version }}"></script>
+  <script src="/static/hint.js?v={{ version }}"></script>
+  <script src="/static/poll.js?v={{ version }}"></script>
+  <script src="/static/usage.js?v={{ version }}"></script>
+  {% include "_addon_scripts.html" %}
+</body>
+</html>

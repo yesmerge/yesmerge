@@ -1,0 +1,133 @@
+[project]
+name = "yesmerge"
+dynamic = ["version"]
+description = "The development-cycle tool: work items, leases and the merge gate, on one SQLite file"
+readme = "README.md"
+license = "Apache-2.0"
+maintainers = [{ name = "YesMerge", email = "hello@yesmerge.dev" }]
+keywords = ["claude-code", "ai-agents", "code-review", "merge-gate", "development-cycle"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Quality Assurance",
+]
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi>=0.141,<1",
+    "jinja2>=3.1,<4",
+    "markdown>=3.10,<4",
+    "psutil>=7.2,<8",
+    "pydantic>=2.12,<3",
+    "pyyaml>=6.0,<7",
+    "uvicorn>=0.54,<1",
+]
+
+[project.scripts]
+yesmerge = "yesmerge.entry:main"
+
+# The Task Scheduler of Windows runs each scheduled job through this program, which opens no console window.
+[project.gui-scripts]
+yesmerge-job = "yesmerge.job_entry:main"
+
+[project.urls]
+Repository = "https://github.com/yesmerge/yesmerge"
+Issues = "https://github.com/yesmerge/yesmerge/issues"
+Changelog = "https://github.com/yesmerge/yesmerge/blob/main/CHANGELOG.md"
+
+[build-system]
+requires = ["hatchling>=1.27,<2", "hatch-vcs>=0.5,<1"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.sdist]
+# The source archive holds the package and the files that describe it. The other folders, such as
+# docs/history, hold private records, and a published archive must not carry them.
+only-include = ["src", "README.md", "CHANGELOG.md"]
+
+[tool.hatch.version]
+# The version is the newest tag `vX.Y.Z` that `git describe` finds. The deploy step of
+# scripts/release.py tags each merge that changes the package.
+source = "vcs"
+
+[tool.uv.workspace]
+# Each folder of `addons/` holds one add-on, with its own `pyproject.toml`. A copy without `addons/`
+# still locks, because uv accepts a glob that matches no folder.
+members = ["addons/*"]
+
+[tool.uv]
+# `uv sync` and `uv run` build yesmerge on every call, so the version follows the commit and the tags.
+# A `cache-keys` git key misses a new commit in a linked git worktree.
+reinstall-package = ["yesmerge"]
+# uv ignores every package file uploaded in the last 7 days, so a malicious release has time to be
+# found before a resolve takes it. A security fix that must ship at once gets an exemption with
+# `exclude-newer-package = { "<package>" = false }`. scripts/release.py passes the same window to
+# `uv tool install`, which ignores this table.
+exclude-newer = "7 days"
+# The first uv that reads a duration in `exclude-newer`.
+required-version = ">=0.9.17"
+
+[dependency-groups]
+dev = [
+    "basedpyright>=1.31",
+    "complexipy==7.0.1",
+    "diff-cover>=10.6",
+    "httpx2>=2.13",
+    "pre-commit>=4.3",
+    "pytest>=8.4",
+    "pytest-cov>=7.1",
+    "pytest-xdist>=3.8",
+    "ruff>=0.14",
+    "types-markdown>=3.10",
+    "types-pyyaml>=6.0",
+    # The time zones of `zoneinfo`, which Windows lacks and which the tests read.
+    "tzdata>=2025.2; sys_platform == 'win32'",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+# The source folders of the core and of each add-on, so that the imports of an add-on's package sort
+# as first-party imports in every file.
+src = [".", "src", "addons/*/src"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "UP", "B", "C4", "SIM", "TRY400", "LOG", "BLE", "ASYNC", "RET", "ERA",
+    "PERF", "FURB", "N", "PTH", "PLR0912", "PLR0915", "C901", "PLR0913", "PLR2004", "ARG", "DTZ",
+]
+ignore = ["E501"]
+
+[tool.ruff.lint.pylint]
+# The limit of *Few parameters* of `src/yesmerge/standards/coding-standards.md`. Issue #1496 put
+# `# noqa: PLR0913` on each function that was over the limit then, until a PR changes its signature.
+# `tests/test_parameter_exemptions.py` refuses a new `# noqa: PLR0913` without the comment of the rule.
+max-args = 3
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["PLR2004", "ARG"]
+"addons/*/tests/**" = ["PLR2004", "ARG"]
+
+[tool.basedpyright]
+pythonVersion = "3.14"
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "strict"
+# The scripts under docs/history run only at the commit of their dated record, so a later rename in
+# src/yesmerge must not fail the type check on them.
+exclude = ["**/.*", "**/__pycache__", "build", "dist", "docs/history"]
+# The sample project of `yesmerge sample create` holds its own package `tasklist`, which its tests import.
+extraPaths = ["tests", "scripts", "src/yesmerge/project/templates/sample/src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# `tests` holds the plugin `clean_environment`, which pytest loads before the conftest.
+pythonpath = ["scripts", "tests"]
+strict_markers = true
+addopts = "-q -p clean_environment -m 'not contract'"
+markers = ["contract: runs an origin module against this machine's live system; run with `-m contract`"]
+# sqlite3 warns when it falls back to its default adapter of a time, whose text sorts before the
+# store's text. The warning names the caller's module, not sqlite3, so the filter matches its text.
+filterwarnings = ["error:The default (date|datetime) adapter is deprecated:DeprecationWarning"]

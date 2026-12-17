@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page Review</title>
+<style>
+:root{
+  --bg:#F3F5F7; --surface:#FFFFFF; --sunk:#E8ECF0;
+  --ink:#15202B; --muted:#566575; --rule:#D3DAE1; --rule-strong:#9AA8B5;
+  --accent:#0C6B6B; --f-acc:#E0F2F1;
+  --ok:#2F7D3B; --bad:#B3261E;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --cond:"IBM Plex Sans Condensed","IBM Plex Sans",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0F151B; --surface:#172029; --sunk:#1E2933;
+    --ink:#E3E9EF; --muted:#93A2B1; --rule:#2A3742; --rule-strong:#5A6A79;
+    --accent:#55C7BC; --f-acc:#12302E;
+    --ok:#7FD08B; --bad:#FF8A80;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0F151B; --surface:#172029; --sunk:#1E2933;
+  --ink:#E3E9EF; --muted:#93A2B1; --rule:#2A3742; --rule-strong:#5A6A79;
+  --accent:#55C7BC; --f-acc:#12302E;
+  --ok:#7FD08B; --bad:#FF8A80;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.55;margin:0}
+.wrap{max-width:1120px;margin:0 auto;padding-inline:16px;padding-block:36px 80px}
+.prose{max-width:72ch}
+h1,h2,h3{font-family:var(--cond);font-weight:600;text-wrap:balance;line-height:1.15;margin:0}
+h1{font-size:2.4rem}
+h2{font-size:1.7rem;margin-top:64px;padding-top:18px;border-top:2px solid var(--ink)}
+h2 .n{color:var(--accent);font-family:var(--mono);font-size:1rem;font-weight:500;display:block;margin-bottom:6px}
+h3{font-size:1.15rem;margin-top:32px}
+p{margin:12px 0 0}
+code{font-family:var(--mono);font-size:.86em;background:var(--sunk);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
+ul,ol{margin:10px 0 0;padding-left:22px} li{margin-top:5px}
+.eyebrow,.meta{font-family:var(--mono);font-size:.78rem;color:var(--muted);letter-spacing:.04em}
+.eyebrow{color:var(--accent);text-transform:uppercase;margin-bottom:10px}
+.lede{font-size:1.08rem;color:var(--muted)}
+.tbl{overflow-x:auto;margin-top:20px;border:1px solid var(--rule);border-radius:4px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+th,td{text-align:left;vertical-align:top;padding:8px 12px;border-bottom:1px solid var(--rule)}
+th{font-family:var(--mono);font-size:.72rem;font-weight:500;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);background:var(--sunk)}
+tr:last-child td{border-bottom:0}
+td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:500}
+.req td:first-child{font-family:var(--mono);font-size:.78rem;color:var(--accent);white-space:nowrap}
+pre.term{margin:16px 0 0;background:#10161C;color:#DDE5EC;border-radius:4px;padding:16px 18px;font-family:var(--mono);font-size:.8rem;line-height:1.5;overflow-x:auto}
+pre.term .p{color:#7FD08B} pre.term .r{color:#FF8A80} pre.term .d{color:#8A99A8}
+.q{border-top:1px solid var(--rule);padding:22px 0 6px}
+.q h3{margin:0}
+.rec{margin-top:10px;padding:10px 14px;border-left:3px solid var(--accent);background:var(--f-acc);max-width:72ch}
+@media (max-width:620px){h1{font-size:1.9rem}h2{font-size:1.4rem}}
+.bars{margin-top:20px;border:1px solid var(--rule);border-radius:4px;background:var(--surface);padding:16px 18px;max-width:72ch}
+.bars .cap{font-family:var(--mono);font-size:.72rem;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+.bar{display:grid;grid-template-columns:11em 1fr 2.5em;gap:10px;align-items:center;margin-top:6px;font-size:.88rem}
+.bar i{display:block;height:14px;background:var(--accent);border-radius:2px}
+.bar b{font-family:var(--mono);font-weight:500;text-align:right}
+.flow{margin-top:20px;border:1px solid var(--rule);border-radius:4px;background:var(--surface);padding:12px;overflow-x:auto}
+.flow svg{display:block;min-width:860px;width:100%;height:auto}
+.flow .box{fill:var(--sunk);stroke:var(--rule-strong)}
+.flow .new{fill:var(--f-acc);stroke:var(--accent);stroke-width:2}
+.flow .you{fill:var(--surface);stroke:var(--ink);stroke-width:2}
+.flow text{font-family:var(--sans);font-size:13px;fill:var(--ink)}
+.flow .s{font-size:11px;fill:var(--muted)}
+.flow .a{stroke:var(--rule-strong);stroke-width:1.5;fill:none}
+.flow .note{font-family:var(--mono);font-size:11px;fill:var(--accent)}
+.left{font-family:var(--mono);font-size:.78rem;color:var(--muted);margin-top:8px}
+td mark{background:var(--f-acc);color:var(--ink);border-bottom:2px solid var(--accent);padding:0 2px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <p class="eyebrow">Proposal page · backlog issue 468 · proposal gate</p>
+  <h1>Page Review</h1>
+  <p class="lede prose">Two reviewers read a proposal page before the human reads it.</p>
+  <p class="left">Section 5, Questions, is left out. The human answered every question, and section 6 holds the answers. Section 8 defines the terms.</p>
+</header>
+
+<section>
+<h2><span class="n">1</span>Problem</h2>
+<div class="prose">
+<p>The human is the first reader of every proposal page. Review starts only after the proposal gate. So the human approves a page with its faults, and later reads each fix in a section that review adds to the page, <i>Changes after review</i>. One page, which proposed a line that names the cause of each bug fix, reached the human with a rule that would have caught about 9 of 90 past bug-fix PRs, and the page did not say so.</p>
+</div>
+<div class="bars">
+<div class="cap">Statements that review changed after the human approved the page</div>
+<div class="bar"><span>Two tiers</span><i style="width:47%"></i><b>7</b></div>
+<div class="bar"><span>Soft guard</span><i style="width:53%"></i><b>8</b></div>
+<div class="bar"><span>Direction check</span><i style="width:100%"></i><b>15</b></div>
+<div class="bar"><span>Supervisor</span><i style="width:87%"></i><b>13</b></div>
+<div class="bar"><span>Escape line</span><i style="width:20%"></i><b>3</b></div>
+</div>
+<div class="prose">
+<p>These are the 5 pages approved since 2026-10-02, with 46 changed statements in all. No reviewer read any of the 5 pages before the human did.</p>
+<p>PR 467 tried to review the page alone as round 1, and the design spec and the plan as round 2. Its own review found three faults in that order.</p>
+<ol>
+<li>The signal second-review would count the whole design spec and plan as fixes of round 1, and would start the challenger on every spec PR.</li>
+<li>Round 2 runs one reviewer, so the design spec and the plan would lose their second reviewer.</li>
+<li>The standard starts stage E only after stage D, and a page has no stage D.</li>
+</ol>
+</div>
+</section>
+
+<section>
+<h2><span class="n">2</span>Proposal</h2>
+<div class="prose">
+<p>Two reviewers read the page and the agent fixes their findings before the human sees the page. This page review is a review of its own, apart from the rounds that review the design spec and the plan. Those rounds stay exactly as they are today, so none of the three faults can occur.</p>
+</div>
+</section>
+
+<section>
+<h2><span class="n">3</span>Architecture and requirements</h2>
+<div class="flow">
+<svg viewBox="0 0 900 190" role="img" aria-label="The order of steps on a spec PR. New steps: open a draft PR with the page, the page review by Claude and Codex over the page alone, judge and fix each finding. Then the proposal gate, the design spec and plan, round 1 by Claude and Codex over three documents, and round 2 by one reviewer.">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--rule-strong)"/></marker></defs>
+<text x="10" y="20" class="s">STAGE B1, BEFORE THE HUMAN</text>
+<text x="500" y="20" class="s">STAGE B2 AND STAGE E, AS TODAY</text>
+<rect class="new" x="10" y="34" width="110" height="64" rx="4"/><text x="65" y="62" text-anchor="middle">Draft PR,</text><text x="65" y="80" text-anchor="middle">page alone</text>
+<rect class="new" x="140" y="34" width="120" height="64" rx="4"/><text x="200" y="56" text-anchor="middle">Page review</text><text x="200" y="74" text-anchor="middle" class="s">Claude and Codex</text><text x="200" y="89" text-anchor="middle" class="s">read the page</text>
+<rect class="new" x="280" y="34" width="90" height="64" rx="4"/><text x="325" y="62" text-anchor="middle">Judge</text><text x="325" y="80" text-anchor="middle">and fix</text>
+<rect class="you" x="390" y="34" width="90" height="64" rx="4"/><text x="435" y="62" text-anchor="middle">Proposal</text><text x="435" y="80" text-anchor="middle">gate</text>
+<rect class="box" x="500" y="34" width="110" height="64" rx="4"/><text x="555" y="62" text-anchor="middle">Design spec</text><text x="555" y="80" text-anchor="middle">and plan</text>
+<rect class="box" x="630" y="34" width="130" height="64" rx="4"/><text x="695" y="56" text-anchor="middle">Round 1</text><text x="695" y="74" text-anchor="middle" class="s">Claude and Codex</text><text x="695" y="89" text-anchor="middle" class="s">read all 3 documents</text>
+<rect class="box" x="780" y="34" width="110" height="64" rx="4"/><text x="835" y="56" text-anchor="middle">Round 2</text><text x="835" y="74" text-anchor="middle" class="s">one reviewer,</text><text x="835" y="89" text-anchor="middle" class="s">when needed</text>
+<path class="a" marker-end="url(#ah)" d="M120 66H138"/><path class="a" marker-end="url(#ah)" d="M260 66H278"/><path class="a" marker-end="url(#ah)" d="M370 66H388"/><path class="a" marker-end="url(#ah)" d="M480 66H498"/><path class="a" marker-end="url(#ah)" d="M610 66H628"/><path class="a" marker-end="url(#ah)" d="M760 66H778"/>
+<path class="a" stroke-dasharray="4 3" d="M770 104V132"/><text x="770" y="150" text-anchor="middle" class="note">second-review measures</text><text x="770" y="165" text-anchor="middle" class="note">from the head of round 1</text>
+<rect class="new" x="10" y="150" width="14" height="14" rx="2"/><text x="32" y="162" class="s">new step</text>
+<rect class="you" x="110" y="150" width="14" height="14" rx="2"/><text x="132" y="162" class="s">the human</text>
+</svg>
+</div>
+<div class="tbl"><table class="req">
+<thead><tr><th>Id</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>P1</td><td>The page review runs two reviewers, Claude and Codex, as round 1 of a spec PR does today.</td></tr>
+<tr><td>P2</td><td>The page review belongs to stage B1. It needs no stage-D record and counts as no cycle of stage E.</td></tr>
+<tr><td>P3</td><td>An escalation-class finding of the page review becomes a question for the human on the page. No challenger runs for it.</td></tr>
+<tr><td>P4</td><td>A fix of the page review gets no entry in <i>Changes after review</i>, because the human has not yet read the page.</td></tr>
+<tr><td>P5</td><td>When the agent fixed a serious finding of the page review, one reviewer reads the fixed page once more before the proposal gate. When that second reading finds a serious finding too, the agent fixes the finding and runs no third reading. The decision brief then names each such finding and its fix, so that the human judges the fix at the proposal gate.</td></tr>
+<tr><td>P6</td><td>The decision brief at the proposal gate gives four counts of the findings of the page review: posted, fixed, not fixed with a reason on the PR, and turned into questions.</td></tr>
+<tr><td>P7</td><td>devcycle records the page review in its database, apart from rounds 1 and 2. Today devcycle records only the rounds of stage E. The record gives the counts of P6 and the check of P8.</td></tr>
+<tr><td>P8</td><td>The Stop hook refuses a turn end at the proposal gate when the PR holds a page and no recorded page review. Today nothing checks a turn end at the proposal gate for a review.</td></tr>
+</tbody>
+</table></div>
+<div class="prose">
+<p>The design spec says how the code meets P7 and P8. The later PR that changes the database asks the human for its own approval.</p>
+</div>
+</section>
+
+<section>
+<h2><span class="n">4</span>Mockup</h2>
+<div class="prose"><p>The human sees one new part, in the decision brief at the proposal gate. The counts are examples.</p></div>
+<pre class="term">Two reviewers read the page before you. They posted 14 findings.
+The agent fixed 11, left 2 unfixed with a reason on the PR, and turned 1 into a question for you.</pre>
+</section>
+
+<section>
+<h2><span class="n">6</span>Decisions</h2>
+<div class="prose">
+<p>The human answered the four questions of the page on 2026-10-11 with these words: "i accept all your recommendations on your 4 questions."</p>
+<ol>
+<li>Two reviewers read the page, not one. P1 carries the choice.</li>
+<li>devcycle records the page review in its database, instead of leaving the findings on GitHub alone. P7 carries the choice.</li>
+<li>The human answers a finding that would change the design, not the challenger. P3 carries the choice.</li>
+<li>The Stop hook forces the page review, instead of no check. P8 carries the choice.</li>
+</ol>
+<p>The human approved the page on 2026-10-11 with these words: "i approve the proposal page".</p>
+</div>
+</section>
+
+<section>
+<h2><span class="n">7</span>Changes after review</h2>
+<div class="prose">
+<p>The human approved the page on 2026-10-11, and commit <code>ad30b60</code> holds the approved page.</p>
+<p>Each row is one change since that commit. A marked word differs between the approved page and the page now.</p>
+</div>
+<div class="tbl"><table>
+<thead><tr><th>Where</th><th>Approved</th><th>Now</th><th>Why</th><th>For the human</th></tr></thead>
+<tbody>
+<tr><td>Section 3, P6</td><td>"The decision brief at the proposal gate <mark>counts</mark> the findings of the page review: posted, fixed, and turned into questions."</td><td>"The decision brief at the proposal gate <mark>gives four counts of</mark> the findings of the page review: posted, fixed, <mark>not fixed with a reason on the PR,</mark> and turned into questions."</td><td>The reviewer found that P6 named three counts, while the mockup showed a fourth count for the findings that the agent did not fix.</td><td>The brief accounts for every finding, including each finding that the agent did not fix.</td></tr>
+<tr><td>Section 4</td><td>"The agent fixed 11, <mark>rejected</mark> 2 with a reason on the PR, and turned 1 into a question for you."</td><td>"The agent fixed 11, <mark>left</mark> 2 <mark>unfixed</mark> with a reason on the PR, and turned 1 into a question for you."</td><td>The reviewer found that the numbers of the mockup add up to 14 only when "rejected" covers every finding that the agent did not fix. The mockup now names the same count as P6.</td><td>The count of 2 covers every finding that the agent did not fix, whatever the reason.</td></tr>
+</tbody>
+</table></div>
+<div class="prose">
+<p>Three changes change no meaning. Section 8 defines the term "head", which the approved page used without a definition. Section 1 describes in plain words the section <i>Changes after review</i> and the page that the approved text called "the escape-line page". The diagram of section 3 says "Judge and fix" where the approved diagram said "Triage and fix".</p>
+</div>
+</section>
+
+<section>
+<h2><span class="n">8</span>Terms</h2>
+<div class="prose">
+<ul>
+<li><b>PR</b>: a pull request on GitHub. <b>Spec PR</b>: the one PR that carries the proposal page, the design spec and the plan.</li>
+<li><b>devcycle</b>: the tool that runs the development cycle of this repository.</li>
+<li><b>Proposal page</b>: the one HTML page, like this one, that the human reads instead of the design spec. <b>Proposal gate</b>: the stop where the human approves the page before any design spec is written. <b>Decision brief</b>: the message that the agent writes when it stops for the human.</li>
+<li><b>Design spec</b> and <b>plan</b>: the two documents that an agent writes after the proposal gate. The design spec says what to build, and the plan splits the build into tasks.</li>
+<li><b>Stage</b>: a step of the development cycle. Stage B1 is the proposal page, stage B2 the design spec and the plan, stage D the end-to-end check, and stage E the independent review.</li>
+<li><b>Reviewer</b>: a fresh session of Claude or of Codex that reads a PR, posts findings and edits nothing. <b>Finding</b>: one fault that a reviewer posts.</li>
+<li><b>Head</b>: the newest commit of the PR's branch at the moment a review starts.</li>
+<li><b>Round</b>: one review of a PR, with its number. <b>Cycle</b>: a round in which at least one reviewer succeeded. <b>Page review</b>: the review of the page alone that this page proposes.</li>
+<li><b>Signal second-review</b>: an alarm that fires when a serious finding of round 2 lands on a line that changed after the head of round 1. <b>Challenger</b>: the fresh session that the alarm starts, and that judges whether the PR goes in a wrong direction.</li>
+<li><b>Escalation-class finding</b>: a finding whose fix changes the design or the scope. <b>Serious finding</b>: a finding that the agent accepted and that scores 7 or higher of 10 on the review's scale of importance.</li>
+<li><b>Stop hook</b>: the devcycle program that runs each time an agent ends a turn, and that can refuse the turn end. <b>Gate line</b>: the last line of a turn, which says why the agent stops.</li>
+</ul>
+</div>
+</section>
+
+</div>
+</body>
+</html>

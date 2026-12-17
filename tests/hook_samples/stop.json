@@ -1,0 +1,16 @@
+{
+  "session_id": "3166686d-51fc-4ed0-bc1b-77917ee7983c",
+  "transcript_path": "/Users/me/.claude/projects/-Users-me-widget/3166686d-51fc-4ed0-bc1b-77917ee7983c.jsonl",
+  "cwd": "/Users/me/widget",
+  "scratchpad_dir": "/private/tmp/claude-501/-Users-me-widget/3166686d-51fc-4ed0-bc1b-77917ee7983c/scratchpad",
+  "prompt_id": "6b7ba661-1a74-4faa-a8d7-827ff3b38e46",
+  "permission_mode": "bypassPermissions",
+  "effort": {
+    "level": "high"
+  },
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "Recorded for the T11 check.\nGATE: done",
+  "background_tasks": [],
+  "session_crons": []
+}

@@ -1,0 +1,49 @@
+"""The verdict on the check results of one head, and whether a `stage_d` result records a skip."""
+
+from collections.abc import Sequence
+from typing import get_args
+
+from yesmerge.models.evidence import CheckName, EvidenceCheck, Verdict
+from yesmerge.project import ChecksSection
+
+REQUIRED_CHECKS: tuple[CheckName, ...] = get_args(CheckName)
+#: The start of the `--exercised` text of a recorded stage-D skip, as stage D of the cycle standard writes it.
+STAGE_D_SKIP_PREFIX = "skipped:"
+
+
+def is_stage_d_skip(check: EvidenceCheck) -> bool:
+    """Whether the `stage_d` result records a skip of stage D, as stage D of the cycle standard writes one."""
+    return check.passed and (check.exercised or "").startswith(STAGE_D_SKIP_PREFIX)
+
+
+def coverage_shortfall(coverage: float, section: ChecksSection) -> str | None:
+    """Why the changed-line coverage is below `[checks] min_changed_line_coverage`, or None when the
+    coverage is at or above it."""
+    minimum = section.min_changed_line_coverage
+    if coverage >= minimum:
+        return None
+    return f"tests recorded {coverage:g}% changed-line coverage, below the [checks] min_changed_line_coverage of {minimum:g}%"
+
+
+def evidence_verdict(checks: Sequence[EvidenceCheck], section: ChecksSection | None) -> Verdict:
+    """Whether the check results of one head let the PR merge: all three checks exist and passed,
+    `tests` ran the `[checks] tests` command of the project, and recorded a changed-line coverage
+    at or above `[checks] min_changed_line_coverage`. `section` is None when the project has no
+    `[checks]`. The table already refuses a `stage_d` row that names nothing it exercised, and a
+    coverage outside 0 to 100."""
+    by_name = {check.check: check for check in checks}
+    if missing := [name for name in REQUIRED_CHECKS if name not in by_name]:
+        return Verdict(passed=False, reason=f"missing: {', '.join(missing)}")
+    if failed := [name for name in REQUIRED_CHECKS if not by_name[name].passed]:
+        return Verdict(passed=False, reason=f"failed: {', '.join(failed)}")
+    tests = by_name["tests"]
+    if section is None:
+        return Verdict(passed=False, reason="the project's yesmerge.toml has no [checks] tests command")
+    if tests.test_command != section.tests:
+        ran = repr(tests.test_command) if tests.test_command else "no command"
+        return Verdict(passed=False, reason=f"tests ran {ran}, not the [checks] tests command {section.tests!r}")
+    if tests.changed_line_coverage is None:
+        return Verdict(passed=False, reason="tests recorded no changed-line coverage")
+    if shortfall := coverage_shortfall(tests.changed_line_coverage, section):
+        return Verdict(passed=False, reason=shortfall)
+    return Verdict(passed=True, reason=", ".join(f"{name} passed" for name in REQUIRED_CHECKS))

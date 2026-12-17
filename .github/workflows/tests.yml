@@ -1,0 +1,112 @@
+# Each pull request and each push to main runs the test suite and the phases of scripts/platform_check.py
+# that need no model on Linux, Windows and macOS. Each job runs only when the repository's owner is yesmerge,
+# because GitHub's test machines are free only for a public repository. In the private repository of
+# the maintainer, the workflow therefore runs nowhere, and `[checks] tests` of yesmerge.toml runs the
+# suite on the maintainer's Mac.
+name: Tests
+
+on:
+  # A push to a branch of a pull request runs the workflow only once, for the pull request.
+  push:
+    branches: [main]
+  pull_request:
+
+# A newer push to a pull request cancels the run of its older head. GitHub cancels a pending run when a
+# newer run of its group arrives, so each push to main gets a group of its own commit, and each merge
+# keeps its own result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  tests:
+    if: github.repository_owner == 'yesmerge'
+    strategy:
+      # Each platform reports its own failures, also when another platform fails.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      # Git for Windows checks out a symbolic link, such as src/yesmerge/skills, as a text file unless
+      # core.symlinks is on.
+      - name: Check out the symbolic links as links on Windows
+        if: runner.os == 'Windows'
+        run: git config --global core.symlinks true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # hatch-vcs reads the version from the tags, and a test of the instruction documents reads
+          # the sentences that the checkout adds since origin/main.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # Without a pin, uv takes the newest Python, for which some locked packages have no wheel.
+          python-version: "3.14"
+          # setup-uv caches the packages by default, and the Python download only with this input.
+          cache-python: true
+      - name: Run the tests of the core without an add-on
+        run: uv run --exact --package yesmerge pytest -n auto
+
+  # A hosted runner ends with its job, so no scheduled job can run a second pass and no restart can
+  # happen. The job therefore leaves out the phases jobs and after-restart, which the test days run.
+  platform-check:
+    if: github.repository_owner == 'yesmerge'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      # `yesmerge project add` creates each missing label of the project.
+      issues: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the symbolic links as links on Windows
+        if: runner.os == 'Windows'
+        run: git config --global core.symlinks true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # hatch-vcs reads the version of the wheel that the phase install builds from the tags.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          cache-python: true
+      # `yesmerge project add` installs the plugin through Claude Code, which needs no sign-in for it.
+      # The installer puts `claude` into ~/.local/bin, where `uv tool install` puts `yesmerge` too.
+      - name: Install Claude Code without a sign-in
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install Claude Code without a sign-in on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          irm https://claude.ai/install.ps1 | iex
+          Add-Content -Path $env:GITHUB_PATH -Value "$env:USERPROFILE\.local\bin"
+      - name: Check a clean start
+        run: uv run python scripts/platform_check.py before
+      # `yesmerge doctor` fails without the worker environment file. The phase uninstall removes it with
+      # its folder.
+      - name: Write the worker environment file without a token
+        run: mkdir -p ~/.config/yesmerge && touch ~/.config/yesmerge/worker.env
+      # gh signs in with the token of the workflow only in this step: `yesmerge project add` reads the
+      # repository and creates its missing labels, and `yesmerge doctor` checks the sign-in.
+      - name: Install YesMerge, and register this checkout as the project
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run python scripts/platform_check.py install --ci --project .
+      - name: Run each hook of YesMerge with a sample input
+        run: uv run python scripts/platform_check.py hooks --project .
+      - name: Uninstall YesMerge, and check that nothing is left behind
+        run: uv run python scripts/platform_check.py uninstall

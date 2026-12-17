@@ -1,0 +1,84 @@
+# A pushed tag vX.Y.Z of the public repository yesmerge/yesmerge publishes version X.Y.Z to PyPI.
+# The workflow builds the wheel and the source archive, installs the wheel and checks its version
+# against the tag, uploads both files to PyPI by trusted publishing, and creates the GitHub release
+# with the tag's section of CHANGELOG.md. PyPI trusts this workflow file and the environment `pypi`
+# of the public repository, so no token is stored. Each job runs only in the public repository, so a
+# tag of another repository, such as a deploy tag of the private repository of the maintainer,
+# publishes nothing.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions: {}
+
+jobs:
+  build:
+    if: github.repository == 'yesmerge/yesmerge'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # hatch-vcs reads the version from the tag, so the checkout needs the tags.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Write the release notes from CHANGELOG.md
+        run: |
+          mkdir notes
+          python3 scripts/changelog.py "$GITHUB_REF_NAME" > notes/notes.md
+      - name: Build the wheel and the source archive
+        run: uv build
+      - name: Install the wheel and check its version against the tag
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          test -f "dist/yesmerge-${version}.tar.gz"
+          uv tool install "dist/yesmerge-${version}-py3-none-any.whl"
+          test "$("$(uv tool dir --bin)/yesmerge" version)" = "$version"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notes
+          path: notes/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/yesmerge/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      # PyPI answers OK to a second upload of an identical file, and refuses a file of the same name
+      # with other content. So a rerun of this job after a partial upload sends the same files and passes.
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  github-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts/
+      - name: Create the GitHub release with the notes and the two files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" artifacts/dist/*
+          --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME"
+          --notes-file artifacts/notes/notes.md

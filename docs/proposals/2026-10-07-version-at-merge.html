@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Release Version at Merge</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column of numbered sections, wide blocks only for tables, the diagram and the mockups. */
+:root{
+  --bg:#F2F4F3; --surface:#FFFFFF; --sunk:#E6EAE8;
+  --ink:#16201C; --muted:#56635D; --rule:#D0D8D4; --rule-strong:#93A39B;
+  --accent:#1F6F57; --f-acc:#E1F1EB;
+  --ok:#1F7A4D; --f-ok:#E3F3EA; --stop:#9C3B2E; --f-stop:#F8E7E3;
+  --warn:#8F5600; --f-warn:#FBF1DF;
+  --term-bg:#16201C; --term-ink:#DDE6E1; --term-dim:#8FA097;
+  --term-warn:#F0B455; --term-stop:#FF9C8C; --term-ok:#7FD3A2;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --cond:"IBM Plex Sans Condensed","IBM Plex Sans",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#101614; --surface:#18201D; --sunk:#1F2925;
+    --ink:#E2EAE6; --muted:#97A69F; --rule:#2B3833; --rule-strong:#5C6D66;
+    --accent:#62C9A6; --f-acc:#132D25;
+    --ok:#7FD3A2; --f-ok:#15291F; --stop:#FF9C8C; --f-stop:#351B17;
+    --warn:#F0B455; --f-warn:#2E2412;
+    --term-bg:#0A0F0D; --term-ink:#DDE6E1; --term-dim:#7F9088;
+    --term-warn:#F0B455; --term-stop:#FF9C8C; --term-ok:#7FD3A2;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#101614; --surface:#18201D; --sunk:#1F2925;
+  --ink:#E2EAE6; --muted:#97A69F; --rule:#2B3833; --rule-strong:#5C6D66;
+  --accent:#62C9A6; --f-acc:#132D25;
+  --ok:#7FD3A2; --f-ok:#15291F; --stop:#FF9C8C; --f-stop:#351B17;
+  --warn:#F0B455; --f-warn:#2E2412;
+  --term-bg:#0A0F0D; --term-ink:#DDE6E1; --term-dim:#7F9088;
+  --term-warn:#F0B455; --term-stop:#FF9C8C; --term-ok:#7FD3A2;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.55}
+.wrap{max-width:1080px;margin:0 auto;padding-inline:20px;padding-block:36px 80px}
+.prose{max-width:72ch}
+h1,h2,h3{font-family:var(--cond);font-weight:600;text-wrap:balance;line-height:1.15;margin:0}
+h1{font-size:2.3rem;max-width:24ch}
+h2{font-size:1.7rem;margin-top:60px;padding-top:18px;border-top:2px solid var(--ink)}
+h2 .n{color:var(--accent);font-family:var(--mono);font-size:1rem;font-weight:500;display:block;margin-bottom:6px}
+h3{font-size:1.15rem;margin-top:30px}
+p{margin:12px 0}
+.meta{font-family:var(--mono);font-size:.82rem;color:var(--muted);margin-top:10px}
+.lead{font-size:1.1rem;color:var(--muted)}
+code{font-family:var(--mono);font-size:.88em;background:var(--sunk);padding:1px 5px;border-radius:4px}
+.tbl{overflow-x:auto;margin:16px 0;border:1px solid var(--rule);border-radius:8px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:.92rem}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-family:var(--cond);font-weight:600;background:var(--sunk);white-space:nowrap}
+tr:last-child td{border-bottom:none}
+td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.id{font-family:var(--mono);font-size:.85rem;color:var(--accent);white-space:nowrap}
+.fig{margin:18px 0;padding:16px;border:1px solid var(--rule);border-radius:8px;background:var(--surface);overflow-x:auto}
+.fig svg{display:block;width:100%;min-width:720px;height:auto}
+svg text{font-family:var(--sans);fill:var(--ink);font-size:13px}
+svg .m{font-family:var(--mono);font-size:12px}
+svg .dim{fill:var(--muted);font-size:12px}
+svg .b{fill:var(--surface);stroke:var(--rule-strong);stroke-width:1.4}
+svg .bn{fill:var(--f-acc);stroke:var(--accent);stroke-width:1.6}
+svg .bw{fill:var(--f-warn);stroke:var(--warn);stroke-width:1.4}
+svg .a{stroke:var(--muted);stroke-width:1.5;fill:none}
+svg .h{fill:var(--muted)}
+svg .tn{fill:var(--accent);font-weight:600}
+svg .grp{fill:none;stroke:var(--rule-strong);stroke-dasharray:4 4}
+.term{background:var(--term-bg);color:var(--term-ink);font-family:var(--mono);font-size:.82rem;line-height:1.6;padding:14px 16px;border-radius:8px;overflow-x:auto;white-space:pre;margin:14px 0}
+.term .d{color:var(--term-dim)} .term .w{color:var(--term-warn)} .term .s{color:var(--term-stop)} .term .o{color:var(--term-ok)}
+.card{border:1px solid var(--rule);border-radius:8px;background:var(--surface);padding:14px 16px;margin:14px 0;max-width:72ch}
+.card .t{font-weight:600}
+.card .s{color:var(--muted);font-size:.9rem}
+.q{border-left:3px solid var(--accent);padding:2px 0 2px 16px;margin:22px 0;max-width:72ch}
+.q h3{margin-top:0}
+.rec{font-weight:600}
+dl.terms{display:grid;grid-template-columns:minmax(9rem,max-content) 1fr;gap:8px 18px;margin:16px 0;max-width:80ch}
+dl.terms dt{font-weight:600}
+dl.terms dd{margin:0}
+@media (max-width:560px){dl.terms{grid-template-columns:1fr}dl.terms dd{margin-bottom:8px}}
+.pill{display:inline-block;font-family:var(--mono);font-size:.75rem;padding:1px 7px;border-radius:999px;border:1px solid var(--rule-strong);color:var(--muted)}
+.pill.ok{border-color:var(--ok);color:var(--ok);background:var(--f-ok)}
+.pill.warn{border-color:var(--warn);color:var(--warn);background:var(--f-warn)}
+.pill.stop{border-color:var(--stop);color:var(--stop);background:var(--f-stop)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Release Version at Merge</h1>
+<p class="meta">Proposal · msoikis/devcycle · 2026-10-07 · tier human · issue #240</p>
+<p class="lead prose">Today every PR that changes devcycle's code raises the version number in <code>pyproject.toml</code> and <code>uv.lock</code>. Two PRs open at the same time raise it to the same number, and the second one to merge must redo its work. This page proposes that the deploy step choose the version from the git tags after the merge, so that no PR edits the version.</p>
+
+<h2><span class="n">0</span>Terms</h2>
+<dl class="terms">
+<dt>Version</dt><dd>The number that <code>devcycle version</code> prints, such as 0.97.0. Today the version is the <code>version</code> line of <code>pyproject.toml</code>, and <code>uv.lock</code> repeats it.</dd>
+<dt>Tag</dt><dd>A git tag of the form <code>v0.97.0</code> on a commit of <code>main</code>. The machine installs devcycle from a tag.</dd>
+<dt>Deploy step</dt><dd>The command <code>scripts/release.py deploy</code>. <code>devcycle deliver</code> runs it in the primary checkout right after it merges a PR. The step tags the merge commit, installs that tag as this machine's devcycle, checks the install, and rolls back on a failed check.</dd>
+<dt>Version probe</dt><dd>The deploy step's check that the installed tool reports the version of the tag that the step installed.</dd>
+<dt>Version check</dt><dd>The function <code>check</code> of <code>scripts/release.py</code>, which a test runs. The check fails when a branch changes <code>src/</code> and does not carry a version above the version of <code>main</code>.</dd>
+<dt>Merge-result rerun</dt><dd>The part of <code>devcycle deliver</code> that merges <code>main</code> into the PR in a scratch worktree and runs the tests again before the merge. A version check that fails there stops the merge.</dd>
+<dt>Build backend</dt><dd>The package that turns the source into an installable package. devcycle uses <code>uv_build</code> today.</dd>
+<dt>hatch-vcs</dt><dd>A plugin of the build backend <code>hatchling</code> that reads the version from the newest git tag instead of from <code>pyproject.toml</code>.</dd>
+</dl>
+
+<h2><span class="n">1</span>The problem</h2>
+<div class="prose">
+<p>The version check refuses a PR that changes <code>src/</code> unless the PR raises the version above the version of <code>main</code>. Every open PR raises the version to the same next number. The first PR to merge takes that number. Every other open PR then conflicts on <code>pyproject.toml</code> and <code>uv.lock</code>. Its worker merges <code>main</code>, raises the version again, reruns pre-commit, the tests and the end-to-end check, records the evidence again, and waits for the merge gate again.</p>
+</div>
+<div class="tbl"><table>
+<thead><tr><th>Measure</th><th>Value</th><th>Source</th></tr></thead>
+<tbody>
+<tr><td>Commits on every branch since 2026-09-30</td><td class="num">1084</td><td><code>git log --all</code></td></tr>
+<tr><td>Of those, commits whose message raises the version</td><td class="num">219</td><td>the same log, messages that say "raise the version" or "version to 0."</td></tr>
+<tr><td>Of those, merges of <code>main</code> into a branch that raise the version again</td><td class="num">90</td><td>the same log</td></tr>
+<tr><td>Version-raising merges on 2026-10-03 alone</td><td class="num">45 of 142 commits</td><td>issue #240</td></tr>
+<tr><td>Times PR #219 lost the race to another PR</td><td class="num">4</td><td>issue #240</td></tr>
+<tr><td>Tags so far that raised only the last number</td><td class="num">116 of 213</td><td><code>git tag</code> on 2026-10-07, among them <code>v0.81.1</code> to <code>v0.81.55</code>, <code>v0.97.1</code>, <code>v0.97.2</code> and <code>v0.99.1</code></td></tr>
+</tbody></table></div>
+
+<h2><span class="n">2</span>Recommendation</h2>
+<div class="prose">
+<p>Remove the version from <code>pyproject.toml</code> and let the build read the version from the git tag, with the build backend <code>hatchling</code> and its plugin hatch-vcs. The deploy step chooses the next version after the merge. The step takes the newest tag reachable from the merge commit, raises its middle number by one, tags the merge commit, and installs that tag. The step tags only a merge that changed <code>src/</code> or <code>pyproject.toml</code> since the newest tag. Today only a merge that changed <code>src/</code> gets a new version. <code>pyproject.toml</code> joins <code>src/</code>, because a change of a dependency or of the build changes the installed tool too. Delete the version check and its test. A PR then never edits the version, and two PRs no longer conflict on it. The merge gate lets the next PR merge only after the deploy step of the last merge finished and its checks passed, so two deploy steps never choose a number at the same time.</p>
+<p>The simplest option the agent rejected keeps <code>uv_build</code> and a fixed placeholder version in <code>pyproject.toml</code>, and has the deploy step write the chosen version into a copy of the source before it builds and installs that copy. The agent rejected it, because the version would then live in the deploy step only. <code>devcycle version</code> in a worktree would print the placeholder, and a rollback would have to rebuild the old release the same way. hatch-vcs gives the same number in every install of a tag, from the tag alone. A test in this session confirmed that <code>uv tool install git+&lt;repository&gt;@v0.6.0</code> of a hatch-vcs package prints 0.6.0, and that the package's entry in <code>uv.lock</code> carries no version line.</p>
+<p>The change ships as two PRs. The deploy step that runs after a merge is the script that <code>main</code> held before that merge. A single PR would therefore run the old deploy step on the new <code>pyproject.toml</code>, and the old step fails when <code>pyproject.toml</code> holds no version. Task 1 teaches the deploy step to choose the version from the tags while <code>pyproject.toml</code> still holds a version. Task 2 removes the version from <code>pyproject.toml</code> and deletes the version check.</p>
+</div>
+
+<h2><span class="n">3</span>Architecture</h2>
+<div class="prose">
+<p>No component is added. Three parts change how the version moves.</p>
+</div>
+<div class="tbl"><table>
+<thead><tr><th>Part</th><th>Today</th><th>Proposed</th></tr></thead>
+<tbody>
+<tr><td>Where the version lives</td><td>The <code>version</code> line of <code>pyproject.toml</code>, repeated in <code>uv.lock</code>. Each PR writes it.</td><td>The git tag only. <code>pyproject.toml</code> declares the version dynamic, and <code>uv.lock</code> carries no version for devcycle.</td></tr>
+<tr><td>Who chooses the number</td><td>The worker of each PR, before the merge.</td><td>The deploy step, after the merge, from the newest tag.</td></tr>
+<tr><td>What stops a release without a new number</td><td>The version check in the merge-result rerun, and an exit 1 of the deploy step.</td><td>Nothing needs to. The deploy step always picks a number above the newest tag.</td></tr>
+<tr><td>What <code>devcycle version</code> prints</td><td>The installed package's version, from <code>pyproject.toml</code>.</td><td>The installed package's version, from the tag. A worktree prints a development version such as <code>0.97.1.dev3+g1a2b3c4</code>.</td></tr>
+</tbody></table></div>
+<div class="term"><span class="d">deploy step, proposed</span>
+git pull --ff-only, git fetch --tags        <span class="d">as today</span>
+HEAD == merge commit?                      <span class="d">as today, else stop</span>
+HEAD already tagged v0.98.0?  ──yes──▶ install v0.98.0          <span class="d">a rerun after a failure</span>
+src/ and pyproject.toml unchanged since the newest tag? ──yes──▶ install nothing, exit 0
+else  tag HEAD v&lt;newest middle + 1&gt;.0, push the tag, install it, check, roll back on failure</div>
+
+<h2><span class="n">4</span>Requirements</h2>
+<div class="tbl"><table>
+<thead><tr><th>Id</th><th>Requirement</th><th>Task</th></tr></thead>
+<tbody>
+<tr><td class="id">R1</td><td>The deploy step reads no version from <code>pyproject.toml</code>.</td><td>1</td></tr>
+<tr><td class="id">R2</td><td>When a tag <code>vX.Y.Z</code> names the merge commit, the deploy step installs that tag and creates no tag.</td><td>1</td></tr>
+<tr><td class="id">R3</td><td>When no file under <code>src/</code> and no <code>pyproject.toml</code> changed between the newest tag reachable from the merge commit and the merge commit, the deploy step creates no tag, installs nothing, prints the newest tag and its commit, and exits 0.</td><td>1</td></tr>
+<tr><td class="id">R4</td><td>Otherwise the deploy step tags the merge commit <code>vX.(Y+1).0</code>, where <code>vX.Y.Z</code> is the newest tag reachable from the merge commit by version order, pushes the tag, and installs the tag as today.</td><td>1</td></tr>
+<tr><td class="id">R5</td><td>The deploy step's version probe expects the version of the tag that the step installed. <code>release.py verify</code> expects the version of the newest tag reachable from <code>HEAD</code>.</td><td>1</td></tr>
+<tr><td class="id">R6</td><td>Until task 2 merges, the version check passes a change of <code>src/</code> or <code>pyproject.toml</code> only when the version is the version of <code>main</code> with the middle number raised by one and the last number set to 0.</td><td>1</td></tr>
+<tr><td class="id">R7</td><td><code>pyproject.toml</code> declares <code>dynamic = ["version"]</code>, holds no version line, and builds with <code>hatchling</code> and hatch-vcs.</td><td>2</td></tr>
+<tr><td class="id">R8</td><td><code>uv.lock</code> holds no version line for devcycle.</td><td>2</td></tr>
+<tr><td class="id">R9</td><td><code>uv sync</code> in a worktree builds devcycle again when the commit or the tags change, through the <code>cache-keys</code> setting of <code>[tool.uv]</code>.</td><td>2</td></tr>
+<tr><td class="id">R10</td><td>The function <code>check</code> of <code>scripts/release.py</code>, its tests, and the test that runs it on this tree are deleted.</td><td>2</td></tr>
+<tr><td class="id">R11</td><td>The wheel that <code>hatchling</code> builds holds the same files as the wheel that <code>uv_build</code> builds today.</td><td>2</td></tr>
+<tr><td class="id">R12</td><td>The comment on <code>[guard] protected_paths</code> in <code>devcycle.toml</code> drops its sentence on the version. The section <em>Install a release</em> of the README says that the deploy step tags each merge that changes <code>src/</code> or <code>pyproject.toml</code> with the newest tag plus one in the middle number, and that a PR never edits the version.</td><td>2</td></tr>
+</tbody></table></div>
+<div class="prose">
+<p>Task 1 still raises the version in <code>pyproject.toml</code> above <code>main</code>, as every PR does today, because the deploy step that runs at task 1's merge still reads that line. Task 2 is the first PR whose merge runs the new deploy step. Task 2 changes <code>pyproject.toml</code>, so the deploy step tags task 2's merge and installs the first release that <code>hatchling</code> builds. Task 2 merges only after task 1. Between the two merges, requirement R6 keeps the version line of <code>pyproject.toml</code> equal to the tag that the deploy step chooses.</p>
+<p><strong>Size forecast.</strong> Task 1 adds about 25 net source lines to <code>scripts/release.py</code>. Task 2 removes about 40 net source lines from <code>scripts/release.py</code> and changes about 10 lines of <code>pyproject.toml</code>. The change adds no module, no table and no service. The change adds one concept: the version comes from the tag.</p>
+</div>
+
+<h2><span class="n">5</span>Mockup</h2>
+<div class="prose"><p>The change adds no page and no control. The human sees it in the output of <code>devcycle deliver</code>.</p></div>
+<div class="term"><span class="d">$</span> devcycle deliver 412
+<span class="d">…</span>
+<span class="o">deploy</span>: the newest tag is v0.97.0, and src/ or pyproject.toml changed since it
+<span class="o">deploy</span>: tagged 3f9c1e2a7b40 as v0.98.0
+<span class="o">deploy</span>: installed v0.98.0 and restarted the dashboard
+<span class="d">…</span>
+<span class="d">$</span> devcycle deliver 413          <span class="d">a docs-only PR</span>
+<span class="o">deploy</span>: src/ and pyproject.toml are unchanged since the tag v0.98.0 at 3f9c1e2a7b40, so nothing is installed</div>
+
+<h2><span class="n">6</span>Questions the human decides</h2>
+
+<div class="q">
+<h3>Q1. Should the deploy step always raise the middle number?</h3>
+<p>Of the 213 tags so far, 97 raised the middle number and 116 raised only the last number. Workers raise the last number for a fix and the middle number for a feature today. With always the middle number, the human loses the choice of a release that raises only the last number or the first number, and the middle number grows about twice as fast as today.</p>
+<p class="rec">Recommendation: always raise the middle number, and add a label later only if the human asks for a different kind of release. Likely.</p>
+</div>
+
+<div class="q">
+<h3>Q2. May devcycle change its build backend from <code>uv_build</code> to <code>hatchling</code> with hatch-vcs?</h3>
+<p><code>uv_build</code> cannot read a version from git. <code>hatchling</code> and hatch-vcs are mature packages that many projects use for this purpose. The change adds two build-time dependencies and no run-time dependency. The rejected option in section 2 keeps <code>uv_build</code> at the cost of a placeholder version and a rebuild at each rollback.</p>
+<p class="rec">Recommendation: change to <code>hatchling</code> with hatch-vcs. Likely.</p>
+</div>
+
+<h2><span class="n">7</span>Decisions</h2>
+<div class="prose">
+<p>The human answered on 2026-10-07: "pr #392 approved with your recommendations in the proposal spec".</p>
+<p><strong>Q1.</strong> The deploy step always raises the middle number. A PR label for another kind of release comes later, and only when the human asks for one.</p>
+<p><strong>Q2.</strong> devcycle changes its build backend from <code>uv_build</code> to <code>hatchling</code> with hatch-vcs.</p>
+<p><strong>Q1 again.</strong> The review corrected the count of releases behind question 1, as entry 5 of section 8 says. The human answered on 2026-10-10: "#392 is approved". The deploy step always raises the middle number.</p>
+</div>
+
+<h2><span class="n">8</span>Changes after review</h2>
+<div class="prose">
+<ol>
+<li><strong>Task 2 now installs its own release.</strong> The reviewer found that task 2 changes no file under <code>src/</code>, so the deploy step would tag nothing at task 2's merge. The first build with <code>hatchling</code> would then install at the merge of some later, unrelated PR. The deploy step now counts a change of <code>pyproject.toml</code> as a change of the package, in sections 2 and 3 and in requirements R3 and R4. The human sees the first build with <code>hatchling</code> installed and checked at task 2's own delivery.</li>
+<li><strong>The version line stays equal to the tag between the two tasks.</strong> The reviewers found two ways for the version line of <code>pyproject.toml</code> to differ from the tag that task 1's deploy step chooses. A PR without a change under <code>src/</code> could raise the version and get no tag. A PR could raise the last number instead of the middle one. Either case fails the version probe and rolls the deploy back. Requirement R6 is new. Requirements R6 to R11 of the approved page are now R7 to R12. With R6 and the first change, the version check demands the middle number raised by one, and the deploy step tags every merge that changes the version line. The human sees no change unless a PR raises another number before task 2 merges, which the version check then refuses.</li>
+<li><strong>Task 2 waits for task 1 to merge.</strong> The plan let task 2 merge before task 1 when a session started task 2 by hand. The plan now makes task 2 merge only after task 1. Nothing changes for the human.</li>
+<li><strong>The README sentence is named.</strong> Requirement R12 now names the README section and the fact it states. Nothing changes for the human.</li>
+<li><strong>The count of releases behind question 1 was wrong.</strong> The reviewer found that 116 of the 213 tags raised only the last number. The page said at the proposal gate that only <code>v0.88.1</code> did. Section 1 and question 1 now give the true count. The human's answer to question 1 rested on the wrong count, so the human reads question 1 again before the word to merge.</li>
+</ol>
+</div>
+
+</div>
+</body>
+</html>

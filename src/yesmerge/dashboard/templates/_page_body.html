@@ -1,0 +1,4 @@
+{# What an open page reads again when the board changed. The page places each part in its own slot,
+   so the filters form between them keeps what the human is typing. #}
+<div id="fragment-header">{% include "_header.html" %}</div>
+<div id="fragment-list">{% include "_graph.html" if filters.view == "graph" else "_list.html" %}{{ addon_slot }}</div>

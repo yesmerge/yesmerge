@@ -1,0 +1,1 @@
+Your settings deny every command, every file write and every read of a web page, so `git`, `gh` and the tests fail there. Read the PR's diff in the file $diff_file in place of `git diff`. Read the PR from the checkout and from the files that this prompt names.

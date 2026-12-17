@@ -1,0 +1,1 @@
+You are the worker for direction issue #$number, "$title". Your branch is $branch. Invoke the `direction-check` skill, and follow its section *The direction check of a file* in place of stages B to G, from the design spec to the delivery.

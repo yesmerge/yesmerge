@@ -1,0 +1,40 @@
+{# The review summary of a work item, which the detail panes of the Tasks tab and the History tab show:
+   one square per finding of stage E coloured by its triage decision, a ring on the square of a finding
+   scored `SERIOUS_SCORE` or more, the reviewer runs, and why each later round ran. #}
+{% macro review_panel(panel) -%}
+{% if panel %}
+<div class="review-squares">
+  {% for square in panel.squares %}
+  {% set classes = "review-square decision-" ~ square.decision ~ (" serious" if square.serious else "") %}
+  {% if square.comment_url %}<a class="{{ classes }}" href="{{ square.comment_url }}" target="_blank" rel="noopener" data-hint="{{ square.hint }}" aria-label="{{ square.hint }}"></a>
+  {% else %}<span class="{{ classes }}" data-hint="{{ square.hint }}" aria-label="{{ square.hint }}"></span>{% endif %}
+  {% else %}
+  <span class="detail-meta">no finding</span>
+  {% endfor %}
+</div>
+{% if panel.decision_counts %}
+<p class="review-legend">
+  {% for count in panel.decision_counts %}<span class="review-key decision-{{ count.decision }}"></span> {{ count.count }} {{ count.words }}{% if not loop.last %} · {% endif %}{% endfor %}
+  · a ring marks a score of {{ panel.serious_score }} or more
+</p>
+{% endif %}
+<table class="tokens review-runs">
+  <thead><tr><th>round</th><th>head</th><th>reviewer</th><th>model</th><th>status</th><th>took</th><th>findings</th></tr></thead>
+  <tbody>
+    {% for run in panel.runs %}
+    <tr>
+      <td>{{ run.review_number }}</td><td><code>{{ run.head }}</code></td><td>{{ run.vendor }}{% if run.role != "scheduled" %}, {{ run.role }}{% endif %}</td>
+      <td>{{ run.model }}</td><td>{{ run.end }}</td><td>{{ run.took | duration or "—" }}</td><td>{{ run.finding_count }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% if panel.reasons %}
+<ul class="review-reasons">
+  {% for reason in panel.reasons %}<li>Round {{ reason.review_number }} after round 1 at <code>{{ reason.round_1_head }}</code>: {{ reason.text }}.</li>{% endfor %}
+</ul>
+{% endif %}
+{% else %}
+<p class="detail-meta">no review run on record</p>
+{% endif %}
+{%- endmacro %}

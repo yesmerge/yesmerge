@@ -1,0 +1,12 @@
+{# The choice list of a tab, such as the project list: `label` names the list, and `links` holds its choices. The list
+   stays hidden while it would offer one choice. A choice in the list opens the address of the choice, as
+   `header.js` says. #}
+{% macro choice_select(label, links) -%}
+{% if links | length > 1 %}
+<label class="choice-select">{{ label }}
+  <select aria-label="{{ label }}" data-navigate>
+    {% for link in links %}<option value="{{ link.url }}"{% if link.current %} selected{% endif %}>{{ link.label }}</option>{% endfor %}
+  </select>
+</label>
+{% endif %}
+{%- endmacro %}

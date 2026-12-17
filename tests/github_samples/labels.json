@@ -1,0 +1,72 @@
+[
+  [
+    {
+      "id": 9148961297,
+      "node_id": "LA_kwDOPh8WZM8AAAACIVISEQ",
+      "url": "https://api.github.com/repos/acme/shop-app/labels/bug",
+      "name": "bug",
+      "color": "d73a4a",
+      "default": true,
+      "description": "Something isn't working",
+      "archived_at": null,
+      "archived_by": null
+    },
+    {
+      "id": 12264051199,
+      "node_id": "LA_kwDOPh8WZM8AAAAC2v6R_w",
+      "url": "https://api.github.com/repos/acme/shop-app/labels/cleanup",
+      "name": "cleanup",
+      "color": "ededed",
+      "default": false,
+      "description": null,
+      "archived_at": null,
+      "archived_by": null
+    },
+    {
+      "id": 9148961304,
+      "node_id": "LA_kwDOPh8WZM8AAAACIVISGA",
+      "url": "https://api.github.com/repos/acme/shop-app/labels/documentation",
+      "name": "documentation",
+      "color": "0075ca",
+      "default": true,
+      "description": "Improvements or additions to documentation",
+      "archived_at": null,
+      "archived_by": null
+    }
+  ],
+  [
+    {
+      "id": 9148961313,
+      "node_id": "LA_kwDOPh8WZM8AAAACIVISIQ",
+      "url": "https://api.github.com/repos/acme/shop-app/labels/duplicate",
+      "name": "duplicate",
+      "color": "cfd3d7",
+      "default": true,
+      "description": "This issue or pull request already exists",
+      "archived_at": null,
+      "archived_by": null
+    },
+    {
+      "id": 9148961318,
+      "node_id": "LA_kwDOPh8WZM8AAAACIVISJg",
+      "url": "https://api.github.com/repos/acme/shop-app/labels/enhancement",
+      "name": "enhancement",
+      "color": "a2eeef",
+      "default": true,
+      "description": "New feature or request",
+      "archived_at": null,
+      "archived_by": null
+    },
+    {
+      "id": 9148961333,
+      "node_id": "LA_kwDOPh8WZM8AAAACIVISNQ",
+      "url": "https://api.github.com/repos/acme/shop-app/labels/good%20first%20issue",
+      "name": "good first issue",
+      "color": "7057ff",
+      "default": true,
+      "description": "Good for newcomers",
+      "archived_at": null,
+      "archived_by": null
+    }
+  ]
+]

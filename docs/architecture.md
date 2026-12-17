@@ -1,0 +1,403 @@
+# YesMerge's building blocks
+
+This file lists the parts that YesMerge already has, what each part is for, and where its code
+stands. Before you add a part, look here for a part that already does the job.
+
+`tests/test_architecture.py` fails when this file lacks a command, an action of a command, a
+database table or a scheduled job. The test also fails when this file lacks a label that a
+standard, a skill or a prompt gives to `--label`.
+
+## Where the code stands
+
+- `src/yesmerge/cli/`: one module per command group, such as `deliver.py` for `yesmerge deliver`.
+- `src/yesmerge/addons.py`: the add-on interface, the one module that promises stability to an
+  add-on, and the search for the add-ons that name an entry point in the group `yesmerge.addons`.
+  An add-on extends four things: the tabs and routes of the dashboard, the four page slots of the
+  dashboard's pages, the commands, and the last steps of a runner pass. `docs/addons.md` describes
+  each one.
+- `src/yesmerge/cli/addons.py`: the check of each add-on's command names and paths against the
+  core's names and `CORE_ROUTE_PATHS`, which gives the add-ons that the core runs, and the add-on
+  commands of a command line.
+- `src/yesmerge/domain/`: the rules, such as the checks of the gate and the moves of a tier.
+- `src/yesmerge/store/`: the database, one module per group of tables, and the migrations.
+- `src/yesmerge/models/`: the Pydantic models that the other packages share.
+- `src/yesmerge/platform.py`: the name of the platform that the tool runs on: `macos`, `linux`, `wsl`
+  or `windows`. The module also holds the lookup of a program on the PATH, which leaves out the
+  current folder on Windows. It holds the shell that runs a project's steps on each platform, and
+  the folder of a headless run's temporary folders.
+- `src/yesmerge/origins/`: one module per outside system, such as git, GitHub, Claude Code or
+  launchd. `launchd.py`, `systemd.py` and `task_scheduler.py` are the schedulers of the scheduled
+  jobs, behind the interface `Scheduler` of `src/yesmerge/cli/service.py`.
+- `src/yesmerge/job_entry.py`: the program `yesmerge-job`, which runs each scheduled job of the Task
+  Scheduler on Windows without a console window, and writes the job's output into its log files.
+- `src/yesmerge/hooks/`: the Claude Code hooks, such as the guard.
+- `src/yesmerge/dashboard/`: the dashboard server and its pages.
+- `src/yesmerge/claude_config.py`: the user settings file of Claude Code that a session reads, with
+  the standard library only, for the guard and the `MessageDisplay` hook.
+- `src/yesmerge/project/`: the reader of a project's `yesmerge.toml`.
+- `src/yesmerge/config/`: the reader of the machine config, `~/.config/yesmerge/config.toml`, which
+  only the human edits.
+- `src/yesmerge/workers/`: the settings files of the agent runs, and the code that fills the prompt
+  of a worker.
+- `src/yesmerge/standards/`, `plugin/skills/` and `src/yesmerge/prompts/`: the instructions
+  that *The instructions of a session* lists.
+- `addons/`: one folder per add-on, each a member of the uv workspace of the root `pyproject.toml`,
+  with its own `pyproject.toml`, `src/` folder, `tests/` folder and `README.md`. The core's checks run
+  in a copy without the folder too.
+- `plugin/`: the Claude Code plugin `yesmerge`, with its skills, its output styles, its hooks and
+  the launcher `plugin/hooks/yesmerge-hook`, which finds the `yesmerge` program for each hook.
+  `.claude-plugin/marketplace.json` makes this repository the marketplace `yesmerge`. The package's
+  `skills` folder and its `message_display_hook.sh` are links into `plugin/`.
+  A project's `.claude/settings.json` enables the plugin, and names its output style
+  `yesmerge:yesmerge-standards`.
+- `scripts/write_plugin_styles.py`: writes the plugin's output styles from the standards.
+- `scripts/release.py`: the `[deliver]` commands of this repository, which tag and install each
+  merge on the maintainer's machine, with each add-on folder under `addons/`, and install or update
+  the plugin in each project that enables it.
+- `scripts/export.py`: the export of each commit of the private repository's `main` into a local
+  checkout of the public repository, as one public commit with the PR's title. The export leaves out
+  the private paths, and each file of `docs/specs/`, `docs/plans/` and `docs/proposals/` that holds a
+  name of the maintainer's names file or the maintainer's home folder. The leak check of
+  `scripts/leak_check.py` fails the export when any other file, a path or the commit message holds
+  one of them. The export reports each public line that names a left-out document, and stops nothing.
+- `scripts/leak_check.py`: the leak check, which refuses a file, a path or a commit message that
+  holds a name of the maintainer's names file or the home folder. The export calls its functions, and
+  a pre-commit hook can run the script on the staged files and on the commit message.
+- `scripts/platform_check.py`: the check of a test day on one machine, one phase per call: a clean
+  start, the install, each hook, the scheduled jobs, the jobs after a restart, and an uninstall that
+  leaves nothing behind. It prints one `pass` or `fail` line per case.
+- `scripts/scenario_driver.py`: the human's part in the four scenario issues of the Go sample on a
+  test day. It files the issues, types the yes and the hold into interactive `claude` sessions when
+  the gate waits for them, and prints one `pass` or `fail` line per check of the scenario.
+- `.github/workflows/release.yml`: the release to PyPI from a tag of the public repository, with the
+  notes that `scripts/changelog.py` reads from `CHANGELOG.md`.
+
+## The main loop
+
+1. A GitHub issue with the label `backlog` holds one task. `yesmerge backlog file` files one.
+2. The runner pass, `yesmerge runner pass`, starts a worker on each open PR that no session holds,
+   and on a backlog issue that waits for work. *The scheduled jobs* lists the steps of the pass.
+3. A worker builds one branch through the development cycle of the cycle standard, and opens a PR
+   with a tier label.
+4. At stage E, the worker starts the reviewer runs with `yesmerge review launch`.
+5. `yesmerge gate check` prints the checks of the gate.
+6. `yesmerge deliver` merges the PR through the gate, closes the issue of the branch, deploys the
+   merge, and runs the probes, the project's own checks of production after a deploy.
+7. `yesmerge complete` closes the delivery after the change works in production.
+
+## The agent runs
+
+Each run below starts a headless session with its own prompt, from a folder of
+`src/yesmerge/prompts/`.
+
+- worker: builds one branch through the development cycle. The runner pass and
+  `yesmerge runner launch` start it.
+- reviewer: reviews one PR at one head, and edits no file. `yesmerge review launch` starts the
+  reviewer runs of a round. The reuse reviewer asks of each part that a design adds whether an
+  existing part already does the job.
+- challenger: answers keep or change on the direction of a PR or a file. `yesmerge challenge pr`
+  and `yesmerge challenge file` start it.
+- small-change check: answers small or not small on whether a PR's edit of a process document is a
+  small change. `yesmerge challenge pr --signal protected-change` starts it, with the run, the
+  retries and the table `challenges` of the challenger, which stores `keep` and `change`. A
+  `not small` demotes the PR with the trigger `list-item` on item 8 of the tier-human list.
+- inventor and the judge of the designs: each inventor proposes other designs for one path, such as
+  a folder, and the judge ranks the designs. `yesmerge challenge designs` starts them.
+- rule test: tests whether the rules of an instruction document change what a session writes.
+  `yesmerge challenge rule` runs one rule test, and `yesmerge challenge suite` runs the cases of
+  `tests/rule_suite.toml`.
+
+## The instructions of a session
+
+`yesmerge standards install` writes the standards and the skills below the home folder. The Claude
+Code plugin `yesmerge@yesmerge` in `plugin/` carries the skills, the output styles and the hooks
+into each session of a project that enables the plugin.
+
+- the standards: the cycle standard, the writing standard and the coding standard, from
+  `src/yesmerge/standards/`, installed to `~/.local/share/yesmerge/`.
+- the output styles, in `plugin/output-styles/`, which a session names `yesmerge:<the style>`. An
+  output style gives a headless Claude Code session a file from outside the project, because a
+  headless session does not follow an `@` import of such a file.
+  - `yesmerge-standards` holds the three standards, for a worker and a desktop session.
+  - `yesmerge-reader` holds the writing standard and the coding standard, for a reviewer
+    run, a challenger, an inventor and each judge.
+  - `plain-writing` holds the writing standard, for a session outside a YesMerge project.
+- `AGENTS.md` and `CLAUDE.md` of a project: `yesmerge init` writes both from
+  `src/yesmerge/prompts/init/`. `AGENTS.md` lists the standards for a session without an output
+  style, such as a reviewer run, and stops a Codex or an Antigravity session that is no agent run.
+- the skills: one folder per skill in `plugin/skills/`, which a session names `yesmerge:<the skill>`.
+  The install links each skill into `~/.codex/skills/` and `~/.gemini/skills/` when the PATH of the
+  install finds `codex` and `agy`.
+- the prompts: one folder of `src/yesmerge/prompts/` for each kind of agent run, such as
+  `reviewer/`, or for each text that YesMerge writes, such as an issue body. The docstring of
+  `src/yesmerge/prompts/__init__.py` lists the folders.
+
+## The records
+
+GitHub holds the work. The database at `~/.local/state/yesmerge/yesmerge.db` holds YesMerge's own
+facts. The logs hold what happened.
+
+GitHub issues and labels:
+
+- `backlog`: the issue of one task, which a worker builds.
+- `escape` and `log-error`: the issue of an escape, and the issue that the health step files for
+  the new error signatures of a log.
+- `human-action`: a step that only the human can take. The runner starts no worker on it.
+- `cleanup`: a cleanup that the task of a PR did not ask for.
+- `hold`: an issue that the human held. The runner starts no worker on it.
+- `urgent`: an issue that the runner pass starts before every other issue.
+- `direction`: the issue of a direction check on one file.
+- `vendor-check`: the issue of the week's check of the AI companies whose models the project uses,
+  which the vendor step files.
+- `tier:auto` and `tier:human`: the tier of a PR, which `yesmerge tier` moves.
+
+Parent issues and plans:
+
+- A parent issue holds the tasks of one plan as its GitHub sub-issues. The runner starts a worker
+  only on an issue without sub-issues.
+- `yesmerge backlog split` files the task block of a plan as sub-issues. `yesmerge deliver` does
+  the same for each plan that a PR adds. The plan reader is `src/yesmerge/domain/plans.py`.
+- The After line of an issue holds back its worker until each named item closes.
+- The Forecast line of a sub-issue, `**Forecast:** <count> net source lines`, holds the forecast
+  size of the task, which the direction check reads.
+
+Database tables, by group:
+
+- projects: `projects`, one row per registered repository.
+- work: `work_items` holds the work items, and `leases` holds the leases.
+- runner: `launch_notes` holds the launch notes. `launch_blocks` holds each span of time in which
+  the runner held back its launches, with the cause, such as low memory or `offline`, a Mac without
+  the internet.
+- the human: `notice_clocks` holds when YesMerge last sent the notice of each item that waits for
+  the human. `approvals` and `issue_approvals` hold the human's yes and hold of a PR and of an
+  issue.
+- tiers: `tier_changes`, the first tier of a PR and every later move.
+- checks: `evidence_checks` holds the results of the checks at a head, and
+  `complexity_checkpoints` holds the complexity measurements.
+- review: `review_runs` and `review_findings`, the reviewer runs and their findings.
+- direction: `challenges` holds each run of the direction check that answered, such as a
+  challenger, an inventor or a judge. `failed_challenge_runs` holds each such run that failed. The
+  judge's ranked list of `yesmerge challenge designs` lives in `judged_reports`, each report that a
+  judge read with the counts of its claims, `ranked_entries`, each entry of the list, and
+  `ranked_entry_reports`, each report that proposed an entry, with the place that the report gave
+  the entry. `ranked_choices` holds the entry of a judge's list that the human chose, which
+  `yesmerge challenge close` and `yesmerge challenge choice` record.
+- delivery: `deliveries` holds each delivery. `escapes` holds the escape line of each PR that
+  repairs an escape.
+- guard: `guard_confirmations`, each warning of the guard and its confirmation.
+- usage: `usage_samples`, `usage_attributions` and `usage_cursors`, the subscription's usage and
+  the tokens of each work item.
+- health: `health_signatures`, `health_signature_days` and `health_cursors`, the error signatures
+  of a project's logs, and the newest week of each weekly issue.
+- cache: `obs_github`, the cached GitHub answers, which the human can delete at any time.
+  `src/yesmerge/services/github_cache.py` reads and writes it.
+
+Logs: one JSON line per event in `~/.local/state/yesmerge/logs/<the log's name>-<year>-<month>.jsonl`,
+such as the log `guard`. The scheduled jobs write their own output logs in the same folder.
+`src/yesmerge/store/logs.py` writes the logs. The key `sources` of `[health]` of YesMerge's own
+`yesmerge.toml` names the logs that the health step reads. The log `tool-runs` holds one line for
+each long run of the wrappers of `src/yesmerge/origins/command.py` and
+`src/yesmerge/project/commands.py`, such as a reviewer run, and for each timeout and each kill by a
+signal of a short call, such as a call of `gh`. `src/yesmerge/store/tool_runs.py` writes it. The
+Usage tab of the dashboard reads it to draw the checks and the steps of each task. The log
+`quarantine-flags` holds one line for each quarantine flag that the start check of an agent CLI
+removed from a program file of the CLI, and for each such file that failed its signature check.
+`src/yesmerge/store/quarantine_flags.py` writes it. The log `heartbeat-stalls` holds one line for
+each heartbeat of a long job whose log stayed unchanged for two heartbeats while the job still ran.
+`src/yesmerge/cli/heartbeat.py` writes it. The log `claude-files` holds one line for each file
+that `yesmerge claude-file write` wrote, at WARNING, so the health step counts the writes. The log
+`dropped-github-items` holds one line at WARNING for each item, such as a comment or an issue of a
+list, that a read of `src/yesmerge/origins/github.py` dropped because its author has an untrusted
+role. The line names the read, the item's number or id, and the number of the PR or the issue whose
+items the read lists. It also names the author's login and role.
+`src/yesmerge/store/dropped_github_items.py` writes it.
+
+Slots: a slot caps how many jobs of one kind run at once on the machine, such as the sessions of a
+rule test. `src/yesmerge/store/slot_locks.py` holds those slots. The machine has one test slot for
+full runs of `[checks] tests`, the lock file `test-slots/tests.lock` beside the database file.
+`src/yesmerge/cli/test_slots.py` holds it. The runs that wait for the test slot queue in the folder
+`test-slots/queue/`, one locked ticket per run, and the merge-result rerun of `yesmerge deliver`
+goes before each waiting run of `yesmerge evidence run`. A waiting run prints its place in the
+queue. The run in the slot writes its holder line into the lock file: its program, its PR, its
+checkout, its process id and its start time. A run that waits 60 minutes for the slot fails, and
+its error names the holder line. A run that waited one second or longer for the test slot writes
+the wait to the log of tool runs, and the strips of the add-on `insights` draw the wait as an
+outline.
+
+## The scheduled jobs
+
+`yesmerge service install` writes these jobs, under launchd on macOS, under systemd on Linux
+and WSL2, and under the Task Scheduler on Windows. The names below are the jobs' launchd labels.
+Under systemd, the job `runner` is the user units `yesmerge-runner.service` and
+`yesmerge-runner.timer`. Under the Task Scheduler, it is the task `\YesMerge\runner`, which runs
+only while the user is signed in. Under both, the variable `YESMERGE_JOB` names the job in its
+process. Add a recurring task as a step of the runner pass, such as the health step,
+in place of a new job.
+
+- `com.yesmerge.runner`: `yesmerge runner pass` every 300 seconds, in
+  `src/yesmerge/cli/runner_pass.py`. The pass first runs the connection check of
+  `src/yesmerge/origins/connection.py`. While the Mac has no internet, the pass holds the block
+  `offline` open, and runs only the steps without the network: the tailer, the job check, the
+  footprint log, the cache prune and the heartbeat. Online, the pass takes these
+  steps, in this order:
+  1. The sweep ends each lease whose session has ended, and gives each open PR a work item.
+  2. The pass reads the limits of
+     the Codex subscription and of each group of models of the Gemini subscription, and stores the
+     tokens of each work item. The job check of a pass of this job logs to the log `runner-errors` each
+     job of this list that the scheduler has not loaded, each job without a running process whose last
+     run failed, an always-on job without a running process, and a backup job that wrote no copy
+     for two days.
+  3. When a worker fails on its sign-in token, the pass holds back the launches of every project
+     until the sign-in check of the workers passes. The pass then stops the background host of the
+     Claude CLI and keeps its sessions, because a worker gets the environment of the host, not of its
+     `claude --bg` call. Each call also gives its worker the variables of the machine's and the
+     project's environment files, the token among them, in the `env` of a settings file of its own.
+     The pass then stops each wedged worker and each worker that sat idle too long.
+  4. Before its first launch, the pass takes a usage sample, the Claude subscription's usage at
+     this moment, from one Haiku turn of `claude -p`. The sample of a headless run, such as a
+     reviewer run, holds back that turn by the sampler's shortest gap, as the sampler's own row does. The pass starts a worker on each open PR that
+     no session holds. When
+     `[runner] backlog_auto_start` of `yesmerge.toml` is true, the pass also starts one backlog
+     issue.
+  5. The supervisor step, the health step, the vendor step and the reviewer step run. The reviewer
+     step sends a notice when a reviewer vendor failed on more than a quarter of its runs in the
+     last 24 hours.
+- `com.yesmerge.dashboard`: `yesmerge dashboard serve`, always on. Its watchdog restarts the runner
+  job when no pass ended in time.
+- `com.yesmerge.backup`: `yesmerge backup` every day at 03:00.
+
+## The commands
+
+Each line names a command group, what to use the group for, and each action of the group.
+`yesmerge <command> <action> --help` lists the arguments of an action.
+
+Commands a worker calls:
+
+- `yesmerge work`: `start` claims a branch and readies its worktree, and `close` closes the work
+  item.
+- `yesmerge backlog`: `file` opens an issue, `after` names what the issue waits for, and
+  `not-before` sets the time from which the runner can start the issue. `split` files a task block
+  as sub-issues, `seen` records that the problem of the issue happened again, and `drop` closes
+  the issue as not planned.
+- `yesmerge evidence`: `run` runs the checks of a PR and records them, `record stage_d` records
+  stage D, and `show` prints the checks at a head. At a head that changes only comment lines, blank
+  lines and docstrings of Python files since an earlier head with passed tests, `run` runs only
+  pre-commit. It then records the tests result of the earlier head at the new head.
+  `src/yesmerge/domain/code_change.py` decides which changes keep the code.
+  A test that searches the source of a Python file searches what `code_change.code_tree` returns:
+  the syntax tree of the file without comments and without the docstrings that hold no doctest.
+- `yesmerge complexity`: `checkpoint` measures the complexity of a head, and `fix` measures one
+  review fix. `delta`, `report` and `summary` print the measurements of a PR.
+- `yesmerge review`: `launch` runs a round, and `record` stores one reviewer run and its findings.
+  `transcript` gives a later round the earlier findings, and `status` says whether a reviewer run
+  finished. `later-reviewer` picks the model of a later round, and `reviewer-settings` prints the
+  path of the settings file. `fill-places` fills the file and the line of each older finding from
+  its comment. `replay` runs round 1 again on merged PRs, posts nothing, and writes the findings under
+  ids that hide the reviewer, for a blind comparison of reviewers.
+- `yesmerge challenge`: `pr` and `file` start the direction check, and `close` closes a direction
+  issue. `list` prints the earlier keep answers of a file. `designs` starts the inventors and the
+  judge, and `choice` records the entry of the judge's list that the human chose. `rule` runs a
+  rule test, and `suite` runs the cases of the rule test.
+- `yesmerge tier`: `demote`, `promote` and `show` move and print the tier of a PR. `set` sets the
+  tier, and only the human runs it.
+- `yesmerge gate`: `check` prints the checks of the gate for a PR.
+- `yesmerge deliver`, `yesmerge complete` and `yesmerge resolve`: `deliver` merges a PR through the
+  gate. `complete` closes its delivery when the change works in production. `resolve` closes a
+  failed delivery with its cause, and files the commands of "After the merge" as `human-action`
+  issues for a delivery whose probes have not passed.
+- `yesmerge approve`, `yesmerge hold` and `yesmerge approval`: record the human's yes and hold.
+  `approval show` prints whether a PR still has the human's yes.
+- `yesmerge comments`: prints an issue or a PR with its body and only the comments and the reviews
+  of the repository's owner, members and collaborators. The guard sends a `gh` read of comments or
+  reviews here. The GitHub origin keeps only the text of these authors, except in the titles of the
+  history tab. Its lists of the backlog, of a label's issues and of the open PRs leave out a
+  stranger's item, so a runner pass never picks a stranger's issue or PR from them. The list of
+  sub-issues, the list of open items and the read of one issue or PR keep a stranger's item, with a
+  note in place of its title, and of its body where the read gives one.
+- `yesmerge confirm`: gives the reason for a command that the guard warned on.
+- `yesmerge heartbeat`: waits for a long job, and prints the newest line of its log, and a stall
+  when the log stayed unchanged for two heartbeats.
+- `yesmerge links`: `check` prints each markdown link of a message that leads nowhere in the Claude
+  app, such as a file only on a branch or a path that starts with `~`.
+- `yesmerge claude-file`: `write` writes a skill, a command or a subagent below `.claude/` in the
+  worktree of a feature branch, for a worker whose own write Claude Code refuses. The rules of the
+  write live in `src/yesmerge/domain/claude_files.py`.
+- `yesmerge note`: `put` writes a launch note, and `show` and `list` print the launch notes.
+  `settle` and `clear` remove launch notes, and only the human runs `clear`.
+- `yesmerge attention`: `notify` sends the notice of an item that waits for the human.
+
+Commands of the runner and the jobs:
+
+- `yesmerge runner`: `pass` runs one pass, and `launch` starts one worker now.
+- `yesmerge lease`: `bind` writes the session id of a new worker onto its lease, `end` gives this
+  session's lease back, and `sweep` runs the sweep alone.
+- `yesmerge takeover`: stops the holder of a branch and takes its lease.
+- `yesmerge usage`: `usage sample` takes a usage sample, `show` and `allowance` print the samples and the
+  week's allowance, and `attribute` stores the tokens of each work item.
+- `yesmerge hook`: `guard`, `stop`, `session-end` and `message-display` are the Claude Code hooks.
+- `yesmerge health`: `contract-tests` runs the tests of the outside systems that YesMerge reads, such as GitHub, and
+  `agent-cli-upgrades` and `agent-cli-sign-ins` upgrade the agent CLIs, such as Codex, and run one
+  headless prompt on each.
+- `yesmerge backup`: the daily copy of the database, which also trims the output logs of the
+  scheduled jobs.
+- `yesmerge dashboard`: `serve` serves the dashboard.
+- `yesmerge service`: `service install` and `service uninstall` load and remove the scheduled jobs.
+
+Commands that read, print or set up:
+
+- `yesmerge board` and `yesmerge inbox`: `yesmerge board` prints the state of every task and PR,
+  and `yesmerge inbox` prints what waits for the human.
+- `yesmerge awaiting` and `yesmerge deliveries`: print the delivery that blocks the next merge, and
+  every delivery of the project.
+- `yesmerge history`, `yesmerge escapes`, `yesmerge confirmations` and `yesmerge sessions`: closed
+  work, escapes, the confirmed warnings of the guard, live sessions. `yesmerge escapes trace` prints the review rounds, the findings and the blame of the
+  lines behind one escape. `yesmerge escapes classify` writes the review class of rows whose escape
+  line names none.
+- `yesmerge sql`: one read-only SQL statement over the database.
+- `yesmerge terms`: the glossary, each term of the *Terms* sections of the instructions and of
+  this file.
+- `yesmerge version`, `yesmerge model` and `yesmerge doctor`: print the installed version, print
+  the model of a role, and check the setup of YesMerge and of a project.
+- `yesmerge init`: writes `yesmerge.toml`, `.claude/settings.json`, `CLAUDE.md` and `AGENTS.md`
+  into a new project.
+- `yesmerge project`: `add` installs the Claude Code plugin in a repository's primary checkout
+  and registers the repository, and `list` lists the registered repositories.
+- `yesmerge sample`: `create` writes the sample project of `src/yesmerge/project/templates/sample/`,
+  a small task list, into a new git repository, and `issues` files its two backlog issues: a small
+  fix and a schema migration. `create --language go` writes the Go sample of
+  `src/yesmerge/project/templates/sample_go/`, whose `issues` are the four scenario issues of the
+  platform tests.
+- `yesmerge standards`: `install` writes the instructions below the home folder, and `link` prints
+  the markdown link of a named place of the instructions.
+- `yesmerge uninstall`: lists what YesMerge wrote on the machine, and removes it with `--yes`. Only
+  the human runs `yesmerge uninstall --yes`.
+
+## Terms
+
+- lease: the record of the one session that holds a branch at a time.
+- work item: the record of one branch of one project, from the start of the work to its close by
+  `yesmerge work close`.
+- launch note: the record of why the runner did not start a worker on a branch.
+- round: one review of one PR head by the reviewer runs of one `--review-number`.
+- reviewer run: one session of the Claude, the Codex or the Gemini reviewer of a round on one PR
+  head, other than the run of the reuse reviewer.
+- task block: the list of the tasks of a plan, one fenced `yaml` block under the heading
+  `## Tasks`, in the form that `yesmerge backlog split --help` shows.
+- output style: a file whose text Claude Code adds to the system prompt of a session.
+- wedged worker: a worker in a turn that runs no job, such as a Bash call, and whose session has
+  been silent for the time that `STALL` of `src/yesmerge/domain/wedge.py` sets.
+- the guard: the hook `yesmerge hook guard`, which judges each command of a session before the
+  command runs.
+- After line: the line `**After:**` of an issue body, such as `**After:** #12, #15`, which names
+  the items that the issue waits for.
+- error signature: an error line of a log without its paths, ids and numbers, such as
+  `api: cannot open <path> after <n> tries`.
+- direction check: a challenger's keep or change on the direction of a PR or a file. A signal
+  starts the check, a measured event such as `failed-fixes` at the third failed fix of one failure.
+- supervisor step: the step of the pass that gives every branch a state, such as `stuck delivery`,
+  and runs the state's action or sends its notice.
+- health step: the step of the pass that reads the project's logs into error signatures, files one
+  `log-error` issue for the new error signatures, and once a week files the direction issues of the
+  signal `repeated-problems` of the week before.
+- vendor step: the step of the pass, after the health step, that files the weekly `vendor-check`
+  issue of each project whose `yesmerge.toml` holds a `[vendors]` section.

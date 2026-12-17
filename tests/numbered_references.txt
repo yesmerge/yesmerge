@@ -1,0 +1,15 @@
+item 1 of the tier-human list: significant changes in the UI
+item 10 of the tier-human list: anything demoted out of auto
+item 11 of the tier-human list: a binary file
+item 2 of the tier-human list: LLM prompts and model choices
+item 3 of the tier-human list: spend
+item 4 of the tier-human list: a design spec that meets a condition of
+item 6 of the tier-human list: destructive or irreversible operations
+item 7 of the tier-human list: the value of a secret sent to a
+item 8 of the tier-human list: the process documents
+item 9 of the tier-human list: a disagreement between two sources that survives verification
+stage A step 3: Call `EnterWorktree`, a tool of Claude Code, with
+stage B step 6: Invoke the `independent-review` skill, and run stage E,
+stage C step 4: Commit, push and open the PR.
+stage C step 6: Record the evidence and the complexity:
+stage G step 3: Close the delivery as the bullet below that

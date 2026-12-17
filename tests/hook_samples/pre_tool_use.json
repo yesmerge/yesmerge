@@ -1,0 +1,13 @@
+{
+  "session_id": "3166686d-51fc-4ed0-bc1b-77917ee7983c",
+  "transcript_path": "/Users/me/.claude/projects/-Users-me-widget/3166686d-51fc-4ed0-bc1b-77917ee7983c.jsonl",
+  "cwd": "/Users/me/widget",
+  "permission_mode": "bypassPermissions",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "ls -la",
+    "description": "List files in current directory"
+  },
+  "tool_use_id": "toolu_01VbXgm8mRMVpGWyDgR9ETch"
+}

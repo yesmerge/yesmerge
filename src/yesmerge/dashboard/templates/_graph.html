@@ -1,0 +1,78 @@
+{% from "_row_attributes.html" import row_attributes with context -%}
+{# The Graph view of the Tasks tab: a legend, then one band per plan and one for the projects' backlogs.
+   The cards of the rows with a dependency stand in columns, and the cards of the rows with none in a box
+   at the side of the band. A band is a <details>, so the human can collapse it like a section of the list,
+   and `board.js` keeps that choice across new readings. `board.js` draws the arrows of `data-edges` into
+   the <svg> over the cards. The columns of a band leave room under the cards for the band's lanes, in
+   which the arrows that skip a column run. While the filter `done` is on, the card of a merged or closed
+   row stands in its band like an open card, and the legend names its color. #}
+{% macro graph_card(card) %}
+{%- if card.row %}
+{% set row = card.row %}
+<div class="graph-card color-{{ group_colors[row.status.group] }}{% if card.critical %} critical{% endif %}{% if card.plan_progress %} plan-card{% endif %}"
+     data-node="{{ card.node }}"
+     {{ row_attributes(row) }}>
+  <span class="graph-card-head">
+    <span class="graph-card-id">{{ row.id }}</span>
+    {%- if card.project %}<span class="graph-card-project">{{ card.project }}</span>{% endif -%}
+    {%- if card.waits_on_sub_issues %}
+    <span class="graph-card-status">{{ card.plan_progress }}</span>
+    {%- else %}
+    <span class="graph-card-status">{{ row.status.label }}{% if row.status.group == "needs-you" and row.pr %} #{{ row.pr }}{% endif %}</span>
+    {%- endif %}
+  </span>
+  <span class="graph-card-title" data-hint="{{ row.title }}">{{ row.title }}</span>
+</div>
+{%- else %}
+<div class="graph-card card-not-before" data-node="{{ card.node }}">
+  <span class="graph-card-status">not before</span>
+  <span class="graph-card-title">{{ card.text }}</span>
+</div>
+{%- endif %}
+{% endmacro %}
+
+<div id="task-list">
+{% if page.row_count == 0 and filters.narrows_rows %}
+<p class="empty-result">No row matches these filters. <a href="{{ clear_url }}">Clear them</a> to see every row.</p>
+{% endif %}
+<p class="graph-legend">Amber needs you, blue runs, grey waits{% if filters.done %}, faded green is merged or closed{% endif %}. A bold border and a bold line mark the critical path. A dashed line marks a hold. A stacked card is a parent issue, whose own band shows its sub-issues.</p>
+<div class="task-graph-scroll">
+<div id="task-graph" class="task-graph" data-edges="{{ graph.edges_json }}">
+  <svg class="graph-arrows" aria-hidden="true">
+    <defs>
+      {% for head in ("graph-arrowhead", "graph-arrowhead-critical") %}
+      <marker id="{{ head }}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z"/>
+      </marker>
+      {% endfor %}
+    </defs>
+  </svg>
+  {% for band in graph.bands %}
+  <details class="graph-band" data-group="{{ band.key }}" data-open-default="true" open>
+    <summary class="graph-band-head">
+      <strong>{{ band.title }}</strong>
+      <span class="group-sub">{{ band.subtitle }}</span>
+      {% if band.merged %}<span class="graph-merged">{{ band.merged | length }} merged: {{ band.merged | join(' ') }}</span>{% endif %}
+    </summary>
+    <div class="graph-body">
+      {% if band.columns %}
+      <div class="graph-columns"{% if band.lanes %} style="--lanes: {{ band.lanes }}"{% endif %}>
+        {% for column in band.columns %}
+        <div class="graph-column">{% for card in column %}{{ graph_card(card) }}{% endfor %}</div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% if band.loose %}
+      <div class="graph-loose">
+        <span class="graph-loose-title">no dependency</span>
+        {% for card in band.loose %}{{ graph_card(card) }}{% endfor %}
+      </div>
+      {% endif %}
+    </div>
+  </details>
+  {% else %}
+  <p class="group-empty">No open row to draw.</p>
+  {% endfor %}
+</div>
+</div>
+</div>

@@ -1,0 +1,138 @@
+{# The one detail pane of a row of the Tasks tab. It holds what a row cannot: every item that asks the
+   human about the branch, or the row's status when nothing asks, the times, the issue's own lines, the
+   brief, the failing checks with their details, the last turn-end line, the worker's last lines, every
+   action that applies to the row, and the page slot `tasks.detail` of the add-ons.
+   Every top-level element carries its own `data-part` name, so a new reading replaces only the parts
+   whose HTML changed. #}
+{% from "_open_session.html" import open_session_attributes -%}
+{% from "_status_arrow.html" import status_arrow -%}
+{% from "_review_panel.html" import review_panel -%}
+{% set row = pane.row %}
+{% set facts = pane.facts %}
+{% set pr_url = pull_url(pane.repo, row.pr) if row.pr else '' %}
+<div class="detail-head" data-part="head">
+  <h3>{{ row.plan or ("backlog" if row.issue else "no plan") }} / {{ row.id }}</h3>
+  <button type="button" class="detail-close" aria-label="Close the detail pane" data-hint="Close (Esc)">×</button>
+</div>
+<p class="detail-title" data-part="title">{{ row.title }}</p>
+
+{% if row.asks %}
+<section class="detail-block" data-part="ask">
+  <h4>What you are asked</h4>
+  {% for ask in row.asks %}
+  {% set item = ask.item %}
+  <p class="ask-line">
+    <button type="button" class="status status-button" data-hint="{{ row.status_title }}" data-repository="{{ pane.repo }}"
+            data-status-url="{{ row.status_url }}" {{ open_session_attributes(row.branch, row.open_session) }}>{{ item.ask }}{{ status_arrow() }}</button>
+    {% if item.pr %}<a href="{{ pull_url(pane.repo, item.pr) }}" target="_blank" rel="noopener">#{{ item.pr }}</a>{% endif %}
+    {% if item.pr and item.pr == row.pr and row.failing_checks %}<span class="failing-words">{{ row.failing_words }}</span>{% endif %}
+    {% if item.held %}<span class="badge held">on hold</span>{% endif %}
+    {% if facts and facts.holder and facts.holder.drives %}<span class="badge">a session is still working on it</span>{% endif %}
+  </p>
+  <p class="detail-meta">waits for you since {{ item.waiting_since | clock }}</p>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if not row.asks %}
+<section class="detail-block" data-part="state">
+  <h4>Status</h4>
+  <p><span class="status status-{{ row.status.group }}">{{ row.status.label }}</span> {{ row.status.detail }}
+    {% if row.worker %} · worker <span class="worker color-{{ row.worker.color }}" data-hint="{{ row.worker.title }}">{{ row.worker.label }}</span>{% endif %}</p>
+</section>
+{% endif %}
+
+<section class="detail-block" data-part="times">
+  <h4>Times</h4>
+  <dl class="kv">
+    {% for name, moment in row.activity.times %}<dt>{{ name }}</dt><dd>{{ moment | local_time }}</dd>{% endfor %}
+  </dl>
+</section>
+
+{% if pane.issue %}
+{% set body = pane.issue.body %}
+<section class="detail-block" data-part="issue">
+  <h4>From the issue</h4>
+  {% if body.why %}<h5>Why</h5>
+  <div class="brief-text">{{ body.why | brief }}</div>{% endif %}
+  {% if body.paths %}<h5>Where</h5>
+  <div class="brief-text"><ul>{% for path in body.paths %}<li><code>{{ path }}</code></li>{% endfor %}</ul></div>{% endif %}
+  {% if body.source %}<h5>Source</h5>
+  <div class="brief-text">{{ body.source | brief }}</div>{% endif %}
+  {% if body.recurrences %}<p class="detail-meta">seen again {{ body.recurrences | length }} times, last on {{ body.recurrences[-1].day }}</p>{% endif %}
+</section>
+{% endif %}
+
+{% if facts and facts.tier and facts.tier.tier != facts.tier.intake %}
+<section class="detail-block" data-part="tier">
+  <h4>Why the tier moved</h4>
+  <p>{{ facts.tier.path | join(' → ') }}: {{ facts.tier.cause }}{% if facts.tier.reason %}. {{ facts.tier.reason }}{% endif %}</p>
+</section>
+{% endif %}
+
+{% if facts %}
+<section class="detail-block" data-part="brief">
+  <h4>Brief</h4>
+  {% if facts.last_turn %}
+  <div class="brief-text">{{ facts.last_turn.text | brief }}</div>
+  {% else %}
+  <p class="detail-meta">no brief on record</p>
+  {% endif %}
+</section>
+
+{% if row.failing_checks and facts.gate %}
+<section class="detail-block" data-part="checks">
+  <h4>Gate checks that fail</h4>
+  <ul class="failing-list">
+    {% for check in facts.gate.checks if check.name in row.failing_checks %}<li><b>{{ check.name }}</b>: {{ check.detail | linked }}</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="detail-block" data-part="turn-end-line">
+  <h4>Last turn-end line</h4>
+  {% if facts.last_turn %}
+  <p>{{ facts.last_turn.turn_end_line | linked }}</p>
+  <p class="detail-meta">at {{ facts.last_turn.at | clock }}</p>
+  {% else %}
+  <p class="detail-meta">no turn-end line on record</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if reviews %}
+<section class="detail-block" data-part="reviews">
+  <h4>Review</h4>
+  {{ review_panel(reviews) }}
+</section>
+{% endif %}
+
+{% if row.has_work %}
+<details class="detail-block worker-block" data-part="worker">
+  <summary><h4>What the worker did last</h4></summary>
+  <pre class="worker-tail" data-repository="{{ pane.repo }}" data-branch="{{ row.branch }}">loading…</pre>
+</details>
+{% endif %}
+
+<div class="detail-actions" data-part="actions">
+  {% if row.open_session %}
+  <button type="button" class="link-button open-session-button" data-repository="{{ pane.repo }}" data-branch="{{ row.branch }}">{{ row.open_session }}</button>
+  {% endif %}
+  {% if pr_url %}<a href="{{ pr_url }}" target="_blank" rel="noopener">Open PR #{{ row.pr }} on GitHub</a>{% endif %}
+  {% if row.issue %}<a href="{{ issue_url(pane.repo, row.issue) }}" target="_blank" rel="noopener">Open issue #{{ row.issue }} on GitHub</a>{% endif %}
+  {% if row.worktree %}
+  <button type="button" class="link-button reveal-path-button" data-path="{{ row.worktree }}">Reveal worktree in Finder</button>
+  {% endif %}
+  {% if row.actions %}
+  <div class="row-actions">
+    {% if "start" in row.actions %}<button type="button" class="row-action" data-action="start" data-repository="{{ pane.repo }}" data-number="{{ row.issue }}">Start now</button>{% endif %}
+    {% if "step" in row.actions %}<button type="button" class="row-action" data-action="step" data-repository="{{ pane.repo }}" data-number="{{ row.issue }}">Mark my step done</button>{% endif %}
+    {% if "hold" in row.actions %}<button type="button" class="row-action" data-action="hold" data-repository="{{ pane.repo }}" data-number="{{ row.issue }}">Hold</button>{% endif %}
+  </div>
+  <div class="row-actions drop-line">
+    <label class="drop-reason-label">Reason <input type="text" class="drop-reason" placeholder="why this issue is dropped"></label>
+    <button type="button" class="row-action drop-action" data-action="drop" data-repository="{{ pane.repo }}" data-number="{{ row.issue }}">Drop</button>
+  </div>
+  {% endif %}
+</div>
+{% if addon_slot %}<div class="detail-block" data-part="addons">{{ addon_slot }}</div>{% endif %}

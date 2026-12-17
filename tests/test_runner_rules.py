@@ -1,0 +1,256 @@
+"""The rules of the runner's launch: the idle-stop rule, the stall-stop rule, the relaunch cap, the
+machine's refusal and the tier labels that a pass replaces. The takeover rule's tests are in
+`test_lease_rules.py`, and the tests of the backlog line and the backlog waits are in `test_backlog.py`."""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from yesmerge.config import MachineConfig
+from yesmerge.domain.runner import (
+    MachineReading,
+    MachineRefusal,
+    RelaunchLimit,
+    failed_on_its_sign_in,
+    idle_stop_reason,
+    machine_refusal,
+    relaunch_limit,
+    rest_verdict,
+    stall_stop_reason,
+    tier_labels_to_replace,
+)
+from yesmerge.models import MemoryPressure, PhysicalMemory
+from yesmerge.models.github import OpenItem
+from yesmerge.models.work import AcquiredBy, Lease
+
+#: 10:30 in Jerusalem.
+NOW = datetime(2026, 9, 26, 7, 30, tzinfo=UTC)
+GIGABYTE = 1024**3
+
+
+def lease(  # noqa: PLR0913
+    acquired_by: AcquiredBy, started: datetime, end_reason: str | None = None, ended: datetime | None = None
+) -> Lease:
+    return Lease(
+        id=1,
+        work_item_id=1,
+        session_id="worker-1",
+        acquired_by=acquired_by,
+        started_at=started,
+        ended_at=ended if ended is not None else (None if end_reason is None else started + timedelta(minutes=5)),
+        end_reason=end_reason,
+    )
+
+
+@pytest.mark.parametrize(
+    ("turn_end_line", "human_stop", "rested_minutes", "expected"),
+    [
+        ("GATE: decision", True, 29, "keep"),
+        ("GATE: decision", True, 30, "stop"),
+        (None, False, 29, "keep"),
+        (None, False, 30, "stop"),
+        ("GATE: done", False, 29, "takeover"),
+        ("GATE: done", False, 30, "stop"),
+        ("GATE: approval #7", False, 600, "takeover"),
+        ("GATE: waiting CI", False, 600, "takeover"),
+    ],
+    ids=[
+        "human-stop-before-the-idle-stop",
+        "human-stop-at-the-idle-stop",
+        "no-turn-end-line-before-the-idle-stop",
+        "no-turn-end-line-at-the-idle-stop",
+        "done-before-the-idle-stop",
+        "done-at-the-idle-stop",
+        "a-given-approval",
+        "a-wait",
+    ],
+)
+def test_one_rule_stops_takes_over_or_keeps_a_resting_worker(  # noqa: PLR0913
+    turn_end_line: str | None, human_stop: bool, rested_minutes: int, expected: str
+) -> None:
+    assert rest_verdict(turn_end_line, human_stop, timedelta(minutes=rested_minutes)) == expected
+
+
+@pytest.mark.parametrize(
+    ("turn_end_line", "human_stop", "rested_minutes", "expected"),
+    [
+        ("GATE: decision", True, 31, "idle at GATE: decision for 31 minutes"),
+        ("GATE: done", False, 45, "idle at GATE: done for 45 minutes"),
+        (None, False, 45, "idle without a turn-end line for 45 minutes"),
+        ("GATE: decision", True, 29, None),
+        ("GATE: waiting CI", False, 45, None),
+    ],
+    ids=["at-a-decision", "at-done", "without-a-turn-end-line", "rested-too-short", "at-a-wait"],
+)
+def test_the_idle_stop_names_the_turn_end_line_and_the_rest(  # noqa: PLR0913
+    turn_end_line: str | None, human_stop: bool, rested_minutes: int, expected: str | None
+) -> None:
+    assert idle_stop_reason(turn_end_line, human_stop, timedelta(minutes=rested_minutes)) == expected
+
+
+@pytest.mark.parametrize(
+    ("turn_end_line", "expected"),
+    [
+        (None, "stalled: no progress for 95 minutes"),
+        ("GATE: done", "stalled: no progress for 95 minutes"),
+        ("GATE: approval #7", "stalled: no progress for 95 minutes"),
+        ("GATE: decision", None),
+        ("GATE: hold", None),
+    ],
+    ids=["without-a-turn-end-line", "after-done", "after-an-approval", "after-a-decision", "after-a-hold"],
+)
+def test_a_pass_stops_a_stalled_worker_unless_its_last_turn_end_line_is_a_decision_or_a_hold(
+    turn_end_line: str | None, expected: str | None
+) -> None:
+    assert stall_stop_reason("no progress for 95 minutes", turn_end_line) == expected
+
+
+@pytest.mark.usefixtures("jerusalem_time")
+@pytest.mark.parametrize(
+    ("starts", "by_hand", "expected"),
+    [
+        ([], False, None),
+        ([("runner", 20)], False, None),
+        ([("runner", 20), ("runner", 5)], False, None),
+        (
+            [("human", 20), ("runner", 1)],
+            False,
+            RelaunchLimit(window="hour", relaunches_today=1, next_at=NOW + timedelta(minutes=30)),
+        ),
+        ([("human", 20), ("runner", 1)], True, None),
+        ([("runner", 20), ("resume", 1)], False, None),
+        ([("runner", 20), ("runner", 12), ("runner", 9), ("runner", 5)], False, None),
+        (
+            [("runner", 20), ("runner", 9), ("runner", 6), ("runner", 3)],
+            False,
+            RelaunchLimit(window="day", relaunches_today=3, next_at=datetime(2026, 9, 26, 21, 0, tzinfo=UTC)),
+        ),
+        (
+            [("runner", 20), ("runner", 9), ("runner", 6), ("runner", 3)],
+            True,
+            RelaunchLimit(window="day", relaunches_today=3, next_at=datetime(2026, 9, 26, 21, 0, tzinfo=UTC)),
+        ),
+    ],
+    ids=[
+        "no-lease",
+        "the-first-lease",
+        "a-relaunch-hours-ago",
+        "a-relaunch-within-the-hour",
+        "a-launch-by-hand-within-the-hour",
+        "an-old-wedge-resume",
+        "two-relaunches-today-one-yesterday",
+        "three-relaunches-today",
+        "a-launch-by-hand-after-three-relaunches-today",
+    ],
+)
+def test_a_relaunch_by_the_pass_waits_an_hour_and_any_relaunch_stops_at_three_a_local_day(
+    starts: list[tuple[AcquiredBy, float]], by_hand: bool, expected: RelaunchLimit | None
+) -> None:
+    """Each lease starts half an hour after the given hours before now, 10:30 in Jerusalem. The first
+    lease started yesterday afternoon, and the relaunch 11.5 hours ago yesterday at 23:00."""
+    leases = [lease(by, NOW - timedelta(hours=hours) + timedelta(minutes=30)) for by, hours in starts]
+    assert relaunch_limit(leases, NOW, by_hand) == expected
+
+
+def reading(  # noqa: PLR0913
+    running: int | None = 0,
+    held_gb: tuple[float, ...] = (),
+    starting: int = 0,
+    pressure: int | None = 1,
+    free_gb: float = 32,
+) -> MachineReading:
+    return MachineReading(
+        running=running,
+        held_bytes=tuple(int(held * GIGABYTE) for held in held_gb),
+        starting=starting,
+        pressure=None if pressure is None else MemoryPressure(pressure),
+        memory=PhysicalMemory(free_bytes=int(free_gb * GIGABYTE), total_bytes=64 * GIGABYTE),
+    )
+
+
+CONFIG = MachineConfig(worker_cap=3, memory_floor_gb=3.0, worker_peak_gb=1.5)
+
+
+@pytest.mark.parametrize(
+    ("machine", "expected"),
+    [
+        (reading(running=2, held_gb=(0.5, 0.5)), None),
+        (
+            reading(running=2, starting=1),
+            MachineRefusal(cause="worker_cap", reason="the worker cap of 3 is reached: 3 run or are starting"),
+        ),
+        (reading(pressure=2), None),
+        (
+            reading(pressure=4),
+            MachineRefusal(cause="memory", reason="the kernel reports memory pressure level 4, critical"),
+        ),
+        # The floor, 1.0 GB unreached by the first worker, none by the second, and a whole peak.
+        (
+            reading(held_gb=(0.5, 2.0), starting=1, free_gb=5.4),
+            MachineRefusal(cause="memory", reason="5.4 GB free, needs 5.5 GB"),
+        ),
+        (reading(held_gb=(0.5, 2.0), starting=1, free_gb=5.5), None),
+        (reading(pressure=None), None),
+        (
+            reading(pressure=None, held_gb=(0.5, 2.0), starting=1, free_gb=5.4),
+            MachineRefusal(cause="memory", reason="5.4 GB free, needs 5.5 GB"),
+        ),
+    ],
+    ids=[
+        "fine",
+        "the-worker-cap",
+        "memory-pressure-warning",
+        "memory-pressure-critical",
+        "short-of-memory",
+        "just-enough-memory",
+        "no-pressure-level",
+        "no-pressure-level-short-of-memory",
+    ],
+)
+def test_the_machine_refuses_a_launch_at_the_cap_under_pressure_or_short_of_memory(
+    machine: MachineReading, expected: MachineRefusal | None
+) -> None:
+    assert machine_refusal(machine, CONFIG) == expected
+
+
+def test_without_a_worker_cap_only_memory_bounds_the_launches() -> None:
+    assert machine_refusal(reading(running=40), MachineConfig()) is None
+    assert machine_refusal(reading(running=None), MachineConfig()) is None
+
+
+def test_a_reading_under_a_worker_cap_must_count_the_workers_that_run() -> None:
+    with pytest.raises(ValueError, match="counts the workers that run"):
+        machine_refusal(reading(running=None), CONFIG)
+
+
+@pytest.mark.parametrize(
+    ("labels", "pull_request", "expected"),
+    [
+        pytest.param(("tier:auto", "cleanup"), False, ("tier:auto",), id="an-issue-with-a-tier-label"),
+        pytest.param(("tier:human", "backlog", "tier:auto"), False, ("tier:human", "tier:auto"), id="both-tier-labels"),
+        pytest.param(("backlog", "cleanup"), False, (), id="an-issue-with-the-mark-alone"),
+        pytest.param(("tier:auto",), True, (), id="a-pr-keeps-its-tier-label"),
+    ],
+)
+def test_a_pass_replaces_every_tier_label_of_an_issue_and_none_of_a_pr(
+    labels: tuple[str, ...], pull_request: bool, expected: tuple[str, ...]
+) -> None:
+    item = OpenItem(
+        number=7, title="Issue 7", labels=labels, pull_request=pull_request, author="acme", author_role="OWNER"
+    )
+    assert tier_labels_to_replace(item) == expected
+
+
+@pytest.mark.parametrize(
+    ("api_error", "text", "expected"),
+    [
+        ("authentication_failed", "Failed to authenticate. API Error: 401 OAuth access token is invalid.", True),
+        ("authentication_failed", "Failed to authenticate: OAuth session expired and could not be refreshed", True),
+        ("authentication_failed", "Please run /login · API Error: 403 Attention Required! | Cloudflare", False),
+        ("rate_limit", "API Error: 429 rate limited", False),
+        (None, "Failed to authenticate. API Error: 401 OAuth access token is invalid.", False),
+    ],
+    ids=["revoked-token", "expired-login", "cloudflare-block", "rate-limit", "a-model-response"],
+)
+def test_only_a_refused_sign_in_reads_as_a_failed_sign_in(api_error: str | None, text: str, expected: bool) -> None:
+    assert failed_on_its_sign_in(api_error, text) is expected

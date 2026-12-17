@@ -1,0 +1,92 @@
+"""`yesmerge comments <number>`: an issue or a PR with the comments that the GitHub origin keeps."""
+
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from conftest import FakeGithub, RegisteredCheckout
+
+from yesmerge.cli import main
+from yesmerge.models.github import Comment, DiffComment, PullRequestReview
+from yesmerge.origins import github
+
+POSTED_AT = datetime(2026, 12, 11, 9, 0, tzinfo=UTC)
+
+
+@pytest.fixture
+def repository(registered_checkout: RegisteredCheckout) -> None:
+    """The registered repository `acme/widget` as the current folder."""
+    (registered_checkout.folder / "yesmerge.toml").write_text("")
+
+
+def comment(body: str, minutes: int) -> Comment:
+    return Comment(
+        id=100 + minutes,
+        body=body,
+        author="acme-owner",
+        author_role="OWNER",
+        created_at=POSTED_AT + timedelta(minutes=minutes),
+    )
+
+
+@pytest.mark.usefixtures("repository")
+def test_an_issue_prints_its_body_and_then_its_comments(
+    fake_github: FakeGithub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_github.issues[41] = ("Add a --dry-run flag", "**Why:** a run writes at once.")
+    fake_github.labels[41] = ["backlog"]
+    fake_github.conversation[41] = [comment("Print each file.", 1)]
+    assert main(["comments", "41"]) == 0
+    assert capsys.readouterr().out == (
+        "acme/widget#41, issue, open: Add a --dry-run flag\n"
+        "labels: backlog\n"
+        "comments: only those of the repository's owner, members and collaborators\n\n"
+        "**Why:** a run writes at once.\n\n"
+        "Comment on #41 by acme-owner at 2026-12-11 09:01 UTC:\n\n"
+        "> Print each file.\n"
+    )
+
+
+@pytest.mark.usefixtures("repository")
+def test_a_pull_request_of_another_repository_prints_its_comments_and_its_reviews_oldest_first(
+    fake_github: FakeGithub, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    read_from: list[str] = []
+
+    def noting_the_repository(faked: Callable[..., object]) -> Callable[..., object]:
+        def read(repo: str, *rest: object) -> object:
+            read_from.append(repo)
+            return faked(repo, *rest)
+
+        return read
+
+    for name in ("issue", "pull_request_comments", "pull_request_reviews"):
+        monkeypatch.setattr(github, name, noting_the_repository(getattr(github, name)))
+    fake_github.add(7, "backlog/41", "MERGED")
+    fake_github.conversation[7] = [comment("The second.", 2)]
+    fake_github.on_diff[7] = [
+        DiffComment(
+            id=900,
+            path="a.py",
+            line=3,
+            body="The first.",
+            author="acme-owner",
+            created_at=POSTED_AT + timedelta(minutes=1),
+            author_role="OWNER",
+        )
+    ]
+    fake_github.reviews[7] = [
+        PullRequestReview(
+            id=800,
+            body="The third.",
+            author="acme-owner",
+            author_role="OWNER",
+            created_at=POSTED_AT + timedelta(minutes=3),
+        )
+    ]
+    assert main(["comments", "7", "--repo", "acme/other"]) == 0
+    assert read_from == ["acme/other", "acme/other", "acme/other"]
+    printed = capsys.readouterr().out
+    assert printed.startswith("acme/other#7, PR, merged: Issue 7\nlabels: none\n")
+    assert printed.index("Comment on #7 at a.py:3 by acme-owner") < printed.index("> The second.")
+    assert printed.endswith("Review on #7 by acme-owner at 2026-12-11 09:03 UTC:\n\n> The third.\n")

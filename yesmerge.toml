@@ -1,0 +1,246 @@
+# YesMerge reads this file only from the primary checkout, so a change takes effect after it merges.
+# `yesmerge doctor --project .` validates the file and prints the values YesMerge uses.
+
+[project]
+default_branch = "main"
+plans_dir = "docs/plans"
+
+[setup]
+# `yesmerge work start` runs these steps in order in the branch's worktree. A rerun runs every step again.
+# `--all-packages` installs the core with each add-on of the workspace.
+steps = [
+    { name = "sync", run = "uv sync --all-packages", timeout = "10m" },
+]
+
+[checks]
+# The whole-suite commands whose results the gate's `evidence` check demands for every PR.
+precommit = "uv run pre-commit run --all-files"
+# The core's tests run with no add-on installed, because `--exact --package yesmerge` removes the
+# add-ons. Then each add-on's tests run with every add-on installed, and add their coverage to the
+# report. A copy without `addons/` runs the core's tests alone.
+tests = "uv run --exact --package yesmerge pytest -n auto --cov=yesmerge --cov=scripts --cov-report=xml:coverage.xml && for tests in addons/*/tests; do [ -d \"$tests\" ] || continue; uv run --all-packages pytest -n auto \"$tests\" --cov=\"${tests%/tests}/src\" --cov-append --cov-report=xml:coverage.xml || exit 1; done"
+coverage = "uv run diff-cover coverage.xml --compare-branch=origin/main"
+# tests/test_architecture.py and tests/test_instruction_documents.py read docs/architecture.md, and
+# tests/test_challenge.py and tests/test_document_thresholds.py read docs/manual.md, so a PR that
+# changes either document runs the tests.
+tested_documents = ["docs/architecture.md", "docs/manual.md"]
+
+[deliver]
+# The module docstring of scripts/release.py says what `deploy` and `verify` do, including the refusal
+# of a HEAD other than the merge commit that `yesmerge deliver` names.
+deploy = { run = "uv run python scripts/release.py deploy", timeout = "10m" }
+verify = { run = "uv run python scripts/release.py verify", timeout = "2m" }
+
+[deliver.merge_result]
+# The `[setup]` step that readies the scratch worktree where `yesmerge deliver` reruns the checks
+# on a moved default branch.
+setup = ["sync"]
+
+[guard]
+# The files the human reviews: the standards, the skills, the prompts, also the prompts of an add-on,
+# and the Claude Code settings that hold the hooks of every session. Item 8 of the tier-human list of *Task tiers* of
+# cycle-standards.md says when a PR that changes them, or this file, is tier human.
+protected_paths = [
+    ".claude/settings",
+    "CLAUDE.md",
+    "AGENTS.md",
+    "src/yesmerge/standards/",
+    "plugin/skills/",
+    "src/yesmerge/prompts/",
+    "addons/weekly-report/src/yesmerge_weekly_report/prompts/",
+]
+# YesMerge reads this file live from the primary checkout, so a session writes it in a worktree.
+primary_checkout_live_paths = ["yesmerge.toml"]
+
+[runner]
+# A worker starts on the model of the `claude-strong` role, which `yesmerge model claude-strong` prints.
+enabled = true
+backlog_auto_start = true
+
+[tiers]
+# The most new backlog and tier-auto work items that the runner starts in one local day.
+# The human raised auto_daily_cap from 30 to 100 for 2026-12-16 and 2026-12-17 only.
+# On 2026-12-18 the runner starts backlog issue #2928, whose PR sets auto_daily_cap back to 30.
+auto_daily_cap = 100
+# The multiple of a task's forecast at which the complexity checkpoint fires the signal `forecast`.
+forecast_overrun_multiple = 2
+# The protected markdown files that a tier-auto PR may change by a small change: the standards, the
+# skills and the prompts, also the prompts of an add-on.
+small_change_paths = [
+    "src/yesmerge/standards/",
+    "plugin/skills/",
+    "src/yesmerge/prompts/",
+    "addons/weekly-report/src/yesmerge_weekly_report/prompts/",
+]
+small_change_max_growth_bytes = 300
+
+# The prompts are process documents, so item 8 holds a change to them. A migration that adds no
+# table merges at tier auto.
+[tiers.human]
+llm_prompts = "auto"
+migrations = "auto"
+
+[tiers.human.own.12]
+words = "a migration that creates a table"
+
+[complexity]
+# `yesmerge complexity` adds the arguments of each command itself.
+ruff = "uv run ruff"
+complexipy = "uv run complexipy"
+
+[health]
+# YesMerge's own logs, which the runner's pass reads every pass. Each JSON log names its own message
+# key, so each log is its own source. Every line carries its level as the key `level`.
+
+[[health.sources]]
+name = "runner-errors"
+kind = "jsonl"
+glob = "~/.local/state/yesmerge/logs/runner-errors-*.jsonl"
+time = "json:at"
+level = "json:level"
+message = "json:error"
+service = "json:project"
+
+[[health.sources]]
+# A hook's error is a traceback, and its last line is the message.
+name = "hooks"
+kind = "jsonl"
+glob = "~/.local/state/yesmerge/logs/hooks-*.jsonl"
+time = "json:at"
+level = "json:level"
+message = "json:error"
+service = "json:hook"
+message_pattern = "([^\\n]*\\S)\\s*\\Z"
+
+[[health.sources]]
+name = "notices"
+kind = "jsonl"
+glob = "~/.local/state/yesmerge/logs/notices-*.jsonl"
+time = "json:at"
+level = "json:level"
+message = "json:error"
+service = "json:repo"
+
+[[health.sources]]
+name = "supervisor"
+kind = "jsonl"
+glob = "~/.local/state/yesmerge/logs/supervisor-*.jsonl"
+time = "json:at"
+level = "json:level"
+message = "json:result"
+service = "json:project"
+
+[[health.sources]]
+name = "guard"
+kind = "jsonl"
+glob = "~/.local/state/yesmerge/logs/guard-*.jsonl"
+time = "json:at"
+level = "json:level"
+message = "json:reason"
+service = "value:guard"
+
+[[health.sources]]
+# Each long run, such as a reviewer run, a check or a step, and each timeout and each kill by a signal
+# of a short call, such as a call of `gh`. A line of spent retries names no program.
+name = "tool-runs"
+kind = "jsonl"
+glob = "~/.local/state/yesmerge/logs/tool-runs-*.jsonl"
+time = "json:at"
+level = "json:level"
+message = "json:message"
+service = "json:program"
+
+[[health.sources]]
+# Each quarantine flag that YesMerge removed from a program file of an agent CLI, at WARNING, and each
+# file that kept its flag because it failed its signature check, at CRITICAL. Only the human can judge
+# such a file.
+name = "quarantine-flags"
+kind = "jsonl"
+glob = "~/.local/state/yesmerge/logs/quarantine-flags-*.jsonl"
+time = "json:at"
+level = "json:level"
+message = "json:message"
+service = "json:program"
+labels = ["human-action"]
+
+[[health.sources]]
+# Each skill, command or subagent of Claude Code that `yesmerge claude-file write` wrote for a worker,
+# at WARNING, so that the weekly health report counts the writes.
+name = "claude-files"
+kind = "jsonl"
+glob = "~/.local/state/yesmerge/logs/claude-files-*.jsonl"
+time = "json:at"
+level = "json:level"
+message = "json:wrote"
+service = "json:branch"
+
+[[health.sources]]
+# Each item, such as a comment or an issue of a list, that a read of GitHub dropped because its author
+# has an untrusted role. The lines are at WARNING, so that the weekly health report counts the paths
+# by which strangers' text reaches YesMerge. Such a line needs no action.
+name = "dropped-github-items"
+kind = "jsonl"
+glob = "~/.local/state/yesmerge/logs/dropped-github-items-*.jsonl"
+time = "json:at"
+level = "json:level"
+message = "json:message"
+service = "json:repo"
+
+[[health.sources]]
+# The health step's own log: each pass whose project's notices miss a Slack webhook or the ntfy topic,
+# and each source that failed to read, at WARNING, so that the weekly health report counts them. The
+# step's other lines, such as an issue that it filed, are at INFO.
+name = "health"
+kind = "jsonl"
+glob = "~/.local/state/yesmerge/logs/health-*.jsonl"
+time = "json:at"
+level = "json:level"
+message = "json:detail"
+service = "json:project"
+
+[[health.sources]]
+# Once a day, the contract tests of the primary checkout.
+name = "contract-tests"
+kind = "command"
+run = "yesmerge health contract-tests"
+
+[[health.sources]]
+# Once a day, the upgrade of each agent CLI of this machine: Claude Code, Codex and Antigravity.
+name = "agent-cli-upgrades"
+kind = "command"
+run = "yesmerge health agent-cli-upgrades"
+
+[[health.sources]]
+# Once a day, one headless prompt on each agent CLI, after the upgrades, with the environment of a
+# worker. A failed prompt is most often a lost sign-in of the workers, such as an expired token in
+# the workers' file of the machine config, which only the human can repair with `claude setup-token`. A
+# prompt of Claude Code that exits non-zero or replies without OK is CRITICAL, so the health monitor
+# also sends the urgent notice. A prompt that could not run, such as one that timed out, is ERROR.
+name = "agent-cli-sign-ins"
+kind = "command"
+run = "yesmerge health agent-cli-sign-ins"
+labels = ["human-action"]
+
+[[health.sources]]
+# The runner job's raw standard error: each traceback, and the line of a log that could not be
+# written: the runner's error log, the log of tool runs, the log of quarantine flags or the log of
+# dropped GitHub items.
+name = "runner-stderr"
+kind = "text"
+path = "~/.local/state/yesmerge/logs/runner.err.log"
+error_pattern = "^yesmerge: the (runner's error log|log of tool runs|log of quarantine flags|log of dropped GitHub items) could not be written: "
+
+[[health.sources]]
+# The dashboard job's raw standard error: each traceback of the dashboard's server.
+name = "dashboard-stderr"
+kind = "text"
+path = "~/.local/state/yesmerge/logs/dashboard.err.log"
+
+[vendors]
+# The runner pass files one vendor-check issue a week, whose worker checks the AI vendors that
+# YesMerge uses for the changes that these files' pins need.
+pin_files = [
+    "src/yesmerge/domain/model_roles.py",
+    "src/yesmerge/domain/model_prices.py",
+    "src/yesmerge/domain/vendors.py",
+]

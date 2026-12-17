@@ -1,0 +1,50 @@
+"""The model and the effort of each role of the development cycle, the one place that maps a role to its
+model id.
+
+A model upgrade changes one line here and adds the new model's price row to
+`yesmerge.domain.model_prices.MODEL_PRICES`. The upgrade keeps the old model's price row, because
+recorded runs name the old id. `tests/test_pricing.py` fails when a role's model has no price row.
+
+`yesmerge model <role>` prints a role's model, so a review skill or a project's command reads it from
+here. Every id is immutable, never an alias such as `opus`, because an alias that moves would mix
+two model versions in one review record."""
+
+from typing import Literal
+
+ModelRole = Literal["claude-strong", "claude-strongest", "codex-fast", "codex-strong", "gemini-fast", "gemini-strong"]
+
+#: The roles `gemini-fast` and `gemini-strong` pin a Gemini model, because `agy` also serves Claude models. An
+#: `agy` model id names its effort too. `agy models` listed no Gemini 4 Carbon model on 2026-11-22, so the role
+#: `gemini-strong` names Gemini 4 Neon. On 2026-11-22, a measurement replayed round 1 of three earlier PRs
+#: with Neon and with Gemini 4 Argon. Neon named every defect that Argon named. Neon also named the escape
+#: that one of the three PRs brought. One Neon run took about 1.45 points of the week of "Gemini Models", so
+#: that week holds about 69 Neon runs. One Argon run took about 6.9 points of the Argon week, which holds about
+#: 14 Argon runs. The role `gemini-fast` names Gemini 4 Hydrogen, whose run takes about 0.77 points of the
+#: same week of "Gemini Models", so that week holds about 130 Hydrogen runs.
+
+MODEL_OF_ROLE: dict[ModelRole, str] = {
+    "claude-strong": "claude-opus-5-5",
+    "claude-strongest": "claude-fable-5-2",
+    "codex-fast": "gpt-6.1-terra",
+    "codex-strong": "gpt-6.2-sol",
+    "gemini-fast": "gemini-4-hydrogen-high",
+    "gemini-strong": "gemini-4-neon-high",
+}
+
+#: The reasoning effort of each role when no round sets another, such as `LATER_ROUND_CLAUDE_EFFORT` of
+#: a later round. Each role pins its effort, so that the human's own settings of the CLI decide neither
+#: the depth of a run nor what its record shows. Decision D26 of the project review of 2026-10-30 starts
+#: the Codex reviewer run at `high`. Anthropic's guidance on effort, read 2026-11-06, recommends `high`
+#: for hard coding work, so each Claude role runs at `high` too.
+EFFORT_OF_ROLE: dict[ModelRole, str] = {
+    "claude-strong": "high",
+    "claude-strongest": "high",
+    "codex-fast": "high",
+    "codex-strong": "high",
+    "gemini-fast": "high",
+    "gemini-strong": "high",
+}
+
+#: The role whose model a runner's worker starts on, unless `[runner] worker_model` names a command.
+#: The worker runs at the effort of this role, also on the model that the command prints.
+WORKER_ROLE: ModelRole = "claude-strong"

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YesMerge reviews</title>
+  <link rel="stylesheet" href="/static/dashboard.css?v={{ version }}">
+</head>
+<body>
+  {% with noun = "reviews view" %}{% include "_updating_banner.html" %}{% endwith %}
+  <header id="board-header" data-passes="{{ passes }}">
+    {% with choice_label = "Project", choice_links = project_links %}{% include "_header_choice.html" %}{% endwith %}
+    {% with current_tab = "reviews", needs_you = none %}{% include "_layout_nav.html" %}{% endwith %}
+    <div id="header-counts">
+      <span class="scope">the stage-E reviews of the {{ view.weeks | length }} weeks from {{ view.weeks[0].first }} to {{ view.weeks[-1].last }}, each from Sunday to Saturday</span>
+    </div>
+    {# The chosen chip sets the category of every panel of the tab. A chip shows the findings of the
+       weeks on a file of its category. #}
+    <nav id="header-chips" aria-label="Category">
+      {% for chip in chips %}
+      <a class="chip" href="{{ chip_urls[chip.choice] }}" aria-pressed="{{ 'true' if chip.choice == category else 'false' }}"
+         data-hint="{{ 'every finding and every merged PR' if not chip.choice else 'the findings on a file of the category, and the merged PRs that brought such a file' }}{% if chip.sub_categories %}; {{ chip.words }} holds {{ chip.sub_categories | join(', ') }}{% endif %}">{{ chip.words }} <b>{{ chip.findings }}</b></a>
+      {% endfor %}
+    </nav>
+    {% for problem in problems %}<p class="error-line">{{ problem.repo }}: {{ problem.text }}</p>{% endfor %}
+  </header>
+
+  <div id="page-list">
+    <section class="review-tiles" aria-label="Verdict tiles">
+      {% for card in cards %}
+      <div class="tile review-tile" data-hint="{{ card.tile.hint }}">
+        <h4>{{ card.tile.title }}</h4>
+        <p class="tile-figure">{{ card.tile.total.text }}</p>
+        {% if card.tile.covered_weeks < card.tile.points | length %}<p class="meta">over the {{ card.tile.covered_weeks }} of {{ card.tile.points | length }} weeks that kept the usage rows of every PR</p>{% endif %}
+        <svg class="tile-line" viewBox="0 0 {{ line_width | px }} {{ line_height | px }}" role="img"
+             aria-label="{% for point in card.tile.points %}the week from {{ point.week.first }}: {{ point.figure.text }}{% if point.filling %}, filling{% endif %}{% if not loop.last %}; {% endif %}{% endfor %}">
+          {% if card.points | length > 1 %}<polyline points="{{ card.polyline }}"></polyline>{% endif %}
+          {% for point in card.points %}<circle cx="{{ point.x }}" cy="{{ point.y }}" r="2.5"{% if point.filling %} class="filling"{% endif %}></circle>{% endfor %}
+        </svg>
+        <p class="meta">by week: {% for point in card.tile.points %}{{ point.figure.text }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+      </div>
+      {% endfor %}
+    </section>
+    {{ addon_slot }}
+  </div>
+
+  <script src="/static/header.js?v={{ version }}"></script>
+  <script src="/static/hint.js?v={{ version }}"></script>
+  <script src="/static/poll.js?v={{ version }}"></script>
+  <script src="/static/reviews.js?v={{ version }}"></script>
+  {% include "_addon_scripts.html" %}
+</body>
+</html>

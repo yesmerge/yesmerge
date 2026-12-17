@@ -1,0 +1,326 @@
+"""`yesmerge doctor`: the platform, systemd on WSL2, Git for Windows on Windows, the tool's version,
+its database, the prices it lacks, the programs it calls, the version and the sign-in of gh, the
+worker environment file and its Claude token, the agent CLIs of the reviewers that round 1 can go
+without, the installed files and the links of the skills that are missing or differ from the
+package, the guard's entry in the user settings file, and each add-on. With `--project`, the
+project's `yesmerge.toml`, the read of its default branch, its effective tier-human list, a warning
+while its checkout holds no Python file, and its instruction files instead."""
+
+import json
+import os
+from pathlib import Path
+
+from yesmerge import config, tool_version
+from yesmerge.cli import guard_install, plugin_check, project_instructions, standards
+from yesmerge.cli.addons import UsableAddons, usable_addons
+from yesmerge.config.files import dotenv_values
+from yesmerge.domain.human_list import EffectiveItem, EffectiveList, built_in_item, effective_list
+from yesmerge.domain.model_prices import MODEL_PRICES
+from yesmerge.domain.vendors import VENDORS
+from yesmerge.models import YesMergeError
+from yesmerge.models.notices import NTFY_TOPIC_VARIABLE, SLACK_CHANNEL_VARIABLES
+from yesmerge.notices import missing_notice_variables, notice_files
+from yesmerge.origins import git, github, systemd
+from yesmerge.origins.command import CLAUDE_TOKEN_VARIABLE
+from yesmerge.platform import current_platform, program_on_path, project_shell
+from yesmerge.project import project_config_path, strict_project_config
+from yesmerge.store.connection import (
+    DATABASE_PATH_VARIABLE,
+    DEFAULT_DATABASE_PATH,
+    DatabaseError,
+    chosen_database_path,
+    open_read_only,
+)
+from yesmerge.store.migrate import latest_version, schema_version
+from yesmerge.store.work import usage_models
+
+REQUIRED_PROGRAMS = ("git", "gh", "claude", "uv")
+#: The folder below which WSL2 mounts the drives of Windows. A file lock and the WAL of SQLite do not
+#: hold on such a drive.
+WSL_WINDOWS_DRIVES = Path("/mnt")
+#: The agent CLIs of the vendors whose reviewer runs round 1 skips when the PATH does not find them.
+REVIEWER_PROGRAMS = {rules.program: vendor for vendor, rules in VENDORS.items() if not rules.round1_required}
+#: The built-in items whose value `auto` lets a PR destroy data or move a secret without the human's yes.
+WARNED_AUTO_ITEMS = (built_in_item("destructive_operations").number, built_in_item("secrets").number)
+#: The item whose files `[guard] protected_paths` sets.
+_PROCESS_DOCUMENTS_NUMBER = built_in_item("process_documents").number
+#: What a yes on an issue does with an item, by the item's coverage. None is the coverage of an own item.
+_COVERAGE_WORDS = {
+    "by default": "a yes on an issue covers it by default",
+    "when named": "a yes on an issue covers it when named",
+    "never": "a yes on an issue never covers it",
+    None: "a yes on an issue that covers an item covers it",
+}
+#: The line of the doctor when WSL2 runs without systemd, which runs the scheduled jobs there.
+NO_SYSTEMD_LINE = (
+    "systemd: not running, so `yesmerge service install` cannot load the jobs; add the line `systemd=true` "
+    "under `[boot]` of /etc/wsl.conf, then run `wsl --shutdown` in Windows"
+)
+#: The warning of a project whose guard must ask `origin` for the default branch, filled with the
+#: primary checkout.
+NO_DEFAULT_BRANCH_LINE = (
+    "warning: yesmerge.toml names no [project] default_branch, and {checkout} has no origin/HEAD. "
+    "The guard asks origin for the branch at the first git command whose check needs it, such as a commit. "
+    "While origin gives no answer, the guard allows each such command without its check. "
+    "Run `git -C {checkout} remote set-head origin --auto`, or set default_branch."
+)
+#: The line that follows the tier-human list while `[tiers] approve_every_pr` is true.
+APPROVE_EVERY_PR_LINE = (
+    "approve_every_pr: true; every PR waits for the human's yes on the PR, and a yes on an issue covers no PR"
+)
+#: The warning of a checkout without a Python file, the only files that ruff and complexipy measure.
+UNMEASURED_LINE = (
+    "warning: the checkout holds no Python file, and ruff and complexipy measure only Python. So the tier-auto "
+    "budget, the size smell and the high-risk rule measure no PR. A PR of any size can stay at tier auto."
+)
+
+
+def doctor() -> int:
+    """Print what the tool runs on, every line even after a failed one, and warn about each model
+    that the stored usage names and the price table leaves out, and about each installed file that
+    is missing or differs from the package. The database opens read-only, so that a wrong
+    `YESMERGE_DB` creates no file. Exit 1 when WSL2 runs without systemd, Windows lacks Git for
+    Windows, the database cannot be read or `YESMERGE_DB` names no file, the machine config is refused, a program is
+    missing from the PATH, the database lies on a drive of Windows under WSL2, gh is older than
+    `github.OLDEST_GH_VERSION`, prints no version or is not signed in to GitHub, or the worker
+    environment file cannot be read. A missing agent CLI of a reviewer that round 1 can go without, such as `agy`, prints its
+    line and fails nothing, and so do a worker environment file without the Claude token, an
+    add-on that failed to load, and a fresh install without a database."""
+    print(f"platform: {current_platform()}")
+    print(f"yesmerge {tool_version()}")
+    problem = platform_problem()
+    if problem is not None:
+        print(problem)
+    database_failed, models = _database_check()
+    failed = problem is not None or database_failed
+    if (drive_problem := windows_drive_problem(chosen_database_path())) is not None:
+        print(f"database: {drive_problem}")
+        failed = True
+    failed = _machine_checks_failed() or failed
+    for model in sorted(models - MODEL_PRICES.keys()):
+        print(
+            f"warning: the stored usage names {model}, which has no price in yesmerge.domain.model_prices.MODEL_PRICES"
+        )
+    for program in REQUIRED_PROGRAMS:
+        location = program_on_path(program)
+        failed = failed or location is None
+        print(f"{program}: {location or 'missing from the PATH'}")
+    for program, vendor in REVIEWER_PROGRAMS.items():
+        location = (
+            program_on_path(program) or f"missing from the PATH, so round 1 runs no reviewer of the vendor {vendor}"
+        )
+        print(f"{program}: {location}")
+    reasons = standards.old_parts_reasons()
+    for warning in standards.warnings(keep_old_parts=bool(reasons)):
+        print(warning)
+    if reasons:
+        print(guard_install.entry_line())
+    for line in addon_lines(usable_addons()):
+        print(line)
+    return 1 if failed else 0
+
+
+def _database_check() -> tuple[bool, set[str]]:
+    """Print the database's line. Return whether the check failed, and the models that the stored
+    usage names. A fresh install without a database fails nothing."""
+    if _is_fresh_install():
+        print(f"database: none yet at {DEFAULT_DATABASE_PATH}; `yesmerge project add` creates it")
+        return False, set()
+    try:
+        with open_read_only() as connection:
+            print(
+                f"database {chosen_database_path()}, schema version {schema_version(connection)}, "
+                f"newest migration of this YesMerge {latest_version()}"
+            )
+            return False, usage_models(connection)
+    except (YesMergeError, DatabaseError) as error:
+        print(f"database: {error}")
+        return True, set()
+
+
+def _is_fresh_install() -> bool:
+    """Whether the doctor runs before the first `yesmerge project add`: `YESMERGE_DB` is unset, and
+    nothing lies at the default database path yet. A set `YESMERGE_DB` that names no file stays a
+    failure, because such a path is a mistake."""
+    return not os.environ.get(DATABASE_PATH_VARIABLE) and not DEFAULT_DATABASE_PATH.exists()
+
+
+def _machine_checks_failed() -> bool:
+    """Load the machine config, then check gh and the worker environment file that the config names,
+    and print whether the plugin is in the plugin cache. Return whether the config is refused or
+    either check failed. The plugin line fails nothing, because no project needs the plugin
+    before it enables it."""
+    try:
+        machine = config.load_machine_config()
+    except YesMergeError as error:
+        print(f"machine config: {error}")
+        return True
+    failed = _github_failed(machine.call_timeout_seconds)
+    print(plugin_check.cache_line(machine.call_timeout_seconds))
+    return _worker_environment_failed(machine.usage.worker_environment_file) or failed
+
+
+def _github_failed(timeout: float) -> bool:
+    """Print the version of gh, then whether gh is signed in to GitHub, which every read of a PR or an
+    issue needs. Return whether either check failed. A gh older than `github.OLDEST_GH_VERSION` skips
+    the sign-in check, because such a gh can refuse the flags of the check. Print nothing when the
+    PATH does not find gh, which has its own line."""
+    if program_on_path("gh") is None:
+        return False
+    if _gh_version_failed(timeout):
+        return True
+    return _github_sign_in_failed(timeout)
+
+
+def _gh_version_failed(timeout: float) -> bool:
+    """Print the version of gh, and return whether gh is older than `github.OLDEST_GH_VERSION` or
+    prints no version."""
+    try:
+        gh_version = github.version(timeout)
+    except YesMergeError as error:
+        print(f"gh version: {error}")
+        return True
+    shown = github.shown_version(gh_version)
+    if gh_version < github.OLDEST_GH_VERSION:
+        print(
+            f"gh version: {shown}, older than {github.shown_version(github.OLDEST_GH_VERSION)}, the oldest that "
+            f"YesMerge works with; install a newer gh as {github.GH_INSTALL_PAGE} says"
+        )
+        return True
+    print(f"gh version: {shown}")
+    return False
+
+
+def _github_sign_in_failed(timeout: float) -> bool:
+    """Print whether gh is signed in to GitHub, and return whether the sign-in failed. A failed
+    sign-in prints the lines of gh, which name the command that signs in again."""
+    failure = github.sign_in_failure(timeout)
+    print(f"gh sign-in: {failure or 'signed in'}")
+    return failure is not None
+
+
+def _worker_environment_failed(path: Path) -> bool:
+    """Print whether the worker environment file at `path` holds the Claude token, and return whether
+    the file cannot be read, which refuses each launch of a worker. A file without the token prints a
+    warning and fails nothing, because the `[runner] environment_file` of a project can hold it."""
+    try:
+        variables = dotenv_values(path)
+    except OSError as error:
+        print(f"worker environment file: {path} cannot be read: {error}; the runner launches no worker without it")
+        return True
+    if variables.get(CLAUDE_TOKEN_VARIABLE):
+        print(f"worker environment file: {path}, with {CLAUDE_TOKEN_VARIABLE}")
+    else:
+        print(
+            f"warning: the worker environment file {path} holds no {CLAUDE_TOKEN_VARIABLE}; "
+            f"write there the token that `claude setup-token` prints, unless each project's "
+            f"[runner] environment_file holds it"
+        )
+    return False
+
+
+def platform_problem() -> str | None:
+    """Why the cycle cannot run on this platform: WSL2 without systemd, or Windows without Git for
+    Windows, whose Git Bash runs the project steps. None when the platform holds what the cycle needs."""
+    if current_platform() == "wsl" and not systemd.runs():
+        return NO_SYSTEMD_LINE
+    if current_platform() == "windows":
+        try:
+            project_shell()
+        except YesMergeError as error:
+            return f"project shell: {error}"
+    return None
+
+
+def windows_drive_problem(database_path: Path) -> str | None:
+    """Why the database cannot live at `database_path` under WSL2: a path on a drive of Windows. None on
+    every other platform, and for every other path."""
+    if current_platform() != "wsl" or not database_path.is_relative_to(WSL_WINDOWS_DRIVES):
+        return None
+    return (
+        f"{database_path} lies on a drive of Windows, where a file lock and the WAL of SQLite do not hold; "
+        f"move the database below the Linux home folder, outside {WSL_WINDOWS_DRIVES}"
+    )
+
+
+def addon_lines(usable: UsableAddons) -> list[str]:
+    """One line per add-on, in name order: its name and version, or its name and why it failed to load."""
+    lines = [(loaded.name, f"add-on {loaded.name} {loaded.version}") for loaded in usable.addons]
+    lines += [(failure.name, f"add-on {failure.name} failed to load: {failure.error}") for failure in usable.failures]
+    return [line for _name, line in sorted(lines)]
+
+
+def doctor_project(folder: Path) -> int:
+    """Validate the `yesmerge.toml` of the primary checkout of the repository that holds `folder`,
+    print each section with the values the tool uses, defaults included, a warning when the guard
+    must ask `origin` for the default branch, the effective tier-human list with its warnings, the
+    line of `approve_every_pr` while it is true, `UNMEASURED_LINE` while the checkout holds no Python
+    file, the machine's notices file, which Slack channels have a webhook, whether a notice finds an
+    ntfy topic, and the warnings of the check of the project's instruction files.
+    An own item number that both the machine config and `yesmerge.toml` define raises
+    `YesMergeError`."""
+    machine_config = config.load_machine_config()
+    checkout = git.primary_checkout(folder.expanduser().resolve(), machine_config.call_timeout_seconds)
+    project_config = strict_project_config(checkout)
+    print(f"{project_config_path(checkout)}: valid")
+    for section, values in project_config.model_dump(mode="json").items():
+        print(f"[{section}] {'not set' if values is None else json.dumps(values)}")
+    if (
+        not project_config.project.default_branch
+        and git.origin_head(checkout, machine_config.call_timeout_seconds) is None
+    ):
+        print(NO_DEFAULT_BRANCH_LINE.format(checkout=checkout))
+    for line in tier_human_lines(effective_list(machine_config.tiers.human, project_config.tiers)):
+        print(line)
+    if project_config.tiers.approve_every_pr:
+        print(APPROVE_EVERY_PR_LINE)
+    if not git.python_files(checkout, machine_config.call_timeout_seconds):
+        print(UNMEASURED_LINE)
+    files = notice_files(checkout, project_config.attention)
+    missing = missing_notice_variables(files)
+    print(f"notices file of the machine: {files.machine_file}")
+    for channel_variable in sorted(set(SLACK_CHANNEL_VARIABLES.values())):
+        found = channel_variable not in missing
+        print(f"Slack {channel_variable}: {'found' if found else 'none, so its notices reach no Slack channel'}")
+    topic_found = NTFY_TOPIC_VARIABLE not in missing
+    print(f"ntfy topic: {'found' if topic_found else 'none, so no notice reaches the ntfy app'}")
+    for warning in project_instructions.warnings(checkout, standards.release_documents()):
+        print(warning)
+    return 0
+
+
+def tier_human_lines(effective: EffectiveList) -> list[str]:
+    """One line per item of the effective list, then one warning per item of `WARNED_AUTO_ITEMS` at
+    `auto`."""
+    lines = ["tier-human list, from the built-in table, your file and yesmerge.toml:"]
+    lines += [
+        f'item {item.number} "{item.words}": {_item_state(item)}; {_COVERAGE_WORDS[item.issue_coverage]}'
+        for item in effective.items
+    ]
+    lines += [
+        f'warning: item {item.number} "{item.words}" is at auto; no PR waits for the human on it'
+        for item in effective.items
+        if item.number in WARNED_AUTO_ITEMS and item.value == "auto"
+    ]
+    return lines
+
+
+def _item_state(item: EffectiveItem) -> str:
+    """The value of an item and where it comes from. For an own item, also who stops a PR on it."""
+    if item.own:
+        return f"{item.value}, own item of {item.source}; {_own_item_check(item)}"
+    if not item.switch:
+        files = "; [guard] protected_paths sets its files" if item.number == _PROCESS_DOCUMENTS_NUMBER else ""
+        return f"{item.value}, no switch{files}"
+    return f"{item.value} ({item.source})"
+
+
+def _own_item_check(item: EffectiveItem) -> str:
+    """Who stops a PR on the own item: the agent for words only, the gate for paths only, and the gate
+    on a path unless the agent judges that the words do not match, for paths and words."""
+    if not item.paths:
+        return "the agent judges it; the gate cannot check it"
+    under = " or ".join(item.paths)
+    if item.has_words:
+        return f"the gate stops a PR under {under} only when the agent judges that the words match"
+    return f"the gate stops every PR under {under}"

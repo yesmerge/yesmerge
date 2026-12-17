@@ -1,0 +1,5 @@
+{# The scripts of the add-ons, which every page loads once, after its own scripts. An add-on's script
+   draws its cells and panels at the page's load, at each event `yesmerge:parts-read` and after a resize
+   of the window. #}
+{% for loaded in addons %}{% for script in loaded.addon.scripts %}<script src="{{ addon_static_path(loaded.name) }}/{{ script }}?v={{ version }}"></script>
+{% endfor %}{% endfor %}

@@ -1,0 +1,274 @@
+"""The Task Scheduler origin, the scheduler of native Windows: the task of each job in the folder
+`TASK_FOLDER` of the Task Scheduler, the state of each registered task, and the registration,
+removal and restart of a task, through `schtasks` and the PowerShell module `ScheduledTasks`.
+
+Each task runs only while its user is signed in, with the logon type `InteractiveToken`, so the
+tool stores no password. A task runs the program `JOB_PROGRAM`, which opens no console window, and
+that program reads the job's environment and log folder from the job's launch file."""
+
+import ctypes
+import subprocess
+import sys
+import xml.etree.ElementTree as ElementTree
+from ctypes import wintypes
+from datetime import datetime, timedelta
+from functools import cache
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+
+from yesmerge.models import YesMergeError
+from yesmerge.models.scheduled_jobs import JobSettings, LoadedJob, ScheduledJob, remove_existing
+from yesmerge.models.scheduled_jobs import job_name_of_this_process as job_name_of_this_process
+from yesmerge.names import TOOL_NAME
+from yesmerge.origins.command import run, unreadable
+from yesmerge.store.connection import STATE_FOLDER
+
+#: The scheduler's name in a report of the job check.
+NAME = "Task Scheduler"
+#: The folder of the Task Scheduler that holds the task of each job of YesMerge.
+TASK_FOLDER = "\\YesMerge\\"
+#: The program of each task: the GUI entry point `yesmerge-job` of `pyproject.toml`, which uv installs
+#: beside the tool's command.
+JOB_PROGRAM = f"{TOOL_NAME}-job.exe"
+#: The folder of the task XML and the launch file of each job. A registered task is no file, so the
+#: folder keeps the files for the job check and for `JOB_PROGRAM`. The guard refuses a write below the
+#: state folder.
+TASKS_FOLDER = STATE_FOLDER / "scheduled-tasks"
+_SCHTASKS = "schtasks"
+_POWERSHELL = ("powershell.exe", "-NoProfile", "-NonInteractive", "-Command")
+#: The name, the state and the last result of each task of `TASK_FOLDER`, as one JSON array. The reads
+#: take PowerShell, because `schtasks /Query` names its columns in the language of Windows. The read
+#: lists every task and keeps those of the folder, because `Get-ScheduledTask -TaskPath` fails on a
+#: folder that does not exist. Any error stops the read, so that PowerShell exits with status 1.
+_READ_TASKS = (
+    "$ErrorActionPreference = 'Stop'; ConvertTo-Json -Compress -InputObject @(Get-ScheduledTask | "
+    f"Where-Object {{ $_.TaskPath -eq '{TASK_FOLDER}' }} | ForEach-Object {{ [pscustomobject]@{{ "
+    "Name = $_.TaskName; State = [string]$_.State; "
+    "LastTaskResult = [int64]($_ | Get-ScheduledTaskInfo).LastTaskResult } })"
+)
+#: The state of a task that no trigger starts.
+_DISABLED = "Disabled"
+_RUNNING = "Running"
+#: The last results by which the Task Scheduler says that the task has no ended run: it has not yet
+#: run, or it runs now.
+_NO_ENDED_RUN = (0x41303, 0x41301)
+_TASK_NAMESPACE = "http://schemas.microsoft.com/windows/2004/02/mit/task"
+#: The time format of a trigger's start, in local time without a zone.
+_START_FORMAT = "%Y-%m-%dT%H:%M:%S"
+#: The Task Scheduler restarts a task only when the task fails to start, not when its program exits.
+#: So a time trigger starts the always-on job again within this interval of any exit. It equals the
+#: pass interval of the runner, whose watchdog the dashboard runs.
+_ALWAYS_ON_RESTART_SECONDS = 300
+#: No time limit for a run of a task.
+_NO_TIME_LIMIT = "PT0S"
+_SECONDS_PER_MINUTE = 60
+#: The name format `NameSamCompatible` of `GetUserNameExW`: the domain or the machine, then the user.
+_NAME_SAM_COMPATIBLE = 2
+
+
+class TaskLaunch(BaseModel):
+    """The launch file of a job: the environment in which `JOB_PROGRAM` runs the job, and the folder of
+    the job's two log files. The Task Scheduler starts a task with the user's stored environment, not
+    with the environment of `yesmerge service install`."""
+
+    model_config = ConfigDict(frozen=True)
+
+    environment: dict[str, str]
+    logs: Path
+
+
+class _TaskState(BaseModel):
+    """One task of `TASK_FOLDER`, as `_READ_TASKS` prints it."""
+
+    name: str = Field(alias="Name")
+    state: str = Field(alias="State")
+    last_task_result: int = Field(alias="LastTaskResult")
+
+
+_TASK_LIST = TypeAdapter(list[_TaskState])
+
+
+def label(job_name: str) -> str:
+    """The path of the task of the job of YesMerge named `job_name`, such as `\\YesMerge\\runner`."""
+    return f"{TASK_FOLDER}{job_name}"
+
+
+def definition_folder() -> Path:
+    """The folder of the task XML and the launch file of each job."""
+    return TASKS_FOLDER
+
+
+def definition_files(job_name: str, folder: Path) -> list[Path]:
+    """The task XML of the job in `folder`, and its launch file."""
+    return [folder / f"{job_name}.xml", folder / f"{job_name}.launch.json"]
+
+
+def write(job: ScheduledJob, settings: JobSettings) -> list[Path]:
+    """Write the task XML and the launch file of the job into the folder `definitions` of `settings`."""
+    task_file, launch_file = definition_files(job.name, settings.definitions)
+    # `schtasks /Create /XML` reads a file in UTF-16 with its byte order mark.
+    ElementTree.ElementTree(_task(job, settings)).write(task_file, encoding="utf-16", xml_declaration=True)
+    launch = TaskLaunch(environment=settings.job_environment(job), logs=settings.logs)
+    launch_file.write_text(launch.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    return [task_file, launch_file]
+
+
+def read_launch(job_name: str) -> TaskLaunch:
+    """The launch file of the job in `definition_folder`. The file is UTF-8 whatever the code page of
+    the process that writes it or reads it."""
+    path = definition_files(job_name, definition_folder())[1]
+    unreadable_launch = f"cannot read the launch file {path} of the job {job_name}"
+    try:
+        return TaskLaunch.model_validate_json(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise YesMergeError(f"{unreadable_launch}: {error.strerror}") from error
+    except ValueError as error:  # a ValidationError or a UnicodeDecodeError
+        # The message names only the error's type, because the text of such an error quotes the file.
+        raise YesMergeError(f"{unreadable_launch}: {type(error).__name__}") from error
+
+
+def _task(job: ScheduledJob, settings: JobSettings) -> ElementTree.Element:
+    triggers = _triggers(job)  # first, so that a job without a schedule raises its own error
+    task = ElementTree.Element("Task", version="1.2", xmlns=_TASK_NAMESPACE)
+    information = ElementTree.SubElement(task, "RegistrationInfo")
+    _text(information, "Description", f"{TOOL_NAME} {' '.join(job.arguments)}, {job.schedule}")
+    _text(information, "URI", label(job.name))
+    task.append(triggers)
+    principal = ElementTree.SubElement(ElementTree.SubElement(task, "Principals"), "Principal", id="Author")
+    _text(principal, "UserId", _user_id())
+    _text(principal, "LogonType", "InteractiveToken")
+    _text(principal, "RunLevel", "LeastPrivilege")
+    task_settings = ElementTree.SubElement(task, "Settings")
+    for name, value in (
+        ("MultipleInstancesPolicy", "IgnoreNew"),
+        ("DisallowStartIfOnBatteries", "false"),
+        ("StopIfGoingOnBatteries", "false"),
+        ("StartWhenAvailable", "true"),
+        ("ExecutionTimeLimit", _NO_TIME_LIMIT),
+        ("Enabled", "true"),
+    ):
+        _text(task_settings, name, value)
+    action = ElementTree.SubElement(ElementTree.SubElement(task, "Actions", Context="Author"), "Exec")
+    _text(action, "Command", str(settings.program.with_name(JOB_PROGRAM)))
+    _text(action, "Arguments", subprocess.list2cmdline([job.name, *job.arguments]))
+    _text(action, "WorkingDirectory", str(settings.working_folder))
+    return task
+
+
+def _triggers(job: ScheduledJob) -> ElementTree.Element:
+    """The triggers of the job. A repeated job runs first one interval after the registration, as
+    `StartInterval` of launchd does. A daily job that missed its start runs as soon as it can, by the
+    setting `StartWhenAvailable`. The always-on job starts at each logon, and its time trigger starts
+    it again after an exit, as the setting `IgnoreNew` lets no second process start."""
+    triggers = ElementTree.Element("Triggers")
+    now = datetime.now().replace(microsecond=0)  # noqa: DTZ005 -- a trigger's start is local time
+    if job.always_on:
+        ElementTree.SubElement(ElementTree.SubElement(triggers, "LogonTrigger"), "UserId").text = _user_id()
+        _repeated(triggers, now, _ALWAYS_ON_RESTART_SECONDS)
+    elif job.interval_seconds is not None:
+        _repeated(triggers, now + timedelta(seconds=job.interval_seconds), job.interval_seconds)
+    elif job.hour is not None:
+        daily = ElementTree.SubElement(triggers, "CalendarTrigger")
+        _text(daily, "StartBoundary", now.replace(hour=job.hour, minute=0, second=0).strftime(_START_FORMAT))
+        _text(ElementTree.SubElement(daily, "ScheduleByDay"), "DaysInterval", "1")
+    else:
+        raise YesMergeError(f"the job {job.name} has no schedule")
+    return triggers
+
+
+def _repeated(triggers: ElementTree.Element, start: datetime, interval_seconds: int) -> None:
+    """A time trigger from `start` on, repeated every `interval_seconds` without an end."""
+    if interval_seconds % _SECONDS_PER_MINUTE:
+        raise YesMergeError(f"the Task Scheduler repeats a task in whole minutes, not every {interval_seconds} s")
+    trigger = ElementTree.SubElement(triggers, "TimeTrigger")
+    _text(ElementTree.SubElement(trigger, "Repetition"), "Interval", f"PT{interval_seconds // _SECONDS_PER_MINUTE}M")
+    _text(trigger, "StartBoundary", start.strftime(_START_FORMAT))
+
+
+def _text(parent: ElementTree.Element, tag: str, text: str) -> None:
+    ElementTree.SubElement(parent, tag).text = text
+
+
+@cache
+def _user_id() -> str:
+    """This user as the Task Scheduler names a user, such as `DESKTOP-1\\me`, from `GetUserNameExW`. The
+    variable `USERDOMAIN` can name another domain, such as `WORKGROUP` in a session of SSH."""
+    assert sys.platform == "win32", "the Task Scheduler exists only on Windows"
+    secur32 = ctypes.WinDLL("secur32", use_last_error=True)
+    size = wintypes.ULONG(0)
+    secur32.GetUserNameExW(_NAME_SAM_COMPATIBLE, None, ctypes.byref(size))
+    name = ctypes.create_unicode_buffer(size.value)
+    if not secur32.GetUserNameExW(_NAME_SAM_COMPATIBLE, name, ctypes.byref(size)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return name.value
+
+
+def install(job: ScheduledJob, settings: JobSettings, timeout: float) -> list[Path]:
+    """Write the files of the job, end the running process of the job's old task, register the task
+    over the old one, and start an always-on job at once."""
+    program = settings.program.with_name(JOB_PROGRAM)
+    if not program.is_file():
+        raise YesMergeError(f"the tasks run {program}, which does not exist; install the tool again with uv")
+    written = write(job, settings)
+    _end_running(job.name, _task_states(timeout), timeout)
+    run((_SCHTASKS, "/Create", "/XML", str(written[0]), "/TN", label(job.name), "/F"), timeout)
+    if job.always_on:
+        run((_SCHTASKS, "/Run", "/TN", label(job.name)), timeout)
+    if job.name not in loaded_jobs(timeout):
+        raise YesMergeError(
+            f"`schtasks /Create` of {written[0]} returned, and the Task Scheduler has not loaded the job"
+        )
+    return written
+
+
+def remove(job_name: str, timeout: float) -> list[Path]:
+    """End the job's running process, delete its task, and remove its files from `definition_folder`.
+    Return the removed files."""
+    states = _task_states(timeout)
+    if job_name in states:
+        _end_running(job_name, states, timeout)
+        run((_SCHTASKS, "/Delete", "/TN", label(job_name), "/F"), timeout)
+    return remove_existing(definition_files(job_name, definition_folder()))
+
+
+def _end_running(job_name: str, states: dict[str, _TaskState], timeout: float) -> None:
+    """End the running process of the job's task, when the task has one."""
+    state = states.get(job_name)
+    if state is not None and state.state == _RUNNING:
+        run((_SCHTASKS, "/End", "/TN", label(job_name)), timeout)
+
+
+def loaded_jobs(timeout: float) -> dict[str, LoadedJob]:
+    """Each job of YesMerge whose task a trigger can start, by the job's name: a registered task that is
+    not disabled."""
+    return {
+        name: LoadedJob(running=state.state == _RUNNING, last_exit_status=_exit_status(state))
+        for name, state in _task_states(timeout).items()
+        if state.state != _DISABLED
+    }
+
+
+def _task_states(timeout: float) -> dict[str, _TaskState]:
+    """Each registered task of `TASK_FOLDER` by its name."""
+    command = (*_POWERSHELL, _READ_TASKS)
+    return {state.name: state for state in parse_task_states(run(command, timeout), command)}
+
+
+def parse_task_states(output: str, command: tuple[str, ...]) -> list[_TaskState]:
+    """The tasks of the JSON array that `_READ_TASKS` prints."""
+    try:
+        return _TASK_LIST.validate_json(output)
+    except ValidationError as error:
+        raise unreadable(command, output) from error
+
+
+def _exit_status(state: _TaskState) -> int | None:
+    """The exit status of the task's last run, and None while no run has ended."""
+    return None if state.last_task_result in _NO_ENDED_RUN else state.last_task_result
+
+
+def restart(job_name: str, timeout: float) -> None:
+    """End the task's running process, when it has one, then run the task again."""
+    _end_running(job_name, _task_states(timeout), timeout)
+    run((_SCHTASKS, "/Run", "/TN", label(job_name)), timeout)

@@ -1,0 +1,617 @@
+"""The board's rules, over facts built in the test: the first state
+whose rule holds, and the blocks, critical path and bottleneck of each parent issue's plan."""
+
+from datetime import datetime, timedelta
+from typing import TypedDict, Unpack
+
+import pytest
+from board_samples import (
+    IDLE,
+    LIVES,
+    LIVES_IN_A_TURN,
+    NOW,
+    OPENED,
+    RUNS,
+    approval,
+    board_facts,
+    gate,
+    issue_plan,
+    open_pull,
+    pull,
+    sub_issue,
+    tier_state,
+    turn,
+    untiered_gate,
+    work_item,
+)
+
+from yesmerge.domain.board import (
+    board,
+    issue_plan_board,
+    launch_note_text,
+    runs_as_a_worker,
+)
+from yesmerge.domain.wedge import STALL
+from yesmerge.models import ClaudeSession, ProcessRow, YesMergeError
+from yesmerge.models.board import BoardRow, BranchFacts
+from yesmerge.models.github import Closing, OpenPullRequest, SubIssueCount
+from yesmerge.models.launch_notes import LaunchNote, LaunchNoteKind
+from yesmerge.models.work import WorkItem
+
+OPEN = (pull(7),)
+#: The detail of a sub-issue that waits for one of its own two sub-issues.
+OPEN_PARENT = "as a parent with 1 open sub-issue of 2"
+#: The branch of sub-issue #52, the row under test.
+BRANCH = "backlog/52"
+#: The open PR #7 of the row under test, for the rules that read the open PRs of the project.
+PR_7 = (open_pull(7, BRANCH),)
+#: When the session under test started, a day before the board reads it.
+STARTED = NOW - timedelta(days=1)
+#: The facts of a PR whose every task check passes and that wants only the human's yes.
+WANTS_A_YES = {"gate": gate(7, approval="want-of-yes"), "clean_review": True}
+
+
+def branch(**fields: object) -> BranchFacts:
+    return BranchFacts.model_validate({"branch": ""} | fields)
+
+
+class Setup(TypedDict, total=False):
+    """The plan around sub-issue #52: whether #51, which its After line names, merged, when #52 opened,
+    and the project's open PRs."""
+
+    start_after_merged: bool
+    opened: datetime
+    open_pulls: tuple[OpenPullRequest, ...]
+
+
+def row_of(facts: BranchFacts, **setup: Unpack[Setup]) -> BoardRow:
+    """The row of sub-issue #52, whose After line names #51."""
+    parent = issue_plan(sub_issue(51), sub_issue(52, 51, opened=setup.get("opened", OPENED)))
+    branches = {
+        "backlog/51": branch(pull_requests=(pull(1, merged=setup.get("start_after_merged", True)),)),
+        BRANCH: facts,
+    }
+    facts_of_plan = board_facts(branches, setup.get("open_pulls", ()), issue_plans=[parent])
+    return issue_plan_board(parent, facts_of_plan).rows[1]
+
+
+@pytest.mark.parametrize(
+    ("facts", "setup", "state"),
+    [
+        pytest.param(branch(pull_requests=(pull(7, merged=True),), work_item=work_item("completed")), {}, "done"),
+        pytest.param(branch(pull_requests=(pull(7, merged=True),), work_item=work_item()), {}, "merged"),
+        pytest.param(branch(pull_requests=(pull(7, closed=True),)), {}, "abandoned"),
+        pytest.param(branch(pull_requests=OPEN, approvals=(approval("yes"), approval("hold"))), {}, "held"),
+        pytest.param(
+            branch(
+                pull_requests=OPEN,
+                approvals=(approval("hold"), approval("yes")),
+                gate=gate(7, "evidence"),
+                last_turn=turn("GATE: approval #7"),
+            ),
+            {},
+            "orphaned",
+            id="approved-with-a-failing-task-check",
+        ),
+        pytest.param(
+            branch(pull_requests=OPEN, gate=gate(7, approval="want-of-yes"), clean_review=True),
+            {},
+            "waiting for the human",
+        ),
+        pytest.param(
+            branch(pull_requests=OPEN, **WANTS_A_YES, holder=LIVES_IN_A_TURN), {}, "in review", id="yes-in-a-turn"
+        ),
+        pytest.param(
+            branch(pull_requests=OPEN, **WANTS_A_YES, holder=LIVES, last_turn=turn("GATE: waiting review round 2")),
+            {},
+            "in review",
+            id="yes-while-a-job-runs",
+        ),
+        pytest.param(
+            branch(pull_requests=OPEN, **WANTS_A_YES, holder=LIVES, last_turn=turn("GATE: reply")),
+            {},
+            "waiting for the human",
+            id="yes-after-a-reply",
+        ),
+        pytest.param(branch(pull_requests=OPEN, gate=gate(7, "evidence"), holder=RUNS), {}, "in review", id="worker"),
+        pytest.param(branch(pull_requests=OPEN, holder=LIVES), {}, "in review", id="interactive-holder"),
+        pytest.param(
+            branch(
+                pull_requests=OPEN,
+                gate=gate(7, "previous_delivery", tier="auto"),
+                clean_review=True,
+                tier=tier_state("auto"),
+                last_turn=turn("GATE: done"),
+            ),
+            {},
+            "ordered",
+            id="tier-a-done-while-a-delivery-blocks",
+        ),
+        pytest.param(
+            branch(
+                pull_requests=OPEN,
+                gate=gate(7, tier="auto"),
+                clean_review=True,
+                tier=tier_state("auto"),
+                last_turn=turn("GATE: done"),
+            ),
+            {},
+            "orphaned",
+            id="tier-a-done-and-nothing-holds",
+        ),
+        pytest.param(branch(pull_requests=OPEN, last_turn=turn("GATE: decision")), {}, "in review", id="decision"),
+        pytest.param(
+            branch(pull_requests=OPEN, gate=gate(7, "evidence"), last_turn=turn("GATE: done")),
+            {},
+            "orphaned",
+            id="done-and-not-deliverable",
+        ),
+        pytest.param(
+            branch(
+                pull_requests=OPEN,
+                gate=gate(7, "evidence", approval="want-of-yes"),
+                last_turn=turn("GATE: approval #7"),
+            ),
+            {"open_pulls": PR_7},
+            "in review",
+            id="approval-line-while-a-yes-is-wanted",
+        ),
+        pytest.param(
+            branch(pull_requests=OPEN, gate=gate(7, "evidence"), last_turn=turn("GATE: approval #7")),
+            {"open_pulls": PR_7},
+            "orphaned",
+            id="approval-line-after-the-yes",
+        ),
+        pytest.param(branch(pull_requests=OPEN, last_turn=turn("GATE: waiting #734 to merge")), {}, "waiting"),
+        pytest.param(branch(pull_requests=OPEN, holder=IDLE), {}, "orphaned", id="idle-holder"),
+        pytest.param(branch(worktree=True, holder=RUNS), {}, "working", id="worktree-and-a-worker"),
+        pytest.param(branch(pushed=True, last_turn=turn("GATE: hold")), {}, "working", id="pushed-at-a-hold"),
+        pytest.param(branch(pull_requests=(pull(7, draft=True),)), {}, "orphaned", id="draft-and-no-holder"),
+        pytest.param(branch(worktree=True, last_turn=turn("GATE: waiting x")), {}, "orphaned", id="worktree-waiting"),
+        pytest.param(branch(), {"start_after_merged": False}, "blocked", id="start-after-task-unmerged"),
+        pytest.param(branch(), {}, "ready"),
+    ],
+)
+def test_a_row_takes_the_first_state_whose_rule_holds(facts: BranchFacts, setup: Setup, state: str) -> None:
+    assert row_of(facts, **setup).state == state
+
+
+@pytest.mark.usefixtures("jerusalem_time")
+@pytest.mark.parametrize(
+    ("facts", "since", "detail"),
+    [
+        (
+            branch(pull_requests=OPEN, last_turn=turn("GATE: waiting for #734 to merge", NOW), relaunches_today=1),
+            NOW,
+            "its worker waits for #734 to merge, resumed 1 of 3 times today",
+        ),
+        (branch(pull_requests=(pull(7, merged=True),)), NOW, ""),
+    ],
+    ids=["waiting", "merged"],
+)
+def test_the_row_names_since_when_and_what_a_waiting_row_waits_for(
+    facts: BranchFacts, since: object, detail: str
+) -> None:
+    row = row_of(facts)
+    assert (row.since, row.detail) == (since, detail)
+
+
+#: The moments of a started row, each later than the PR's opening: its lease began, its session ended
+#: the turn of its last turn-end line, and its session last acted.
+HELD, ASKED, ACTED = (NOW - timedelta(hours=hours) for hours in (5, 3, 1))
+#: When the sub-issue opened, before any sibling merged.
+PLAN_ADDED = NOW - timedelta(days=2)
+STARTED_ROW = {"held_since": HELD, "last_turn": turn("GATE: approval #7", ASKED), "acted_at": ACTED}
+
+
+@pytest.mark.parametrize(
+    ("facts", "setup", "state", "since"),
+    [
+        pytest.param(branch(worktree=True, holder=RUNS, **STARTED_ROW), {}, "working", HELD, id="lease-began"),
+        pytest.param(
+            branch(pushed=True, held_since=HELD, last_turn=turn("GATE: decision", ASKED)),
+            {},
+            "working",
+            ASKED,
+            id="asked-a-decision",
+        ),
+        pytest.param(
+            branch(worktree=True, holder=LIVES, held_since=HELD, last_turn=turn("GATE: decision", ASKED)),
+            {},
+            "working",
+            ASKED,
+            id="live-holder-at-a-decision",
+        ),
+        pytest.param(
+            branch(worktree=True, holder=LIVES, held_since=HELD, last_turn=turn("GATE: hold", ASKED)),
+            {},
+            "working",
+            ASKED,
+            id="live-holder-at-a-hold",
+        ),
+        pytest.param(
+            branch(worktree=True, holder=LIVES, held_since=ACTED, last_turn=turn("GATE: hold", ASKED)),
+            {},
+            "working",
+            ACTED,
+            id="lease-began-after-the-last-turn",
+        ),
+        pytest.param(
+            branch(pull_requests=OPEN, holder=LIVES_IN_A_TURN, **STARTED_ROW), {}, "in review", HELD, id="holder-drives"
+        ),
+        pytest.param(branch(pull_requests=OPEN, holder=LIVES, **STARTED_ROW), {}, "in review", ASKED, id="idle-holder"),
+        pytest.param(
+            branch(pull_requests=OPEN, holder=LIVES, held_since=OPENED - timedelta(hours=1)),
+            {},
+            "in review",
+            OPENED,
+            id="pr-opened-after-the-lease-began",
+        ),
+        pytest.param(
+            branch(pull_requests=OPEN, **STARTED_ROW), {"open_pulls": PR_7}, "in review", ASKED, id="asked-a-yes"
+        ),
+        pytest.param(
+            branch(pull_requests=OPEN, **WANTS_A_YES, **STARTED_ROW), {}, "waiting for the human", ASKED, id="waits"
+        ),
+        pytest.param(branch(pull_requests=OPEN, holder=IDLE, **STARTED_ROW), {}, "orphaned", ACTED, id="last-acted"),
+        pytest.param(
+            branch(pull_requests=OPEN, approvals=(approval("yes"), approval("hold", ASKED))),
+            {},
+            "held",
+            ASKED,
+            id="own-hold",
+        ),
+        pytest.param(
+            branch(pull_requests=OPEN, gate=gate(7, approval="held")), {}, "held", None, id="issue-hold-without-a-row"
+        ),
+        pytest.param(
+            branch(pull_requests=OPEN, approvals=(approval("yes", ASKED),), gate=gate(7, approval="held")),
+            {},
+            "held",
+            None,
+            id="issue-hold-over-an-own-yes",
+        ),
+        pytest.param(branch(pull_requests=OPEN), {}, "orphaned", OPENED, id="pr-without-a-session"),
+        pytest.param(branch(worktree=True), {}, "orphaned", None, id="worktree-without-a-session"),
+        pytest.param(branch(), {}, "ready", NOW, id="start-after-task-merged"),
+        pytest.param(branch(), {"opened": PLAN_ADDED}, "ready", NOW, id="start-after-task-merged-later"),
+        pytest.param(
+            branch(),
+            {"start_after_merged": False, "opened": PLAN_ADDED},
+            "blocked",
+            PLAN_ADDED,
+            id="never-started",
+        ),
+    ],
+)
+def test_a_started_row_entered_its_state_at_the_fact_that_put_it_there(  # noqa: PLR0913
+    facts: BranchFacts, setup: Setup, state: str, since: object
+) -> None:
+    row = row_of(facts, **setup)
+    assert (row.state, row.since) == (state, since)
+
+
+def test_the_bottleneck_is_the_sub_issue_waiting_for_the_human_that_blocks_the_most() -> None:
+    parent = issue_plan(sub_issue(51), sub_issue(52), sub_issue(53, 52))
+    waiting = branch(pull_requests=OPEN, gate=gate(7, approval="want-of-yes"), clean_review=True)
+    facts = board_facts({"backlog/51": waiting, "backlog/52": waiting}, issue_plans=[parent])
+    assert issue_plan_board(parent, facts).bottleneck == "bottleneck: #52 is waiting for the human and blocks 1"
+
+
+def test_every_merged_sub_issue_leaves_no_critical_path() -> None:
+    parent = issue_plan(sub_issue(51))
+    facts = board_facts({"backlog/51": branch(pull_requests=(pull(1, merged=True),))}, issue_plans=[parent])
+    result = issue_plan_board(parent, facts)
+    assert (result.critical_path, result.bottleneck, result.all_merged) == (
+        (),
+        "bottleneck: every task has merged or closed",
+        True,
+    )
+
+
+def test_a_split_sub_issue_stands_for_its_own_plan_in_its_parents_critical_path_and_count() -> None:
+    """Issue #60 holds #61 and #50, which waits for #61 and holds #51 and #52, which waits for #51."""
+    split = sub_issue(50, 61).model_copy(update={"parent": 60, "sub_issues": SubIssueCount(total=2, closed=0)})
+    grandparent = issue_plan(sub_issue(61).model_copy(update={"parent": 60}), split, parent=60)
+    parent = issue_plan(sub_issue(51), sub_issue(52, 51))
+    result = issue_plan_board(grandparent, board_facts({}, issue_plans=[parent, grandparent]))
+    assert (result.critical_path, result.tasks) == (("#61", "#51", "#52"), SubIssueCount(total=3, closed=0))
+    first, second = result.rows
+    assert (first.state, first.blocks) == ("ready", 1)
+    assert (second.state, second.detail, second.blocked_by) == (
+        "blocked",
+        "as a parent with 2 open sub-issues of 2",
+        ("#61",),
+    )
+
+
+def test_a_merged_sub_issue_whose_own_plan_has_open_tasks_keeps_its_place_in_its_parents_critical_path() -> None:
+    """The PR of #50 merged and filed #51 and #52, which are open. #62 of #60 waits for #50."""
+    split = sub_issue(50).model_copy(update={"parent": 60, "sub_issues": SubIssueCount(total=2, closed=0)})
+    after = sub_issue(62, 50).model_copy(update={"parent": 60})
+    grandparent = issue_plan(split, after, parent=60)
+    parent = issue_plan(sub_issue(51), sub_issue(52, 51))
+    merged = {"backlog/50": branch(pull_requests=(pull(4, merged=True),))}
+    result = issue_plan_board(grandparent, board_facts(merged, issue_plans=[parent, grandparent]))
+    assert result.critical_path == ("#51", "#52", "#62")
+    assert [(row.state, row.blocks, row.blocked_by) for row in result.rows] == [
+        ("blocked", 1, ()),
+        ("blocked", 0, ("#50",)),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("facts", "closing", "expected"),
+    [
+        (branch(pull_requests=(pull(4, merged=True),)), None, ("blocked", OPEN_PARENT, NOW)),
+        (branch(pull_requests=(pull(4, closed=True),)), None, ("blocked", OPEN_PARENT, NOW)),
+        (branch(work_item=work_item("completed")), None, ("blocked", OPEN_PARENT, OPENED)),
+        (branch(pull_requests=(pull(4, merged=True),)), "closed as completed", ("merged", "", NOW)),
+        (branch(pull_requests=(pull(4),), holder=RUNS), None, ("in review", "", OPENED)),
+    ],
+    ids=["merged-pr", "closed-pr", "completed-work", "closed-issue", "open-pr"],
+)
+def test_a_split_sub_issue_whose_own_work_ended_is_blocked_until_the_issue_closes(
+    facts: BranchFacts, closing: Closing | None, expected: tuple[str, str, datetime]
+) -> None:
+    """`expected` is the state of the row, its detail, and when it entered the state."""
+    split = sub_issue(50, closing=closing).model_copy(
+        update={"parent": 60, "sub_issues": SubIssueCount(total=2, closed=1)}
+    )
+    grandparent = issue_plan(split, parent=60)
+    row = issue_plan_board(grandparent, board_facts({"backlog/50": facts}, issue_plans=[grandparent])).rows[0]
+    assert (row.state, row.detail, row.since) == expected
+
+
+def test_a_sub_issue_whose_every_sub_issue_closed_stays_blocked_as_a_parent() -> None:
+    split = sub_issue(50).model_copy(update={"parent": 60, "sub_issues": SubIssueCount(total=3, closed=3)})
+    grandparent = issue_plan(split, parent=60)
+    row = issue_plan_board(grandparent, board_facts({}, issue_plans=[grandparent])).rows[0]
+    assert (row.state, row.detail) == ("blocked", "as a parent with 0 open sub-issues of 3")
+
+
+def test_an_open_split_sub_issue_without_a_plan_holds_its_siblings_back_after_its_pr_merged() -> None:
+    """Every sub-issue of #50 closed, so the board reads no plan of #50. #62 waits for #50."""
+    split = sub_issue(50).model_copy(update={"parent": 60, "sub_issues": SubIssueCount(total=2, closed=2)})
+    grandparent = issue_plan(split, sub_issue(62, 50).model_copy(update={"parent": 60}), parent=60)
+    merged = {"backlog/50": branch(pull_requests=(pull(4, merged=True),))}
+    result = issue_plan_board(grandparent, board_facts(merged, issue_plans=[grandparent]))
+    assert result.critical_path == ("#50", "#62")
+    assert [(row.state, row.blocks, row.blocked_by) for row in result.rows] == [
+        ("blocked", 1, ()),
+        ("blocked", 0, ("#50",)),
+    ]
+
+
+def test_a_plan_whose_only_task_merged_with_open_tasks_of_its_own_is_unfinished() -> None:
+    """The PR of #50, the only sub-issue of #60, merged and filed #51, which is open."""
+    split = sub_issue(50).model_copy(update={"parent": 60, "sub_issues": SubIssueCount(total=1, closed=0)})
+    grandparent = issue_plan(split, parent=60)
+    parent = issue_plan(sub_issue(51))
+    merged = {"backlog/50": branch(pull_requests=(pull(4, merged=True),))}
+    facts = board_facts(merged, issue_plans=[parent, grandparent])
+    result = issue_plan_board(grandparent, facts)
+    assert (result.all_merged, result.critical_path) == (False, ("#51",))
+    assert result.bottleneck.startswith("bottleneck: #50 blocks the most (0)")
+    assert [plan.plan for plan in board(facts).issue_plans] == ["#50 The parent", "#60 The parent"]
+
+
+def test_a_closed_split_sub_issue_without_a_plan_counts_its_sub_issues_as_github_counts_them() -> None:
+    closed = sub_issue(54, closing="closed as completed").model_copy(
+        update={"sub_issues": SubIssueCount(total=3, closed=3)}
+    )
+    parent = issue_plan(closed, sub_issue(55, closing="closed as not planned"), sub_issue(56))
+    result = issue_plan_board(parent, board_facts({}, issue_plans=[parent]))
+    assert (result.tasks, result.rows[0].state) == (SubIssueCount(total=5, closed=4), "done")
+
+
+def test_a_branch_with_two_prs_refuses_the_board() -> None:
+    parent = issue_plan(sub_issue(51))
+    two = branch(pull_requests=(pull(4, merged=True), pull(9)))
+    with pytest.raises(YesMergeError, match=r"#51 has 2 PRs on backlog/51: #4, #9"):
+        issue_plan_board(parent, board_facts({"backlog/51": two}, issue_plans=[parent]))
+
+
+@pytest.mark.parametrize(
+    ("kind", "facts", "shown"),
+    [
+        ("throttled", branch(), True),
+        ("throttled", branch(worktree=True), True),
+        ("capped", branch(worktree=True), True),
+        ("capped", branch(pull_requests=OPEN, last_turn=turn("GATE: waiting #9 to merge")), True),
+        ("failed", branch(), False),
+        ("throttled", branch(pull_requests=OPEN, holder=RUNS), False),
+    ],
+    ids=["ready", "orphaned", "capped-orphaned", "capped-waiting", "failed-note", "in-review"],
+)
+def test_a_throttled_or_capped_note_annotates_a_row_that_a_pass_tries(
+    kind: LaunchNoteKind, facts: BranchFacts, shown: bool
+) -> None:
+    note = LaunchNote(
+        project_id=1,
+        branch=BRANCH,
+        kind=kind,
+        reason="memory pressure",
+        since=NOW - timedelta(minutes=12),
+    )
+    row = row_of(facts.model_copy(update={"launch_note": note}))
+    assert (row.launch_note is not None) == shown
+
+
+def test_the_launch_note_text_gives_the_kind_the_age_in_minutes_and_the_reason() -> None:
+    note = LaunchNote(
+        project_id=1,
+        branch=BRANCH,
+        kind="throttled",
+        reason="memory pressure",
+        since=NOW - timedelta(minutes=12, seconds=59),
+    )
+    assert launch_note_text(note, NOW) == "throttled 12 min: memory pressure"
+
+
+def test_the_board_reads_a_row_for_each_open_pr_on_no_plan() -> None:
+    pulls = (open_pull(11, "fix/untiered"), open_pull(13, "fix/draft", draft=True), open_pull(14, "old/T1"))
+    branches = {
+        "fix/untiered": branch(gate=untiered_gate(11)),
+        "fix/draft": branch(),
+        "old/T1": branch(tier=tier_state("auto"), holder=RUNS),
+    }
+    assert [(row.task_id, row.tier, row.state) for row in board(board_facts(branches, pulls)).unplanned] == [
+        ("#11", "human", "orphaned"),
+        ("#13", "human", "orphaned"),
+        ("#14", "auto", "in review"),
+    ]
+
+
+def asking(item: WorkItem | None, turn_end_line: str = "GATE: decision") -> BranchFacts:
+    """A branch with a worktree and the work item `item`, whose worker's last turn ended at `turn_end_line`."""
+    return branch(worktree=True, work_item=item, last_turn=turn(turn_end_line))
+
+
+@pytest.mark.parametrize(
+    ("facts", "shown"),
+    [
+        (asking(work_item()), True),
+        (asking(work_item(), turn_end_line="GATE: done"), False),
+        (asking(work_item("resolved")), False),
+        (asking(work_item().model_copy(update={"pr_number": 7})), False),
+        (asking(None), False),
+    ],
+    ids=["asks", "other-turn-end-line", "closed-item", "item-with-a-pr", "no-item"],
+)
+def test_a_branch_on_no_plan_has_a_row_only_while_its_worker_asks_before_a_pull_request(
+    facts: BranchFacts, shown: bool
+) -> None:
+    rows = board(board_facts({"backlog/40": facts})).unplanned
+    expected = [("—", "backlog/40", "human", "working", None)] if shown else []
+    assert [(row.task_id, row.title, row.tier, row.state, row.pr) for row in rows] == expected
+
+
+@pytest.mark.parametrize(
+    ("fields", "progress_minutes_ago", "runs"),
+    [
+        ({"status": "busy"}, 1, True),
+        ({"status": "idle", "state": "blocked"}, 1, False),
+        ({"status": "waiting"}, STALL // timedelta(minutes=1) + 1, False),
+        ({"status": "busy"}, STALL // timedelta(minutes=1) + 1, False),
+        ({"status": "busy", "kind": "interactive"}, 1, False),
+        ({"status": "busy", "pid": 2}, 1, False),
+    ],
+    ids=["in-a-turn", "idle-at-a-gate", "stalled-on-a-prompt", "stalled-without-progress", "interactive", "exited"],
+)
+def test_only_a_live_background_session_in_a_turn_without_a_wedge_runs_as_a_worker(
+    fields: dict[str, object], progress_minutes_ago: int | None, runs: bool
+) -> None:
+    session = ClaudeSession.model_validate(
+        {"session_id": "holder", "name": "worker", "kind": "background", "pid": 1, "cwd": "/src/widget"}
+        | {"started_at": STARTED}
+        | fields
+    )
+    processes = [ProcessRow(pid=1, parent_pid=0, started_at=STARTED, command="claude --bg")]
+    progress = None if progress_minutes_ago is None else NOW - timedelta(minutes=progress_minutes_ago)
+    assert runs_as_a_worker(session, progress, processes, NOW, project_markers=()) is runs
+
+
+def test_a_parent_issues_plan_counts_blocks_and_finds_the_critical_path_from_the_after_lines() -> None:
+    """#51 closed as completed and #52 merged, so neither blocks. #53 names #900, which is no sibling,
+    and the graph leaves it out. #56 closed as not planned, so #57 is ready from the close of #56, as
+    the runner starts it. The PR of #58 closed unmerged and its issue is open, so #59 stays blocked.
+    #61 closed as not planned while #60, which its After line names, is open, so #60 blocks no task."""
+    parent = issue_plan(
+        sub_issue(51, closing="closed as completed"),
+        sub_issue(52, 51),
+        sub_issue(53, 52, 900),
+        sub_issue(54, 53),
+        sub_issue(55, 51),
+        sub_issue(56, closing="closed as not planned"),
+        sub_issue(57, 56),
+        sub_issue(58),
+        sub_issue(59, 58),
+        sub_issue(60),
+        sub_issue(61, 60, closing="closed as not planned"),
+        sub_issue(62, 61),
+    )
+    branches = {
+        "backlog/52": branch(pull_requests=(pull(8, merged=True),)),
+        "backlog/58": branch(pull_requests=(pull(9, closed=True),)),
+    }
+    result = issue_plan_board(parent, board_facts(branches, issue_plans=[parent]))
+    assert [(row.task_id, row.state, row.blocks, row.blocked_by) for row in result.rows] == [
+        ("#51", "done", 0, ()),
+        ("#52", "merged", 0, ()),
+        ("#53", "ready", 1, ()),
+        ("#54", "blocked", 0, ("#53",)),
+        ("#55", "ready", 0, ()),
+        ("#56", "abandoned", 0, ()),
+        ("#57", "ready", 0, ()),
+        ("#58", "abandoned", 1, ()),
+        ("#59", "blocked", 0, ("#58",)),
+        ("#60", "ready", 0, ()),
+        ("#61", "abandoned", 0, ("#60",)),
+        ("#62", "ready", 0, ()),
+    ]
+    assert result.critical_path == ("#53", "#54")
+    assert result.bottleneck == (
+        "bottleneck: #58 blocks the most (1) and no task is ready to merge except for the human's yes"
+    )
+    assert [(row.since, row.branch, row.tier) for row in result.rows[:3]] == [
+        (NOW, "backlog/51", "human"),
+        (NOW, "backlog/52", "human"),
+        (NOW, "backlog/53", "human"),
+    ]
+    assert result.rows[6].since == NOW
+
+
+def test_a_sub_issue_closed_as_completed_after_its_pr_closed_unmerged_is_done() -> None:
+    parent = issue_plan(sub_issue(51, closing="closed as completed"), sub_issue(52, 51))
+    closed = {"backlog/51": branch(pull_requests=(pull(8, closed=True),))}
+    result = issue_plan_board(parent, board_facts(closed, issue_plans=[parent]))
+    assert [(row.task_id, row.state) for row in result.rows] == [("#51", "done"), ("#52", "ready")]
+
+
+def test_a_sub_issue_is_ready_since_its_last_dependency_closed_as_completed() -> None:
+    """#52 merged three hours ago, and #51 closed as completed two hours ago without a PR."""
+    two_hours_ago, three_hours_ago = NOW - timedelta(hours=2), NOW - timedelta(hours=3)
+    parent = issue_plan(
+        sub_issue(51, closing="closed as completed", closed=two_hours_ago), sub_issue(52), sub_issue(53, 51, 52)
+    )
+    merged = pull(8, merged=True).model_copy(update={"merged_at": three_hours_ago})
+    facts = board_facts({"backlog/52": branch(pull_requests=(merged,))}, issue_plans=[parent])
+    row = issue_plan_board(parent, facts).rows[2]
+    assert (row.state, row.since) == ("ready", two_hours_ago)
+
+
+def test_a_sub_issue_is_ready_since_the_split_sibling_that_it_waits_for_closed() -> None:
+    """The PR of #51 merged three hours ago, and #51 closed an hour ago, with its own last sub-issue."""
+    three_hours_ago, an_hour_ago = NOW - timedelta(hours=3), NOW - timedelta(hours=1)
+    split = sub_issue(51, closing="closed as completed", closed=an_hour_ago).model_copy(
+        update={"sub_issues": SubIssueCount(total=2, closed=2)}
+    )
+    parent = issue_plan(split, sub_issue(52, 51))
+    merged = pull(8, merged=True).model_copy(update={"merged_at": three_hours_ago})
+    facts = board_facts({"backlog/51": branch(pull_requests=(merged,))}, issue_plans=[parent])
+    row = issue_plan_board(parent, facts).rows[1]
+    assert (row.state, row.since) == ("ready", an_hour_ago)
+
+
+def test_a_cycle_of_after_lines_refuses_the_board() -> None:
+    parent = issue_plan(sub_issue(51, 53), sub_issue(52, 51), sub_issue(53, 52))
+    with pytest.raises(YesMergeError, match=r"#50 The parent has a dependency cycle: #51 -> #53 -> #52 -> #51"):
+        issue_plan_board(parent, board_facts({}, issue_plans=[parent]))
+
+
+def test_the_board_shows_a_sub_issues_pr_in_its_parents_plan_and_not_on_no_plan() -> None:
+    active = issue_plan(sub_issue(51), sub_issue(52, 51))
+    finished = issue_plan(sub_issue(61, closing="closed as completed"), parent=60)
+    pulls = (open_pull(8, "backlog/51"), open_pull(9, "fix/typo"))
+    branches = {"backlog/51": branch(pull_requests=(pull(8),)), "fix/typo": branch()}
+    facts = board_facts(branches, pulls, issue_plans=[active, finished])
+    result = board(facts)
+    assert [one.plan for one in result.issue_plans] == ["#50 The parent"]
+    assert [one.plan for one in board(facts, with_finished=True).issue_plans] == ["#50 The parent", "#60 The parent"]
+    assert [(row.task_id, row.pr, row.blocks) for row in result.issue_plans[0].rows] == [
+        ("#51", 8, 1),
+        ("#52", None, 0),
+    ]
+    assert [row.task_id for row in result.unplanned] == ["#9"]
+    assert [row.task_id for row in result.rows] == ["#51", "#52", "#9"]

@@ -1,0 +1,69 @@
+[
+  {
+    "data": {
+      "repository": {
+        "pullRequest": {
+          "reviewThreads": {
+            "pageInfo": {
+              "hasNextPage": false,
+              "endCursor": "Y3Vyc29yOnYyOpK0MjAyNi0wOS0yNFQxNDo0NjowNFrOpaIBzA=="
+            },
+            "nodes": [
+              {
+                "id": "PRRT_kwDOPh8WZM6lniWq",
+                "isResolved": true,
+                "comments": {
+                  "nodes": [
+                    {
+                      "body": "**[Claude] must-fix — Page and spec disagree / Contradiction**\n\n**Problem.** Section 3.2 puts the cached read in `yesmerge.cli.cached(kind, key, max_age)`, and ",
+                      "databaseId": 2381236842,
+                      "author": {
+                        "__typename": "User",
+                        "login": "acme"
+                      },
+                      "authorAssociation": "OWNER"
+                    }
+                  ]
+                },
+                "authors": {
+                  "nodes": [
+                    {
+                      "authorAssociation": "OWNER"
+                    },
+                    {
+                      "authorAssociation": "OWNER"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "PRRT_kwDOPh8WZM6lniWw",
+                "isResolved": true,
+                "comments": {
+                  "nodes": [
+                    {
+                      "body": "**[Claude] must-fix — Missing decision**\n\n**Problem.** No package may run the project's own commands. Section 6.1 gives `yesmerge.toml` a `[setup]` list of `run",
+                      "databaseId": 2381236851,
+                      "author": {
+                        "__typename": "User",
+                        "login": "acme"
+                      },
+                      "authorAssociation": "OWNER"
+                    }
+                  ]
+                },
+                "authors": {
+                  "nodes": [
+                    {
+                      "authorAssociation": "OWNER"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+]

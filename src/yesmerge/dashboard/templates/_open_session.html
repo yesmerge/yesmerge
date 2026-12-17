@@ -1,0 +1,6 @@
+{# The attributes of a row whose menu opens the branch's session in the Claude desktop app: the
+   branch, and the words of the menu item. Both are empty for a branch without a session. #}
+{% macro open_session_attributes(branch, label) -%}
+data-session-branch="{{ branch if label else '' }}"
+            data-open-session="{{ label or '' }}"
+{%- endmacro %}

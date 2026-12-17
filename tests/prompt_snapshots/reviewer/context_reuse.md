@@ -1,0 +1,1 @@
+Read the file <context_file>. The file holds the title and the body of PR #<pr>, and of the backlog issue when the branch is `backlog/<the issue's number>`. Read the PR's diff against its base branch with `git diff origin/<base_branch>...HEAD`.

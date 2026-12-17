@@ -1,0 +1,26 @@
+# yesmerge.toml of the Go sample project: the contract between YesMerge and this project.
+#
+# YesMerge reads this file only from the primary checkout. `yesmerge init` writes a template that
+# names every key, and `yesmerge doctor --project .` prints the value of each key. The file sets no
+# [complexity], because ruff and complexipy read only Python.
+
+[project]
+default_branch = "main"
+
+[setup]
+steps = [
+    { name = "build", run = "go build ./...", timeout = "10m" },
+]
+
+[checks]
+precommit = 'test -z "$(gofmt -l .)" && go vet ./...'
+tests     = "go test -coverprofile=cover.out ./..."
+coverage  = "go run github.com/boumenot/gocover-cobertura@v1.6.0 < cover.out > coverage.xml && uvx diff-cover coverage.xml --compare-branch=origin/main"
+
+[deliver]
+# The command of "After the merge" runs the merged code.
+deploy = { run = "git pull --ff-only", timeout = "2m" }
+
+[runner]
+enabled            = true
+backlog_auto_start = true

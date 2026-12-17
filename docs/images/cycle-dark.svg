@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="270" viewBox="0 0 1080 270" role="img" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>The cycle of YesMerge, from an issue to a checked delivery</title>
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9198a1"/></marker></defs>
+<rect x="20" y="40" width="128" height="96" rx="8" fill="#151b23" stroke="#9198a1" stroke-width="1.5"/>
+<text x="84.0" y="84.5" font-size="14.5" font-weight="600" text-anchor="middle" fill="#e6edf3">Issue</text>
+<text x="84.0" y="104.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">a task on GitHub</text>
+<rect x="172" y="40" width="128" height="96" rx="8" fill="#151b23" stroke="#9198a1" stroke-width="1.5"/>
+<text x="236.0" y="76.5" font-size="14.5" font-weight="600" text-anchor="middle" fill="#e6edf3">Build</text>
+<text x="236.0" y="96.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">a worker on its</text>
+<text x="236.0" y="112.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">own branch</text>
+<path d="M150,88 L170,88" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
+<rect x="324" y="40" width="128" height="96" rx="8" fill="#0d2847" stroke="#4493f8" stroke-width="1.5"/>
+<text x="388.0" y="76.5" font-size="14.5" font-weight="600" text-anchor="middle" fill="#e6edf3">Evidence</text>
+<text x="388.0" y="96.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">tests, coverage,</text>
+<text x="388.0" y="112.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">end-to-end check</text>
+<path d="M302,88 L322,88" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
+<rect x="476" y="40" width="128" height="96" rx="8" fill="#0d2847" stroke="#4493f8" stroke-width="1.5"/>
+<text x="540.0" y="76.5" font-size="14.5" font-weight="600" text-anchor="middle" fill="#e6edf3">Review</text>
+<text x="540.0" y="96.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">Claude, Codex</text>
+<text x="540.0" y="112.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">and Gemini</text>
+<path d="M454,88 L474,88" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
+<rect x="628" y="40" width="128" height="96" rx="8" fill="#3a2a06" stroke="#d29922" stroke-width="1.5"/>
+<text x="692.0" y="76.5" font-size="14.5" font-weight="600" text-anchor="middle" fill="#e6edf3">Gate</text>
+<text x="692.0" y="96.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">auto, or</text>
+<text x="692.0" y="112.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">your yes</text>
+<path d="M606,88 L626,88" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
+<rect x="780" y="40" width="128" height="96" rx="8" fill="#151b23" stroke="#9198a1" stroke-width="1.5"/>
+<text x="844.0" y="76.5" font-size="14.5" font-weight="600" text-anchor="middle" fill="#e6edf3">Delivery</text>
+<text x="844.0" y="96.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">merge, deploy,</text>
+<text x="844.0" y="112.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">probes</text>
+<path d="M758,88 L778,88" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
+<rect x="932" y="40" width="128" height="96" rx="8" fill="#0f2e1a" stroke="#3fb950" stroke-width="1.5"/>
+<text x="996.0" y="76.5" font-size="14.5" font-weight="600" text-anchor="middle" fill="#e6edf3">Production</text>
+<text x="996.0" y="96.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">check: the change</text>
+<text x="996.0" y="112.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">does its job</text>
+<path d="M910,88 L930,88" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
+<path d="M996.0,140 C996.0,250 84.0,250 84.0,142" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#head)"/>
+<text x="540" y="246" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">A defect found later: a worker repairs it, the repair PR names the PR that</text>
+<text x="540" y="262" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">brought it, and the escape rate counts it.</text>
+</svg>

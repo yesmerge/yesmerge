@@ -1,0 +1,15 @@
+{# The choice list of a tab, kept in the page's address, with the machine's limit bars and the computed
+   line to its right, and under them the daily-cap bars of the chosen project, or of every project. The
+   Tasks and Reviews tabs list the projects, and the Usage tab lists the weeks. `choice_label` names the
+   list, and `choice_links` holds its choices. The list stays hidden while it would offer one choice, and
+   the bars show alone. The page of an add-on's tab gives `choice_html`, the add-on's own choices, in
+   place of the list. #}
+{% from "_choice_select.html" import choice_select -%}
+<div class="header-choice">
+  <div class="header-choice-row">
+    {% if choice_html %}{{ choice_html }}{% else %}{{ choice_select(choice_label, choice_links) }}{% endif %}
+    {% with bars = machine_bars %}{% include "_limit_bars.html" %}{% endwith %}
+    <p class="computed-line" data-hint="every figure on this tab was read at this moment or later, apart from a part that an add-on adds to a tab of the dashboard, which can be older">computed {{ computed_at | clock }}</p>
+  </div>
+  {% with bars = daily_cap_bars %}{% include "_limit_bars.html" %}{% endwith %}
+</div>

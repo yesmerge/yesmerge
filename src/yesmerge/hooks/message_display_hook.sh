@@ -1,0 +1,1 @@
+../../../plugin/hooks/message_display_hook.sh

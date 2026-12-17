@@ -1,0 +1,556 @@
+"""The board's rules: the state of each sub-issue of a parent issue and of each open PR on no plan,
+and each plan's blocks, critical path and bottleneck. A plan is a parent issue and its sub-issues. A
+row takes the first state whose rule holds. The functions read one `BoardFacts` and write nothing,
+so the caller gathers the facts and prints the result."""
+
+from collections.abc import Mapping, Sequence, Set
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from yesmerge.domain.approvals import is_held
+from yesmerge.domain.backlog import DONE_STATES, open_sub_issues_text, parse_body
+from yesmerge.domain.kinds import backlog_branch
+from yesmerge.domain.runner import RELAUNCHES_PER_DAY
+from yesmerge.domain.turn_end import (
+    DECISION_TURN_END_LINE,
+    DONE_TURN_END_LINE,
+    HOLD_TURN_END_LINE,
+    WAITING_PREFIX,
+    approval_pr,
+    waited_job,
+)
+from yesmerge.domain.wedge import in_turn, wedge_verdict
+from yesmerge.models import ClaudeSession, ProcessRow, YesMergeError
+from yesmerge.models.board import (
+    Board,
+    BoardFacts,
+    BoardRow,
+    BoardState,
+    BranchFacts,
+    IssuePlanFacts,
+    PlanBoard,
+)
+from yesmerge.models.gate import ApprovalReason, GateResult
+from yesmerge.models.github import BranchPullRequest, ListedIssue, OpenPullRequest, SubIssueCount
+from yesmerge.models.launch_notes import LaunchNote, LaunchNoteKind
+from yesmerge.models.tier_changes import Tier
+
+#: The gate's checks about the queue and the human's yes. Every other check of the
+#: gate is a task check, about the change itself.
+_NOT_TASK_CHECKS = frozenset({"approval", "previous_delivery"})
+#: The check that holds every merge: a delivery that blocks the next merge.
+_QUEUE_CHECKS = frozenset({"previous_delivery"})
+#: The states of a task or an open PR whose worker a pass resumes.
+RESUMABLE: frozenset[BoardState] = frozenset({"orphaned", "waiting"})
+#: The states that a launch starts from.
+_LAUNCHABLE: frozenset[BoardState] = frozenset({"ready", "orphaned"})
+#: The states of a task or an open PR that a pass tries, which a throttled or a capped launch note annotates.
+TRIED_BY_A_PASS: frozenset[BoardState] = RESUMABLE | _LAUNCHABLE
+#: The kinds of launch note that a board row shows.
+_SHOWN_NOTES: frozenset[LaunchNoteKind] = frozenset({"throttled", "capped"})
+#: The turn-end lines that wait for the human whatever PR is open. `GATE: approval #<n>` waits for the
+#: human while PR n wants a yes.
+_HUMAN_STOP_LINES = frozenset({DECISION_TURN_END_LINE, HOLD_TURN_END_LINE})
+#: The id of the row of a branch on no plan that has no PR.
+NO_PULL_REQUEST_ID = "—"
+#: The start of the words that say what a parent issue waits for, which the count of its open
+#: sub-issues follows.
+PARENT_WAIT_PREFIX = "as a parent with "
+_EPOCH = datetime.min.replace(tzinfo=UTC)
+#: The dependencies of each task of a plan by the task's id, in the plan's order. The dependencies of a
+#: task are in the order that the critical path breaks a tie by.
+type _Graph = Mapping[str, tuple[str, ...]]
+#: The tasks that each task of a plan adds to a critical path, by the task's id: the critical path of
+#: the task's own plan for a sub-issue whose plan has an open task, else none for a closed task, and
+#: else the task itself. A task with no path counts as closed for the blocks and the dependencies.
+type _Paths = Mapping[str, tuple[str, ...]]
+
+
+@dataclass(frozen=True)
+class _Subject:
+    """One row's own facts, and what its rules read of the rest of the board."""
+
+    facts: BranchFacts
+    pull: BranchPullRequest | None
+    #: The work item's tier, or human when it has none.
+    tier: Tier
+    #: Whether every sibling that a sub-issue's After line names has closed. True for a row on no plan.
+    after_line_closed: bool
+    #: When the newest closed sibling of a sub-issue's After line closed. None for a sub-issue whose
+    #: After line names no closed sibling, and for a row on no plan.
+    after_line_closed_at: datetime | None
+    #: When the sub-issue opened. None for a row on no plan.
+    plan_added_at: datetime | None
+    #: The open PRs whose gate's approval check did not pass.
+    wanting_a_yes: frozenset[int]
+    #: The sub-issue of a parent issue's plan. None for a row on no plan.
+    issue: ListedIssue | None = None
+
+
+def board(facts: BoardFacts, *, with_finished: bool = False) -> Board:
+    """Each parent issue's plan that has an unmerged sub-issue, and each open PR on no plan.
+    `with_finished` keeps the plans whose every sub-issue merged too. The PR of a sub-issue shows in
+    its parent's plan alone."""
+    every_issue_plan = (issue_plan_board(plan, facts) for plan in facts.issue_plans)
+    issue_plans = tuple(one for one in every_issue_plan if with_finished or not one.all_merged)
+    shown = {row.branch for plan in issue_plans for row in plan.rows}
+    return Board(
+        issue_plans=issue_plans,
+        unplanned=tuple(row for row in unplanned_rows(facts) if row.branch not in shown),
+    )
+
+
+def issue_plan_board(plan: IssuePlanFacts, facts: BoardFacts) -> PlanBoard:
+    """The rows, critical path, bottleneck and count of tasks of a parent issue's plan. Each sub-issue
+    `#<n>` is a task on the branch `backlog/<n>`, and waits for the sibling sub-issues that its After line
+    names. A sub-issue with a plan of its own stands in the critical path for the critical path of that
+    plan. A sub-issue has closed when the issue closed, also as not planned, since the runner starts an
+    issue once no item of its After line is open. A sub-issue whose branch's PR merged has closed too,
+    also while the issue stays open and the runner still waits for it. An open sub-issue that has a
+    sub-issue of its own has not closed. A branch with several PRs and a cycle of After lines refuse the
+    board."""
+    issues = {f"#{issue.number}": issue for issue in plan.sub_issues}
+    graph = {task_id: _sibling_ids(issue, issues) for task_id, issue in issues.items()}
+    names = {task_id: backlog_branch(issue.number) for task_id, issue in issues.items()}
+    branches = {task_id: facts.branches[name] for task_id, name in names.items()}
+    pulls = {task_id: _the_pull_request(task_id, names[task_id], branches[task_id]) for task_id in issues}
+    closed_at = {task_id: _closed_at(issue, pulls[task_id]) for task_id, issue in issues.items()}
+    plans = {one.parent: one for one in facts.issue_plans}
+    paths = {
+        task_id: _nested_path(issue, plans, facts) or (() if closed_at[task_id] else (task_id,))
+        for task_id, issue in issues.items()
+    }
+    wanting = wanting_a_yes(facts)
+    rows = [
+        _row(
+            _Subject(
+                facts=branches[task_id],
+                pull=pulls[task_id],
+                tier=_work_item_tier(branches[task_id]),
+                after_line_closed=not any(paths[other] for other in graph[task_id]),
+                after_line_closed_at=_last_close_of(graph[task_id], closed_at),
+                plan_added_at=issue.created_at,
+                wanting_a_yes=wanting,
+                issue=issue,
+            ),
+            task_id,
+            issue.title,
+        )
+        for task_id, issue in issues.items()
+    ]
+    board = _plan_board_of_graph(plan.name, graph, rows, paths)
+    return board.model_copy(update={"tasks": _nested_sub_issue_count(plan, plans)})
+
+
+def _nested_path(issue: ListedIssue, plans: Mapping[int, IssuePlanFacts], facts: BoardFacts) -> tuple[str, ...]:
+    """The critical path of the sub-issue's own plan when the sub-issue has sub-issues that the board
+    shows as a plan, or empty."""
+    return issue_plan_board(plans[issue.number], facts).critical_path if issue.number in plans else ()
+
+
+def _nested_sub_issue_count(plan: IssuePlanFacts, plans: Mapping[int, IssuePlanFacts]) -> SubIssueCount:
+    """The count of the tasks of the parent's plan at every level of sub-issues, and of the closed ones.
+    `plans` holds each plan of the board by its parent's number. A sub-issue with a plan of its own counts
+    the tasks of that plan. A sub-issue with sub-issues and no plan counts its sub-issues as GitHub counts
+    them. Every other sub-issue counts as one task."""
+    counts = [_task_count(issue, plans) for issue in plan.sub_issues]
+    return SubIssueCount(total=sum(count.total for count in counts), closed=sum(count.closed for count in counts))
+
+
+def _task_count(issue: ListedIssue, plans: Mapping[int, IssuePlanFacts]) -> SubIssueCount:
+    if issue.number in plans:
+        return _nested_sub_issue_count(plans[issue.number], plans)
+    if issue.sub_issues.total > 0:
+        return issue.sub_issues
+    return SubIssueCount(total=1, closed=int(issue.closing is not None))
+
+
+def _closed_at(issue: ListedIssue, pull: BranchPullRequest | None) -> datetime | None:
+    """When the sub-issue closed: when its PR merged, or else when the issue closed, as completed or
+    not. A sub-issue with a sub-issue of its own closes only with its issue. None while the sub-issue has
+    not closed."""
+    if pull is not None and pull.merged_at is not None and _parent_count(issue) is None:
+        return pull.merged_at
+    return issue.closed_at
+
+
+def _sibling_ids(issue: ListedIssue, siblings: Mapping[str, ListedIssue]) -> tuple[str, ...]:
+    """The ids of the sibling sub-issues that the issue's After line names, in the order of their numbers."""
+    return tuple(f"#{number}" for number in sorted(parse_body(issue.body).after) if f"#{number}" in siblings)
+
+
+def _plan_board_of_graph(name: str, graph: _Graph, rows: Sequence[BoardRow], paths: _Paths) -> PlanBoard:  # noqa: PLR0913
+    """The board of the plan `name`, with `rows` one row per task of `graph` in the plan's order: each
+    row's blocks, open dependencies and every dependency, the critical path and the bottleneck. A dependency cycle
+    refuses the board."""
+    order = _dependency_order(name, graph)
+    closed = {task_id: not path for task_id, path in paths.items()}
+    blocks = _blocks(order, graph, closed)
+    counted = [
+        row.model_copy(
+            update={
+                "blocks": blocks[row.task_id],
+                "blocked_by": tuple(other for other in graph if other in graph[row.task_id] and not closed[other]),
+                "after": graph[row.task_id],
+            }
+        )
+        for row in rows
+    ]
+    return PlanBoard(
+        plan=name,
+        rows=tuple(counted),
+        critical_path=_critical_path(graph, order, paths),
+        bottleneck=_bottleneck(counted, closed),
+    )
+
+
+def unplanned_rows(facts: BoardFacts) -> tuple[BoardRow, ...]:
+    """A row for each open PR, then a row for each other branch whose worker
+    `asks_before_a_pull_request`. Such a row has no dependencies, and without a tier it stands in as
+    tier human."""
+    wanting = wanting_a_yes(facts)
+
+    def row(branch: BranchFacts, pull: OpenPullRequest | None) -> BoardRow:
+        subject = _Subject(
+            facts=branch,
+            pull=None if pull is None else _branch_pull_request(pull),
+            tier=_work_item_tier(branch),
+            after_line_closed=True,
+            after_line_closed_at=None,
+            plan_added_at=None,
+            wanting_a_yes=wanting,
+        )
+        task_id, title = (NO_PULL_REQUEST_ID, branch.branch) if pull is None else (f"#{pull.number}", pull.title)
+        return _row(subject, task_id, title)
+
+    pulls = facts.open_pull_requests
+    shown = {pull.head_branch for pull in pulls}
+    asking = [
+        branch for name, branch in facts.branches.items() if name not in shown and asks_before_a_pull_request(branch)
+    ]
+    return (
+        *(row(facts.branches[pull.head_branch], pull) for pull in pulls),
+        *(row(branch, None) for branch in asking),
+    )
+
+
+def _work_item_tier(branch: BranchFacts) -> Tier:
+    """The tier of the branch's work item, or human when it has none."""
+    return "human" if branch.tier is None else branch.tier.tier
+
+
+def asks_before_a_pull_request(facts: BranchFacts) -> bool:
+    """Whether the branch's worker asked the human a decision before it opened a PR: the branch's work
+    item is open and holds no PR, and its last turn ended at `GATE: decision`."""
+    item = facts.work_item
+    open_without_a_pull_request = item is not None and item.closed_at is None and item.pr_number is None
+    return open_without_a_pull_request and facts.last_turn_end_line == DECISION_TURN_END_LINE
+
+
+def is_human_stop(line: str | None, wanting: Set[int]) -> bool:
+    """Whether the last turn-end line waits for the human: `GATE: decision`, `GATE: hold`, or
+    `GATE: approval #<n>` while PR n is among the open PRs `wanting` a yes."""
+    return line in _HUMAN_STOP_LINES or (line is not None and approval_pr(line) in wanting)
+
+
+def wanting_a_yes(facts: BoardFacts) -> frozenset[int]:
+    """The open PRs whose gate's approval check did not pass: those that want a yes, the held ones,
+    and those without a tier."""
+    return frozenset(
+        pull.number
+        for pull in facts.open_pull_requests
+        if approval_reason(facts.branches[pull.head_branch].gate) != "ok"
+    )
+
+
+def runs_as_a_worker(  # noqa: PLR0913
+    session: ClaudeSession,
+    last_progress_at: datetime | None,
+    processes: Sequence[ProcessRow],
+    now: datetime,
+    *,
+    project_markers: Sequence[str],
+) -> bool:
+    """Whether the board counts the session as a running worker: a background session whose process
+    is in the process table, in a turn, with no wedge verdict under the project's job markers. A
+    worker idle at a gate and a wedged worker hold their leases and do not run."""
+    return (
+        session.kind == "background"
+        and any(row.pid == session.pid for row in processes)
+        and in_turn(session)
+        and wedge_verdict(session, last_progress_at, processes, now, project_markers=project_markers) is None
+    )
+
+
+def launch_note_text(note: LaunchNote, now: datetime) -> str:
+    """The note's kind, its age in minutes and its reason, as a waiting row shows them."""
+    return f"{note.kind} {(now - note.since) // timedelta(minutes=1)} min: {note.reason}"
+
+
+def holds_every_merge(gate: GateResult | None) -> bool:
+    """Whether a delivery that blocks the next merge holds the PR's merge."""
+    return gate is not None and any(check.name in _QUEUE_CHECKS and not check.passed for check in gate.checks)
+
+
+def _row(subject: _Subject, task_id: str, title: str) -> BoardRow:
+    state = _state(subject)
+    facts, holder, note = subject.facts, subject.facts.holder, subject.facts.launch_note
+    return BoardRow(
+        branch=facts.branch,
+        task_id=task_id,
+        title=title,
+        tier=subject.tier,
+        state=state,
+        pr=None if subject.pull is None else subject.pull.number,
+        since=_since(state, subject),
+        detail=_detail(state, subject),
+        failing_checks=_failing_checks(facts.gate),
+        wedge=None if holder is None else holder.wedge,
+        launch_note=note if state in TRIED_BY_A_PASS and note is not None and note.kind in _SHOWN_NOTES else None,
+    )
+
+
+def _state(subject: _Subject) -> BoardState:
+    return _settled_state(subject) or _open_pull_request_state(subject) or _started_state(subject)
+
+
+def _settled_state(subject: _Subject) -> BoardState | None:
+    """The states that no worker changes. An open sub-issue whose own work ended, such as by the merge
+    of its spec PR, is blocked while it has a sub-issue of its own. A closed sub-issue is done when the
+    issue closed as completed, and abandoned otherwise. A PR is held by its own hold, or by a hold of
+    an issue above it that the gate's last run of the PR found."""
+    facts, pull = subject.facts, subject.pull
+    if _work_ended(subject) and _is_open_parent(subject.issue):
+        return "blocked"
+    if facts.work_item is not None and facts.work_item.outcome == "completed":
+        return "done"
+    if pull is not None and pull.merged_at is not None:
+        return "merged"
+    issue = subject.issue
+    if issue is not None and issue.closing is not None:
+        return "done" if issue.closing in DONE_STATES else "abandoned"
+    if pull is not None and pull.closed_at is not None:
+        return "abandoned"
+    held = is_held(facts.approvals) or approval_reason(facts.gate) == "held"
+    return "held" if held else None
+
+
+def _work_ended(subject: _Subject) -> bool:
+    """Whether the branch's work item completed, or its PR merged or closed without a merge."""
+    item, pull = subject.facts.work_item, subject.pull
+    return (item is not None and item.outcome == "completed") or (pull is not None and pull.closed_at is not None)
+
+
+def _is_open_parent(issue: ListedIssue | None) -> bool:
+    return issue is not None and issue.closing is None and _parent_count(issue) is not None
+
+
+def _open_pull_request_state(subject: _Subject) -> BoardState | None:
+    """The states of an open PR that is not a draft. A PR that wants only the human's yes waits for
+    the human once its session no longer works on it."""
+    facts, pull = subject.facts, subject.pull
+    if pull is None or pull.draft:
+        return None
+    ready = facts.clean_review and facts.gate is not None and not _failing_checks(facts.gate)
+    reason = approval_reason(facts.gate)
+    deliverable = ready and reason == "ok"
+    line = facts.last_turn_end_line
+    if ready and reason == "want-of-yes" and not _still_works(facts):
+        return "waiting for the human"
+    if facts.kept:
+        return "in review"
+    if deliverable and line == DONE_TURN_END_LINE and facts.tier is not None and facts.tier.tier == "auto":
+        return "ordered" if holds_every_merge(facts.gate) else "orphaned"
+    if is_human_stop(line, subject.wanting_a_yes):
+        return "in review"
+    return "waiting" if line is not None and line.startswith(WAITING_PREFIX) else "orphaned"
+
+
+def _still_works(facts: BranchFacts) -> bool:
+    """Whether the branch's session still works: a holder drives the branch, or a live holder keeps
+    the branch after a turn that ended at `GATE: waiting`. A job of such a session still runs."""
+    line = facts.last_turn_end_line
+    return facts.driven or (facts.kept and line is not None and line.startswith(WAITING_PREFIX))
+
+
+def _started_state(subject: _Subject) -> BoardState:
+    """The states of a branch with no open PR, or with a draft. A sub-issue without a PR that has a
+    sub-issue of its own, open or closed, is blocked, since the runner starts no issue that has a
+    sub-issue."""
+    facts = subject.facts
+    if subject.pull is None and _parent_count(subject.issue) is not None:
+        return "blocked"
+    if facts.worktree or facts.pushed or subject.pull is not None:
+        return "working" if facts.kept or facts.last_turn_end_line in _HUMAN_STOP_LINES else "orphaned"
+    return "ready" if subject.after_line_closed else "blocked"
+
+
+def _since(state: BoardState, subject: _Subject) -> datetime | None:
+    """When the row entered its state: the time of the fact that put the row there. A sub-issue that no
+    session started entered its state when it opened, or when the last sibling it waits for closed if
+    that came later. A blocked sub-issue whose PR merged or closed entered its state when the PR closed.
+    A closed sub-issue entered its state when the issue closed. A row held by its own hold entered its
+    state when the human said hold. The board reads no time for a hold of an issue above the PR, so a
+    row that only such a hold holds has no time."""
+    facts, pull, issue = subject.facts, subject.pull, subject.issue
+    match state:
+        case "done" | "abandoned" if issue is not None and issue.closed_at is not None:
+            return issue.closed_at
+        case "done" if facts.work_item is not None:
+            return facts.work_item.closed_at
+        case "merged" if pull is not None:
+            return pull.merged_at
+        case "abandoned" if pull is not None:
+            return pull.closed_at
+        case "held":
+            return facts.approvals[-1].said_at if is_held(facts.approvals) else None
+        case "ready":
+            return newest(subject.plan_added_at, subject.after_line_closed_at)
+        case "blocked":
+            return subject.plan_added_at if pull is None else pull.closed_at
+        case _:
+            return _since_of_started_work(state, facts, None if pull is None else pull.created_at)
+
+
+def _since_of_started_work(state: BoardState, facts: BranchFacts, opened: datetime | None) -> datetime | None:
+    """When a row with a session or an open PR entered its state. A holder that drives the branch put
+    a working or an in-review row there when its lease began. Without such a holder, that row began
+    when its session ended the turn of its last turn-end line, or when its lease began if that came
+    later. An orphaned row began when its session last acted. Every other row began when its
+    session ended the turn of its last turn-end line. No row but a working one began before its PR
+    opened."""
+    turn_ended = None if facts.last_turn is None else facts.last_turn.at
+    began = facts.held_since if facts.driven else newest(facts.held_since, turn_ended)
+    match state:
+        case "working":
+            return began
+        case "in review":
+            return newest(opened, began)
+        case "orphaned":
+            return newest(opened, facts.acted_at)
+        case _:
+            return newest(opened, turn_ended)
+
+
+def _last_close_of(task_ids: Sequence[str], closed_at: Mapping[str, datetime | None]) -> datetime | None:
+    """When the last of the tasks that closed did so. `closed_at` holds when each task closed."""
+    return newest(*(closed_at[task_id] for task_id in task_ids))
+
+
+def _parent_count(issue: ListedIssue | None) -> SubIssueCount | None:
+    """GitHub's count of the sub-issues of an issue that has a sub-issue, open or closed, or None."""
+    return issue.sub_issues if issue is not None and issue.sub_issues.total > 0 else None
+
+
+def _detail(state: BoardState, subject: _Subject) -> str:
+    facts, parent_count = subject.facts, _parent_count(subject.issue)
+    if state == "waiting" and facts.last_turn is not None:
+        what = waited_job(facts.last_turn.turn_end_line)
+        return f"its worker waits for {what}, resumed {facts.relaunches_today} of {RELAUNCHES_PER_DAY} times today"
+    if state == "blocked" and parent_count is not None:
+        return f"{PARENT_WAIT_PREFIX}{open_sub_issues_text(parent_count)}"
+    return ""
+
+
+def newest(*moments: datetime | None) -> datetime | None:
+    """The latest of the moments that are known, or None when none is."""
+    return max((moment for moment in moments if moment is not None), default=None)
+
+
+def _failing_checks(gate: GateResult | None) -> tuple[str, ...]:
+    """The task checks that fail. A PR without a tier fails `tier_history`, the only check it runs."""
+    if gate is None:
+        return ()
+    return tuple(check.name for check in gate.checks if not check.passed and check.name not in _NOT_TASK_CHECKS)
+
+
+def approval_reason(gate: GateResult | None) -> ApprovalReason:
+    """Why the approval check passed or failed, or empty when it did not run or its read failed."""
+    approval = None if gate is None else next((check for check in gate.checks if check.name == "approval"), None)
+    return "" if approval is None else approval.reason
+
+
+def _the_pull_request(task: str, branch: str, facts: BranchFacts) -> BranchPullRequest | None:
+    """The one PR of the task's branch. A branch with several PRs refuses the board, which never
+    chooses one of them."""
+    if len(facts.pull_requests) > 1:
+        listed = ", ".join(f"#{pull.number}" for pull in facts.pull_requests)
+        raise YesMergeError(f"{task} has {len(facts.pull_requests)} PRs on {branch}: {listed}")
+    return facts.pull_requests[0] if facts.pull_requests else None
+
+
+def _branch_pull_request(pull: OpenPullRequest) -> BranchPullRequest:
+    return BranchPullRequest(
+        number=pull.number,
+        title=pull.title,
+        draft=pull.draft,
+        created_at=pull.created_at,
+        closed_at=None,
+        merged_at=None,
+        author=pull.author,
+        author_role=pull.author_role,
+    )
+
+
+def _dependency_order(name: str, graph: _Graph) -> list[str]:
+    """The ids of the plan `name`, each after every task it waits on. A dependency cycle refuses the board."""
+    order: list[str] = []
+    placed: set[str] = set()
+
+    def place(task_id: str, path: tuple[str, ...]) -> None:
+        if task_id in placed:
+            return
+        if task_id in path:
+            cycle = " -> ".join((*path[path.index(task_id) :], task_id))
+            raise YesMergeError(f"{name} has a dependency cycle: {cycle}")
+        for dependency in graph[task_id]:
+            place(dependency, (*path, task_id))
+        placed.add(task_id)
+        order.append(task_id)
+
+    for task_id in graph:
+        place(task_id, ())
+    return order
+
+
+def _blocks(order: Sequence[str], graph: _Graph, closed: Mapping[str, bool]) -> dict[str, int]:
+    """The number of open tasks that wait on each task. No task waits on a closed task, so a closed task
+    blocks none, and the walk stops at it."""
+    successors: dict[str, set[str]] = {task_id: set() for task_id in order}
+    for task_id in order:
+        for dependency in graph[task_id]:
+            successors[dependency].add(task_id)
+    downstream: dict[str, set[str]] = {}
+    for task_id in reversed(order):
+        nodes = {node for after in successors[task_id] for node in (after, *downstream[after])}
+        downstream[task_id] = set() if closed[task_id] else nodes
+    return {task_id: sum(not closed[after] for after in nodes) for task_id, nodes in downstream.items()}
+
+
+def _critical_path(graph: _Graph, order: Sequence[str], paths: _Paths) -> tuple[str, ...]:
+    """The longest chain of open tasks, each task replaced by its path of `paths`. Of two chains of
+    equal length the one of the first task in plan order wins, and at a task the first dependency in the
+    graph's order."""
+    longest: dict[str, tuple[str, ...]] = {}
+    for task_id in order:
+        if paths[task_id]:
+            chains = (longest[dependency] for dependency in graph[task_id] if dependency in longest)
+            longest[task_id] = (*max(chains, key=len, default=()), *paths[task_id])
+    return max((longest[task_id] for task_id in graph if task_id in longest), key=len, default=())
+
+
+def _bottleneck(rows: Sequence[BoardRow], closed: Mapping[str, bool]) -> str:
+    """The row that waits for the human and blocks the most, or else the open row that blocks the
+    most. `closed` holds whether each task has closed, with the tasks of its own plan."""
+    waiting = [row for row in rows if row.state == "waiting for the human"]
+    if waiting:
+        chosen = min(waiting, key=lambda row: (-row.blocks, row.since or _EPOCH))
+        return f"bottleneck: {chosen.task_id} is waiting for the human and blocks {chosen.blocks}"
+    still_open = [row for row in rows if not closed[row.task_id]]
+    if not still_open:
+        return "bottleneck: every task has merged or closed"
+    chosen = max(still_open, key=lambda row: (row.blocks, row.task_id))
+    return (
+        f"bottleneck: {chosen.task_id} blocks the most ({chosen.blocks}) "
+        "and no task is ready to merge except for the human's yes"
+    )

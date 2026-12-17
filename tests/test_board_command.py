@@ -1,0 +1,415 @@
+"""`yesmerge board` and `yesmerge inbox`, from the command line to the printed text, over the
+project of `widget_board`, whose fakes stand in for GitHub, the Claude CLI and the process table."""
+
+import os
+import sqlite3
+import threading
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from itertools import takewhile
+from pathlib import Path
+
+import pytest
+from board_samples import sub_issue
+from conftest import FakeClaude, FakeGithub, MakeRepository, RegisteredCheckout, git, guard_a_write
+from sample_rows import insert
+from widget_board import (
+    add_other_issue,
+    add_widget_pull_requests,
+    add_widget_work,
+    hold_by_a_live_worker,
+    open_lease,
+    respond,
+    widget_checkout,
+    widget_opened,
+)
+
+from yesmerge.cli import main
+from yesmerge.domain.display import local_clock
+from yesmerge.domain.leases import SESSION_END
+from yesmerge.domain.tiers import CHALLENGE_REASON_PREFIX, answer_reason_words
+from yesmerge.models.challenges import NewChallenge, PullRequestSignal
+from yesmerge.models.tier_changes import NewTierChange
+from yesmerge.origins import github
+from yesmerge.store.challenges import add_challenge
+from yesmerge.store.rows import utc_text
+from yesmerge.store.tier_changes import add_tier_change
+from yesmerge.store.work import end_lease, leases_of
+
+pytestmark = pytest.mark.usefixtures("claude_home", "own_process_table", "midday_time")
+
+
+@pytest.fixture
+def fake(fake_github: FakeGithub) -> FakeGithub:
+    add_widget_pull_requests(fake_github)
+    return fake_github
+
+
+@pytest.fixture
+def repository_folder(tmp_path: Path, make_repository: MakeRepository) -> Path:
+    return widget_checkout(tmp_path, make_repository)
+
+
+@pytest.fixture
+def checkout(registered_checkout: RegisteredCheckout) -> Path:
+    return registered_checkout.folder
+
+
+@pytest.fixture
+def database(  # noqa: PLR0913
+    registered_checkout: RegisteredCheckout,
+    fake: FakeGithub,
+    fake_claude: FakeClaude,
+    claude_home: Path,
+    midday_time: None,
+) -> sqlite3.Connection:
+    """The widget's work, added after the local zone is set. Its runner's lease of T2 opens at local
+    midnight, so the lease is today's and past its bind timeout."""
+    add_widget_work(registered_checkout.connection, fake.now, claude_home)
+    return registered_checkout.connection
+
+
+def printed(capsys: pytest.CaptureFixture[str], *arguments: str) -> list[str]:
+    capsys.readouterr()
+    assert main(list(arguments)) == 0
+    return capsys.readouterr().out.splitlines()
+
+
+def asks(capsys: pytest.CaptureFixture[str]) -> list[str]:
+    """The lines of the items that `yesmerge inbox` prints first, without their indent."""
+    first, *rest = printed(capsys, "inbox")
+    if not first.endswith(" wait for you"):
+        return []
+    return [line.removeprefix("  ") for line in takewhile(lambda line: line.startswith("  "), rest)]
+
+
+def board_row(capsys: pytest.CaptureFixture[str], label: str) -> str:
+    """The line of the printed board whose first word is `label`, `#<n>` of a sub-issue or of a PR."""
+    return next(line for line in printed(capsys, "board") if line.split() and line.split()[0] == label)
+
+
+#: The board's line of PR #2, which waits for PR #9, and the line under it.
+PR_2_WAITS = [
+    "  #2   PR 2                                               human waiting              #2      since 2 h    blocks=0",
+    "       its worker waits for #9 to merge, resumed 1 of 3 times today",
+]
+#: The board's line of PR #9, which has no tier and no session.
+PR_9 = (
+    "  #9   PR 9                                               human orphaned             #9      since 1 d    blocks=0"
+)
+
+
+@pytest.mark.usefixtures("database")
+def test_without_a_parent_issue_the_board_prints_the_rows_on_no_plan(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert printed(capsys, "board") == ["no plan has an unmerged task", "On no plan:", *PR_2_WAITS, PR_9]
+
+
+@pytest.mark.usefixtures("database")
+def test_a_live_worker_in_a_turn_keeps_its_pr_in_review_since_its_lease_began_and_out_of_the_asks(  # noqa: PLR0913
+    fake: FakeGithub, fake_claude: FakeClaude, claude_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The worker answered after its last turn-end line, so it works on a new turn."""
+    hold_by_a_live_worker(fake_claude, "session-new", "busy")
+    respond(claude_home, "session-new", "The tests run.", fake.now - timedelta(minutes=1))
+    assert board_row(capsys, "#2") == (
+        "  #2   PR 2                                               human in review            #2      since 12 h   blocks=0"
+    )
+    assert [line.split("  ")[0] for line in asks(capsys)] == ["#9"]
+
+
+@pytest.mark.usefixtures("database")
+def test_a_live_worker_whose_turn_ended_at_a_turn_end_line_does_not_run_and_its_pr_waits_for_the_yes(  # noqa: PLR0913
+    fake: FakeGithub, fake_claude: FakeClaude, claude_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The CLI reads the worker as busy while a background shell that the worker left
+    still lives, and the worker answered nothing after its turn-end line."""
+    hold_by_a_live_worker(fake_claude, "session-new", "busy")
+    asked = fake.now - timedelta(minutes=5)
+    respond(claude_home, "session-new", "The brief.\n\nGATE: approval #2", asked)
+    assert board_row(capsys, "#2") == (
+        "  #2   PR 2                                               human in review            #2      since 5 min  blocks=0"
+    )
+    lines = asks(capsys)
+    assert [line.split("  ")[0] for line in lines] == ["#9", "#2"]
+    assert lines[1] == (
+        f"#2  tier human  waits for your yes since {local_clock(asked, fake.now)}  Approve the implementation"
+    )
+
+
+def test_the_asks_show_a_decision_with_its_time(  # noqa: PLR0913
+    fake: FakeGithub,
+    database: sqlite3.Connection,
+    claude_home: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    open_lease(database, "widget/T4", "worker-4", "runner", fake.now - timedelta(hours=1))
+    decided = fake.now - timedelta(minutes=5)
+    respond(claude_home, "worker-4", "Pick A or B.\n\nGATE: decision", decided)
+    assert asks(capsys) == [
+        f"#2  tier human  waits for your yes since {local_clock(widget_opened(fake), fake.now)}  Approve the implementation",
+        f"#9  tier -  has no tier since {local_clock(widget_opened(fake), fake.now)}  Approve the implementation",
+        f"widget/T4  waits for your decision since {local_clock(decided, fake.now)}  Decide",
+    ]
+
+
+def test_a_worker_gone_at_a_decision_before_a_pull_request_is_on_the_board_and_in_the_asks(  # noqa: PLR0913
+    fake: FakeGithub,
+    database: sqlite3.Connection,
+    claude_home: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    asked = fake.now - timedelta(minutes=5)
+    for branch, text in (("backlog/40", "Edit it?\n\nGATE: decision"), ("backlog/41", "Blocked.\n\nGATE: done")):
+        session = f"worker-{branch.replace('/', '-')}"
+        lease = open_lease(database, branch, session, "runner", fake.now - timedelta(hours=1))
+        respond(claude_home, session, text, asked)
+        end_lease(database, lease, "session-gone", fake.now)
+    assert printed(capsys, "board")[-2:] == [
+        "  #9   PR 9                                               human orphaned             #9      since 1 d    blocks=0",
+        "  —    backlog/40                                         human working              —       since 5 min  blocks=0",
+    ]
+    assert asks(capsys)[-1] == (f"backlog/40  waits for your decision since {local_clock(asked, fake.now)}  Decide")
+
+
+def test_the_inbox_prints_the_items_that_ask_the_human_then_what_awaiting_prints(
+    fake: FakeGithub, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hold = {"work_item_id": 1, "decision": "hold", "said_at": utc_text(fake.now), "words": "", "said_in_session": ""}
+    insert(database, "approvals", hold | {"recorded_at": utc_text(fake.now)})
+    opened = local_clock(widget_opened(fake), fake.now)
+    assert printed(capsys, "inbox") == [
+        "acme/widget: 2 item(s) wait for you",
+        f"  #2  tier human  waits for your yes since {opened}  (on hold)  Approve the implementation",
+        f"  #9  tier -  has no tier since {opened}  Approve the implementation",
+        "nothing blocks the next merge",
+        "no delivery is owed a production check",
+    ]
+    assert board_row(capsys, "#2") == (
+        "  #2   PR 2                                               human held                 #2      since 0 min  blocks=0"
+    )
+
+
+def test_the_inbox_prints_an_approved_pr_not_yet_delivered_after_the_items(
+    fake: FakeGithub, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    said = utc_text(fake.now - timedelta(hours=2))
+    yes = {"work_item_id": 1, "decision": "yes", "said_at": said, "words": "yes", "said_in_session": "human"}
+    insert(database, "approvals", yes | {"recorded_at": said})
+    assert printed(capsys, "inbox")[:4] == [
+        "acme/widget: 1 item(s) wait for you",
+        f"  #9  tier -  has no tier since {local_clock(widget_opened(fake), fake.now)}  Approve the implementation",
+        "acme/widget: 1 PR(s) approved and not yet delivered — the agent's, not yours",
+        "  #2     human    2 h  PR 2",
+    ]
+
+
+def test_the_inbox_says_when_nothing_waits_for_the_human(
+    fake: FakeGithub, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake.pull_requests.clear()
+    assert printed(capsys, "inbox")[0] == "acme/widget: nothing waits for you"
+
+
+def test_the_inbox_ends_with_the_guard_confirmations_and_the_list_of_keeps_of_24_hours(
+    fake: FakeGithub, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    row = {"code": "ACDE", "project_id": 1, "session_id": "worker-4", "rules": "merge-route", "fingerprint": "f"}
+    row |= {"excerpt": "gh pr merge 2", "warned_at": utc_text(fake.now), "reason": "the human said so"}
+    insert(database, "guard_confirmations", row | {"confirmed_at": utc_text(fake.now)})
+    keep = {"project_id": 1, "kind": "file", "signal": "issue-count", "path": "src/a.py", "model": "claude-opus-5-5"}
+    keep |= {"answer": "keep", "report": "keep it", "started_at": utc_text(fake.now), "ended_at": utc_text(fake.now)}
+    insert(database, "challenges", keep)
+    assert printed(capsys, "inbox")[-2:] == [
+        "1 guard confirmation in the last 24 hours: `yesmerge confirmations` lists them",
+        "1 new answer on the list of keeps in the last 24 hours: `yesmerge challenge list` lists them",
+    ]
+
+
+@pytest.mark.usefixtures("database")
+def test_a_second_board_within_the_maximum_age_reads_nothing_from_github(
+    fake: FakeGithub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first = printed(capsys, "board")
+    reads = len(fake.calls)
+    assert printed(capsys, "board") == first
+    assert fake.calls[reads:] == []
+
+
+@pytest.mark.usefixtures("database")
+def test_the_board_reads_the_facts_of_each_open_pr_once_from_the_threads_of_the_refresh(
+    fake: FakeGithub, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The gate of each PR then finds the copies young. PR #40 on `backlog/40` also has its
+    issue read ahead."""
+    fake.add(40, "backlog/40", "OPEN", widget_opened(fake))
+    reads: list[tuple[str, object, str]] = []
+    for name in ("mergeability", "files", "diff", "review_threads", "issue"):
+        read = getattr(github, name)
+
+        def recorded(*arguments: object, name: str = name, read: Callable[..., object] = read) -> object:
+            reads.append((name, arguments[1], threading.current_thread().name))
+            return read(*arguments)
+
+        monkeypatch.setattr(github, name, recorded)
+    printed(capsys, "board")
+    pull_request_reads = [(name, number) for name, number, _ in reads if name != "issue"]
+    kinds = ("diff", "files", "mergeability", "review_threads")
+    assert sorted(pull_request_reads) == sorted((name, number) for name in kinds for number in (2, 9, 40))
+    assert [name for name, number, _ in reads if name == "issue" and number == 40] == ["issue"]
+    assert all(thread.startswith("github") for name, number, thread in reads if name != "issue" or number == 40)
+
+
+@pytest.mark.usefixtures("database")
+def test_a_plan_name_that_is_no_issue_number_and_the_dropped_needs_you_are_refused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["board", "widget"]) == 1
+    assert capsys.readouterr().err == (
+        "yesmerge: widget is no issue number; name a plan by its parent issue, such as #740\n"
+    )
+    with pytest.raises(SystemExit):
+        main(["board", "--needs-you"])
+
+
+@pytest.mark.usefixtures("database")
+def test_a_pr_that_github_cannot_give_still_reads_by_its_other_facts(
+    fake: FakeGithub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake.failing_pull_requests.add(2)
+    assert (board_row(capsys, "#2"), board_row(capsys, "#9")) == (PR_2_WAITS[0], PR_9)
+
+
+def test_the_board_reads_a_resumed_session_whose_write_opened_a_lease_as_the_holder_of_its_pr(  # noqa: PLR0913
+    checkout: Path,
+    database: sqlite3.Connection,
+    fake_claude: FakeClaude,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The runner's worker of T2 ended with its session, and the human resumed the session, which is
+    in a turn. Before its first write the tier-human PR #2 waits for the human's yes. The write opens
+    the session's lease, and the board then reads the session as the PR's holder."""
+    worker = next(lease for lease in leases_of(database, 1) if lease.session_id == "session-new")
+    end_lease(database, worker, SESSION_END, datetime.now(UTC))
+    worktree = checkout.parent / "widget-worktrees" / "T2"
+    git(checkout, "worktree", "add", "--quiet", "-b", "widget/T2", str(worktree))
+    fake_claude.list_session("session-new", "interactive", os.getpid())
+    assert [line.split("  ")[0] for line in asks(capsys)] == ["#2", "#9"]
+    assert guard_a_write(monkeypatch, "session-new", worktree) == 0
+    assert " human in review " in board_row(capsys, "#2")
+    assert [line.split("  ")[0] for line in asks(capsys)] == ["#9"]
+
+
+def add_parent_plan(fake: FakeGithub) -> None:
+    """Parent #50 with three sub-issues: #51 closed as completed after its PR #5 merged, #52 after #51 with
+    its PR #6 open, and #53 after #52."""
+
+    three_days_ago = fake.now - timedelta(days=3)
+    for issue in (
+        sub_issue(51, closing="closed as completed", opened=widget_opened(fake), closed=three_days_ago),
+        sub_issue(52, 51, opened=widget_opened(fake)),
+        sub_issue(53, 52, opened=widget_opened(fake)),
+    ):
+        fake.put_issue(issue)
+    add_other_issue(fake, 50, "The parent plan")
+    fake.add(5, "backlog/51", "MERGED", widget_opened(fake))
+    fake.closed_at[5] = three_days_ago
+    fake.add(6, "backlog/52", "OPEN", widget_opened(fake))
+
+
+@pytest.mark.usefixtures("database")
+def test_the_board_prints_a_parent_issues_plan_and_takes_its_number(
+    fake: FakeGithub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_parent_plan(fake)
+    section = [
+        "#50 The parent plan:",
+        "  #51  Issue 51                                           human merged               #5      since 3 d    blocks=0",
+        "  #52  Issue 52                                           human orphaned             #6      since 1 d    blocks=1",
+        "  #53  Issue 53                                           human blocked              —       since 1 d    blocks=0",
+        "critical path: #52 -> #53",
+        "bottleneck: #52 blocks the most (1) and no task is ready to merge except for the human's yes",
+    ]
+    whole = printed(capsys, "board")
+    assert whole[whole.index("#50 The parent plan:") :] == [*section, "On no plan:", *PR_2_WAITS, PR_9]
+    assert printed(capsys, "board", "50") == section
+    assert printed(capsys, "board", "#50") == section
+    assert main(["board", "#51"]) == 1
+    assert capsys.readouterr().err == "yesmerge: issue #51 holds no open backlog issue at any level of sub-issues\n"
+    opened = local_clock(widget_opened(fake), fake.now)
+    assert asks(capsys)[:2] == [
+        f"#6  tier -  has no tier since {opened}  blocks=1  Approve the implementation",
+        f"#2  tier human  waits for your yes since {opened}  Approve the implementation",
+    ]
+
+
+@pytest.mark.usefixtures("database")
+def test_the_board_prints_the_plan_of_the_parent_of_a_parent_issue(
+    fake: FakeGithub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Issue 60 holds issue 50, the parent of the plan of `add_parent_plan`."""
+    add_parent_plan(fake)
+    fake.parents[50] = 60
+    add_other_issue(fake, 60, "The goal")
+    assert printed(capsys, "board", "60") == [
+        "#60 The goal:",
+        "  #50  The parent plan                                    human blocked              —       since 1 d    blocks=0",
+        "       as a parent with 2 open sub-issues of 3",
+        "critical path: #52 -> #53",
+        "bottleneck: #50 blocks the most (0) and no task is ready to merge except for the human's yes",
+    ]
+
+
+@pytest.mark.usefixtures("database")
+def test_the_board_refuses_a_sub_issue_branch_with_two_prs(
+    fake: FakeGithub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_parent_plan(fake)
+    fake.add(7, "backlog/52", "CLOSED", widget_opened(fake))
+    assert main(["board"]) == 1
+    assert capsys.readouterr().err == "yesmerge: #52 has 2 PRs on backlog/52: #6, #7\n"
+
+
+@pytest.mark.parametrize(
+    ("signal", "ask"),
+    [("protected-change", "Approve the implementation"), ("complexity", "Decide a demoted PR")],
+    ids=["protected-change", "complexity"],
+)
+def test_a_tier_that_a_challenger_raised_asks_by_the_signal_of_the_answer(  # noqa: PLR0913
+    signal: PullRequestSignal,
+    ask: str,
+    fake: FakeGithub,
+    database: sqlite3.Connection,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """PR #2 took tier auto at intake, and a challenger's `change` moved it to tier human."""
+    [work_item_id] = database.execute("SELECT id FROM work_items WHERE branch = 'widget/T2'").fetchone()
+    database.execute("UPDATE tier_changes SET tier = 'auto' WHERE work_item_id = ?", (work_item_id,))
+    answer = add_challenge(
+        database,
+        NewChallenge(
+            project_id=1,
+            kind="pr",
+            work_item_id=work_item_id,
+            signal=signal,
+            path=None,
+            issue=None,
+            model="claude-opus-5-5",
+            session_id=None,
+            answer="change",
+            cause=None,
+            outside_path=None,
+            report="ANSWER: change",
+            started_at=fake.now - timedelta(minutes=10),
+            ended_at=fake.now - timedelta(minutes=5),
+        ),
+    )
+    reason = CHALLENGE_REASON_PREFIX + answer_reason_words(signal, "change", answer.id)
+    cause = "list-item" if signal == "protected-change" else "challenge"
+    add_tier_change(
+        database, NewTierChange(work_item_id=work_item_id, tier="human", cause=cause, reason=reason, at=fake.now)
+    )
+    [line] = [line for line in asks(capsys) if line.startswith("#2 ")]
+    assert line.endswith(f"  {ask}")

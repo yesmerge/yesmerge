@@ -1,0 +1,41 @@
+# `pre-commit install` installs both hook types, so that the leak check also reads each commit message.
+default_install_hook_types: [pre-commit, commit-msg]
+# A hook without its own stages runs before the commit only, and never on the file of the commit message.
+default_stages: [pre-commit]
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --fix
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types: [python]
+      - id: basedpyright
+        name: basedpyright
+        # Every package of the workspace, so the type check reads each add-on also after a run of the core alone.
+        entry: uv run --all-packages basedpyright
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: leak-check
+        name: leak check
+        entry: uv run python scripts/leak_check.py
+        language: system
+        # The default `types: [file]` skips each symbolic link. git commits a link with its target, so the
+        # check reads each link too.
+        types: []
+        types_or: [file, symlink]
+        # The private repository still holds private records in these folders. The move to the public
+        # repository leaves them out: the dated records, the launch kit and the add-ons by #3040, and each
+        # design that holds a private name by the clean first commit of #3039.
+        exclude: ^(addons|docs/(history|launch-kit|specs|plans|proposals))/
+      - id: leak-check-message
+        name: leak check of the commit message
+        entry: uv run python scripts/leak_check.py --commit-message
+        language: system
+        stages: [commit-msg]

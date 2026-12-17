@@ -1,0 +1,3 @@
+{# The span of the picked week, as the header of the Usage tab names it. The chart of one day names its day too, and
+   the tab names the period that it gives the page slot under the chart when it is not the whole week. #}
+<span class="scope">{% if view.week.closed or view.claude_sample %}{{ "the week" if view.week.closed else "this week," }} from {{ view.week.start | local_time }} to the reset at {{ view.week.reset | local_time }}{% else %}the last 7 days: no sample names the week yet{% endif %}{% if chart and chart.shown_day %}; the chart shows {{ chart.shown_day.label }}{% endif %}{% if shown_period %}; the parts under the chart show {{ shown_period.start | local_time }} to {{ shown_period.end | local_time }}{% endif %}</span>

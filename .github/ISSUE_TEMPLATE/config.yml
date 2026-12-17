@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question
+    url: https://github.com/yesmerge/yesmerge/discussions
+    about: Ask a question about the use of YesMerge in GitHub Discussions.
+  - name: Security hole
+    url: https://github.com/yesmerge/yesmerge/security/advisories/new
+    about: Report a security hole in private, as SECURITY.md says.

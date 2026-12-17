@@ -1,0 +1,49 @@
+"""The `Stop` and `SessionEnd` entries of the user settings file, which a WSL2 session of the Desktop
+app needs, because it loads no plugin. `yesmerge standards install` writes them on the platform `wsl`.
+A WSL2 terminal session loads the plugin too, so the plugin's `Stop` and `SessionEnd` hooks step aside
+while the session's user settings file holds the entry of their event. Claude Code runs the hooks of
+one event at the same time, so two runs of `session-end` would race to end one lease."""
+
+from typing import Literal
+
+from yesmerge.claude_config import session_user_settings
+from yesmerge.config.claude_settings import command_line, entry_hooks, event_entries, read_settings
+from yesmerge.config.paths import USER_SETTINGS
+from yesmerge.domain.guard.state import TOOL_COMMAND
+from yesmerge.models import YesMergeError
+
+SessionHookEvent = Literal["Stop", "SessionEnd"]
+#: The action of `yesmerge hook` that each entry runs, and the entry's timeout in seconds, as the
+#: plugin's `hooks.json` gives them.
+SESSION_HOOKS: dict[SessionHookEvent, tuple[str, int]] = {"Stop": ("stop", 12), "SessionEnd": ("session-end", 10)}
+
+
+def entry_command(event: SessionHookEvent) -> str:
+    """The command of the event's entry: the installed tool by its absolute path, in the shell form."""
+    return f'"{TOOL_COMMAND}" hook {SESSION_HOOKS[event][0]}'
+
+
+def entry_hook(event: SessionHookEvent) -> dict[str, object]:
+    """The hook of the event's entry, as the install writes it."""
+    return {"type": "command", "command": entry_command(event), "timeout": SESSION_HOOKS[event][1]}
+
+
+def hooks_of_entry(settings: dict[str, object], event: SessionHookEvent) -> list[dict[str, object]]:
+    """Each hook of the event, in settings that `read_settings` accepted, that runs exactly the
+    command of the event's entry."""
+    return [
+        hook
+        for entry in event_entries(settings, event)
+        for hook in entry_hooks(entry)
+        if command_line(hook) == entry_command(event)
+    ]
+
+
+def user_entry_runs(event: SessionHookEvent) -> bool:
+    """Whether the session's user settings file holds the event's entry, and the installed tool that
+    the entry runs exists. A file that cannot be read holds no entry."""
+    try:
+        settings = read_settings(session_user_settings(USER_SETTINGS))
+    except YesMergeError, OSError:
+        return False
+    return bool(hooks_of_entry(settings, event)) and TOOL_COMMAND.is_file()

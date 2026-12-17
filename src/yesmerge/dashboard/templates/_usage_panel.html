@@ -1,0 +1,20 @@
+{# The usage panel of the Usage tab: the chart of the machine's whole week or of one day, whatever project the page
+   shows, and the page slot `usage.below_chart` under it. `selection` is the period that a drag on the chart
+   picked. #}
+<section id="usage-panel" aria-label="Usage of the week">
+  <div class="usage-top">
+    <figure class="usage-chart">
+      {% if chart %}
+      {% include "_usage_chart.html" %}
+      <p class="period-line">
+        {% if selection %}<span class="period-chip">Selected {{ selection.start | local_time }} – {{ selection.end | local_time }} <a href="{{ whole_span_url }}" data-clear-period>clear</a></span>{% endif %}
+        <span class="meta">Drag across the chart to select a period for the parts under the chart. Click without dragging, or press Esc, to clear it.</span>
+        <span class="error-line" id="period-failure" hidden></span>
+      </p>
+      {% else %}
+      <p class="none">No sample yet, so the panel has no week to chart.</p>
+      {% endif %}
+    </figure>
+  </div>
+  {{ addon_slot }}
+</section>

@@ -1,0 +1,234 @@
+import json
+from pathlib import Path
+
+import pytest
+from conftest import MakeRepository, git, unfilled_slots
+
+from yesmerge import config
+from yesmerge.cli import main
+from yesmerge.cli.doctor import APPROVE_EVERY_PR_LINE, NO_DEFAULT_BRANCH_LINE
+from yesmerge.domain.review_launch import REVIEWER_OPENING
+from yesmerge.project import ProjectConfig, load_project_config
+from yesmerge.project.templates import BUILDING_BLOCKS_PLACEHOLDER, TEMPLATE_TARGETS, agents_instructions
+from yesmerge.prompts import PACKAGE_PROMPTS, SHARED_FOLDER, filled_prompt
+
+#: The standards that a reviewer, a challenger, an inventor and the judge read.
+READER_STANDARDS = ("writing-standards.md", "coding-standards.md")
+_REPOSITORY = Path(__file__).parent.parent
+
+
+def filled_challenger_prompt(name: str) -> str:
+    """The challenger prompt `name` with its shared texts filled in, and each other slot empty."""
+    folder = PACKAGE_PROMPTS / "challenger"
+    return filled_prompt(f"challenger/{name}", **dict.fromkeys(unfilled_slots(folder / name, folder), ""))
+
+
+#: The prompts of the two judges of a rule test, which run in an empty folder and read no reading list.
+RULE_JUDGE_PROMPTS = frozenset({"rule_judge.md", "rule_screen_judge.md"})
+#: Each challenger prompt that runs in a checkout, and the opening that the launcher puts before a reviewer's prompt.
+READER_PROMPTS = [
+    pytest.param(REVIEWER_OPENING, id="reviewer"),
+    *(
+        pytest.param(filled_challenger_prompt(name), id=name)
+        for name in sorted(path.name for path in (PACKAGE_PROMPTS / "challenger").glob("*.md"))
+        if name not in RULE_JUDGE_PROMPTS
+    ),
+]
+
+
+def template_text(target: Path) -> str:
+    """The text of the template that `yesmerge init` writes to `target`."""
+    return next(template for template, path in TEMPLATE_TARGETS.items() if path == target).read_text()
+
+
+@pytest.fixture
+def checkout(tmp_path: Path, make_repository: MakeRepository) -> Path:
+    return make_repository(tmp_path / "widget", "git@github.com:acme/widget.git")
+
+
+def test_init_writes_every_template_and_the_config_is_valid(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["init", str(checkout)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"wrote: {checkout / target}" for target in TEMPLATE_TARGETS.values()
+    ]
+    every_pr = ProjectConfig().tiers.model_copy(update={"approve_every_pr": True})
+    assert load_project_config(checkout) == ProjectConfig(tiers=every_pr)
+
+
+def test_init_writes_the_load_list_without_an_import_from_outside_the_project(checkout: Path) -> None:
+    assert main(["init", str(checkout)]) == 0
+    assert (checkout / "CLAUDE.md").read_text() == "@AGENTS.md\n"
+    other_vendors, intro, _, full_list, _, missing_file, building_blocks = (
+        (checkout / "AGENTS.md").read_text().split("\n\n")
+    )
+    assert intro == "Before any task, read each file of your reading list."
+    assert full_list.splitlines() == [
+        f"- `~/.local/share/yesmerge/{name}`" for name in ("cycle-standards.md", *READER_STANDARDS)
+    ]
+    assert other_vendors.startswith("When you run in Codex or in the Antigravity CLI")
+    assert "`yesmerge standards install`" in missing_file
+    assert building_blocks == f"The list of this project's building blocks is {BUILDING_BLOCKS_PLACEHOLDER}.\n"
+    settings = json.loads((checkout / ".claude" / "settings.json").read_text())
+    assert settings["outputStyle"] == "yesmerge:yesmerge-standards"
+
+
+def test_yesmerges_own_claude_md_is_its_template() -> None:
+    assert (_REPOSITORY / "CLAUDE.md").read_text() == template_text(Path("CLAUDE.md"))
+
+
+def test_yesmerges_own_agents_md_starts_with_its_template() -> None:
+    template = agents_instructions().replace(BUILDING_BLOCKS_PLACEHOLDER, "`docs/architecture.md`")
+    assert (_REPOSITORY / "AGENTS.md").read_text().startswith(template)
+
+
+@pytest.mark.parametrize("prompt", READER_PROMPTS)
+def test_every_reader_prompt_names_its_reading_list_in_its_opening(prompt: str) -> None:
+    reading_list = (PACKAGE_PROMPTS / SHARED_FOLDER / "reading_list.md").read_text().strip()
+    assert reading_list in prompt.splitlines()[0]
+
+
+def test_the_reading_list_names_the_writing_and_the_coding_standards() -> None:
+    reading_list = (PACKAGE_PROMPTS / SHARED_FOLDER / "reading_list.md").read_text()
+    assert all(f"`~/.local/share/yesmerge/{name}`" in reading_list for name in READER_STANDARDS)
+
+
+def test_init_never_overwrites_an_existing_file(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (checkout / "CLAUDE.md").write_text("the project's own instructions\n")
+    assert main(["init", str(checkout)]) == 0
+    assert f"kept, it exists: {checkout / 'CLAUDE.md'}" in capsys.readouterr().out
+    assert (checkout / "CLAUDE.md").read_text() == "the project's own instructions\n"
+    written = {path: path.read_text() for path in checkout.rglob("*") if path.is_file() and ".git" not in path.parts}
+    assert main(["init", str(checkout)]) == 0
+    assert capsys.readouterr().out.count("kept, it exists") == len(TEMPLATE_TARGETS)
+    assert {path: path.read_text() for path in written} == written
+
+
+def test_init_refuses_a_folder_that_is_not_the_top_of_a_working_tree(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    subfolder = checkout / "src"
+    subfolder.mkdir()
+    assert main(["init", str(subfolder)]) == 1
+    assert capsys.readouterr().err.strip() == f"yesmerge: {subfolder} is not the top folder of a git working tree"
+
+
+def test_doctor_project_reads_the_primary_checkout_from_a_linked_worktree(
+    tmp_path: Path, checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (checkout / "yesmerge.toml").write_text('[setup]\nsteps = [{ name = "sync", run = "uv sync", timeout = "30m" }]\n')
+    worktree = tmp_path / "feature"
+    git(checkout, "worktree", "add", "--quiet", "-b", "feature", str(worktree))
+    (worktree / "yesmerge.toml").write_text("[unmerged]\n")
+    assert main(["doctor", "--project", str(worktree)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == f"{checkout / 'yesmerge.toml'}: valid"
+    assert '[setup] {"steps": [{"name": "sync", "run": "uv sync", "timeout": "30m"}]}' in lines
+    assert "[checks] not set" in lines
+    assert "Slack SLACK_YESMERGE_WEBHOOK_URL: none, so its notices reach no Slack channel" in lines
+    assert "ntfy topic: none, so no notice reaches the ntfy app" in lines
+
+
+def test_doctor_project_says_which_channel_the_project_and_the_machine_give_a_webhook(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (checkout / ".env").write_text("SLACK_YESMERGE_WEBHOOK_URL=https://hooks.example/yesmerge\n")
+    (checkout / "yesmerge.toml").write_text('[attention]\nwebhook_env_file = ".env"\n')
+    machine_file = config.MACHINE_CONFIG_PATH.parent / "notices.env"
+    machine_file.write_text("NTFY_TOPIC_URL=https://ntfy.example/t\n")
+    assert main(["doctor", "--project", str(checkout)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert f"notices file of the machine: {machine_file}" in lines
+    assert "Slack SLACK_YESMERGE_WEBHOOK_URL: found" in lines
+    assert "Slack SLACK_YESMERGE_REPORTS_WEBHOOK_URL: none, so its notices reach no Slack channel" in lines
+    assert "ntfy topic: found" in lines
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        ("", False, True),
+        ("", True, False),
+        ('[project]\ndefault_branch = "main"\n', False, False),
+    ],
+    ids=["neither", "origin-head", "configured"],
+)
+def test_doctor_project_warns_when_the_guard_must_ask_origin_for_the_default_branch(
+    checkout: Path, capsys: pytest.CaptureFixture[str], case: tuple[str, bool, bool]
+) -> None:
+    """`case` is the text of `yesmerge.toml`, whether the clone has `origin/HEAD`, and whether the doctor warns."""
+    config_text, origin_head, warned = case
+    (checkout / "yesmerge.toml").write_text(config_text)
+    if origin_head:
+        git(checkout, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    assert main(["doctor", "--project", str(checkout)]) == 0
+    assert (NO_DEFAULT_BRANCH_LINE.format(checkout=checkout) in capsys.readouterr().out.splitlines()) == warned
+
+
+def test_doctor_project_names_the_refused_key(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (checkout / "yesmerge.toml").write_text("[runner]\nbacklog_autostart = true\n")
+    assert main(["doctor", "--project", str(checkout)]) == 1
+    assert "runner.backlog_autostart: Extra inputs are not permitted" in capsys.readouterr().err
+
+
+def test_doctor_project_prints_the_effective_tier_human_list_and_warns_on_secrets_at_auto(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config.MACHINE_CONFIG_PATH.write_text(
+        '[tiers.human]\nsecrets = "auto"\nllm_prompts = "human"\n[tiers.human.own.13]\nwords = "a change of the terms"\n'
+    )
+    (checkout / "yesmerge.toml").write_text(
+        '[tiers.human]\nllm_prompts = "auto"\n'
+        '[tiers.human.own.12]\nwords = "a change of the billing code"\npaths = ["src/billing/"]\n'
+        '[tiers.human.own.14]\npaths = ["src/tax/"]\n'
+    )
+    assert main(["doctor", "--project", str(checkout)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    start = lines.index("tier-human list, from the built-in table, your file and yesmerge.toml:")
+    assert lines[start + 1 : start + 16] == [
+        'item 1 "significant changes in the UI": human (built-in); a yes on an issue covers it by default',
+        'item 2 "LLM prompts and model choices": auto (yesmerge.toml); a yes on an issue covers it by default',
+        'item 3 "spend": human (built-in); a yes on an issue covers it by default',
+        'item 4 "a design spec that meets a condition of the stop for the human at stage B": human (built-in); '
+        "a yes on an issue never covers it",
+        'item 5 "schema migrations, backfills and other one-off writes to production data": human (built-in); '
+        "a yes on an issue covers it by default",
+        'item 6 "destructive or irreversible operations": human (built-in); a yes on an issue covers it when named',
+        'item 7 "the value of a secret sent to a new place": auto (your file); a yes on an issue covers it when named',
+        'item 8 "the process documents": human, no switch; [guard] protected_paths sets its files; '
+        "a yes on an issue covers it by default",
+        'item 9 "a disagreement between two sources that survives verification": human, no switch; '
+        "a yes on an issue never covers it",
+        'item 10 "anything demoted out of auto": human, no switch; a yes on an issue never covers it',
+        'item 11 "a binary file": human (built-in); a yes on an issue covers it by default',
+        'item 12 "a change of the billing code": human, own item of yesmerge.toml; the gate stops a PR under '
+        "src/billing/ only when the agent judges that the words match; a yes on an issue that covers an item covers it",
+        'item 13 "a change of the terms": human, own item of your file; the agent judges it; the gate cannot check it; '
+        "a yes on an issue that covers an item covers it",
+        'item 14 "a change under src/tax": human, own item of yesmerge.toml; the gate stops every PR under src/tax/; '
+        "a yes on an issue that covers an item covers it",
+        'warning: item 7 "the value of a secret sent to a new place" is at auto; no PR waits for the human on it',
+    ]
+    assert not any(line.startswith('warning: item 6 "') for line in lines)
+
+
+def test_doctor_project_refuses_an_own_number_that_both_files_define(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    own_item = '[tiers.human.own.12]\nwords = "a change of the billing code"\n'
+    config.MACHINE_CONFIG_PATH.write_text(own_item)
+    (checkout / "yesmerge.toml").write_text(own_item)
+    assert main(["doctor", "--project", str(checkout)]) == 1
+    assert "both define the own tier-human items 12" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("initialized", [False, True], ids=["no-key", "init"])
+def test_doctor_project_prints_the_line_of_approve_every_pr_only_while_it_is_true(
+    checkout: Path, capsys: pytest.CaptureFixture[str], initialized: bool
+) -> None:
+    """`yesmerge init` writes `approve_every_pr = true`, and the doctor prints its line only then."""
+    if initialized:
+        assert main(["init", str(checkout)]) == 0
+    else:
+        (checkout / "yesmerge.toml").write_text("[tiers]\n")
+    assert main(["doctor", "--project", str(checkout)]) == 0
+    assert (APPROVE_EVERY_PR_LINE in capsys.readouterr().out.splitlines()) == initialized

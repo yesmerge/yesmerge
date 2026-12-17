@@ -1,0 +1,34 @@
+[
+  {
+    "data": {
+      "repository": {
+        "pullRequest": {
+          "number": 709,
+          "title": "Record the human's rulings on yesmerge merges and review arm",
+          "body": "Tier: C — C list: \"the process documents, exactly the paths in `policy.PROTECTED_PATH_PREFIXES`\"\nNot built here: no guard or rule for the yesmerge repository in",
+          "state": "OPEN",
+          "isDraft": false,
+          "headRefName": "review-arm-rulings",
+          "headRefOid": "5be4849d1c7ae234455da8e74b2dd481a174750e",
+          "baseRefName": "master",
+          "mergeable": "MERGEABLE",
+          "mergedAt": null,
+          "mergeCommit": null,
+          "author": {
+            "__typename": "User",
+            "login": "acme"
+          },
+          "authorAssociation": "OWNER",
+          "labels": {
+            "totalCount": 1,
+            "nodes": [
+              {
+                "name": "tier:human"
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+]
