@@ -1887,6 +1887,10 @@ A test run gets an empty home folder of its own, except a run whose mark express
 `contract`. That run keeps the real home folder, because the contract tests read the `gh` sign-in,
 `~/.claude` and `~/.codex`.
 
+The tests of the Go sample need Go, and the tests of the strip geometry in the add-on insights need
+Node. On a machine without the program on the PATH, these tests skip, and the rest of the suite
+still runs.
+
 A command run from a clone may read the real database file, as `yesmerge sql --readonly` does. A
 command run from a clone refuses to write the real database file or the files beside it. Set
 `YESMERGE_DB` to a file of its own for such a command.
