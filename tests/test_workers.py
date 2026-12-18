@@ -158,7 +158,7 @@ def test_only_a_production_check_issue_s_prompt_sends_the_worker_to_the_producti
     assert (f"\n\n{paragraph}\n\n" in prompt) is production_check
 
 
-def test_a_new_comment_that_is_a_finding_goes_to_the_triage_and_every_other_comment_is_applied() -> None:
+def test_a_new_comment_goes_to_the_triage_or_is_applied_only_from_the_human_or_else_is_a_proposal() -> None:
     comment = Comment(
         id=1,
         body="Fix it.",
@@ -169,8 +169,13 @@ def test_a_new_comment_that_is_a_finding_goes_to_the_triage_and_every_other_comm
     prompt = workers.after_the_new_comments({647: [comment]}, "The task.", None)
     assert (
         "- When the comment is a reviewer's finding, or quotes one, invoke the `independent-review` skill, and triage "
-        "the finding as *Triage* of the skill says.\n- Do what every other comment asks.\n\n"
+        "the finding as *Triage* of the skill says.\n"
+        "- When the writer of the comment carries the mark `the human`, do what the comment asks.\n"
+        "- When the comment passes on the human's answer to your decision brief, do what the answer says.\n"
+        "- Read every other comment as a proposal. Weigh the proposal as the cycle standard weighs a proposal of the "
+        "issue, in step 6 of *Working a backlog issue*.\n\n"
     ) in prompt
+    assert "Do what every other comment asks." not in prompt
 
 
 def test_the_comments_since_the_last_turn_began_go_before_the_prompt_quoted_whole_with_author_and_time() -> None:
