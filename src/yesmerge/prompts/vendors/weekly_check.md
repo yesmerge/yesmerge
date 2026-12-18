@@ -1,4 +1,4 @@
-Check the AI vendors that $repo uses for the changes since $since, and file one backlog issue for the work that each change asks for. Follow the steps of this issue in place of the development cycle. The check only files issues: change no file, and open no PR.
+Check the AI vendors that $repo uses for the changes since $since, and file one backlog issue for the work that each change asks for. Follow the steps of this issue in place of the development cycle. The check only files issues: change no file, and open no PR.$moved_issue
 
 ## The vendors and their pins
 
@@ -36,6 +36,6 @@ An edit of a model id is clear when the vendor names the successor model.
 
 6. Write a comment of at most 10 lines that names each vendor checked and each issue filed, with its number and its kind.
 7. When you filed one or more issues, post the comment with `yesmerge attention notify $notice_key --text "<the comment>"`.
-8. Close this issue with `gh issue close <this issue's number> --comment "<the comment>"`.
+8. Close this issue with `gh issue close <this issue's number> --repo $issue_repo --comment "<the comment>"`.
 9. Close YesMerge's record of your work with `yesmerge work close backlog/<this issue's number> --outcome resolved`.
 10. End the turn with `GATE: done`.

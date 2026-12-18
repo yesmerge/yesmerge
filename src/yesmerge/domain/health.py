@@ -1,15 +1,19 @@
 """The rules of the health monitor of the health monitor spec: the signature of a message and of a
-record, the title and the body of the issue filed for the signatures of a pass,
-the urgent notice of a record, and the week of the weekly health report with the counts of each week."""
+record, the title and the body of the issue filed for the signatures of a pass, the close of a moved
+issue by its public tasks, the urgent notice of a record, and the week of the weekly health report
+with the counts of each week."""
 
 import hashlib
 import re
+import shlex
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Literal
 
 from yesmerge.domain.display import cut_text
-from yesmerge.models.github import IssueReference
+from yesmerge.models.github import Issue, IssueReference, same_repository
 from yesmerge.models.health import Record, Sample, SignatureRow, SignatureState
 
 #: The label of every issue that the health monitor files for a signature.
@@ -31,6 +35,10 @@ _LEVEL_STEP = "Check the level of each signature's line against *Log levels* of 
 _NOTHING_TO_FIX_STEP = (
     "When each level is right and nothing needs a fix, drop the issue with `yesmerge backlog drop` and the reason."
 )
+#: The prefix of the line with which the worker of a moved review names each public task that it filed.
+PUBLIC_TASK_PREFIX = "Public task: "
+#: The line of a public task, with the task's repository and its number.
+_PUBLIC_TASK = re.compile(rf"{re.escape(PUBLIC_TASK_PREFIX)}([\w.-]+/[\w.-]+)#(\d+)")
 
 #: A URL: a scheme such as `https` and `://` at the start of a word, up to the next whitespace or quote.
 _URL = re.compile(r"\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s'\"`]*")
@@ -103,25 +111,36 @@ class PassSignature:
     earlier: str | None
 
 
-def pass_why(signatures: Sequence[PassSignature]) -> str:
+@dataclass(frozen=True)
+class MovedIssue:
+    """Where a moved issue and its project stand: the issue repository that holds the issue, and the
+    project's public repository with its primary checkout, which holds the code."""
+
+    issue_repo: str
+    repo: str
+    checkout: Path
+
+
+def pass_why(signatures: Sequence[PassSignature], moved: MovedIssue | None) -> str:
     """The Why of the issue of one pass: the section of its signature and the worker's steps, or a line
     that gives the worker's steps, then each signature's section under its number. The steps check the
     level of each line, then fix the cause, correct a wrong level, or both, or drop the issue when
-    nothing needs a fix. For several signatures, they also file each other cause apart. When those sections pass
-    `_BODY_LENGTH`, each signature gets one short line instead: its count, its hash and its text cut
-    at its share, so that the issue names every signature. Only a pass of over a thousand signatures
-    loses the end of that list."""
+    nothing needs a fix. For several signatures, they also file each other cause apart. In a moved
+    issue, the worker files each fix as a task of the public repository in place of a PR, as
+    `_public_task_steps` says. When those sections pass `_BODY_LENGTH`, each signature gets one short
+    line instead: its count, its hash and its text cut at its share, so that the issue names every
+    signature. Only a pass of over a thousand signatures loses the end of that list."""
     count = len(signatures)
     if count == 1:
-        return (
-            f"{_signature_section(signatures[0], count)}\n\n{_LEVEL_STEP} Then fix the cause of the error, correct "
-            f"a wrong level, or both, in one PR. {_NOTHING_TO_FIX_STEP}"
-        )
-    header = (
-        f"the health monitor read {count} new error signatures. {_LEVEL_STEP} Fix their shared cause, "
-        "correct each wrong level, or both, in one PR, and file a backlog issue with `yesmerge backlog file` for each "
-        f"signature of another cause. {_NOTHING_TO_FIX_STEP}"
+        fix = "Then fix the cause of the error, correct a wrong level, or both, in one PR."
+        fix = fix if moved is None else _public_task_steps(moved)
+        return f"{_signature_section(signatures[0], count)}\n\n{_LEVEL_STEP} {fix} {_NOTHING_TO_FIX_STEP}"
+    fix = (
+        "Fix their shared cause, correct each wrong level, or both, in one PR, and file a backlog issue with "
+        "`yesmerge backlog file` for each signature of another cause."
     )
+    fix = fix if moved is None else _public_task_steps(moved)
+    header = f"the health monitor read {count} new error signatures. {_LEVEL_STEP} {fix} {_NOTHING_TO_FIX_STEP}"
     sections = [
         f"### Signature {number}\n\n{_signature_section(signature, count)}"
         for number, signature in enumerate(signatures, start=1)
@@ -136,6 +155,53 @@ def pass_why(signatures: Sequence[PassSignature]) -> str:
         for signature in signatures
     ]
     return cut_text("\n\n".join([header, "\n".join(lines)]), _BODY_LENGTH)
+
+
+def _public_task_steps(moved: MovedIssue) -> str:
+    """The steps of the worker of a moved review, which runs in the checkout of the issue repository: file
+    each fix as a task of the public repository from the public checkout, name each task on the review,
+    take the review off the backlog, and leave it open for the health step to close."""
+    return (
+        f"This issue lives in {moved.issue_repo}, and the code of the project lives in the public repository "
+        f"{moved.repo}, in the checkout `{moved.checkout}`. Follow the steps of this issue in place of the "
+        "development cycle, and open no PR. Run each read and each search of the code in that checkout. Run each "
+        f"command that acts on this issue, such as `yesmerge backlog drop`, in your own worktree, whose repository "
+        f"is {moved.issue_repo}. File each fix "
+        f"of a cause or of a level as a backlog issue of {moved.repo}, one per cause, with "
+        f"`cd {shlex.quote(str(moved.checkout))} && yesmerge backlog file --label escape`. Write each such issue without a name of "
+        f"this machine, such as a folder or another project. Then post on this issue one line "
+        f"`{PUBLIC_TASK_PREFIX}{moved.repo}#<m>` per filed issue. Remove the label `backlog` from this issue with "
+        f"`gh issue edit <this issue's number> --repo {moved.issue_repo} --remove-label backlog`. Leave this issue "
+        "open, because the health step closes it when every public task has closed. Close YesMerge's record of your "
+        "work with `yesmerge work close backlog/<this issue's number> --outcome resolved`."
+    )
+
+
+def public_task_numbers(text: str, repo: str) -> list[int]:
+    """The numbers of the issues of `repo` that the lines `Public task: <owner>/<name>#<m>` of `text`
+    name, each once, in their order. A line that names another repository counts nowhere."""
+    numbers = (int(found[2]) for found in _PUBLIC_TASK.finditer(text) if same_repository(found[1], repo))
+    return list(dict.fromkeys(numbers))
+
+
+@dataclass(frozen=True)
+class TasksClosing:
+    """How a moved review closes after its public tasks closed, and the newest close time of the tasks,
+    or None when no task holds one."""
+
+    closing: Literal["closed as completed", "closed as not planned"]
+    closed_at: datetime | None
+
+
+def closing_of_public_tasks(tasks: Sequence[Issue | None]) -> TasksClosing | None:
+    """How a moved review closes once every public task that it names has closed: as completed when every
+    task closed as completed, and as not planned otherwise. None while a task is open, or before the
+    review names a task. A task that GitHub no longer holds, None, counts as closed as not planned."""
+    if not tasks or any(task is not None and task.closing is None for task in tasks):
+        return None
+    completed = all(task is not None and task.closing == "closed as completed" for task in tasks)
+    newest = max((task.closed_at for task in tasks if task is not None and task.closed_at), default=None)
+    return TasksClosing(closing="closed as completed" if completed else "closed as not planned", closed_at=newest)
 
 
 def _signature_section(signature: PassSignature, signature_count: int) -> str:

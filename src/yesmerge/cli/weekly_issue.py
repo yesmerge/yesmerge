@@ -7,7 +7,8 @@ issues, open and closed. A step lists and files in the issue repository of its p
 `[health] issue_repos` of the machine config names. A GitHub call that fails is printed, and the next
 pass tries again. A dry run prints the issue that the step would file, and writes nothing. The module
 also holds the check that a filing in an issue repository other than the project's own goes to a
-private repository, which the health step makes too."""
+private repository, which the health step makes too, and the place of a moved issue and of its project,
+which the text of a moved issue names."""
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ from yesmerge.cli.backlog import BacklogItem, file_issue
 from yesmerge.cli.gate import GateRun
 from yesmerge.config import issue_repository
 from yesmerge.domain.display import pass_line
-from yesmerge.domain.health import ReportWeek
+from yesmerge.domain.health import MovedIssue, ReportWeek
 from yesmerge.models import YesMergeError
 from yesmerge.models.github import IssueReference, ListedIssue, same_repository
 from yesmerge.models.health import SourceCursor
@@ -77,6 +78,14 @@ def checked_issue_repository(run: GateRun, repo: str) -> str:
     if same_repository(repo, run.project.repo) or github.repository_is_private(repo, run.timeout):
         return repo
     raise YesMergeError(f"the issue repository {repo} is public, so the step files nothing")
+
+
+def moved_issue(run: GateRun, repo: str) -> MovedIssue | None:
+    """Where an issue of the run's project in the issue repository `repo` and the project stand, or None
+    when `repo` is the project's own repository."""
+    if same_repository(repo, run.project.repo):
+        return None
+    return MovedIssue(issue_repo=repo, repo=run.project.repo, checkout=run.project.primary_checkout)
 
 
 def cursor_week(run: GateRun, cursor_name: str) -> date:

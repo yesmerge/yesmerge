@@ -36,12 +36,16 @@ from yesmerge.domain.escapes import ESCAPE_LABEL
 from yesmerge.domain.health import (
     LOG_ERROR_LABEL,
     Evidence,
+    MovedIssue,
     PassSignature,
+    TasksClosing,
     UrgentLine,
+    closing_of_public_tasks,
     issue_title,
     issue_why,
     pass_title,
     pass_why,
+    public_task_numbers,
     report_week,
     signature,
     signature_hash,
@@ -50,8 +54,8 @@ from yesmerge.domain.health import (
 )
 from yesmerge.models import Project, YesMergeError
 from yesmerge.models.escapes import EscapeLine, NewEscape
-from yesmerge.models.github import IssueReference, NewIssue
-from yesmerge.models.health import LevelClass, Record, Sample, SignedRecord, SourceCursor
+from yesmerge.models.github import Comment, Issue, IssueReference, NewIssue
+from yesmerge.models.health import LevelClass, Record, Sample, SignatureState, SignedRecord, SourceCursor
 from yesmerge.origins import github
 from yesmerge.project import HealthSection, ProjectConfig
 from yesmerge.store.connection import open_database
@@ -201,11 +205,85 @@ def test_an_issue_names_the_time_and_the_log_file_of_each_line_and_leaves_out_it
 def test_an_issue_of_many_long_signatures_names_each_one_within_the_limit_of_github(count: int, sections: int) -> None:
     evidence = Evidence(count=3, first_at=NOW, last_at=NOW, samples=_long_samples("api-2026-10.jsonl"), source="api")
     texts = [f"{number} {'x' * 40_000}" for number in range(count)]
-    body = pass_why([PassSignature(signature_text=text, evidence=evidence, earlier=None) for text in texts])
+    body = pass_why([PassSignature(signature_text=text, evidence=evidence, earlier=None) for text in texts], None)
     assert len(body) < 65_536
     assert body.count("### Signature ") == sections
     assert body.count("```") % 2 == 0
     assert all(signature_hash(text) in body for text in texts)
+
+
+MOVED = MovedIssue(issue_repo="acme/reports", repo="acme/widget", checkout=Path("/work/my widget"))
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_a_moved_issue_asks_for_public_tasks_from_the_public_checkout_in_place_of_a_pr(count: int) -> None:
+    evidence = Evidence(count=1, first_at=NOW, last_at=NOW, samples=(), source="api")
+    signatures = [
+        PassSignature(signature_text=f"api: {number}", evidence=evidence, earlier=None) for number in range(count)
+    ]
+    body = pass_why(signatures, MOVED)
+    assert "in one PR" not in body
+    assert "open no PR" in body
+    assert "`cd '/work/my widget' && yesmerge backlog file --label escape`" in body
+    assert "one line `Public task: acme/widget#<m>` per filed issue" in body
+    assert "`gh issue edit <this issue's number> --repo acme/reports --remove-label backlog`" in body
+    assert "Run each read and each search of the code in that checkout." in body
+    assert "in your own worktree, whose repository is acme/reports" in body
+
+
+@pytest.mark.parametrize(
+    ("text", "numbers"),
+    [
+        ("[Claude] Public task: acme/widget#12", [12]),
+        ("Public task: acme/widget#12\nPublic task: Acme/Widget#3\nPublic task: acme/widget#12", [12, 3]),
+        ("Public task: acme/other#12\nthe task acme/widget#4", []),
+    ],
+    ids=["one", "repeated-and-case", "other-repository"],
+)
+def test_the_lines_of_a_moved_review_name_its_public_tasks(text: str, numbers: list[int]) -> None:
+    assert public_task_numbers(text, "acme/widget") == numbers
+
+
+def public_task(number: int, closing: Literal["closed as completed", "closed as not planned"] | None) -> Issue:
+    """Task `number` of the public repository, closed `number` minutes after `NOW` when `closing` says so."""
+    return Issue(
+        title=f"Task {number}",
+        body="",
+        created_at=NOW,
+        labels=(),
+        state="open" if closing is None else "closed",
+        pull_request=False,
+        closing=closing,
+        closed_at=None if closing is None else NOW + number * MINUTE,
+        author="acme",
+        author_role="OWNER",
+    )
+
+
+@pytest.mark.parametrize(
+    ("tasks", "expected"),
+    [
+        ([], None),
+        ([public_task(1, "closed as completed"), public_task(2, None)], None),
+        (
+            [public_task(2, "closed as completed"), public_task(1, "closed as completed")],
+            TasksClosing(closing="closed as completed", closed_at=NOW + 2 * MINUTE),
+        ),
+        (
+            [public_task(1, "closed as completed"), public_task(2, "closed as not planned")],
+            TasksClosing(closing="closed as not planned", closed_at=NOW + 2 * MINUTE),
+        ),
+        (
+            [public_task(1, "closed as completed"), None],
+            TasksClosing(closing="closed as not planned", closed_at=NOW + MINUTE),
+        ),
+    ],
+    ids=["no-task", "one-open", "completed", "one-not-planned", "one-deleted"],
+)
+def test_a_moved_review_closes_once_every_public_task_closed(
+    tasks: list[Issue | None], expected: TasksClosing | None
+) -> None:
+    assert closing_of_public_tasks(tasks) == expected
 
 
 def test_the_title_of_a_pass_names_the_count_and_the_first_signature() -> None:
@@ -944,6 +1022,7 @@ def test_a_project_without_an_issue_repository_files_and_reads_in_its_own_reposi
     scene.monitor()
     assert {repo for _name, repo in scene.github.repository_calls} == {"acme/widget"}
     assert "repository_is_private" not in scene.github.calls
+    assert "conversation_comments" not in scene.github.calls
     assert ("add_comment", "acme/widget") in scene.github.repository_calls
     assert issue_repo_of(scene, BOOM) == "acme/widget"
 
@@ -1048,6 +1127,108 @@ def test_two_rows_with_one_number_in_two_repositories_get_a_recurrence_each(
         "health: would record a recurrence on #1: `api: the export of order <n> failed`",
         f"health: would record a recurrence on {ISSUE_REPOSITORY}#1: `api: the database is down`",
     ]
+
+
+def file_a_moved_review(scene: Scene, task: int) -> None:
+    """File the review #1 of `BOOM` in the issue repository, and let its worker name the public task `task`
+    of acme/widget in a comment."""
+    map_the_issue_repository()
+    scene.write("ERROR", BOOM)
+    scene.read_and_file()
+    scene.github.issues[task] = (f"Task {task}", "")
+    scene.github.labels[task] = []
+    body = f"[Claude] Public task: acme/widget#{task}"
+    scene.github.conversation[1] = [Comment(id=1, body=body, author="acme", author_role="OWNER", created_at=NOW)]
+
+
+def state_and_close_of(scene: Scene, message: str) -> tuple[SignatureState, datetime | None]:
+    """The state and the close time of the message's one row."""
+    states: tuple[SignatureState, ...] = ("issued", "closed", "ignored")
+    rows = [row for state in states for row in signature_rows(scene.connection, scene.project.id, state)]
+    rows = [row for row in rows if row.hash == hash_of(message)]
+    assert len(rows) == 1
+    return rows[0].state, rows[0].closed_at
+
+
+@pytest.mark.parametrize(
+    ("reason", "closing", "state", "closed_at"),
+    [
+        ("completed", "closed as completed", "closed", NOW + 2 * MINUTE),
+        ("not_planned", "closed as not planned", "ignored", None),
+    ],
+    ids=["completed", "not-planned"],
+)
+def test_a_moved_review_stays_open_until_its_public_task_closes_then_closes_as_the_task_did(  # noqa: PLR0913 -- the fixtures and the parameters
+    scene: Scene,
+    capsys: pytest.CaptureFixture[str],
+    reason: Literal["completed", "not_planned"],
+    closing: str,
+    state: str,
+    closed_at: datetime | None,
+) -> None:
+    file_a_moved_review(scene, 7)
+    assert f"`cd {scene.project.primary_checkout} && yesmerge backlog file --label escape`" in scene.github.issues[1][1]
+    scene.monitor(NOW + MINUTE)
+    assert (1 in scene.github.closed, scene.row(BOOM)[0]) == (False, "issued")
+    scene.close(7, reason, NOW + 2 * MINUTE)
+    capsys.readouterr()
+    scene.monitor(NOW + 3 * MINUTE, dry_run=True)
+    line = f"health: would mark {ISSUE_REPOSITORY}#1 and its rows {closing}, since its public tasks closed"
+    assert line in [line.split(" ", 1)[1] for line in capsys.readouterr().out.splitlines()]
+    scene.monitor(NOW + 3 * MINUTE)
+    assert scene.github.closed[1] == reason
+    text = f"Every public task of this review has closed, acme/widget#7, so the health monitor marks it {closing}."
+    assert scene.github.comments == [(1, text)]
+    assert state_and_close_of(scene, BOOM) == (state, closed_at)
+
+
+def test_a_failed_close_of_a_moved_review_leaves_its_row_and_a_later_close_takes_the_task_s_time(
+    scene: Scene, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """GitHub applied the close whose answer failed, so the next pass finds the review closed."""
+    file_a_moved_review(scene, 7)
+    scene.close(7, "completed", NOW + 2 * MINUTE)
+    scene.github.failing.add("close_issue")
+    scene.monitor(NOW + 3 * MINUTE)
+    assert scene.row(BOOM)[0] == "issued"
+    assert f"could not close {ISSUE_REPOSITORY}#1, the next pass tries again" in capsys.readouterr().out
+    scene.github.failing.clear()
+    scene.close(1, "completed", NOW + 3 * MINUTE)
+    scene.monitor(NOW + 4 * MINUTE)
+    assert scene.github.comments == []
+    assert state_and_close_of(scene, BOOM) == ("closed", NOW + 2 * MINUTE)
+
+
+def test_a_moved_review_closed_by_hand_waits_for_its_open_task_and_takes_the_task_s_close_time(scene: Scene) -> None:
+    file_a_moved_review(scene, 7)
+    scene.close(1, "completed", NOW + MINUTE)
+    scene.monitor(NOW + 2 * MINUTE)
+    assert state_and_close_of(scene, BOOM) == ("issued", None)
+    scene.close(7, "completed", NOW + 3 * MINUTE)
+    scene.monitor(NOW + 4 * MINUTE)
+    assert state_and_close_of(scene, BOOM) == ("closed", NOW + 3 * MINUTE)
+
+
+def test_a_failed_comment_after_the_close_of_a_moved_review_is_printed_and_its_row_closes(
+    scene: Scene, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file_a_moved_review(scene, 7)
+    scene.close(7, "completed", NOW + 2 * MINUTE)
+    scene.github.failing.add("add_comment")
+    scene.monitor(NOW + 3 * MINUTE)
+    assert scene.github.closed[1] == "completed"
+    assert f"closed {ISSUE_REPOSITORY}#1, but could not comment on it" in capsys.readouterr().out
+    assert state_and_close_of(scene, BOOM) == ("closed", NOW + 2 * MINUTE)
+
+
+def test_a_moved_review_that_names_no_task_acts_on_its_own_close(scene: Scene) -> None:
+    map_the_issue_repository()
+    scene.write("ERROR", BOOM)
+    scene.read_and_file()
+    scene.close(1, "not_planned", NOW + MINUTE)
+    scene.monitor(NOW + 2 * MINUTE)
+    assert ("conversation_comments", ISSUE_REPOSITORY) in scene.github.repository_calls
+    assert state_and_close_of(scene, BOOM) == ("ignored", None)
 
 
 def test_a_project_without_a_health_section_gets_no_row_and_no_cursor(scene: Scene) -> None:

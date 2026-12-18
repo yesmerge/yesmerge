@@ -4,8 +4,10 @@ From Sunday 06:00, the step files the week's vendor-check issue once, as
 ordinary worker of the runner follows it: the worker checks the AI vendors that the project uses, and
 files one backlog issue for each change that it finds. The prompt names the day since which the
 worker reads the vendors' pages: the local day on which the newest vendor-check issue closed as
-completed."""
+completed. In a moved issue, the prompt names the project's public repository and its primary
+checkout, from which the worker reads the code and files each task."""
 
+import shlex
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -13,9 +15,10 @@ from pathlib import Path
 
 from yesmerge.cli.backlog import BacklogItem
 from yesmerge.cli.gate import GateRun
-from yesmerge.cli.weekly_issue import WeeklyIssue, file_weekly_issue
+from yesmerge.cli.weekly_issue import WeeklyIssue, file_weekly_issue, moved_issue
+from yesmerge.config import issue_repository
 from yesmerge.domain.backlog import HUMAN_ACTION_LABEL, URGENT_LABEL
-from yesmerge.domain.health import ReportWeek, report_week
+from yesmerge.domain.health import MovedIssue, ReportWeek, report_week
 from yesmerge.models.github import ListedIssue
 from yesmerge.project import VendorsSection
 from yesmerge.prompts import filled_prompt
@@ -45,19 +48,21 @@ def check_vendors(run: GateRun, *, dry_run: bool) -> None:
         cursor=VENDOR_CURSOR,
         label=VENDOR_CHECK_LABEL,
         week=week,
-        item=VendorCheck(run.project.repo, section, week).item,
+        item=VendorCheck(run.project.repo, section, week, moved_issue(run, issue_repository(run.project))).item,
     )
     file_weekly_issue(run, weekly, dry_run=dry_run)
 
 
 @dataclass(frozen=True)
 class VendorCheck:
-    """The repository, the `[vendors]` section and the week of one project's vendor check. `item` builds
-    the week's issue from the vendor-check issues that `file_weekly_issue` lists."""
+    """The repository, the `[vendors]` section and the week of one project's vendor check, and the place
+    of the check's issue when the issue moved. `item` builds the week's issue from the vendor-check
+    issues that `file_weekly_issue` lists."""
 
     repo: str
     section: VendorsSection
     week: ReportWeek
+    moved: MovedIssue | None
 
     def item(self, check_issues: Sequence[ListedIssue]) -> BacklogItem:
         """The backlog issue of the week's vendor check, whose body is the prompt
@@ -71,6 +76,8 @@ class VendorCheck:
             human_action_label=HUMAN_ACTION_LABEL,
             urgent_label=URGENT_LABEL,
             notice_key=f"vendor-check:{check_day}",
+            issue_repo=self.repo if self.moved is None else self.moved.issue_repo,
+            moved_issue=self._moved_text(),
         )
         return BacklogItem(
             title=f"Weekly vendor check of {self.repo}, {check_day}",
@@ -81,6 +88,18 @@ class VendorCheck:
             after=(),
             from_pr=None,
         )
+
+    def _moved_text(self) -> str:
+        """The sentences that close the prompt's first paragraph in a moved issue, or nothing."""
+        if self.moved is None:
+            return ""
+        moved = filled_prompt(
+            "vendors/moved_issue.md",
+            repo=self.repo,
+            issue_repo=self.moved.issue_repo,
+            checkout=shlex.quote(str(self.moved.checkout)),
+        )
+        return f" {moved.strip()}"
 
 
 def last_check_day(check_issues: Sequence[ListedIssue]) -> date | None:

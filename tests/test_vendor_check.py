@@ -192,6 +192,10 @@ def test_the_check_lists_and_files_in_the_issue_repository(  # noqa: PLR0913 -- 
     assert {repo for _name, repo in fake_github.repository_calls} == repositories
     assert ("repository_is_private" in fake_github.calls) == mapped
     assert capsys.readouterr().out.splitlines()[-1].endswith(f"vendors: filed {min(repositories)}#1: {TITLE}")
+    body = fake_github.issues[1][1]
+    assert (f"cd {project[1].primary_checkout} && yesmerge backlog file" in body) == mapped
+    assert (f"lives in the private repository {REPORTS}" in body) == mapped
+    assert f"`gh issue close <this issue's number> --repo {min(repositories)} --comment" in body
 
 
 @pytest.mark.parametrize(

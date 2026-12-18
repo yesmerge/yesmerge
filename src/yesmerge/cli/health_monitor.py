@@ -2,7 +2,8 @@
 channel and the ntfy topic that the project's notices find no URL for. The rest of the step runs
 for a project whose `yesmerge.toml` holds a `[health]` section. It first reads the state of each
 row's issue: an issue closed as completed ends its row, and one closed as not planned leaves its row
-only counting.
+only counting. A moved health review closes, with its rows, once every public task that it names has
+closed.
 The step then reads each source since its cursor and stores its records with the new cursor in one
 transaction, each record in the row that its time belongs to. The row `previous read` of
 `health_cursors` keeps the time of the newest pass after which every source held a cursor. The
@@ -22,7 +23,7 @@ filing, per source failure and per pass whose project misses a notice URL. A pas
 can log its own events there too, such as the filing of a weekly report. A dry run reads the sources,
 prints what the step would do, and writes nothing."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Literal
@@ -32,7 +33,7 @@ from pydantic import BaseModel
 from yesmerge.cli.backlog import BacklogItem, Sighting, file_issue, recurrence_recorded
 from yesmerge.cli.direction import open_check, repeated_problems_firings
 from yesmerge.cli.gate import GateRun
-from yesmerge.cli.weekly_issue import checked_issue_repository, cursor_week, put_cursor_week
+from yesmerge.cli.weekly_issue import checked_issue_repository, cursor_week, moved_issue, put_cursor_week
 from yesmerge.config import issue_repository
 from yesmerge.config.private_text import public_text
 from yesmerge.domain.backlog import URGENT_LABEL
@@ -40,10 +41,13 @@ from yesmerge.domain.display import local_day, local_time, pass_line
 from yesmerge.domain.health import (
     LOG_ERROR_LABEL,
     PassSignature,
+    TasksClosing,
     UrgentLine,
+    closing_of_public_tasks,
     evidence_of_row,
     pass_title,
     pass_why,
+    public_task_numbers,
     report_week,
     signature_hash,
     signature_text,
@@ -51,7 +55,7 @@ from yesmerge.domain.health import (
     urgent_notice_text,
 )
 from yesmerge.models import YesMergeError
-from yesmerge.models.github import Issue, IssueReference, ListedIssue
+from yesmerge.models.github import Issue, IssueCloseReason, IssueReference, ListedIssue, same_repository
 from yesmerge.models.health import HealthSource, LevelClass, Record, SignatureRow, SignedRecord, SourceCursor
 from yesmerge.models.notices import Notice, NoticeClass
 from yesmerge.notices import missing_notice_variables, notice_files, send_notice
@@ -220,24 +224,86 @@ def _record_the_recurrences(run: GateRun, *, dry_run: bool) -> None:
 def _read_the_issue_states(run: GateRun, *, dry_run: bool) -> None:
     """End each `issued` row whose issue closed as completed, leave counting each one whose issue
     closed as not planned, and give the urgent label to the open issue of each urgent row that lacks
-    it. Each row's issue lies in the row's repository, so the step lists the label `log-error` once per
-    repository that the rows name. A GitHub read that fails raises, so that the pass reads no source
-    with stale row states."""
+    it. The public tasks of a moved review decide its rows as `_acted_on_the_public_tasks` says, so that
+    a close of the review by hand starts no grace before the fix. Each row's issue lies in the row's repository, so the step lists
+    the label `log-error` once per repository that the rows name. A GitHub read that fails raises, so
+    that the pass reads no source with stale row states."""
     issued = signature_rows(run.connection, run.project.id, "issued")
     listed: dict[IssueReference, ListedIssue | Issue] = {}
     for repo in dict.fromkeys(_row_repository(run, row) for row in issued):
         for found in github.issues_with_label(repo, LOG_ERROR_LABEL, "all", run.timeout):
             listed[IssueReference(repo=repo, number=found.number)] = found
+    rows_of_issue: dict[IssueReference, list[SignatureRow]] = {}
     for row in issued:
-        issue = _issue_of(run, row)
+        rows_of_issue.setdefault(_issue_of(run, row), []).append(row)
+    for issue, rows in rows_of_issue.items():
         state = listed.get(issue)
         if state is None:
             try:
                 state = github.issue(issue.repo, issue.number, run.timeout)
             except github.IssueGoneError:
-                _ignore_the_row_of_a_gone_issue(run, row, dry_run=dry_run)
+                for row in rows:
+                    _ignore_the_row_of_a_gone_issue(run, row, dry_run=dry_run)
                 continue
-        _act_on_the_issue_state(run, row, state, dry_run=dry_run)
+        review = _Review(issue, state, rows, _public_tasks(run, issue))
+        if _acted_on_the_public_tasks(run, review, dry_run=dry_run):
+            continue
+        for row in rows:
+            _act_on_the_issue_state(run, row, state, dry_run=dry_run)
+
+
+def _public_tasks(run: GateRun, review: IssueReference) -> dict[IssueReference, Issue | None]:
+    """Each public task that the comments of a moved review name, with its state, or None for a task
+    that GitHub no longer holds. A review of the project's own repository names no task."""
+    if same_repository(review.repo, run.project.repo):
+        return {}
+    comments = github.conversation_comments(review.repo, review.number, run.timeout)
+    numbers = public_task_numbers("\n".join(comment.body for comment in comments), run.project.repo)
+    tasks = [IssueReference(repo=run.project.repo, number=number) for number in numbers]
+    return {task: github.named_item(task.repo, task.number, run.timeout) for task in tasks}
+
+
+@dataclass(frozen=True)
+class _Review:
+    """The issue of `issued` rows, its state as GitHub gave it, its rows, and the public tasks that it
+    names, with their states. Only a moved review names a task."""
+
+    issue: IssueReference
+    state: ListedIssue | Issue
+    rows: Sequence[SignatureRow]
+    tasks: Mapping[IssueReference, Issue | None]
+
+
+def _acted_on_the_public_tasks(run: GateRun, review: _Review, *, dry_run: bool) -> bool:
+    """Whether the review's public tasks decide its rows in this pass. Once every task has closed, close
+    the open review as the tasks closed, with a comment, then close its rows with the newest close time
+    of the tasks, or leave them only counting when a task closed as not planned. A review that is closed
+    already only closes its rows, because GitHub can apply a close whose answer fails. While a task is
+    open, a closed review leaves its rows as they are. A close that fails is printed, and the next pass
+    tries again. A comment that fails after the close is printed, and the rows close all the same."""
+    tasks_closing = closing_of_public_tasks(list(review.tasks.values()))
+    if tasks_closing is None:
+        return bool(review.tasks) and review.state.closing is not None
+    name = review.issue.name_in(run.project.repo)
+    if dry_run:
+        pass_line(_STEP, f"would mark {name} and its rows {tasks_closing.closing}, since its public tasks closed")
+        return True
+    if review.state.closing is None:
+        reason: IssueCloseReason = "completed" if tasks_closing.closing == "closed as completed" else "not_planned"
+        tasks = ", ".join(task.name_in(review.issue.repo) for task in review.tasks)
+        text = f"Every public task of this review has closed, {tasks}, so the health monitor marks it {tasks_closing.closing}."
+        try:
+            github.close_issue(review.issue.repo, review.issue.number, reason, run.timeout)
+        except YesMergeError as error:
+            pass_line(_STEP, f"could not close {name}, the next pass tries again: {error}")
+            return True
+        try:
+            github.add_comment(review.issue.repo, review.issue.number, text, run.timeout)
+        except YesMergeError as error:
+            pass_line(_STEP, f"closed {name}, but could not comment on it: {error}")
+    _mark_the_closed_rows(run, review.rows, tasks_closing)
+    pass_line(_STEP, f"marked {name} and its rows {tasks_closing.closing}, since its public tasks closed")
+    return True
 
 
 def _row_repository(run: GateRun, row: SignatureRow) -> str:
@@ -273,13 +339,24 @@ def _act_on_the_issue_state(run: GateRun, row: SignatureRow, state: ListedIssue 
     if dry_run:
         pass_line(_STEP, f"would mark the row of {issue.name_in(run.project.repo)} {state.closing}")
         return
+    _mark_the_closed_rows(run, [row], state)
+
+
+def _mark_the_closed_rows(
+    run: GateRun, rows: Sequence[SignatureRow], closed: ListedIssue | Issue | TasksClosing
+) -> None:
+    """End the rows at the close time when their issue, or the public tasks of their review, closed as
+    completed, and leave them only counting when it closed as not planned. Any other close raises."""
     with write_transaction(run.connection):
-        if state.closing == "closed as not planned":
-            ignore_row(run.connection, row.id)
-        elif state.closing == "closed as completed" and state.closed_at is not None:
-            close_row(run.connection, row.id, state.closed_at)
-        else:
-            raise YesMergeError(f"{issue} reads {state.closing} with the close time {state.closed_at}")
+        for row in rows:
+            if closed.closing == "closed as not planned":
+                ignore_row(run.connection, row.id)
+            elif closed.closing == "closed as completed" and closed.closed_at is not None:
+                close_row(run.connection, row.id, closed.closed_at)
+            else:
+                raise YesMergeError(
+                    f"{_issue_of(run, row)} reads {closed.closing} with the close time {closed.closed_at}"
+                )
 
 
 def _label_urgent(run: GateRun, issue: IssueReference) -> None:
@@ -413,7 +490,7 @@ def _file_an_issue(run: GateRun, rows: Sequence[SignatureRow], source_labels: tu
     sources = list(dict.fromkeys(row.source for row in rows))
     item = BacklogItem(
         title=pass_title([row.signature for row in rows]),
-        why=pass_why([_pass_signature(run, row, repo) for row in rows]),
+        why=pass_why([_pass_signature(run, row, repo) for row in rows], moved_issue(run, repo)),
         where=f"the source{'s' if len(sources) > 1 else ''} {', '.join(sources)} of [health] in yesmerge.toml",
         source=HEALTH_MONITOR,
         labels=labels,

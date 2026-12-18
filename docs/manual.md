@@ -1386,6 +1386,17 @@ public repository, or on a failed read, the step files nothing, prints why, and 
 next pass. Each signature row keeps the repository of its issue, so the step reads, labels and
 comments on that issue there, also after the table changes.
 
+A moved issue is an issue that a project's issue repository holds, apart from the project's own
+repository. The text of a moved health review and of a moved vendor check names the project's
+repository and its primary checkout. Their worker runs in the checkout of the issue repository,
+reads the code in the project's checkout, and files each task from there, with
+`cd <the primary checkout> && yesmerge backlog file`. The worker of a moved health review opens no
+PR. It files each fix as a task with the label `escape`, and names each task on the review in a line
+`Public task: <owner>/<name>#<m>`. It then removes the label `backlog` from the review and leaves the
+review open. The health step closes the review and its rows once every named task has closed. The
+review closes as completed when every task closed as completed, and its rows take the newest close
+time of the tasks. Otherwise the review closes as not planned, and its rows only count.
+
 YesMerge writes the field `level` on each line of its own logs, and `~` in place of the home folder
 in each text of the line. YesMerge's own `yesmerge.toml` declares its `[health]` section over the
 logs, so the issues land in YesMerge's repository. Each of
