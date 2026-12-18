@@ -181,5 +181,11 @@ def issue_repository(project: Project) -> str:
     """The repository in which the health step, the vendor step and the weekly-report step of the
     project file their issues: the one that `[health] issue_repos` of the machine config names for the
     project, or the project's own repository."""
+    return repository_for_issues(project.repo)
+
+
+def repository_for_issues(repo: str) -> str:
+    """The issue repository of the project whose repository is `repo`, for a caller that knows only the
+    repository, such as a `command` source that reads it from the current folder."""
     mapped = load_machine_config().health.issue_repos.items()
-    return next((target for source, target in mapped if same_repository(source, project.repo)), project.repo)
+    return next((target for source, target in mapped if same_repository(source, repo)), repo)

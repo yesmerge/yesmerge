@@ -358,7 +358,8 @@ Commands of the runner and the jobs:
 - `yesmerge health`: `contract-tests` runs the tests of the outside systems that YesMerge reads, such as GitHub, and
   `agent-cli-upgrades` and `agent-cli-sign-ins` upgrade the agent CLIs, such as Codex, and run one
   headless prompt on each. `public-texts` scans the new texts of a public repository once a day for a
-  private name, the home folder and a secret. With `--replace`, it writes a mask in their place.
+  private name, the home folder and a secret. With `--replace`, it writes a mask in their place, and
+  files the list of the old versions for the human in the private issue repository.
 - `yesmerge backup`: the daily copy of the database, which also trims the output logs of the
   scheduled jobs.
 - `yesmerge dashboard`: `serve` serves the dashboard.

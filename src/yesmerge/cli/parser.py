@@ -209,7 +209,10 @@ def add_health_actions(health_parser: argparse.ArgumentParser) -> None:
     texts_parser.add_argument(
         "--replace",
         action="store_true",
-        help="write a mask in place of each name, home folder and secret on GitHub; without it, only list the texts",
+        help=(
+            "write a mask in place of each name, home folder and secret on GitHub, and file the list of the old "
+            "versions in the private issue repository; without it, only list the texts"
+        ),
     )
     set_run(
         texts_parser, lambda arguments: public_text_source.public_text_lines(arguments.since, replace=arguments.replace)
