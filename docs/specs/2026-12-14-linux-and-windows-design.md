@@ -833,8 +833,10 @@ Claude Code. Its steps:
    `held`, it types the yes on G4. It keeps the result on which it typed the yes of G2, and the
    first result of G4 after the hold whose `approval` has a reason, whatever that reason and the
    other checks say, as the evidence of the checks. It also keeps each result of G1.
-6. When the four PRs merged, or at the run's time limit, run the checks of section 3.11. Print one
-   line per check, and exit with status 0 when every check passed, otherwise 1.
+6. When the four PRs merged and `yesmerge deliveries --json` shows every delivery closed, or at
+   the run's time limit, run the checks of section 3.11. Stage G posts the output of "After the
+   merge" before `yesmerge complete` closes the delivery, so G2's comment exists at the close.
+   Print one line per check, and exit with status 0 when every check passed, otherwise 1.
 
 T15 settles the rare cases of step 5 by unit tests of the driver: a failed first hold, a failed
 first yes, a failed read of GitHub at the poll that shows the hold, and a refused delivery after the
@@ -870,8 +872,11 @@ issue each, and a slower machine.
 
 **Failure paths.**
 
-- A call of `yesmerge gate check` that exits other than 0, or a failed call of `gh`, prints one
-  warning line, and the driver reads again at its next poll. The run's limit ends the wait.
+- A call of `yesmerge gate check` or `yesmerge deliveries` that exits other than 0, or a failed
+  call of `gh`, prints one warning line, and the driver reads again at its next poll. The run's
+  limit ends the wait.
+- A delivery that stays open, such as one whose stage G stopped at `GATE: decision`, holds the
+  checks until the run's limit.
 - A session that shows no input box, or no turn-end line, within the run's limit: the driver ends
   the session's process tree, prints `fail` with the last lines of the screen, and runs the checks.
 - A failed `yesmerge sample issues` prints `fail` with its error, and the driver exits with 1.

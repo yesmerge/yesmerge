@@ -197,13 +197,38 @@ def test_a_refused_delivery_after_the_yes_fails_the_merge_with_the_last_gate(
     assert detail.endswith("the last gate: mergeable: mergeable failed")
 
 
-def test_a_poll_ends_the_run_when_the_four_prs_merged(driver: Driver, monkeypatch: pytest.MonkeyPatch) -> None:
+def deliveries(*rows: tuple[str | None, str | None]) -> dict[str, object]:
+    """`yesmerge deliveries --json` with one delivery per pair of its merge time and its close time."""
+    return {"deliveries": [{"merged_at": merged, "closed_at": closed} for merged, closed in rows]}
+
+
+#: A delivery that merged and closed, one that merged and still runs stage G, one whose PR GitHub
+#: shows merged before `yesmerge deliver` wrote the merge time, and one that a refusal closed before
+#: its merge.
+CLOSED, RUNNING = ("2026-12-18T00:10:54", "2026-12-18T00:11:20"), ("2026-12-18T00:10:54", None)
+MERGING, REFUSED = (None, None), (None, "2026-12-18T00:09:00")
+
+
+def test_a_poll_ends_the_run_when_the_four_prs_merged_and_their_deliveries_closed(
+    driver: Driver, monkeypatch: pytest.MonkeyPatch
+) -> None:
     Typed(monkeypatch)
     fix = result(11, checkpoint=gate.NO_PYTHON_DETAIL)
-    polls(monkeypatch, [([raw(fix)], pull_rows(merged=[1, 2, 3])), ([], pull_rows(merged=ISSUES.all()))])
-    assert not driver.poll()
-    assert driver.poll()
+    answers: list[object] = [[raw(fix)], pull_rows(merged=[1, 2, 3])]
+    answers += [[], pull_rows(merged=ISSUES.all()), deliveries(CLOSED, RUNNING)]
+    answers += [[], pull_rows(merged=ISSUES.all()), deliveries(CLOSED, MERGING)]
+    answers += [[], pull_rows(merged=ISSUES.all()), deliveries(CLOSED, CLOSED, REFUSED)]
+    reads: list[str] = []
+    fake_reads(monkeypatch, lambda command: reads.append(command[1]) or answers.pop(0))
+    assert [driver.poll() for _ in range(4)] == [False, False, False, True]
+    assert reads == ["gate", "pr"] + ["gate", "pr", "deliveries"] * 3
     assert driver.evidence.fix_results == [fix]
+
+
+def test_a_failed_read_of_the_deliveries_keeps_the_run_going(driver: Driver, monkeypatch: pytest.MonkeyPatch) -> None:
+    answers: list[object] = [[], pull_rows(merged=ISSUES.all()), None]
+    fake_reads(monkeypatch, lambda command: answers.pop(0))
+    assert not driver.poll()
 
 
 def test_the_run_stops_polling_at_the_deadline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

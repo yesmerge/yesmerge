@@ -446,7 +446,8 @@ def issue_pulls(pulls: list[Record], issues: Issues) -> dict[int, Record | None]
 
 @dataclass
 class Driver:
-    """The play of the human on one checkout, until the four PRs merge or the deadline passes."""
+    """The play of the human on one checkout, until the four PRs merge and their deliveries close, or
+    the deadline passes."""
 
     checkout: Path
     deadline: float
@@ -457,7 +458,8 @@ class Driver:
             time.sleep(max(0.0, min(POLL_SECONDS, self.deadline - time.monotonic())))
 
     def poll(self) -> bool:
-        """One read of the gate and of the PRs, with the driver's acts. True when the four PRs merged."""
+        """One read of the gate and of the PRs, with the driver's acts. True when the four PRs merged
+        and every delivery of the project closed."""
         results = read_json(["yesmerge", "gate", "check", "--all", "--json"], self.checkout)
         pulls = read_json(
             ["gh", "pr", "list", "--state", "all", "--limit", LIST_LIMIT, "--json", "number,headRefName,state"],
@@ -469,7 +471,18 @@ class Driver:
         for result in gate_results(results):
             self.act(issue_of.get(result.pr), result)
         merged = {issue_of.get(int(pull["number"])) for pull in pulls if pull["state"] == "MERGED"}
-        return set(self.evidence.issues.all()) <= merged
+        return set(self.evidence.issues.all()) <= merged and self.deliveries_closed()
+
+    def deliveries_closed(self) -> bool:
+        """Whether every delivery of the project has closed. Stage G posts the output of "After the
+        merge" before its delivery closes, so the checks read that comment only after the close.
+        The driver waits also on a delivery without a merge time, because `yesmerge deliver` writes
+        that time only after GitHub shows the PR merged. False when the read fails."""
+        shown = read_json(["yesmerge", "deliveries", "--json"], self.checkout)
+        if shown is None:
+            return False
+        rows = map(as_record, as_list(as_record(shown).get("deliveries")))
+        return all(row.get("closed_at") is not None for row in rows)
 
     def act(self, issue: int | None, result: GateResult) -> None:
         """Keep `result` as evidence, and type the yes or the hold when `approval` is its one failed check."""
