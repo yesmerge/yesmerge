@@ -54,6 +54,7 @@ from yesmerge.models.guard import (
 from yesmerge.models.work import BranchLease, WorkItem
 from yesmerge.origins import git
 from yesmerge.origins.command import CommandTimedOutError, run
+from yesmerge.platform import current_platform
 from yesmerge.project import ProjectConfig, load_project_config
 from yesmerge.store.connection import (
     Connection,
@@ -71,6 +72,9 @@ from yesmerge.store.work import find_open_work_item, open_lease_of_branch
 if TYPE_CHECKING:
     from yesmerge.hooks.guard_lease import HeldBranch
 
+#: The programs of the tool's environment on Windows: `python.exe`, which runs a command of the tool,
+#: and `pythonw.exe`, which runs a job of the Task Scheduler. Each process of the tool runs one of them.
+_TOOL_PROGRAMS = ("python.exe", "pythonw.exe")
 #: The run of `yesmerge hook guard` that `GUARD_RUNS` of `yesmerge.entry` picks by its arguments.
 GuardRun = Literal["guard", "dry-run", "plugin"]
 GUARD_LOG = "guard"
@@ -332,6 +336,23 @@ def _logged_rule(rule: str) -> str:
     return GUARD_INSTALL_ERROR_RULE if rule == GUARD_ERROR_RULE and installing(datetime.now(UTC)) else rule
 
 
+def windows_tool_files_held(timeout: float) -> bool:
+    """Whether this machine runs native Windows and a process of YesMerge may hold the files of the
+    installed tool: the Task Scheduler holds the jobs of YesMerge, or a process outside the guard's
+    own line of parents runs a program of the tool, such as a review round. Only Windows lets no
+    process delete the file of a running program. The imports wait until a `uv tool` command of the
+    tool asks for the check."""
+    if current_platform() != "windows":
+        return False
+    from yesmerge.origins import processes, task_scheduler  # noqa: PLC0415 -- see the docstring
+
+    if task_scheduler.jobs_registered():
+        return True
+    programs = Path(sys.executable).parent
+    running = {pid for name in _TOOL_PROGRAMS for pid in processes.holders(programs / name, timeout)}
+    return bool(running - processes.lineage(os.getpid(), processes.process_table(timeout)))
+
+
 def _verdict(call: ToolCall, machine: MachineConfig, *, consume: bool) -> tuple[Verdict, str, str]:
     """The strongest verdict of the rules and of the lease rule, with the code of its warning and the
     note of a lease. A refusal has no code, since only the human runs a refused command. A warning in
@@ -358,6 +379,7 @@ def _verdict(call: ToolCall, machine: MachineConfig, *, consume: bool) -> tuple[
             environment=os.environ,
             tool_repository=installed_repository,
             tool_from_index=installed_from_index,
+            tool_files_held=partial(windows_tool_files_held, machine.call_timeout_seconds),
             repository_is_private=repository_is_private,
             worker_environment_file=machine.usage.worker_environment_file,
         )

@@ -114,6 +114,13 @@ def write(job: ScheduledJob, settings: JobSettings) -> list[Path]:
     return [task_file, launch_file]
 
 
+def jobs_registered() -> bool:
+    """Whether `yesmerge service install` left the task XML of a job in `definition_folder`, which
+    `yesmerge service uninstall` removes. The check reads a folder, because a read of the Task Scheduler
+    takes PowerShell, which starts too slowly for the guard."""
+    return any(definition_folder().glob("*.xml"))
+
+
 def read_launch(job_name: str) -> TaskLaunch:
     """The launch file of the job in `definition_folder`. The file is UTF-8 whatever the code page of
     the process that writes it or reads it."""

@@ -1,6 +1,7 @@
 """The rules on the tool's own state: `guard-state` refuses a write of a tool state path and a
 deletion of a state folder, `machine-config-folder` warns on a write or a deletion of any other file
-of the machine config folder, `tool-install` warns on an install of the tool that is no release,
+of the machine config folder, `tool-install` warns on an install of the tool that is no release and
+on any install while the scheduled jobs hold the tool's files,
 `dashboard-approve` refuses a request to the dashboard's approve route, and `guard-entry` warns on an
 edit that removes the guard's entry."""
 
@@ -346,6 +347,52 @@ class TestToolInstallFromIndex:
         (tmp_path / "pyproject.toml").write_text('[project]\nname = "yesmerge"\n')
         verdict = judge_command(f"uv tool install -e {tmp_path.as_posix()}", context)
         assert (verdict.decision, verdict.rule, verdict.route) == ("warn", "tool-install", INDEX_ROUTE)
+
+
+JOBS_ROUTE = (
+    "Run `yesmerge service uninstall` first when the scheduled jobs are installed, and wait until no other "
+    "process of YesMerge runs. After an install or an upgrade, install those jobs again with "
+    "`yesmerge service install <a folder of the project>`"
+)
+
+
+class TestToolInstallWhileJobsRun:
+    """Another process of YesMerge holds the tool's files, as on native Windows while a job or a
+    review round runs, so uv would remove part of the tool and stop."""
+
+    @pytest.fixture
+    def context(self, guard_context: GuardContext) -> GuardContext:
+        return replace(
+            guard_context,
+            tool_repository=lambda: TOOL_REPOSITORY,
+            tool_from_index=lambda: True,
+            tool_files_held=lambda: True,
+        )
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "uv tool upgrade yesmerge",
+            "uv tool install --force yesmerge==0.2.0",
+            f"uv tool install --force git+{TOOL_REPOSITORY}@v0.27.0",
+            "uv tool install --force git+https://github.com/someone/yesmerge@main",
+            "uv tool upgrade --all",
+            "uv tool uninstall yesmerge",
+        ],
+    )
+    def test_each_command_that_removes_the_tool_s_files_is_warned_with_the_jobs_route(
+        self, command: str, context: GuardContext
+    ) -> None:
+        verdict = judge_command(command, context)
+        assert (verdict.decision, verdict.rule, verdict.route) == ("warn", "tool-install", JOBS_ROUTE)
+
+    @pytest.mark.parametrize("command", ["uv tool install ruff", "uv tool upgrade ruff", "uv tool list"])
+    def test_a_command_of_another_tool_is_allowed(self, command: str, context: GuardContext) -> None:
+        assert judge_command(command, context).decision == "allow"
+
+    def test_an_upgrade_is_allowed_once_no_process_holds_the_files(self, context: GuardContext) -> None:
+        no_jobs = replace(context, tool_files_held=lambda: False)
+        assert judge_command("uv tool upgrade yesmerge", no_jobs).decision == "allow"
 
 
 @pytest.mark.parametrize(

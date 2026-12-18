@@ -675,7 +675,8 @@ worker deletes the clone after the day.
    `yesmerge sample create --language go`, and pushes it to a new repository of the test account
    with `gh repo create`, after it copies the two token files and signs `gh` in.
 4. The phases `install`, `hooks`, `jobs` and `after-restart`. The second install of the same wheel
-   changes nothing.
+   changes nothing. On native Windows, the second install takes the steps of *Install a release* of
+   `docs/manual.md`, because a running job holds the tool's files.
 5. The driver of section 3.12.
 6. On native Windows, the case without Git for Windows.
 7. The phase `uninstall`.

@@ -42,10 +42,11 @@ from yesmerge.hooks.guard import (
     repository_is_private,
 )
 from yesmerge.hooks.guard_lease import HeldBranch, moved_leases, opened_lease
-from yesmerge.models import YesMergeError
+from yesmerge.models import ProcessRow, YesMergeError
 from yesmerge.models.guard import GuardLogLine, GuardMode
 from yesmerge.models.work import AcquiredBy, Claim, Intake
 from yesmerge.origins import git as origin_git
+from yesmerge.origins import processes, task_scheduler
 from yesmerge.store.connection import DATABASE_PATH_VARIABLE, DEFAULT_DATABASE_PATH
 from yesmerge.store.guard_confirmations import CODE_ALPHABET, CODE_LENGTH
 from yesmerge.store.logs import HOME_MARK, home_shortened
@@ -428,6 +429,13 @@ def test_a_verdict_does_not_read_the_install_of_the_test_run(
     assert (status, err.startswith("REFUSED (docker-destructive): ")) == (2, True)
 
 
+def no_held_files(_timeout: float) -> bool:
+    """No other process holds the tool's files. On Windows another worker of the suite runs the same
+    Python, which would count as a holder, so each other test that runs the whole hook on a `uv tool`
+    command of the tool and expects no held files needs this fake."""
+    return False
+
+
 def test_only_a_tool_install_reads_where_the_tool_came_from(
     widget: Widget, run_guard: RunGuard, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -439,6 +447,7 @@ def test_only_a_tool_install_reads_where_the_tool_came_from(
 
     monkeypatch.setattr("yesmerge.hooks.guard.installed_repository", unreadable)
     monkeypatch.setattr("yesmerge.hooks.guard.installed_from_index", unreadable)
+    monkeypatch.setattr("yesmerge.hooks.guard.windows_tool_files_held", no_held_files)
     assert run_guard(**bash("head -5 README.md", widget.worktree)) == (0, "", "")
     status, err, out = run_guard(**bash("uv tool install yesmerge", widget.worktree))
     assert (status, "GUARD FAILED" in out, err.startswith("GUARD FAILED")) == (0, True, True)
@@ -451,9 +460,63 @@ def test_a_tool_from_an_index_takes_a_release_of_the_index(
     as PyPI, which records no repository."""
     monkeypatch.setattr("yesmerge.hooks.guard.installed_repository", lambda: "")
     monkeypatch.setattr("yesmerge.hooks.guard.installed_from_index", lambda: True)
+    monkeypatch.setattr("yesmerge.hooks.guard.windows_tool_files_held", no_held_files)
     assert run_guard(**bash("uv tool upgrade yesmerge", widget.worktree)) == (0, "", "")
     status, err, _ = run_guard(**bash("uv tool uninstall yesmerge", widget.worktree))
     assert (status, "Usual route: uv tool upgrade yesmerge" in err) == (2, True)
+
+
+#: The pid of the guard's parent in the fake process table, such as the launcher of the tool's Python,
+#: and of another process of the tool, such as a review round.
+GUARD_PARENT = 4001
+OTHER_TOOL_PROCESS = 4002
+NO_HOLDER: set[int] = set()
+
+
+@pytest.mark.parametrize(
+    ("platform", "task_files", "holders", "warned"),
+    [
+        ("windows", ["runner.xml"], NO_HOLDER, True),
+        ("windows", ["runner.launch.json"], {OTHER_TOOL_PROCESS}, True),
+        ("windows", ["runner.launch.json"], {GUARD_PARENT}, False),
+        ("windows", [], NO_HOLDER, False),
+        ("macos", ["runner.xml"], {OTHER_TOOL_PROCESS}, False),
+    ],
+)
+def test_an_upgrade_on_windows_waits_until_no_other_process_holds_the_tool_s_files(  # noqa: PLR0913 -- pytest passes each fixture and each parameter
+    widget: Widget,
+    run_guard: RunGuard,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    task_files: list[str],
+    holders: set[int],
+    warned: bool,  # noqa: FBT001 -- a parameter of the test
+) -> None:
+    """On native Windows a job of the Task Scheduler or another process of the tool, such as a review
+    round, holds the tool's files, so `uv tool upgrade` would stop halfway. The guard knows the jobs by
+    their task XML, which `yesmerge service install` writes and `yesmerge service uninstall` removes,
+    and the other processes by the holders of the tool's Python, outside the guard's own parents."""
+    monkeypatch.setattr("yesmerge.hooks.guard.installed_repository", lambda: "")
+    monkeypatch.setattr("yesmerge.hooks.guard.installed_from_index", lambda: True)
+    monkeypatch.setattr("yesmerge.hooks.guard.current_platform", lambda: platform)
+    started_at = datetime.now(UTC)
+    table = [ProcessRow(pid=os.getpid(), parent_pid=GUARD_PARENT, started_at=started_at, command="python")]
+
+    def process_table(_timeout: float) -> list[ProcessRow]:
+        return table
+
+    def holders_of(file: Path, _timeout: float) -> set[int]:
+        return holders if file.name == "python.exe" else NO_HOLDER
+
+    monkeypatch.setattr(processes, "process_table", process_table)
+    monkeypatch.setattr(processes, "holders", holders_of)
+    task_scheduler.TASKS_FOLDER.mkdir(parents=True)
+    for name in task_files:
+        (task_scheduler.TASKS_FOLDER / name).write_text("")
+    status, err, _ = run_guard(**bash("uv tool upgrade yesmerge", widget.worktree))
+    assert (status, "Usual route: Run `yesmerge service uninstall` first" in err) == (
+        (2, True) if warned else (0, False)
+    )
 
 
 class RefusedCall(NamedTuple):

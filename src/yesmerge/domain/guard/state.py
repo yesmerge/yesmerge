@@ -1,7 +1,8 @@
 """The rules on the tool's own state: `guard-state` on a write of a tool state path or a deletion
 of a state folder, `machine-config-folder` on a write or a deletion of any other file of the machine
 config folder, `tool-install` on an install of the tool that is no release of the source the
-installed tool came from and on `yesmerge uninstall --yes`, `live-database` on a
+installed tool came from, on any such command while another process holds the tool's files, and
+on `yesmerge uninstall --yes`, `live-database` on a
 `sqlite3` that may write the live database, `dashboard-approve` on a command that names the
 dashboard's approve route, `scheduled-task` on a `schtasks` or a PowerShell program that replaces,
 changes or deletes a scheduled job on Windows, and `guard-entry` on an edit that removes the guard's
@@ -165,6 +166,17 @@ _TOOL_INSTALL_FROM_INDEX = RuleText(
     "checked.",
     route="uv tool upgrade yesmerge, which installs the newest release of the index",
 )
+_TOOL_INSTALL_WHILE_HELD = RuleText(
+    fact="A scheduled job or another process of YesMerge, such as a review round, runs the programs of the "
+    "installed tool, and Windows lets no process delete the file of a running program.",
+    consequence="uv then removes part of the installed tool and stops, so `yesmerge` and the guard of every session "
+    "fail until `uv tool uninstall yesmerge` and a new install.",
+    route="Run `yesmerge service uninstall` first when the scheduled jobs are installed, and wait until no other "
+    "process of YesMerge runs. After an install or an upgrade, install those jobs again with "
+    "`yesmerge service install <a folder of the project>`",
+)
+#: The option of `uv tool upgrade` that upgrades every tool, the tool among them.
+_EVERY_TOOL = "--all"
 #: The words that run a program of a Python package, before the program's name, such as `uv run yesmerge`.
 _PACKAGE_RUNNERS = (("uv", "run"), ("uv", "tool", "run"), ("uvx",))
 #: The subcommand of the tool that removes the tool from the machine.
@@ -325,7 +337,8 @@ def _is_index_release(tokens: list[str], sources: list[str], context: GuardConte
 def tool_install(tokens: list[str], context: GuardContext) -> Verdict | None:
     """A `uv tool install`, `upgrade` or `uninstall` of the tool is warned unless it installs a
     release from the source that the installed tool came from: a release tag of its repository, under
-    any spelling of the URL, or a release of the package index."""
+    any spelling of the URL, or a release of the package index. Each such command of the tool is
+    warned in every case while another process of YesMerge holds the tool's files."""
     if tokens[:2] != ["uv", "tool"] or len(tokens) < 3 or tokens[2] not in _TOOL_VERBS:  # noqa: PLR2004
         return None
 
@@ -343,11 +356,19 @@ def tool_install(tokens: list[str], context: GuardContext) -> Verdict | None:
     if "--from" in arguments[:-1]:
         arguments = [arguments[arguments.index("--from") + 1]]
     sources = [argument for argument in arguments if _names_tool(argument, context)]
+    if _removes_tool_files(tokens, sources) and context.tool_files_held():
+        return warn(TOOL_INSTALL_RULE, _TOOL_INSTALL_WHILE_HELD)
     if not sources or (tokens[2] == "install" and all(map(is_release, sources))):
         return None
     if _is_index_release(tokens, sources, context):
         return None
     return warn(TOOL_INSTALL_RULE, _TOOL_INSTALL_FROM_INDEX if context.tool_from_index() else _TOOL_INSTALL)
+
+
+def _removes_tool_files(tokens: list[str], sources: list[str]) -> bool:
+    """Whether a `uv tool` command removes the installed tool's files: an install, an upgrade or an
+    uninstall that names the tool, or an upgrade of every tool."""
+    return bool(sources) or (tokens[2] == "upgrade" and _EVERY_TOOL in tokens[3:])
 
 
 def tool_uninstall(words: list[str]) -> Verdict | None:

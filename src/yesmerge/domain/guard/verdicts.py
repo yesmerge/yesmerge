@@ -114,6 +114,10 @@ def _not_from_index() -> bool:
     return False
 
 
+def _tool_files_not_held() -> bool:
+    return False
+
+
 def _never_private(_repository: str, _folder: Path) -> bool:
     return False
 
@@ -138,6 +142,10 @@ class GuardContext:
     #: Whether the installed tool came from a package index, such as PyPI. Only the rule
     #: `tool-install` asks for it.
     tool_from_index: Callable[[], bool] = _not_from_index
+    #: Whether a process of YesMerge other than the guard may hold the files of the installed tool, so
+    #: that uv cannot remove them, as on native Windows while a job or a review round runs. Only the
+    #: rule `tool-install` asks for it.
+    tool_files_held: Callable[[], bool] = _tool_files_not_held
     #: Whether a GitHub repository is private, read in a folder, where `{owner}/{repo}` names the
     #: repository of the folder's checkout. Only the rule `public-text` asks for it.
     repository_is_private: Callable[[str, Path], bool] = _never_private

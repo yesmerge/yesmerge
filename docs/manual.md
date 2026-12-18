@@ -86,6 +86,23 @@ into a Claude Code session:
 `uv tool upgrade yesmerge` installs the newest release. `CHANGELOG.md` lists the changes of each
 release. YesMerge stays at version 0.x while its commands, its settings and its files still change.
 
+On native Windows, stop every process of YesMerge before the upgrade:
+
+1. When the scheduled jobs are installed, run `yesmerge service uninstall`.
+2. Wait until no other process of YesMerge runs. A worker of the runner can still run a review round,
+   and the guard runs at each tool call of a Claude Code session. The tab *Details* of Task Manager
+   shows such a process as a `python.exe` or a `pythonw.exe` whose column *Image path name* lies in
+   `%APPDATA%\uv\tools\yesmerge\Scripts`.
+3. `uv tool upgrade yesmerge`
+4. When step 1 removed the jobs, install them again with
+   `yesmerge service install <a folder of the project>`.
+
+Windows lets no process delete the file of a running program, and each process of YesMerge runs a
+program of the installed tool. An upgrade or a second `uv tool install` while such a process runs
+removes part of the tool and stops with `Access is denied. (os error 5)`. `yesmerge` then no longer
+runs, and `uv tool install --reinstall` refuses the broken install. `uv tool uninstall yesmerge` and
+then `uv tool install yesmerge` repair it.
+
 The tool reports the version of the git tag `vX.Y.Z` that its build came from. A PR never edits the
 version. A checkout on a release tag reports the tag's version. A checkout past the newest tag
 reports a development version, such as `0.108.1.dev3+g1a2b3c4`.
