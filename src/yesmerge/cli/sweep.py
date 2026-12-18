@@ -2,8 +2,8 @@
 alone. The sweep ends the stale leases, then sweeps the work items of every project: it adopts an
 open PR that has no work item, writes the PR numbers, writes the intake rows, with `--tiers` repairs
 the tier labels of a PR whose labels show less attention than its tier, and removes the worktrees of
-ended work. The sweep closes no work item. `sweep_tiers` and `ended_worktrees` hold two of these
-steps."""
+ended work. Last, it marks the sessions of finished workers archived. The sweep closes no work item.
+`sweep_tiers`, `ended_worktrees` and `finished_workers` hold three of these steps."""
 
 import sys
 from dataclasses import dataclass
@@ -12,6 +12,7 @@ from pathlib import Path
 
 from yesmerge.cli.ended_worktrees import clean_up_ended_worktrees
 from yesmerge.cli.error_log import PassErrors
+from yesmerge.cli.finished_workers import archive_finished_workers
 from yesmerge.cli.lease import bind_a_late_worker, lease_stale_reason
 from yesmerge.cli.runner_lock import runner_lock
 from yesmerge.cli.sweep_tiers import adopt_open_pull_requests, record_the_intakes, repair_tier_labels
@@ -101,9 +102,11 @@ def sweep_work_items(  # noqa: PLR0913
     open work item whose PR the sweep finds. The sweep closes no work item. The supervisor step of a
     runner pass closes the items of a project whose `[runner]` is enabled, so `yesmerge lease sweep`
     alone and a project whose runner is off leave every item open. With `repair_tiers`, then repair
-    the tier labels. Last, clean up the worktree of each branch whose work ended, as `clean_up_ended_worktrees` says. A project or a work item that fails is
-    printed, and logged to `errors` when a pass runs the sweep, and the sweep goes on. Returns whether
-    every project, every work item and every repair succeeded."""
+    the tier labels. Then clean up the worktree of each branch whose work ended, as `clean_up_ended_worktrees` says.
+    Last, mark the sessions of finished workers archived, as `archive_finished_workers` says. A project,
+    a work item or an archive that fails is printed, and logged to `errors` when a pass runs the sweep,
+    and the sweep goes on. Returns whether every project, every work item, every repair and the
+    archive succeeded."""
     held = {lease.work_item_id for lease in open_leases(connection)}
     scope = _SweepScope(held, timedelta(minutes=config.board_max_age_minutes), repair_tiers, errors)
     succeeded = True
@@ -114,16 +117,22 @@ def sweep_work_items(  # noqa: PLR0913
         except YesMergeError as error:
             _report_failure(scope, project.repo, f"the sweep failed on {project.repo}: {error}")
             succeeded = False
+    try:
+        archive_finished_workers(connection, config.call_timeout_seconds)
+    except YesMergeError as error:
+        _report_failure(scope, None, f"the sweep archived no session of a finished worker: {error}")
+        succeeded = False
     return succeeded
 
 
-def _report_failure(scope: _SweepScope, repo: str, failure: str) -> None:
+def _report_failure(scope: _SweepScope, repo: str | None, failure: str) -> None:
     """Print the failure to standard error. In a pass, start the printed line with `yesmerge: <repo>:
-    `, as the pass's failures of a project start, and log the failure to the pass's error log."""
+    `, as the pass's failures of a project start, or with `yesmerge: ` for a failure of no project.
+    Log the failure to the pass's error log."""
     if scope.errors is None:
         print(failure, file=sys.stderr)
         return
-    print(f"yesmerge: {repo}: {failure}", file=sys.stderr)
+    print(f"yesmerge: {failure}" if repo is None else f"yesmerge: {repo}: {failure}", file=sys.stderr)
     scope.errors.log(repo, failure)
 
 

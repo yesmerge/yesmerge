@@ -158,8 +158,9 @@ def user_settings(tmp_path: Path) -> Path:
 def temporary_state(tmp_path: Path, user_settings: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Every test gets its own database file, its own machine config, its own empty worker
     environment file, its own user settings file of Claude Code, its own home folder for the
-    installed standards and its own missing names file of private names. No test reaches the real
-    ones. Returns the database path."""
+    installed standards, its own missing names file of private names and its own empty folder of
+    transcripts for a scan, which the fixture `claude_home` replaces. No test reaches the real ones.
+    Returns the database path."""
     path = tmp_path / "state" / "yesmerge.db"
     monkeypatch.setenv("YESMERGE_DB", str(path))
     monkeypatch.setattr("yesmerge.config.MACHINE_CONFIG_PATH", tmp_path / "config.toml")
@@ -171,6 +172,14 @@ def temporary_state(tmp_path: Path, user_settings: Path, monkeypatch: pytest.Mon
     monkeypatch.delenv(CLAUDE_CONFIG_VARIABLE, raising=False)
     monkeypatch.setattr("yesmerge.cli.standards.HOME", tmp_path / "home")
     monkeypatch.setattr("yesmerge.config.private_text.NAMES_FILE", tmp_path / "private-names.txt")
+    no_transcripts = tmp_path / "no-transcripts"
+    no_transcripts.mkdir()
+    scan = transcripts.scan_transcripts
+
+    def scan_of_no_transcripts(projects_root: Path = no_transcripts) -> transcripts.TranscriptScan:
+        return scan(projects_root)
+
+    monkeypatch.setattr(transcripts, "scan_transcripts", scan_of_no_transcripts)
     return path
 
 

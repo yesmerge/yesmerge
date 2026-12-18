@@ -1702,7 +1702,7 @@ item's tier, and posts a comment that names `yesmerge tier set`. It prints label
 attention and leaves them. A work item that fails in the sweep is printed, the sweep goes on with
 the others, and it exits 1.
 
-Last, the sweep cleans up the worktree of each branch whose work ended, in every project. The work
+Then the sweep cleans up the worktree of each branch whose work ended, in every project. The work
 of a branch ended when the branch's newest work item closed with any outcome, or when its delivery
 merged and no lease holds the item. The sweep leaves the primary checkout, a worktree whose branch has
 no work item, and a worktree in which a live Claude session runs. Every other such worktree gets the
@@ -1710,6 +1710,16 @@ cleanup that the close of a merged delivery runs, which the section *Deliveries*
 worktree of ended work that stays more than one day after its work ended goes to the `runner-errors`
 log once, at level ERROR, with the reason it stays. `yesmerge complete` and `yesmerge resolve` still
 clean up at once. Every other close of a work item leaves the worktree to the next sweep.
+
+Last, the sweep marks the session of each finished worker archived, so that the sidebar of the Claude
+desktop app no longer lists it. A finished worker is a session whose every lease the runner started,
+on a work item that closed, and whose process no longer runs. The mark is the file `archived.json`
+that the Claude app reads, in a folder named by the session id beside each copy of the transcript.
+The sweep leaves out a session that the human opened or renamed in the Claude app, which the app
+marks by the file `custom-title.json` in that folder. The sweep also leaves out a session with a mark
+beside any copy of its transcript, so a session that the human unarchived stays in the sidebar. A
+later message of the human in the session also brings it back. The transcript stays as it was, and
+`claude --resume` still resumes the session.
 
 ## Deliveries
 
