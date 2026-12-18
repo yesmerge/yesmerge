@@ -508,7 +508,7 @@ through its launcher `plugin/hooks/yesmerge-hook`. The launcher runs the `yesmer
 else `~/.local/bin/yesmerge`, so a session started without `~/.local/bin` on `PATH` runs the hooks
 too. The `PreToolUse` hook runs the guard, as *The guard* says. The `Stop` hook runs
 `yesmerge hook stop --plugin`, which ends the session's lease when the turn's last message ends with the line
-`GATE: done`, and judges the turn-end line as the next paragraph says. The `SessionStart` hook runs
+`GATE: done` and the hook allows the end, and judges the turn-end line as the next paragraph says. The `SessionStart` hook runs
 `yesmerge hook session-start --plugin`, which appends `GH_TOKEN` of the worker environment file and its git
 settings to the file that Claude Code names in `CLAUDE_ENV_FILE`, so that the session posts and pushes
 under the agents' own account, as install step 8 says. It writes nothing without that token, and
@@ -566,6 +566,11 @@ Code then hands the refusal to the model.
   turn sends no notice. The hook refuses an arrived yes once per turn, also after a refusal for
   another reason earlier in the turn. The hook reads the turn's earlier refusals from the stop log,
   and refuses nothing when that read fails.
+- A turn at `GATE: done` gets the same refusal when the open work item of the session's branch has
+  a PR, no open or merged delivery, and the human's yes at the commit of the session's folder. A
+  delivery that closed before its merge counts as none. An example is a
+  worker that leaves its approved PR to the session of the yes after `yesmerge deliver` in that
+  session left the delivery to the worker.
 - In blocking mode, a turn without a turn-end line is refused, and so is a `GATE: waiting` turn
   with no job under the session's process. A job is what the wedge rule counts as one, with the project's
   `[runner] job_command_markers`. Advisory mode logs both as `would-block` and lets the turn end.
@@ -574,8 +579,9 @@ Code then hands the refusal to the model.
 - Every turn end adds one line to the month's `stop-<year>-<month>.jsonl`.
 - A turn that ends at `GATE: approval #<pr>` or `GATE: decision` sends the notice of
   the item `pr:<n>`, or of the session's decision key.
-- `GATE: done` ends the session's open lease in every mode, off included. A later step that fails
-  goes to the hook log and leaves the exit status as the verdict set it.
+- `GATE: done` ends the session's open lease in every mode, off included, unless the hook refuses
+  the turn end. A later step that fails goes to the hook log and leaves the exit status as the
+  verdict set it.
 
 Install a release that has the `hook` command before a project's settings file runs the hooks.
 An older release exits 2 on the unknown command, and an exit 2 from a `Stop` hook keeps the turn

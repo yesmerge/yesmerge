@@ -312,7 +312,14 @@ def test_a_turn_end_that_went_on_after_a_refusal_is_not_refused_again(  # noqa: 
             verdict("would-block", APPROVAL, YES_ARRIVED_REASON),
         ),
         (APPROVAL, "blocking", (False, False), verdict("block", APPROVAL, BARE_STOP_REASON)),
+        (
+            "Left to the session of the yes.\n\nGATE: done",
+            "advisory",
+            (False, False),
+            verdict("block", "GATE: done", YES_ARRIVED_REASON),
+        ),
         ("The brief.\n\nGATE: decision", "blocking", (False, False), verdict("allow", "GATE: decision")),
+        ("Answered.\n\nGATE: reply", "blocking", (False, False), verdict("allow", "GATE: reply")),
     ],
     ids=[
         "advisory-mode",
@@ -320,10 +327,12 @@ def test_a_turn_end_that_went_on_after_a_refusal_is_not_refused_again(  # noqa: 
         "after-a-refusal-for-another-reason",
         "after-a-refusal-for-the-yes",
         "a-bare-stop-comes-first",
-        "no-approval-line",
+        "a-done-line",
+        "a-decision-line",
+        "a-reply-line",
     ],
 )
-def test_a_yes_that_arrived_refuses_the_approval_stop_in_both_modes(  # noqa: PLR0913 -- one model of the case would hide the values that each case sets
+def test_a_yes_that_arrived_refuses_the_approval_or_done_stop_in_both_modes(  # noqa: PLR0913 -- one model of the case would hide the values that each case sets
     message: str, mode: Literal["advisory", "blocking"], refused: tuple[bool, bool], expected: StopVerdict
 ) -> None:
     """`refused` holds whether the turn went on after a refusal, and whether that refusal was for the

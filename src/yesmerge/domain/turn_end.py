@@ -100,6 +100,12 @@ def approval_pr(line: str) -> int | None:
     return None if match is None or match["pr"] is None else int(match["pr"])
 
 
+def leaves_a_yes_undelivered(line: str) -> bool:
+    """Whether a turn that ends with the line leaves an approved PR undelivered: a
+    `GATE: approval #<pr>` line, or `GATE: done` on the branch of the PR."""
+    return line == DONE_TURN_END_LINE or approval_pr(line) is not None
+
+
 def asks_for_a_brief(line: str | None) -> TypeGuard[str]:
     """Whether the turn-end line hands the human something to read, a yes or a decision."""
     return line is not None and (line == DECISION_TURN_END_LINE or approval_pr(line) is not None)
@@ -118,8 +124,9 @@ def stop_verdict(  # noqa: PLR0913 -- one model of the six flags would serve onl
 ) -> StopVerdict:
     """The verdict on a turn that ends with `message`. A turn-end line that asks for a brief and is the
     whole message is refused in both modes. `yes_arrived` says that the PR of a `GATE: approval #<pr>`
-    line already holds the human's yes at the session's commit, which is refused in both modes too,
-    because the refusal carries the PR to its delivery. `stalled_wait` says that a `GATE: waiting`
+    line, or the open PR of the session's branch at a `GATE: done` line, already holds the human's
+    yes at the session's commit. Such a turn end is refused in both modes too, because the refusal
+    carries the PR to its delivery. `stalled_wait` says that a `GATE: waiting`
     turn has no job under the session's process. `stdin_reader` says that a Bash call of a
     `GATE: waiting` turn waits on its standard input, so that the call never ends. `dead_link` says
     that the message holds a link that leads nowhere in the Claude app. The verdict judges a stdin
@@ -131,7 +138,7 @@ def stop_verdict(  # noqa: PLR0913 -- one model of the six flags would serve onl
     line = turn_end_line(message)
     if asks_for_a_brief(line) and len(_non_blank_lines(message)) == 1:
         return _refusal(line, BARE_STOP_REASON, logged_only=refused_once)
-    if yes_arrived and line is not None and approval_pr(line) is not None:
+    if yes_arrived and line is not None and leaves_a_yes_undelivered(line):
         return _refusal(line, YES_ARRIVED_REASON, logged_only=refused_for_the_yes)
     if line is None:
         reason = NO_TURN_END_LINE_REASON

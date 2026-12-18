@@ -468,7 +468,8 @@ commits** below says. Run stage E again, from round 1 at the new head, unless
 Merge a PR only with `yesmerge deliver <pr>` of step 2, which merges through the gate.
 
 Run this stage in the session that works the PR. For a PR to which stage F applies, the session that
-received the human's yes runs this stage, also when another session works the PR. Run
+received the human's yes runs this stage too. `yesmerge deliver` lets only one of the two sessions
+deliver the PR. Run
 `yesmerge deliver` without asking the human: a PR to which stage F does not apply needs no yes, and
 the yes on a PR covers the delivery.
 

@@ -411,9 +411,9 @@ def test_an_approval_stop_sends_its_notice_once(  # noqa: PLR0913 -- four fixtur
     assert hook.failures == []
 
 
-def add_a_yes_on_pr_5(head_sha: str, *, then_a_hold: bool = False) -> None:
+def add_a_yes_on_pr_5(head_sha: str, *, then_a_hold: bool = False) -> int:
     """The human's yes on PR 5 of a new work item of `feature` at the commit `head_sha`, and a later
-    hold when `then_a_hold` is true."""
+    hold when `then_a_hold` is true. Return the work item's id."""
     said = datetime.now(UTC)
     with open_database() as connection:
         (item_id,) = connection.execute(
@@ -425,6 +425,7 @@ def add_a_yes_on_pr_5(head_sha: str, *, then_a_hold: bool = False) -> None:
             at = utc_text(said + timedelta(seconds=offset))
             row = {"work_item_id": item_id, "decision": decision, "said_at": at, "words": decision}
             insert(connection, "approvals", row | {"said_in_session": "human", "head_sha": head, "recorded_at": at})
+    return item_id
 
 
 @pytest.mark.parametrize(
@@ -450,6 +451,70 @@ def test_an_approval_stop_on_a_pr_with_a_yes_at_the_sessions_commit_is_refused_a
     assert [line["verdict"] for line in hook.turn_ends] == ["block" if refused else "allow"]
     assert fake_desktop.banners == ([] if refused else [APPROVAL])
     assert hook.failures == []
+
+
+def lease_end_reasons() -> list[str | None]:
+    with open_database() as connection:
+        return [reason for (reason,) in connection.execute("SELECT end_reason FROM leases")]
+
+
+@pytest.mark.parametrize(
+    ("at_the_head", "delivery", "refused"),
+    [
+        (True, None, True),
+        (False, None, False),
+        (True, {"stage": 4}, False),
+        (True, {"stage": 0, "closed_at": "2026-12-17T23:01:29.000000Z", "note": "the gate refused"}, True),
+    ],
+    ids=["yes-at-the-head", "yes-at-an-older-commit", "an-open-delivery", "a-delivery-closed-before-its-merge"],
+)
+def test_a_done_stop_on_a_branch_whose_pr_holds_a_yes_at_the_sessions_commit_is_refused_and_keeps_the_lease(  # noqa: PLR0913 -- two fixtures and the three values of a case, which a model of the case would only rename
+    run_hook: RunHook, checkout: Path, at_the_head: bool, delivery: dict[str, object] | None, refused: bool
+) -> None:
+    """The worker of the branch found the yes and left the delivery to the session of the yes, which
+    had left it to the worker. The refusal sends the worker to the delivery, and the worker keeps
+    its lease. A yes at an older commit may not cover a later commit, and a PR with an open delivery
+    may wait for its production check, so both turns end and end the lease. A delivery that the gate
+    closed before its merge leaves the PR undelivered."""
+    item_id = add_a_yes_on_pr_5(git(checkout, "rev-parse", "HEAD") if at_the_head else "0" * 40)
+    at = utc_text(datetime.now(UTC))
+    with open_database() as connection:
+        insert(
+            connection,
+            "leases",
+            {"work_item_id": item_id, "session_id": SESSION, "acquired_by": "runner", "started_at": at},
+        )
+        if delivery is not None:
+            insert(connection, "deliveries", {"work_item_id": item_id, "evaluated_head": "a"} | delivery)
+    hook = run_hook("blocking", last_assistant_message="The yes waits for its session.\n\nGATE: done")
+    assert hook.status == (2 if refused else 0)
+    assert ("`yesmerge gate check` on the PR" in hook.err) is refused
+    assert [(line["verdict"], line["reason"]) for line in hook.turn_ends] == [
+        ("block", YES_ARRIVED_REASON) if refused else ("allow", "")
+    ]
+    assert lease_end_reasons() == [None if refused else "gate-done"]
+    assert hook.failures == []
+
+
+def test_a_done_stop_after_the_refusal_by_the_arrived_yes_ends_and_ends_the_lease(
+    run_hook: RunHook, checkout: Path
+) -> None:
+    """The session ran `yesmerge deliver`, which left the delivery to another session, so the
+    session ends its turn again."""
+    item_id = add_a_yes_on_pr_5(git(checkout, "rev-parse", "HEAD"))
+    at = utc_text(datetime.now(UTC))
+    with open_database() as connection:
+        insert(
+            connection,
+            "leases",
+            {"work_item_id": item_id, "session_id": SESSION, "acquired_by": "human", "started_at": at},
+        )
+    message = "Merged.\nGATE: done"
+    assert run_hook(last_assistant_message=message).status == 2
+    hook = run_hook(last_assistant_message=message, stop_hook_active=True)
+    assert hook.status == 0
+    assert [line["verdict"] for line in hook.turn_ends] == ["block", "would-block"]
+    assert lease_end_reasons() == ["gate-done"]
 
 
 def test_an_arrived_yes_refuses_the_approval_stop_once_also_after_a_refusal_for_another_reason(

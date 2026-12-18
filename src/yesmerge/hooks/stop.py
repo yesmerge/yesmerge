@@ -3,10 +3,12 @@ message, refuses the end with exit 2 once per turn, and logs the turn end. A tur
 the human's yes or decision sends the stop notice, once per stop. A `GATE: waiting` turn whose Bash
 call waits on its standard input is refused, and its log line names each such process. A
 `GATE: approval #<pr>` turn whose PR already holds the human's yes at the session's commit is
-refused, so that the session delivers the PR. That refusal comes once per turn too, also after a
-refusal for another reason earlier in the turn, which the stop log shows. A turn that ends at
-`GATE: done` ends the session's open lease. The run of the plugin's hook exits 0 at once while the
-session's user settings file holds the `Stop` entry, as `yesmerge.domain.session_hooks` says.
+refused, so that the session delivers the PR. A `GATE: done` turn whose branch has an undelivered
+PR with such a yes is refused for the same reason. That refusal comes once per turn too, also after
+a refusal for another reason earlier in the turn, which the stop log shows. A turn that ends at
+`GATE: done` ends the session's open lease, unless the hook refuses the end. The run of the
+plugin's hook exits 0 at once while the session's user settings file holds the `Stop` entry, as
+`yesmerge.domain.session_hooks` says.
 
 Only the verdict decides the exit status. A later step that fails goes to the hook log."""
 
@@ -31,14 +33,21 @@ from yesmerge.hooks.session_end import end_open_lease, logged_failure
 from yesmerge.models import ProcessRow, Project, validation_problems
 from yesmerge.models.notice_clocks import pr_item_key, session_decision_key, stop_item_key
 from yesmerge.models.notices import Notice, NoticeClass, NoticeLink
+from yesmerge.models.work import WorkItem
 from yesmerge.notices import send_notice
 from yesmerge.origins import claude, git, processes, transcripts
 from yesmerge.project import ProjectConfig, load_project_config
 from yesmerge.store.approvals import approvals_of
-from yesmerge.store.connection import open_database
+from yesmerge.store.connection import Connection, open_database
+from yesmerge.store.deliveries import deliveries_of_project
 from yesmerge.store.logs import LoggedLine, append_log_line, parsed_between
 from yesmerge.store.projects import project_at_checkout
-from yesmerge.store.work import find_work_item_of_pr, newest_lease_of_session, newest_work_item_of_session
+from yesmerge.store.work import (
+    find_open_work_item,
+    find_work_item_of_pr,
+    newest_lease_of_session,
+    newest_work_item_of_session,
+)
 
 _HOOK = "stop"
 #: The log of every turn end, `stop-<year>-<month>.jsonl`.
@@ -81,9 +90,9 @@ _REFUSALS = {
     "with its input from a file or a heredoc, such as `cat > body.md <<'EOF'`, and end the turn with the turn-end "
     "line that fits.",
     turn_end.YES_ARRIVED_REASON: "The turn declares {turn_end_line}, but the human's yes on the PR is already "
-    "recorded at the commit of this session's folder. The yes arrived after this session last read the PR. Run "
-    "`yesmerge gate check` on the PR, and deliver it as stage G of the cycle standard says. When the yes does not "
-    "cover the PR, end the turn again with {turn_end_line}.",
+    "recorded at the commit of this session's folder, and no session delivered the PR. Run `yesmerge gate check` "
+    "on the PR, and deliver it as stage G of the cycle standard says. When the yes does not cover the PR, or "
+    "`yesmerge deliver` leaves the delivery to another session, end the turn again with {turn_end_line}.",
     turn_end.DEAD_LINK_REASON: "The last message holds links that lead nowhere in the Claude app, which opens a link "
     "to a file from the primary checkout. Write each link below again, then end the turn again with {turn_end_line}.",
 }
@@ -179,9 +188,8 @@ def stop(*, plugin: bool) -> int:
         if mode != "off":
             _log_turn_end(_TurnEnd(verdict="fail-open", mode=mode, reason=validation_problems(error)))
         return 0
-    with logged_failure(_HOOK):
-        _end_lease_on_gate_done(turn)
     if mode == "off":
+        _end_lease_on_gate_done(turn)
         return 0
     site = branch = None
     checkout: Path | None = None
@@ -195,7 +203,7 @@ def stop(*, plugin: bool) -> int:
     found = _dead_links(turn.last_assistant_message, checkout)
     session = _waiting_session(turn)
     stdin_readers = _stdin_readers(session)
-    yes_arrived = _yes_at_the_head(turn, site)
+    yes_arrived = _yes_at_the_head(turn, site, branch)
     verdict = turn_end.stop_verdict(
         turn.last_assistant_message,
         mode,
@@ -208,6 +216,7 @@ def stop(*, plugin: bool) -> int:
     )
     _record(turn, verdict, mode, site, branch, stdin_readers)
     if verdict.verdict != "block":
+        _end_lease_on_gate_done(turn)
         return 0
     print(_refusal_text(verdict, found, stdin_readers or []), file=sys.stderr)
     return 2
@@ -238,9 +247,12 @@ def _dead_links(message: str, checkout: Path | None) -> tuple[DeadLink, ...]:
 
 
 def _end_lease_on_gate_done(turn: _StopInput) -> None:
-    """End the session's open lease with `gate-done` when the last line is `GATE: done`."""
-    if turn_end.turn_end_line(turn.last_assistant_message) == turn_end.DONE_TURN_END_LINE:
-        end_open_lease(turn.session_id, GATE_DONE)
+    """End the session's open lease with `gate-done` when the last line is `GATE: done`. A failure goes
+    to the hook log. A refused `GATE: done` keeps the lease, because the session goes on with its
+    branch, such as to deliver its approved PR."""
+    with logged_failure(_HOOK):
+        if turn_end.turn_end_line(turn.last_assistant_message) == turn_end.DONE_TURN_END_LINE:
+            end_open_lease(turn.session_id, GATE_DONE)
 
 
 def stop_hook_mode() -> turn_end.StopMode:
@@ -262,22 +274,42 @@ def _site(checkout: Path) -> _Site | None:
     return None if project is None else _Site(project, load_project_config(checkout))
 
 
-def _yes_at_the_head(turn: _StopInput, site: _Site | None) -> bool:
-    """Whether the PR of a `GATE: approval #<pr>` turn already holds the human's yes: the newest
-    approval row of the PR's work item is a yes at the commit of the session's folder. Such a yes
-    arrived after the session last read the PR, such as while the session wrote its approval
-    request. False for another turn, without a site, and when a read fails, which goes to the hook
-    log."""
+def _yes_at_the_head(turn: _StopInput, site: _Site | None, branch: str | None) -> bool:
+    """Whether the turn ends while the PR of the turn already holds the human's yes: the newest
+    approval row of the PR's work item is a yes at the commit of the session's folder. The PR of a
+    `GATE: approval #<pr>` turn is the PR of the line. Such a yes arrived after the session last read
+    the PR, such as while the session wrote its approval request. The PR of a `GATE: done` turn is the
+    PR of the open work item of the session's branch `branch`. Such a session gives up an approved PR
+    that no session delivered, such as a worker that leaves the delivery to the session of the yes.
+    False for another turn, without a site, and when a read fails, which goes to the hook log."""
     line = turn_end.turn_end_line(turn.last_assistant_message)
-    pr = None if line is None else turn_end.approval_pr(line)
-    if pr is None or site is None:
+    if line is None or site is None or not turn_end.leaves_a_yes_undelivered(line):
         return False
     with logged_failure(_HOOK):
         with open_database() as connection:
-            item = find_work_item_of_pr(connection, site.project.id, pr)
+            pr = turn_end.approval_pr(line)
+            item = (
+                _undelivered_item_of_branch(connection, site.project.id, branch)
+                if pr is None
+                else find_work_item_of_pr(connection, site.project.id, pr)
+            )
             yes = None if item is None else standing_yes(approvals_of(connection, item.id))
         return yes is not None and yes.head_sha == git.head_commit(turn.cwd, _READ_TIMEOUT_SECONDS)
     return False
+
+
+def _undelivered_item_of_branch(connection: Connection, project_id: int, branch: str | None) -> WorkItem | None:
+    """The open work item of `branch` while it has a PR and no open or merged delivery. None when no
+    such work item exists. A work item with such a delivery is left to that delivery, such as one
+    that waits for its production check. A delivery that closed before its merge counts as none."""
+    item = None if branch is None else find_open_work_item(connection, project_id, branch)
+    if item is None or item.pr_number is None:
+        return None
+    delivered = any(
+        delivery.work_item_id == item.id and (delivery.closed_at is None or delivery.merged_at is not None)
+        for delivery in deliveries_of_project(connection, project_id)
+    )
+    return None if delivered else item
 
 
 def _refused_for_the_yes(session_id: str) -> bool:
