@@ -102,6 +102,8 @@ Then run this check:
   runner pass** sets `YESMERGE_DB` for its own kind of change.
 - **Real input**: Give the changed code its input the way production does, such as a page
   request, a row of the worktree's database or a GitHub issue.
+- **The files of Claude Code**: When the check needs files under `~/.claude`, such as transcripts,
+  copy them with `cp`. The Claude app refuses to open a transcript that has a second hard link.
 - **The neighboring case**: Exercise one neighboring case, such as the filter beside a changed
   filter.
 - **The failure path**: When the change refuses or fails on some input, exercise the failure
