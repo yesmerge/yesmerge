@@ -13,6 +13,7 @@ import pytest
 from conftest import CALL_TIMEOUT
 from programs import write_program
 
+from yesmerge.config import CLAUDE_TOKEN_VARIABLE
 from yesmerge.domain.vendors import VENDORS
 from yesmerge.origins import agent_clis, command
 from yesmerge.store.tool_runs import RunPurpose
@@ -37,7 +38,7 @@ def _install_program(folder: Path, program: str) -> None:
     got the token or not, and then prints `ANSWER`. It never prints the token's value."""
     source = (
         "import os, pathlib\n"
-        f"got = 'with' if {command.CLAUDE_TOKEN_VARIABLE!r} in os.environ else 'without'\n"
+        f"got = 'with' if {CLAUDE_TOKEN_VARIABLE!r} in os.environ else 'without'\n"
         f"pathlib.Path({str(_token_file(folder, program))!r}).write_text(got + '\\n', encoding='utf-8')\n"
         f"print({ANSWER!r})\n"
     )
@@ -106,7 +107,7 @@ def test_a_program_of_another_vendor_s_agent_cli_starts_without_the_claude_token
 ) -> None:
     """Claude Code itself keeps the token, because each worker signs in with it. The PATH holds only
     the folder of the fake program, so that no real agent CLI of this machine can start."""
-    assert os.environ[command.CLAUDE_TOKEN_VARIABLE]
+    assert os.environ[CLAUDE_TOKEN_VARIABLE]
     monkeypatch.setenv("PATH", str(tmp_path))
     _install_program(tmp_path, program)
     STARTS[start](program, tmp_path)

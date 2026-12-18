@@ -15,6 +15,9 @@ from yesmerge.platform import Platform, current_platform
 
 MACHINE_CONFIG_PATH = Path.home() / ".config" / TOOL_NAME / "config.toml"
 
+#: The variable of the long-lived sign-in token of Claude Code, which the file of the machine config's
+#: `[usage] worker_environment_file` holds.
+CLAUDE_TOKEN_VARIABLE = "CLAUDE_CODE_OAUTH_TOKEN"
 #: A positive, finite number. A zero, a negative number or NaN would make a timeout or a
 #: memory check pass or fail whatever the machine does.
 PositiveNumber = Annotated[float, Field(gt=0, allow_inf_nan=False)]

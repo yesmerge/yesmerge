@@ -11,6 +11,7 @@ from yesmerge.config.private_text import (
     found_labels,
     found_secrets,
     home_terms,
+    machine_secrets,
     machine_terms,
     masked,
     public_text,
@@ -114,4 +115,55 @@ TOKEN_TAIL = "a1B2" * 9
     ],
 )
 def test_a_secret_is_found_by_its_value_and_not_by_its_form(text: str, expected: tuple[str, ...]) -> None:
+    assert found_secrets(["clean", text]) == expected
+
+
+#: A made-up value of a secret in a format that no kind of `SECRET_KINDS` knows, built at run time.
+MACHINE_SECRET = f"oat01-{TOKEN_TAIL}"
+
+
+def test_the_secrets_of_the_machine_are_the_tokens_of_the_worker_file_and_the_urls_of_the_notices_file(
+    tmp_path: Path,
+) -> None:
+    """The test's machine config folder is `tmp_path`, so the two files are its `worker.env` and
+    `notices.env`."""
+    (tmp_path / "worker.env").write_text(
+        f"CLAUDE_CODE_OAUTH_TOKEN={MACHINE_SECRET}\nGH_TOKEN=\nCLAUDE_CODE_MAX_OUTPUT_TOKENS=32000\n", encoding="utf-8"
+    )
+    (tmp_path / "notices.env").write_text(
+        "SLACK_YESMERGE_WEBHOOK_URL=https://hooks.example/one\nNTFY_TOPIC_URL='https://ntfy.example/topic'\n",
+        encoding="utf-8",
+    )
+
+    assert machine_secrets() == [
+        LeakTerm("the value of CLAUDE_CODE_OAUTH_TOKEN", MACHINE_SECRET),
+        LeakTerm("the value of SLACK_YESMERGE_WEBHOOK_URL", "https://hooks.example/one"),
+        LeakTerm("the value of NTFY_TOPIC_URL", "https://ntfy.example/topic"),
+    ]
+
+
+def test_a_machine_without_the_two_files_has_no_secret_values(tmp_path: Path) -> None:
+    (tmp_path / "worker.env").unlink()
+
+    assert machine_secrets() == []
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (f"log: token={MACHINE_SECRET}", ("the value of CLAUDE_CODE_OAUTH_TOKEN",)),
+        (json.dumps({"env": {"t": MACHINE_SECRET}}), ("the value of CLAUDE_CODE_OAUTH_TOKEN",)),
+        (
+            f"gh: HTTP 401 for ghp_{TOKEN_TAIL}, then {MACHINE_SECRET}",
+            ("a GitHub token", "the value of CLAUDE_CODE_OAUTH_TOKEN"),
+        ),
+        (f"log: token={MACHINE_SECRET[:-1]}", ()),
+    ],
+    ids=["unknown-format", "inside-json", "a-kind-and-a-value", "a-part-of-the-value"],
+)
+def test_a_secret_of_the_machine_is_found_by_its_value_in_any_format(
+    tmp_path: Path, text: str, expected: tuple[str, ...]
+) -> None:
+    (tmp_path / "worker.env").write_text(f"CLAUDE_CODE_OAUTH_TOKEN={MACHINE_SECRET}\n", encoding="utf-8")
+
     assert found_secrets(["clean", text]) == expected

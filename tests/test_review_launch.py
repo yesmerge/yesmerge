@@ -38,7 +38,7 @@ from yesmerge.cli.review_round import (
     runs_of_round,
 )
 from yesmerge.cli.standards import skill_files
-from yesmerge.config import MachineConfig
+from yesmerge.config import CLAUDE_TOKEN_VARIABLE, MachineConfig
 from yesmerge.domain.approvals import Quote
 from yesmerge.domain.display import local_time
 from yesmerge.domain.human_list import effective_list
@@ -961,10 +961,10 @@ def test_a_claude_reviewer_run_gets_the_claude_token(
     checkout: Path, comments: FakeComments, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`yesmerge.origins.command` drops the Claude token at the start of another vendor's CLI."""
-    monkeypatch.setenv(command.CLAUDE_TOKEN_VARIABLE, "the-workers-token")
+    monkeypatch.setenv(CLAUDE_TOKEN_VARIABLE, "the-workers-token")
     arm = FakeArm(f"session id: {SESSION}\n", 0, [])
     assert launch(monkeypatch, arm, "claude") == 0
-    assert arm.environments[0].get(command.CLAUDE_TOKEN_VARIABLE) == "the-workers-token"
+    assert arm.environments[0].get(CLAUDE_TOKEN_VARIABLE) == "the-workers-token"
     assert arm.environments[0]["REVIEW_TOKEN"] == "from the file"
 
 

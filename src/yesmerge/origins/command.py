@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Literal, NoReturn, TypedDict
 
+from yesmerge.config import CLAUDE_TOKEN_VARIABLE
 from yesmerge.models import FrozenModel, YesMergeError
 from yesmerge.platform import current_platform, program_on_path
 from yesmerge.store.tool_runs import EndedRun, RunPurpose, log_ended_run
@@ -34,9 +35,6 @@ _PROMPTS_OFF: Mapping[str, Mapping[str, str]] = {
     "git": {"GIT_TERMINAL_PROMPT": "0"},
     "gh": {"GH_PROMPT_DISABLED": "1"},
 }
-#: The variable of the long-lived sign-in token of Claude Code, which the file of the machine config's
-#: `[usage] worker_environment_file` holds.
-CLAUDE_TOKEN_VARIABLE = "CLAUDE_CODE_OAUTH_TOKEN"
 #: The programs of the agent CLIs of other vendors: Codex and Antigravity. A process of such a program
 #: never gets `CLAUDE_TOKEN_VARIABLE`, so that no transcript of its run can show the token.
 OTHER_VENDOR_AGENT_PROGRAMS = frozenset({"codex", "agy"})

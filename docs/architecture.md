@@ -39,7 +39,8 @@ standard, a skill or a prompt gives to `--label`.
   only the human edits. `private_text.py` reads the private names of the maintainer's names file
   and the home folder. The leak check refuses them in a commit, and each write of
   `src/yesmerge/origins/github.py` to a public repository masks them in its text. That write
-  posts nothing when its text holds a secret of `private_text.py`, such as a token. The guard's
+  posts nothing when its text holds a secret of `private_text.py`, such as a token, or the value
+  of a token, a webhook or the URL of the ntfy topic of the machine's own files. The guard's
   rule `public-text` warns on an agent's `gh` call that posts them to a public repository.
 - `src/yesmerge/workers/`: the settings files of the agent runs, and the code that fills the prompt
   of a worker.

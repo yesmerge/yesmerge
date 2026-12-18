@@ -1333,11 +1333,11 @@ def test_a_claude_run_and_its_start_check_get_the_workers_environment(
         checked.append(environment)
 
     monkeypatch.setattr(agent_clis, "failed_start", start_check)
-    environment = {command.CLAUDE_TOKEN_VARIABLE: "the-workers-token", "WORKER_SETTING": "on"}
+    environment = {config.CLAUDE_TOKEN_VARIABLE: "the-workers-token", "WORKER_SETTING": "on"}
     started = dataclasses.replace(challenge_run("claude-strong", tmp_path), environment=environment)
     headless_runs.run_challenger(started, tmp_path / "run-1.log")
     for seen in (checked[0], runs.environments[0]):
-        assert seen.get(command.CLAUDE_TOKEN_VARIABLE) == "the-workers-token"
+        assert seen.get(config.CLAUDE_TOKEN_VARIABLE) == "the-workers-token"
         assert seen["WORKER_SETTING"] == "on"
 
 

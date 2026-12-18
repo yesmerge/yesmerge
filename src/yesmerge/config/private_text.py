@@ -10,12 +10,20 @@ private names. The home folder counts also in the form of the folder names of Cl
 
 The leak check of `scripts/leak_check.py` and the export of `scripts/export.py` refuse such text in a
 commit. The GitHub origin masks such text in each text that it writes to a public repository. The
-guard's rule `public-text` warns on an agent's `gh` call that posts such text to a public repository."""
+guard's rule `public-text` warns on an agent's `gh` call that posts such text to a public repository.
+
+A secret, such as a token, gets no mask: the GitHub origin refuses a text for a public repository that
+holds the form of a kind of `SECRET_KINDS`, or the value of one of this machine's own secrets."""
 
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+from yesmerge.config import CLAUDE_TOKEN_VARIABLE, load_machine_config
+from yesmerge.config.agents_account import AGENTS_TOKEN_VARIABLE
+from yesmerge.config.files import dotenv_values
+from yesmerge.models.notices import NTFY_TOPIC_VARIABLE, SLACK_CHANNEL_VARIABLES
 
 #: The file of the private names, one per line. A line that starts with `#` is a comment.
 NAMES_FILE = Path.home() / ".config" / "yesmerge" / "private-names.txt"
@@ -110,6 +118,33 @@ SECRET_KINDS = (
 )
 
 
+#: The variables of the machine config's `[usage] worker_environment_file` whose values are secrets:
+#: the sign-in token of Claude Code and the token of the agents' own GitHub account.
+WORKER_SECRET_VARIABLES = (CLAUDE_TOKEN_VARIABLE, AGENTS_TOKEN_VARIABLE)
+#: The variables of the machine config's `[notices] environment_file`: the webhook of each Slack
+#: channel and the URL of the ntfy topic.
+NOTICE_SECRET_VARIABLES = (*dict.fromkeys(SLACK_CHANNEL_VARIABLES.values()), NTFY_TOPIC_VARIABLE)
+
+
+def machine_secrets() -> list[LeakTerm]:
+    """The value of each secret of this machine: each variable of `WORKER_SECRET_VARIABLES` in the
+    worker environment file, and each variable of `NOTICE_SECRET_VARIABLES` in the notices file. The
+    label names the variable, never the value. A missing file and an empty value give no term."""
+    machine = load_machine_config()
+    return [
+        *_secret_values(machine.usage.worker_environment_file, WORKER_SECRET_VARIABLES),
+        *_secret_values(machine.notices.environment_file, NOTICE_SECRET_VARIABLES),
+    ]
+
+
+def _secret_values(env_file: Path, variables: Sequence[str]) -> list[LeakTerm]:
+    """The value of each of `variables` that the dotenv file sets to a text that is not empty."""
+    values = dotenv_values(env_file) if env_file.is_file() else {}
+    return [LeakTerm(f"the value of {variable}", values[variable]) for variable in variables if values.get(variable)]
+
+
 def found_secrets(texts: Sequence[str]) -> tuple[str, ...]:
-    """The label of each kind of `SECRET_KINDS` whose value one of `texts` holds."""
-    return tuple(kind.label for kind in SECRET_KINDS if any(kind.pattern.search(text) for text in texts))
+    """The label of each kind of `SECRET_KINDS` whose form one of `texts` holds, then the label of each
+    secret of `machine_secrets` whose value one of `texts` holds, in any format around the value."""
+    kinds = tuple(kind.label for kind in SECRET_KINDS if any(kind.pattern.search(text) for text in texts))
+    return kinds + found_labels(texts, machine_secrets())

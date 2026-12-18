@@ -14,6 +14,7 @@ from pathlib import Path
 from yesmerge import config, tool_version
 from yesmerge.cli import guard_install, plugin_check, project_instructions, standards
 from yesmerge.cli.addons import UsableAddons, usable_addons
+from yesmerge.config import CLAUDE_TOKEN_VARIABLE
 from yesmerge.config.agents_account import AGENTS_TOKEN_VARIABLE
 from yesmerge.config.files import dotenv_values
 from yesmerge.domain.human_list import EffectiveItem, EffectiveList, built_in_item, effective_list
@@ -23,7 +24,6 @@ from yesmerge.models import YesMergeError
 from yesmerge.models.notices import NTFY_TOPIC_VARIABLE, SLACK_CHANNEL_VARIABLES
 from yesmerge.notices import missing_notice_variables, notice_files
 from yesmerge.origins import git, github, systemd
-from yesmerge.origins.command import CLAUDE_TOKEN_VARIABLE
 from yesmerge.platform import current_platform, program_on_path, project_shell
 from yesmerge.project import project_config_path, strict_project_config
 from yesmerge.store.connection import (

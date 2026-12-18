@@ -10,11 +10,10 @@ from conftest import CALL_TIMEOUT
 from secret_leaks import CHILD_OUTPUT, FAKE_SECRETS, PRINTED_OUTPUT, SecretWatch
 
 from yesmerge.cli import doctor, worker_start
-from yesmerge.config import files
+from yesmerge.config import CLAUDE_TOKEN_VARIABLE, files
 from yesmerge.config.files import dotenv_values as read_dotenv
 from yesmerge.models.notices import Notice, NoticeClass
 from yesmerge.origins import desktop, github, ntfy, slack
-from yesmerge.origins.command import CLAUDE_TOKEN_VARIABLE
 
 #: The fake value of the Claude token, which every test's environment holds.
 FAKE_TOKEN = FAKE_SECRETS[CLAUDE_TOKEN_VARIABLE]

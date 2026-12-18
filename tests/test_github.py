@@ -1699,6 +1699,24 @@ def test_a_write_to_a_public_repository_whose_text_holds_a_secret_posts_nothing(
     )
 
 
+def test_a_write_to_a_public_repository_whose_text_holds_the_value_of_a_secret_of_the_machine_posts_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The test's machine config folder is `tmp_path`, so the notices file is its `notices.env`."""
+    topic = f"https://ntfy.example/{'a1B2' * 4}"
+    (tmp_path / "notices.env").write_text(f"NTFY_TOPIC_URL={topic}\n", encoding="utf-8")
+    fake = _fake_repository(monkeypatch, private=False, answer="https://x/7")
+
+    with pytest.raises(github.SecretRefusedError) as refusal:
+        github.add_comment("acme/widget", 7, f"notice failed: POST {topic.upper()}?x=1", CALL_TIMEOUT)
+
+    assert fake.commands == [VISIBILITY_READ]
+    assert str(refusal.value) == (
+        "add_comment posts nothing to the public repository acme/widget, because its text holds "
+        "the value of NTFY_TOPIC_URL. Remove the secret from the text."
+    )
+
+
 def test_a_write_to_a_private_repository_posts_a_secret_as_it_was_after_one_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

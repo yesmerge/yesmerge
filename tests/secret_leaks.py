@@ -25,10 +25,9 @@ from typing import cast
 import pytest
 from _pytest.capture import CaptureResult
 
-from yesmerge.config import files
+from yesmerge.config import CLAUDE_TOKEN_VARIABLE, files
 from yesmerge.config.files import dotenv_values as read_dotenv
 from yesmerge.models.notices import NTFY_TOPIC_VARIABLE, REPORTS_CHANNEL_VARIABLE, YESMERGE_CHANNEL_VARIABLE
-from yesmerge.origins.command import CLAUDE_TOKEN_VARIABLE
 from yesmerge.store.connection import DATABASE_PATH_VARIABLE, chosen_database_path
 from yesmerge.store.logs import log_folder
 
