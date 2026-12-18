@@ -6,7 +6,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
-from conftest import an_open_issue
+from conftest import an_open_issue, an_open_pull_request
 
 from yesmerge import workers
 from yesmerge.cli import main
@@ -15,6 +15,8 @@ from yesmerge.prompts import filled_prompt
 
 #: The rules that end the prompt of every worker.
 HEADLESS_RULES = filled_prompt("worker/headless_rules.md").strip()
+#: An open PR of a worker's branch, opened by a contributor.
+OPEN_PULL_REQUEST = an_open_pull_request("The fix").model_copy(update={"author": "alice", "author_role": "CONTRIBUTOR"})
 
 
 def test_the_settings_file_keeps_background_shells_raises_the_bash_timeout_allows_every_worker_tool_and_denies_root_edits() -> (
@@ -103,7 +105,7 @@ def test_the_paragraph_of_the_yes_names_where_the_human_gave_it(issue_name: str 
     "prompt",
     [
         workers.backlog_issue_prompt(142, an_open_issue("The fix"), "backlog/142", {}),
-        workers.resumed_pull_request_prompt(150, "The fix", "backlog/142"),
+        workers.resumed_pull_request_prompt(OPEN_PULL_REQUEST, "backlog/142"),
     ],
     ids=["backlog issue", "resumed pull request"],
 )
@@ -177,7 +179,7 @@ def test_the_comments_since_the_last_turn_began_go_before_the_prompt_quoted_whol
         id=1, body="Put it at the right end.\n\nKeep the colour.", author="msoikis", author_role="OWNER", created_at=at
     )
     prompt = workers.after_the_new_comments({647: [comment]}, "The task.")
-    quoted = "Comment on #647 by msoikis at 2026-10-20 10:09 UTC:\n\n> Put it at the right end.\n>\n> Keep the colour."
+    quoted = "Comment on #647 by msoikis (OWNER) at 2026-10-20 10:09 UTC:\n\n> Put it at the right end.\n>\n> Keep the colour."
     on_file = DiffComment(
         id=2,
         in_reply_to_id=None,
@@ -198,7 +200,7 @@ def test_the_comments_since_the_last_turn_began_go_before_the_prompt_quoted_whol
 
 
 def test_a_direction_issue_s_prompt_sends_the_worker_to_the_skill_once_and_not_to_the_development_cycle() -> None:
-    prompt = workers.direction_issue_prompt(60, "Check the direction of a.py", "backlog/60")
+    prompt = workers.direction_issue_prompt(60, an_open_issue("Check the direction of a.py"), "backlog/60")
     backlog = workers.backlog_issue_prompt(61, an_open_issue("A finding"), "backlog/61", {})
     assert prompt.count("`direction-check` skill") == 1
     assert (
@@ -208,3 +210,25 @@ def test_a_direction_issue_s_prompt_sends_the_worker_to_the_skill_once_and_not_t
     assert "Working a backlog issue" not in prompt
     assert prompt.endswith(HEADLESS_RULES)
     assert "tier" not in prompt.split("\n\n")[0] + backlog.split("\n\n")[0]
+
+
+@pytest.mark.parametrize(
+    ("prompt", "opening"),
+    [
+        (
+            workers.backlog_issue_prompt(142, an_open_issue("The fix"), "backlog/142", {}),
+            'You are the worker for backlog issue #142, "The fix", which acme (OWNER) opened.',
+        ),
+        (
+            workers.resumed_pull_request_prompt(OPEN_PULL_REQUEST, "backlog/142"),
+            'You are the worker for pull request #7, "The fix", which alice (CONTRIBUTOR) opened.',
+        ),
+        (
+            workers.direction_issue_prompt(60, an_open_issue("Check the direction of a.py"), "backlog/60"),
+            'You are the worker for direction issue #60, "Check the direction of a.py", which acme (OWNER) opened.',
+        ),
+    ],
+    ids=["backlog issue", "resumed pull request", "direction issue"],
+)
+def test_a_worker_s_prompt_names_the_writer_and_the_role_of_the_title_that_it_quotes(prompt: str, opening: str) -> None:
+    assert prompt.startswith(opening)

@@ -1,4 +1,4 @@
-You are the worker for backlog issue #7, "<title>". Your branch is backlog/7. Work the issue as *Working a backlog issue* of the cycle standard says.
+You are the worker for backlog issue #7, "<title>", which acme (OWNER) opened. Your branch is backlog/7. Work the issue as *Working a backlog issue* of the cycle standard says.
 
 The After line of the issue names these items, each with its state:
 

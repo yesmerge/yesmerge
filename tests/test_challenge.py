@@ -425,7 +425,7 @@ def test_the_material_holds_the_requirement_the_diff_the_review_and_the_evidence
     assert "\n- `evidence/`: a copy of each file that the setting `[direction] evidence`" in runs.commands[0][-1]
     assert runs.top_names == {"requirement.md", "diff.patch", "review.md", "evidence"}
     assert runs.seen["evidence/run.log"] == "a failure in real use\n"
-    assert runs.seen["requirement.md"].startswith(f"# Pull request #{PR}: ")
+    assert runs.seen["requirement.md"].startswith(f"# Pull request #{PR} by acme (OWNER): ")
 
 
 def test_a_diff_that_github_refuses_as_too_large_comes_from_local_git(
@@ -483,7 +483,10 @@ def test_the_requirement_of_a_backlog_branch_holds_the_parent_issue(
     (finding,) = findings(database, work_item(database, fake_github, branch="backlog/41"), ("escalated", 8))
     runs = MaterialReadingRuns(answered("keep, apply the fix"), names=("requirement.md",))
     assert challenge_pr(monkeypatch, runs, "escalation", finding) == 0
-    assert "\n# Parent issue #20: The goal\n\nthe frame that the goal names\n" in runs.seen["requirement.md"]
+    assert (
+        "\n# Parent issue #20 by acme (OWNER): The goal\n\nthe frame that the goal names\n"
+        in runs.seen["requirement.md"]
+    )
 
 
 class WrongEvidence(NamedTuple):
@@ -1513,7 +1516,7 @@ def test_a_run_killed_at_a_limit_fails_once_and_logs_one_error(  # noqa: PLR0913
 
 
 #: The text of backlog issue 41 at the top of `requirement.md`.
-ISSUE_41 = "# Backlog issue #41: Issue 41\n\nthe body of the issue\n"
+ISSUE_41 = "# Backlog issue #41 by acme (OWNER): Issue 41\n\nthe body of the issue\n"
 
 
 @pytest.mark.parametrize(
@@ -1524,10 +1527,10 @@ ISSUE_41 = "# Backlog issue #41: Issue 41\n\nthe body of the issue\n"
             "backlog/41",
             {41: 20, 20: 10},
             None,
-            f"{ISSUE_41}\n# Parent issue #20: Issue 20\n\nthe goal\n\n# Parent issue #10: Issue 10\n\n\n",
+            f"{ISSUE_41}\n# Parent issue #20 by acme (OWNER): Issue 20\n\nthe goal\n\n# Parent issue #10 by acme (OWNER): Issue 10\n\n\n",
         ),
-        ("backlog/41", {}, "acme/gadget", f"{ISSUE_41}\n# Parent issue acme/gadget#5: Issue 5\n\n\n"),
-        ("feature", {41: 20}, None, f"# Pull request #{PR}: PR {PR}\n\n\n"),
+        ("backlog/41", {}, "acme/gadget", f"{ISSUE_41}\n# Parent issue acme/gadget#5 by acme (OWNER): Issue 5\n\n\n"),
+        ("feature", {41: 20}, None, f"# Pull request #{PR} by acme (OWNER): PR {PR}\n\n\n"),
     ],
 )
 def test_the_requirement_is_the_issue_with_its_parents_or_the_body_of_the_pull_request(  # noqa: PLR0913 -- the columns of the parametrize table; one case object would hide each value of a row
@@ -1580,12 +1583,15 @@ def test_the_review_text_holds_the_comments_on_the_diff_and_the_conversation() -
                 author_role="OWNER",
             ),
         ),
-        conversation=(Comment(id=9, body="the summary", author="claude-bot", author_role="OWNER", created_at=NOW),),
+        conversation=(Comment(id=9, body="the summary", author="claude-bot", author_role="MEMBER", created_at=NOW),),
     )
     text = challenge.review_text(comments)
-    assert "### src/a.py:3, comment 1, by msoikis at 2026-10-06 09:00 UTC\n\na finding" in text
-    assert "### src/a.py:file, comment 2, a reply to comment 1, by msoikis at 2026-10-06 09:30 UTC\n\nfixed" in text
-    assert "### Conversation comment 9, by claude-bot at 2026-10-06 09:00 UTC\n\nthe summary" in text
+    assert "### src/a.py:3, comment 1, by msoikis (OWNER) at 2026-10-06 09:00 UTC\n\na finding" in text
+    assert (
+        "### src/a.py:file, comment 2, a reply to comment 1, by msoikis (OWNER) at 2026-10-06 09:30 UTC\n\nfixed"
+        in text
+    )
+    assert "### Conversation comment 9, by claude-bot (MEMBER) at 2026-10-06 09:00 UTC\n\nthe summary" in text
 
 
 def test_the_store_refuses_a_second_answer_of_one_finding(

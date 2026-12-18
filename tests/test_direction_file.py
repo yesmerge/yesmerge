@@ -386,14 +386,14 @@ def test_the_material_holds_the_pull_requests_the_earlier_reports_and_the_eviden
         f"## Report 1: file on file `{FILE}`, direction issue #39, signal `sequence`"
     )
     assert seen["evidence/run.log"] == "a failure in real use\n"
-    assert seen["pull_requests/7.md"].startswith("# Pull request #7: PR 7")
+    assert seen["pull_requests/7.md"].startswith("# Pull request #7 by acme (OWNER): PR 7")
     assert [line for line in seen["issues.md"].splitlines() if line.startswith("# #")] == [
-        "# #41: Issue 41",
-        "# #42: Issue 42",
-        "# #43: Issue 43",
-        "# #45: Issue 45",
-        "# #46: Issue 46",
-        "# #47: Issue 47",
+        "# #41 by acme (OWNER): Issue 41",
+        "# #42 by acme (OWNER): Issue 42",
+        "# #43 by acme (OWNER): Issue 43",
+        "# #45 by acme (OWNER): Issue 45",
+        "# #46 by acme (OWNER): Issue 46",
+        "# #47 by acme (OWNER): Issue 47",
     ]
 
 

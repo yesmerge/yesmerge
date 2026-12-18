@@ -1812,6 +1812,20 @@ def an_open_issue(title: str, parent: int | None = None, outside_parent: IssueRe
     )
 
 
+def an_open_pull_request(title: str) -> BranchPullRequest:
+    """An open PR, number 7, that the owner `acme` opened."""
+    return BranchPullRequest(
+        number=7,
+        title=title,
+        draft=False,
+        created_at=FIRST_ISSUE_OPENED,
+        closed_at=None,
+        merged_at=None,
+        author="acme",
+        author_role="OWNER",
+    )
+
+
 def unfilled_slots(text_file: Path, folder: Path) -> set[str]:
     """The slots of the prompt text `text_file`, and of the shared texts that it names at any depth,
     that no shared text of `folder` fills."""

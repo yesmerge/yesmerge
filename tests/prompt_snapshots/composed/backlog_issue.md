@@ -1,4 +1,4 @@
-You are the worker for backlog issue #7, "<title>". Your branch is backlog/7. Work the issue as *Working a backlog issue* of the cycle standard says.
+You are the worker for backlog issue #7, "<title>", which acme (OWNER) opened. Your branch is backlog/7. Work the issue as *Working a backlog issue* of the cycle standard says.
 
 Skip stage A, setup: your current folder is already the worktree of your branch, and the `[setup]` steps of `yesmerge.toml` have run in it. When an earlier session left commits on your branch or uncommitted changes in the worktree, keep them and continue from them.
 

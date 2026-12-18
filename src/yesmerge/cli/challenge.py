@@ -63,7 +63,7 @@ from yesmerge.domain.tiers import CHALLENGE_REASON_PREFIX, answer_reason_words
 from yesmerge.models import Project, YesMergeError
 from yesmerge.models.challenges import Answer, Challenge, ChallengeSubject, NewChallenge, PullRequestSignal, Signal
 from yesmerge.models.complexity import AlarmNumbers
-from yesmerge.models.github import Issue, IssueReference, PullRequestComments, author_and_time
+from yesmerge.models.github import Issue, IssueReference, PullRequestComments, author_and_time, writer
 from yesmerge.models.tier_changes import LIST_ITEM_TRIGGER, Tier
 from yesmerge.names import TOOL_NAME
 from yesmerge.origins import git, github
@@ -590,18 +590,18 @@ def copy_evidence(project: Project, checkout: Path, folder: Path) -> None:
 
 def requirement(case: ChallengeCase) -> str:
     """What the pull request must do: the issues of a `backlog/<n>` branch as `backlog_requirement`
-    gives them, or else the title and the body of the pull request."""
+    gives them, or else the writer, the title and the body of the pull request."""
     repo = case.project.repo
     number = backlog_issue(case.branch)
     if number is not None:
         return backlog_requirement(case, IssueReference(repo=repo, number=number))
     pull = github.pull_request(repo, case.pr, case.timeout)
-    return f"# Pull request #{case.pr}: {pull.title}\n\n{pull.body}\n"
+    return f"# Pull request #{case.pr} by {writer(pull)}: {pull.title}\n\n{pull.body}\n"
 
 
 def backlog_requirement(case: ChallengeCase, start: IssueReference) -> str:
-    """The title and the body of backlog issue `start` and of each issue above it up to the top, nearest
-    first, in any repository. A task that `yesmerge backlog split` filed holds its goal in its parent
+    """The writer, the title and the body of backlog issue `start` and of each issue above it up to the
+    top, nearest first, in any repository. A task that `yesmerge backlog split` filed holds its goal in its parent
     issue. The sandbox of the challenger refuses `gh`, so the challenger reads the goal only here."""
     issues: dict[IssueReference, Issue] = {}
 
@@ -611,7 +611,8 @@ def backlog_requirement(case: ChallengeCase, start: IssueReference) -> str:
 
     walked = walked_issues(start, read, None)
     return "\n".join(
-        f"# {'Backlog' if reference == start else 'Parent'} issue {reference.name_in(start.repo)}: "
+        f"# {'Backlog' if reference == start else 'Parent'} issue {reference.name_in(start.repo)} "
+        f"by {writer(issues[reference])}: "
         f"{issues[reference].title}\n\n{issues[reference].body}\n"
         for reference in walked
     )

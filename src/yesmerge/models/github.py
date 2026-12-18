@@ -4,7 +4,7 @@ and comments."""
 import re
 from collections.abc import Sequence
 from datetime import UTC
-from typing import Annotated, Literal, Self, cast
+from typing import Annotated, Literal, Protocol, Self, cast
 
 from pydantic import AliasPath, AwareDatetime, BeforeValidator, ConfigDict, Field, PositiveInt, model_validator
 
@@ -446,9 +446,25 @@ class DroppedItem(FrozenModel):
     author_role: AuthorRole
 
 
+class Authored(Protocol):
+    """A GitHub item that names the login and the role of its author, such as an issue or a comment."""
+
+    @property
+    def author(self) -> str: ...
+
+    @property
+    def author_role(self) -> AuthorRole: ...
+
+
+def writer(item: Authored) -> str:
+    """The writer of `item`'s text, as an agent reads it: `<login> (<role>)`, such as `alice (CONTRIBUTOR)`."""
+    return f"{item.author} ({item.author_role})"
+
+
 def author_and_time(comment: Comment | DiffComment | PullRequestReview) -> str:
-    """The author and the time of a comment, as an agent reads them: `by <author> at <YYYY-MM-DD HH:MM> UTC`."""
-    return f"by {comment.author} at {comment.created_at.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
+    """The writer and the time of a comment, as an agent reads them:
+    `by <login> (<role>) at <YYYY-MM-DD HH:MM> UTC`."""
+    return f"by {writer(comment)} at {comment.created_at.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
 
 
 class PullRequestComments(FrozenModel):

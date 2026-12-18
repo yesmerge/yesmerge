@@ -1042,11 +1042,12 @@ def write_context(project: Project, pull_request: PullRequest, context_file: Pat
     number = backlog_issue(pull_request.head_branch)
     issue = None if number is None else (number, github.issue(project.repo, number, timeout))
     comments = github.conversation_comments(project.repo, pull_request.number, timeout)
-    unmatched = [comment.body for comment in comments if unmatched_item(comment.body) is not None]
+    unmatched = [comment for comment in comments if unmatched_item(comment.body) is not None]
+    quoted: list[str] = []
     if unmatched:
         human_list = project_human_list(load_project_config(project.primary_checkout))
-        unmatched = [unmatched_comment_with_item(body, human_list) for body in unmatched]
-    context_file.write_text(pull_request_context(pull_request, issue, unmatched), encoding="utf-8")
+        quoted = [unmatched_comment_with_item(comment, human_list) for comment in unmatched]
+    context_file.write_text(pull_request_context(pull_request, issue, quoted), encoding="utf-8")
 
 
 @contextmanager

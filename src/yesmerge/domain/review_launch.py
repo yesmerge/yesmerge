@@ -21,7 +21,7 @@ from yesmerge.domain.model_roles import EFFORT_OF_ROLE, MODEL_OF_ROLE, ModelRole
 from yesmerge.domain.protected_paths import protected_paths_under, unmatched_item
 from yesmerge.domain.vendors import VENDORS
 from yesmerge.models import FrozenModel
-from yesmerge.models.github import ChangedFile, Issue, PullRequest
+from yesmerge.models.github import ChangedFile, Comment, Issue, PullRequest, author_and_time, writer
 from yesmerge.models.reviews import Independence, RunRole, RunStatus, Tag, Vendor
 from yesmerge.names import TOOL_NAME
 from yesmerge.prompts import PACKAGE_PROMPTS, filled_prompt, filled_template
@@ -292,16 +292,18 @@ _UNMATCHED_HEADING = (
 )
 
 
-def unmatched_comment_with_item(body: str, human_list: EffectiveList) -> str:
-    """The PR comment `body`, which says that an own item does not match the PR, and a line with the
-    words and the paths of that item in `human_list`. The line says when the comment lifts no stop,
-    because the list holds no such own item, or because the item lacks paths or words of its own."""
-    number = unmatched_item(body)
+def unmatched_comment_with_item(comment: Comment, human_list: EffectiveList) -> str:
+    """The PR comment `comment`, which says that an own item does not match the PR, with its writer and
+    its time, and a line with the words and the paths of that item in `human_list`. The line says when
+    the comment lifts no stop, because the list holds no such own item, or because the item lacks paths
+    or words of its own."""
+    number = unmatched_item(comment.body)
     if number is None:
-        raise ValueError(f"the comment names no own item that does not match: {body!r}")
+        raise ValueError(f"the comment {comment.id} names no own item that does not match")
+    quoted = f"Comment {author_and_time(comment)}:\n\n{comment.body}"
     item = human_list.item(number)
     if item is None or not item.own:
-        return f"{body}\n\nThe tier-human list holds no own item {number}, so this comment lifts no stop."
+        return f"{quoted}\n\nThe tier-human list holds no own item {number}, so this comment lifts no stop."
     paths = ", ".join(f"`{path}`" for path in item.paths)
     if not item.paths:
         facts = f'the words "{item.words}" and no paths, so this comment lifts no stop'
@@ -309,20 +311,20 @@ def unmatched_comment_with_item(body: str, human_list: EffectiveList) -> str:
         facts = f"the paths {paths} and no words of its own, so this comment lifts no stop"
     else:
         facts = f'the words "{item.words}" and the paths {paths}'
-    return f"{body}\n\nOwn item {number} of the tier-human list holds {facts}."
+    return f"{quoted}\n\nOwn item {number} of the tier-human list holds {facts}."
 
 
 def pull_request_context(
     pull_request: PullRequest, issue: tuple[int, Issue] | None, unmatched_comments: Sequence[str]
 ) -> str:
-    """The text that a reviewer run reads in place of `gh`: the PR's title and body, the number,
-    the title and the body of `issue`, the backlog issue of the PR's branch, when the branch has one,
-    and each text of `unmatched_comments`, a PR comment which says that an own item does not match
-    the PR, with the words and the paths of that item."""
-    texts = [f"# PR #{pull_request.number}: {pull_request.title}\n\n{pull_request.body}"]
+    """The text that a reviewer run reads in place of `gh`: the PR's writer, title and body, the number,
+    the writer, the title and the body of `issue`, the backlog issue of the PR's branch, when the branch
+    has one, and each text of `unmatched_comments`, a PR comment which says that an own item does not
+    match the PR, with its writer and with the words and the paths of that item."""
+    texts = [f"# PR #{pull_request.number} by {writer(pull_request)}: {pull_request.title}\n\n{pull_request.body}"]
     if issue is not None:
         number, found = issue
-        texts.append(f"# Issue #{number}: {found.title}\n\n{found.body}")
+        texts.append(f"# Issue #{number} by {writer(found)}: {found.title}\n\n{found.body}")
     if unmatched_comments:
         texts.append(f"{_UNMATCHED_HEADING}\n\n" + "\n\n".join(unmatched_comments))
     return "\n\n".join(texts) + "\n"

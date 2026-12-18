@@ -384,11 +384,11 @@ CONVERSATION = [
 @pytest.mark.parametrize(
     ("issue", "expected"),
     [
-        (None, "# PR #248: Add the widget\n\nTier: auto\n\nCloses #7.\n"),
+        (None, "# PR #248 by acme (OWNER): Add the widget\n\nTier: auto\n\nCloses #7.\n"),
         (
             (7, BRANCH_ISSUE),
-            "# PR #248: Add the widget\n\nTier: auto\n\nCloses #7.\n\n"
-            "# Issue #7: The widget\n\n**Why:** the widget is missing.\n",
+            "# PR #248 by acme (OWNER): Add the widget\n\nTier: auto\n\nCloses #7.\n\n"
+            "# Issue #7 by acme (OWNER): The widget\n\n**Why:** the widget is missing.\n",
         ),
     ],
     ids=["no-backlog-branch", "backlog-branch"],
@@ -406,7 +406,7 @@ def conversation(repo: str, number: int, timeout: float) -> list[Comment]:
 
 def test_the_context_of_an_arm_holds_each_comment_that_an_own_item_does_not_match() -> None:
     assert pull_request_context(PULL_REQUEST, None, [UNMATCHED]) == (
-        "# PR #248: Add the widget\n\nTier: auto\n\nCloses #7.\n\n"
+        "# PR #248 by acme (OWNER): Add the widget\n\nTier: auto\n\nCloses #7.\n\n"
         "# Own items that the PR does not match, by the PR's comments\n\n"
         "Each comment below says that the words of an own item of the tier-human list do not match the PR. "
         "For an item with paths and words, such a comment lifts the gate's stop on the item's paths. "
@@ -460,12 +460,14 @@ def test_a_comment_that_an_own_item_does_not_match_comes_with_the_words_and_the_
     number: int, item_line: str
 ) -> None:
     body = f"[Claude] Own item {number} does not match: the PR only renames a test"
-    assert unmatched_comment_with_item(body, OWN_ITEMS) == f"{body}\n\n{item_line}"
+    comment = CONVERSATION[1].model_copy(update={"body": body})
+    quoted = f"Comment by msoikis (OWNER) at 2026-10-20 00:00 UTC:\n\n{body}"
+    assert unmatched_comment_with_item(comment, OWN_ITEMS) == f"{quoted}\n\n{item_line}"
 
 
 def test_unmatched_comment_with_item_rejects_a_comment_outside_the_no_match_format() -> None:
     with pytest.raises(ValueError, match="names no own item"):
-        unmatched_comment_with_item("[Claude] Tier check: none", OWN_ITEMS)
+        unmatched_comment_with_item(CONVERSATION[0], OWN_ITEMS)
 
 
 @pytest.mark.parametrize("vendor", ["codex", "claude"])
@@ -482,7 +484,7 @@ def test_an_arm_of_each_vendor_reads_the_pr_and_its_issue_in_a_context_file(  # 
     assert f"`git diff origin/main...HEAD`, before you read the file {context}." in prompt
     assert f"Then read the file {context}. The file holds the title and the body of PR #{PR}" in prompt
     under_review = github.pull_request("acme/widget", PR, 0)
-    with_item = f'{UNMATCHED}\n\nOwn item 12 of the tier-human list holds the words "a change of the gate rules" and the paths `src/gate/`.'
+    with_item = f'Comment by msoikis (OWNER) at 2026-10-20 00:00 UTC:\n\n{UNMATCHED}\n\nOwn item 12 of the tier-human list holds the words "a change of the gate rules" and the paths `src/gate/`.'
     assert context.read_text() == pull_request_context(under_review, (1, BRANCH_ISSUE), [with_item])
     assert prompt.endswith(PROMPT_END)
     assert fetched == ([(checkout.resolve(), "main")] if vendor == "codex" else [])
@@ -1870,7 +1872,10 @@ def test_a_later_round_arm_gets_its_findings_history_its_prior_head_and_the_proj
     assert "The files under review are src/a.py." in prompt
     assert f"Review the code against {INSTALLED_STANDARDS} and `docs/coding.md`. Review the files also" in prompt
     assert FINDINGS_FILE.search(prompt) is not None
-    assert [(entry["id"], entry["kind"]) for entry in history] == [(FINDING_ID, "finding"), (502, "reply")]
+    assert [(entry["id"], entry["kind"], entry["writer"]) for entry in history] == [
+        (FINDING_ID, "finding", "msoikis (OWNER)"),
+        (502, "reply", "msoikis (OWNER)"),
+    ]
 
 
 @pytest.mark.usefixtures("checkout", "comments", "finding_and_reply", "launches_in_process")

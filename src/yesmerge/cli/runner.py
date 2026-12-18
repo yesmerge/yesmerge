@@ -401,7 +401,7 @@ def _start_by_kind(run: Launch) -> _BranchStart:
     if issue is not None and (start := _backlog_start(run, issue, open_pr_number)) is not None:
         return start
     if open_prs:
-        prompt = workers.resumed_pull_request_prompt(open_prs[0].number, open_prs[0].title, run.branch)
+        prompt = workers.resumed_pull_request_prompt(open_prs[0], run.branch)
         return _BranchStart("open PR", prompt, pull=open_pr_number)
     raise YesMergeError(f"{run.branch} is no backlog/<n> of an open issue and no head branch of an open PR")
 
@@ -414,7 +414,7 @@ def _backlog_start(run: Launch, number: int, open_pr_number: int | None) -> _Bra
     if issue.state != "open" or issue.pull_request:
         return None
     if DIRECTION_LABEL in issue.labels:
-        prompt = workers.direction_issue_prompt(number, issue.title, run.branch)
+        prompt = workers.direction_issue_prompt(number, issue, run.branch)
         return _BranchStart("backlog issue", prompt, issue=number, pull=open_pr_number)
     named: dict[int, NamedItemState] = {
         item: github.named_item_state(run.project.repo, item, run.timeout) for item in parse_body(issue.body).after

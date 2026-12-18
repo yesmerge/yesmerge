@@ -4,7 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from conftest import an_open_issue, unfilled_slots
+from conftest import an_open_issue, an_open_pull_request, unfilled_slots
 from test_challenge import prompt_case
 from test_direction import finding
 
@@ -183,8 +183,10 @@ COMPOSED: dict[str, Callable[[], str]] = {
     "composed/backlog_issue_of_a_production_check.md": lambda: backlog_issue_prompt(
         7, an_open_issue("Check the delivery of #5 in production"), "backlog/7", {}
     ),
-    "composed/resumed_pull_request.md": lambda: resumed_pull_request_prompt(7, "<title>", "<branch>"),
-    "composed/direction_issue.md": lambda: direction_issue_prompt(7, "<title>", "direction/7"),
+    "composed/resumed_pull_request.md": lambda: resumed_pull_request_prompt(
+        an_open_pull_request("<title>"), "<branch>"
+    ),
+    "composed/direction_issue.md": lambda: direction_issue_prompt(7, an_open_issue("<title>"), "direction/7"),
     "composed/agents_instructions.md": agents_instructions,
     "composed/challenger_escalation.md": lambda: sample_challenger_prompt("escalation", "<event_line>"),
     "composed/challenger_failed_fixes.md": lambda: sample_challenger_prompt("failed-fixes", None),

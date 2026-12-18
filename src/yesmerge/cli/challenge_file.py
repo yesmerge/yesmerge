@@ -53,7 +53,7 @@ from yesmerge.models.challenges import (
     NewChallenge,
     RankedChoice,
 )
-from yesmerge.models.github import IssueSummary
+from yesmerge.models.github import IssueSummary, writer
 from yesmerge.names import TOOL_NAME
 from yesmerge.origins import git, github
 from yesmerge.prompts import filled_prompt
@@ -287,13 +287,17 @@ class PathMaterial:
 
 def write_path_material(project: Project, material: PathMaterial, checkout: Path, timeout: float) -> Path:  # noqa: PLR0913
     """Write the material folder of a path under `MATERIAL_ROOT`: the issues that name the path, the
-    commits that changed it, the pull requests that changed it with their review comments, the earlier challengers' reports on
+    commits that changed it, the pull requests that changed it with their review comments, each issue,
+    PR and comment with its writer, the earlier challengers' reports on
     the path and on those pull requests, and a copy of each evidence file. The caller removes the folder."""
     repo, history = project.repo, material.history
     folder = Path(tempfile.mkdtemp(prefix=f"{TOOL_NAME}-challenge-{material.name}-", dir=headless_runs.MATERIAL_ROOT))
     try:
         named = {listed.number: listed for listed in (*material.waiting, *history.issues)}
-        issues = [f"# #{number}: {named[number].title}\n\n{named[number].body}\n" for number in sorted(named)]
+        issues = [
+            f"# #{number} by {writer(named[number])}: {named[number].title}\n\n{named[number].body}\n"
+            for number in sorted(named)
+        ]
         (folder / "issues.md").write_text("\n".join(issues), encoding="utf-8")
         # A run whose commands are denied, such as an `agy` inventor, reads the git history only here.
         (folder / "commits.md").write_text(
@@ -305,7 +309,8 @@ def write_path_material(project: Project, material: PathMaterial, checkout: Path
             pull = github.pull_request(repo, number, timeout)
             comments = review_text(github.pull_request_comments(repo, number, timeout))
             (pulls / f"{number}.md").write_text(
-                f"# Pull request #{number}: {pull.title}\n\n{pull.body}\n\n{comments}", encoding="utf-8"
+                f"# Pull request #{number} by {writer(pull)}: {pull.title}\n\n{pull.body}\n\n{comments}",
+                encoding="utf-8",
             )
         with project_database() as (connection, _):
             reports = challenges_of_path(connection, project.id, history.path, history.pull_requests)

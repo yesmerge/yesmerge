@@ -14,12 +14,14 @@ from yesmerge.domain.backlog import UNDONE_STATES
 from yesmerge.domain.deliveries import is_production_check_title
 from yesmerge.domain.markdown import markdown_quote
 from yesmerge.models.github import (
+    BranchPullRequest,
     Comment,
     DiffComment,
     Issue,
     NamedItemState,
     PullRequestReview,
     author_and_time,
+    writer,
 )
 from yesmerge.prompts import filled_prompt
 
@@ -34,10 +36,11 @@ CHALLENGER_SETTINGS_FILE = _FOLDER / "challenger_settings.json"
 
 
 def backlog_issue_prompt(number: int, issue: Issue, branch: str, named: Mapping[int, NamedItemState]) -> str:  # noqa: PLR0913
-    """The prompt of backlog issue `number`, read as `issue`, with the paragraph of a production-check
-    issue when its title marks one, the issue's parent issue when the issue has one, and one line for
-    each item that its `after` line names, which says how the item closed."""
-    paragraphs = [_filled("backlog_issue", number=number, title=issue.title, branch=branch)]
+    """The prompt of backlog issue `number`, read as `issue`, with the issue's title and writer, the
+    paragraph of a production-check issue when its title marks one, the issue's parent issue when the
+    issue has one, and one line for each item that its `after` line names, which says how the item
+    closed."""
+    paragraphs = [_filled("backlog_issue", number=number, title=issue.title, writer=writer(issue), branch=branch)]
     if is_production_check_title(issue.title):
         paragraphs.append(_filled("production_check", number=number))
     parent = _parent_name(issue)
@@ -65,13 +68,19 @@ def _parent_name(issue: Issue) -> str | None:
     return None if issue.parent is None else f"#{issue.parent}"
 
 
-def resumed_pull_request_prompt(number: int, title: str, branch: str) -> str:
-    return _task_prompt(_filled("resumed_pull_request", number=number, title=title, branch=branch))
+def resumed_pull_request_prompt(pull: BranchPullRequest, branch: str) -> str:
+    """The prompt of the open PR `pull` of `branch`, with the PR's title and writer."""
+    return _task_prompt(
+        _filled("resumed_pull_request", number=pull.number, title=pull.title, writer=writer(pull), branch=branch)
+    )
 
 
-def direction_issue_prompt(number: int, title: str, branch: str) -> str:
-    """The prompt of a direction issue, which a signal on one file filed."""
-    return _task_prompt(_filled("direction_issue", number=number, title=title, branch=branch))
+def direction_issue_prompt(number: int, issue: Issue, branch: str) -> str:
+    """The prompt of direction issue `number`, read as `issue`, which a signal on one file filed, with the
+    issue's title and writer."""
+    return _task_prompt(
+        _filled("direction_issue", number=number, title=issue.title, writer=writer(issue), branch=branch)
+    )
 
 
 def standing_yes_paragraph(number: int, issue_name: str | None) -> str:

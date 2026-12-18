@@ -38,11 +38,11 @@ def test_an_issue_prints_its_body_and_then_its_comments(
     fake_github.conversation[41] = [comment("Print each file.", 1)]
     assert main(["comments", "41"]) == 0
     assert capsys.readouterr().out == (
-        "acme/widget#41, issue, open: Add a --dry-run flag\n"
+        "acme/widget#41, issue, open, by acme (OWNER): Add a --dry-run flag\n"
         "labels: backlog\n"
         "comments: only those of the repository's owner, members and collaborators\n\n"
         "**Why:** a run writes at once.\n\n"
-        "Comment on #41 by acme-owner at 2026-12-11 09:01 UTC:\n\n"
+        "Comment on #41 by acme-owner (OWNER) at 2026-12-11 09:01 UTC:\n\n"
         "> Print each file.\n"
     )
 
@@ -87,6 +87,6 @@ def test_a_pull_request_of_another_repository_prints_its_comments_and_its_review
     assert main(["comments", "7", "--repo", "acme/other"]) == 0
     assert read_from == ["acme/other", "acme/other", "acme/other"]
     printed = capsys.readouterr().out
-    assert printed.startswith("acme/other#7, PR, merged: Issue 7\nlabels: none\n")
-    assert printed.index("Comment on #7 at a.py:3 by acme-owner") < printed.index("> The second.")
-    assert printed.endswith("Review on #7 by acme-owner at 2026-12-11 09:03 UTC:\n\n> The third.\n")
+    assert printed.startswith("acme/other#7, PR, merged, by acme (OWNER): Issue 7\nlabels: none\n")
+    assert printed.index("Comment on #7 at a.py:3 by acme-owner (OWNER)") < printed.index("> The second.")
+    assert printed.endswith("Review on #7 by acme-owner (OWNER) at 2026-12-11 09:03 UTC:\n\n> The third.\n")

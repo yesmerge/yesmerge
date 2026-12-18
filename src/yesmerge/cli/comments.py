@@ -7,15 +7,15 @@ reviews to this command."""
 from yesmerge import workers
 from yesmerge.cli.note import project_database
 from yesmerge.config import load_machine_config
-from yesmerge.models.github import Comment, DiffComment, Issue, PullRequestReview
+from yesmerge.models.github import Comment, DiffComment, Issue, PullRequestReview, writer
 from yesmerge.origins import github
 
 
 def show(number: int, repo: str | None) -> int:
     """Print issue or PR `number` of `repo`, or of the current folder's project when `repo` is None:
-    its title, its state, its labels and its body, then each comment of a trusted author, oldest
-    first. A stranger's issue or PR shows `github.STRANGER_TEXT` as its title and its body. A PR's
-    comments include the comments on its diff and the text of each review."""
+    its title, its state, its writer, its labels and its body, then each comment of a trusted author,
+    oldest first, with its writer. A stranger's issue or PR shows `github.STRANGER_TEXT` as its title
+    and its body. A PR's comments include the comments on its diff and the text of each review."""
     if repo is None:
         with project_database() as (_, project):
             repo = project.repo
@@ -43,12 +43,12 @@ def _pull_request_texts(repo: str, number: int, timeout: float) -> list[Comment 
 
 
 def _heading(repo: str, number: int, found: Issue) -> str:
-    """The lines before the comments: the item, its state or how it closed, its title, its labels,
-    which authors the comments come from, and its body."""
+    """The lines before the comments: the item, its state or how it closed, its writer, its title, its
+    labels, which authors the comments come from, and its body."""
     kind = "PR" if found.pull_request else "issue"
     labels = ", ".join(found.labels) or "none"
     return (
-        f"{repo}#{number}, {kind}, {found.closing or found.state}: {found.title}\n"
+        f"{repo}#{number}, {kind}, {found.closing or found.state}, by {writer(found)}: {found.title}\n"
         f"labels: {labels}\n"
         "comments: only those of the repository's owner, members and collaborators\n\n"
         f"{found.body}"

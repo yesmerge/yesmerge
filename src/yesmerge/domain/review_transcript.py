@@ -12,7 +12,7 @@ from typing import Literal
 
 from yesmerge.domain.vendors import VENDORS
 from yesmerge.models import FrozenModel, YesMergeError
-from yesmerge.models.github import PullRequestComments
+from yesmerge.models.github import PullRequestComments, writer
 from yesmerge.models.reviews import Vendor
 
 OTHER_REVIEWER = "the other reviewer"
@@ -30,6 +30,8 @@ class TranscriptEntry(FrozenModel):
     path: str | None
     line: int | None
     kind: Literal["finding", "reply"]
+    #: The login and the role of the comment's author, as `writer` of `models.github` gives them.
+    writer: str
     body: str
 
 
@@ -37,23 +39,34 @@ def build_transcript(  # noqa: PLR0913
     comments: PullRequestComments, own_urls: Iterable[str], reviewer: Vendor, implementer: Vendor | None
 ) -> list[TranscriptEntry]:
     """The comments of the PR, on the diff and in the conversation, that the reviewer's URLs name,
-    and each reply on the diff to one of them with the name of each other vendor scrubbed, ordered by id.
+    and each reply on the diff to one of them with the name of each other vendor scrubbed, ordered by id,
+    each with its writer.
     A conversation comment is never a reply, because GitHub threads only the comments on the diff."""
     others: list[Vendor] = [vendor for vendor in VENDORS if vendor != reviewer]
     own = {comment_ref(url) for url in own_urls}
     entries = [
-        TranscriptEntry(id=comment.id, in_reply_to_id=None, path=None, line=None, kind="finding", body=comment.body)
+        TranscriptEntry(
+            id=comment.id,
+            in_reply_to_id=None,
+            path=None,
+            line=None,
+            kind="finding",
+            writer=writer(comment),
+            body=comment.body,
+        )
         for comment in comments.conversation
         if ("conversation", comment.id) in own
     ]
     for comment in comments.on_diff:
         if comment.in_reply_to_id is None and ("diff", comment.id) in own:
-            entries.append(TranscriptEntry(kind="finding", **comment.model_dump()))
+            entries.append(TranscriptEntry(kind="finding", writer=writer(comment), **comment.model_dump()))
         elif comment.in_reply_to_id is not None and ("diff", comment.in_reply_to_id) in own:
             body = comment.body
             for other in others:
                 body = scrub(body, other, implementer)
-            entries.append(TranscriptEntry(kind="reply", **comment.model_dump(exclude={"body"}), body=body))
+            entries.append(
+                TranscriptEntry(kind="reply", writer=writer(comment), **comment.model_dump(exclude={"body"}), body=body)
+            )
     return sorted(entries, key=lambda entry: entry.id)
 
 
