@@ -1,0 +1,2 @@
+# gofmt accepts only LF line ends, and Git for Windows checks out text files with CRLF by default.
+*.go text eol=lf

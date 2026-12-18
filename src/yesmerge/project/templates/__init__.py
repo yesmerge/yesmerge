@@ -28,9 +28,10 @@ TEMPLATE_TARGETS: dict[Path, Path] = {
 #: The folder of each sample project, by its language. The Python sample's folder holds no
 #: `__init__.py`, so YesMerge's coverage skips the sample's own Python package.
 SAMPLE_FOLDERS = {"python": _FOLDER / "sample", "go": _FOLDER / "sample_go"}
-#: The name of the sample's ignore file in the package, and its name in the sample. A file named
-#: `.gitignore` in the package would also apply to the git of the YesMerge repository.
-SAMPLE_RENAMES = {"gitignore": ".gitignore"}
+#: The name of each git file of a sample in the package, and its name in the sample. A file named
+#: `.gitignore` or `.gitattributes` in the package would also apply to the git of the YesMerge
+#: repository. Only the Go sample has a `gitattributes`.
+SAMPLE_RENAMES = {"gitignore": ".gitignore", "gitattributes": ".gitattributes"}
 #: The files that a run of the sample's tests or checks leaves in the package, which the copy leaves out.
 _SAMPLE_RUN_FILES = shutil.ignore_patterns(
     "__pycache__", ".pytest_cache", ".ruff_cache", ".coverage", "coverage.xml", "cover.out"
@@ -48,7 +49,8 @@ def write_sample(folder: Path, language: str) -> None:
     exist yet."""
     shutil.copytree(SAMPLE_FOLDERS[language], folder, ignore=_SAMPLE_RUN_FILES)
     for name_in_package, name_in_sample in SAMPLE_RENAMES.items():
-        (folder / name_in_package).rename(folder / name_in_sample)
+        if (folder / name_in_package).exists():
+            (folder / name_in_package).rename(folder / name_in_sample)
 
 
 def write_template_files(folder: Path) -> list[tuple[Path, bool]]:

@@ -34,7 +34,16 @@ SAMPLE_FILES = {
     "tests/test_tasklist.py",
 }
 #: The files of the Go sample project in the package, by their paths in the sample.
-GO_SAMPLE_FILES = {".gitignore", "README.md", "go.mod", "main.go", "store.go", "store_test.go", "yesmerge.toml"}
+GO_SAMPLE_FILES = {
+    ".gitattributes",
+    ".gitignore",
+    "README.md",
+    "go.mod",
+    "main.go",
+    "store.go",
+    "store_test.go",
+    "yesmerge.toml",
+}
 #: The manual, whose Go recipe names the same gocover-cobertura as the Go sample.
 MANUAL = Path(__file__).parents[1] / "docs" / "manual.md"
 #: The gocover-cobertura that the Linux test day of #2893 built under go1.27.5. The golang.org/x/tools v0.8.0
@@ -95,6 +104,21 @@ def test_create_writes_the_go_sample_whose_go_tests_pass(tmp_path: Path) -> None
         pytest.skip("Go is not on the PATH")
     tests = subprocess.run(["go", "test", "./..."], cwd=folder, capture_output=True, text=True, check=False)
     assert tests.returncode == 0, tests.stdout + tests.stderr
+
+
+@pytest.mark.usefixtures("git_identity")
+def test_a_checkout_of_the_go_sample_with_autocrlf_keeps_lf_in_the_go_files(tmp_path: Path) -> None:
+    # Git for Windows sets core.autocrlf true by default, and gofmt lists every Go file with CRLF line ends.
+    assert main(["sample", "create", str(tmp_path / "tasklist"), "--language", "go"]) == 0
+    checkout = tmp_path / "checkout"
+    git(tmp_path, "clone", "--quiet", "-c", "core.autocrlf=true", str(tmp_path / "tasklist"), str(checkout))
+    go_files = sorted(checkout.glob("*.go"))
+    assert [path.name for path in go_files if b"\r" in path.read_bytes()] == []
+    assert b"\r\n" in (checkout / "README.md").read_bytes()
+    if shutil.which("gofmt") is None:
+        pytest.skip("gofmt is not on the PATH")
+    gofmt = subprocess.run(["gofmt", "-l", "."], cwd=checkout, capture_output=True, text=True, check=True)
+    assert gofmt.stdout == ""
 
 
 def test_the_go_sample_and_the_manual_pin_a_gocover_cobertura_that_builds_under_go_1_27() -> None:
