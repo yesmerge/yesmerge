@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sample_rows import VALID_ROWS, insert
 
 from yesmerge.models import Project
+from yesmerge.models.answers import HumanAnswer
 from yesmerge.models.approvals import Approval, Decision, IssueApproval, IssueSource
 from yesmerge.models.challenges import (
     Answer,
@@ -58,6 +59,7 @@ MODELS: dict[str, tuple[type[BaseModel], ...]] = {
     "leases": (Lease,),
     "approvals": (Approval,),
     "issue_approvals": (IssueApproval,),
+    "human_answers": (HumanAnswer,),
     "launch_notes": (LaunchNote,),
     "tier_changes": (TierChange,),
     "evidence_checks": (EvidenceCheck,),
@@ -109,6 +111,7 @@ FOREIGN_KEYS: dict[str, set[tuple[str, str]]] = {
     "leases": {("work_item_id", "work_items")},
     "approvals": {("work_item_id", "work_items")},
     "issue_approvals": {("project_id", "projects")},
+    "human_answers": {("project_id", "projects")},
     "launch_notes": {("project_id", "projects")},
     "tier_changes": {("work_item_id", "work_items")},
     "evidence_checks": {("work_item_id", "work_items")},
@@ -194,6 +197,10 @@ REFUSED_BY_A_CHECK: list[tuple[str, dict[str, object]]] = [
     ("issue_approvals", {"decision": "hold"}),
     ("issue_approvals", {"source": "browser"}),
     ("issue_approvals", {"words": ""}),
+    ("human_answers", {"number": 0}),
+    ("human_answers", {"words": ""}),
+    ("human_answers", {"said_in_session": ""}),
+    ("human_answers", {"body": ""}),
     ("approvals", {"words": "y" * 201}),
     ("approvals", {"words": ""}),
     ("approvals", {"said_in_session": ""}),
@@ -291,6 +298,7 @@ SECOND_COPY_REFUSED: dict[str, bool] = {
     "leases": False,
     "approvals": True,
     "issue_approvals": False,
+    "human_answers": True,
     "launch_notes": True,
     "tier_changes": True,
     "evidence_checks": True,
@@ -323,7 +331,7 @@ def _table_sql(connection: sqlite3.Connection, table: str) -> str:
     return sql
 
 
-def test_the_file_holds_the_twenty_nine_tables(connection: sqlite3.Connection) -> None:
+def test_the_file_holds_the_thirty_tables(connection: sqlite3.Connection) -> None:
     tables = {name for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert tables == set(MODELS)
 

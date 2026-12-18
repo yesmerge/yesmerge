@@ -17,6 +17,7 @@ from yesmerge.models.github import (
     BranchPullRequest,
     Comment,
     DiffComment,
+    HumanMarks,
     Issue,
     NamedItemState,
     PullRequestReview,
@@ -92,24 +93,22 @@ def standing_yes_paragraph(number: int, issue_name: str | None) -> str:
 
 
 def after_the_new_comments(
-    comments: Mapping[int, Sequence[Comment | DiffComment]], prompt: str, human_login: str | None
+    comments: Mapping[int, Sequence[Comment | DiffComment]], prompt: str, marks: HumanMarks
 ) -> str:
     """The prompt after the comments that arrived since a resumed session's last prompt, by the issue or
     the PR they are on, each quoted as `quoted_comment` quotes it. No comments leave the prompt as it is."""
     if not comments:
         return prompt
-    quoted = [
-        quoted_comment(number, comment, human_login) for number, on_item in comments.items() for comment in on_item
-    ]
+    quoted = [quoted_comment(number, comment, marks) for number, on_item in comments.items() for comment in on_item]
     return "\n\n".join((_filled("new_comments"), *quoted, prompt))
 
 
-def quoted_comment(number: int, comment: Comment | DiffComment | PullRequestReview, human_login: str | None) -> str:
+def quoted_comment(number: int, comment: Comment | DiffComment | PullRequestReview, marks: HumanMarks) -> str:
     """A comment or a review on issue or PR `number`, quoted whole with its author and time, and a
-    diff comment with its file and line. A comment of `human_login`, the human's own GitHub login,
-    carries the mark of `writer`."""
+    diff comment with its file and line. A comment of the human's words in `marks` carries the mark
+    of `comment_writer`."""
     kind = "Review" if isinstance(comment, PullRequestReview) else "Comment"
-    writer_and_time = author_and_time(comment, human_login)
+    writer_and_time = author_and_time(comment, marks)
     return f"{kind} on #{number}{_place(comment)} {writer_and_time}:\n\n{markdown_quote(comment.body)}"
 
 

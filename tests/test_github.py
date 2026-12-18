@@ -34,6 +34,7 @@ from yesmerge.models.github import (
     ListedIssue,
     Mergeable,
     NewIssue,
+    PostedComment,
     PostedText,
     PullRequest,
     PullRequestState,
@@ -834,6 +835,18 @@ def test_a_write_without_the_agents_token_runs_in_this_process_environment(fake_
     fake = fake_gh("https://github.com/acme/widget/7")
     github.add_comment("acme/widget", 7, "text", CALL_TIMEOUT)
     assert fake.environments == [None]
+
+
+def test_a_posted_comment_returns_its_id_and_the_text_that_github_holds(fake_gh: Callable[[str], FakeGh]) -> None:
+    fake = fake_gh('{"id": 9, "body": "Read ~/dev/<private>/app.py"}')
+    posted = github.add_comment_as_posted("acme/widget", 7, "text", CALL_TIMEOUT)
+    assert posted == PostedComment(id=9, body="Read ~/dev/<private>/app.py")
+    assert fake.commands == [
+        [
+            *("gh", "api", "--method", "POST", "repos/acme/widget/issues/7/comments"),
+            *("-f", "body=text", "--jq", "{id: .id, body: .body}"),
+        ]
+    ]
 
 
 def test_a_new_issue_carries_its_labels_and_returns_its_number(fake_gh: Callable[[str], FakeGh]) -> None:
@@ -1663,6 +1676,12 @@ _TEXT_WRITE_CASES: list[tuple[Callable[[str], object], str, str, int | None]] = 
     ),
     (lambda text: github.edit_issue_body("acme/widget", 7, text, CALL_TIMEOUT), "", "edit_issue_body", 7),
     (lambda text: github.add_comment("acme/widget", 7, text, CALL_TIMEOUT), "https://x/7", "add_comment", 7),
+    (
+        lambda text: github.add_comment_as_posted("acme/widget", 7, text, CALL_TIMEOUT),
+        '{"id": 9, "body": "x"}',
+        "add_comment",
+        7,
+    ),
     (lambda text: github.edit_comment("acme/widget", 41, text, CALL_TIMEOUT), "", "edit_comment", 41),
     (
         lambda text: github.add_line_comment(
@@ -1676,7 +1695,7 @@ _TEXT_WRITE_CASES: list[tuple[Callable[[str], object], str, str, int | None]] = 
 TEXT_WRITES = pytest.mark.parametrize(
     ("write", "answer", "name", "target"),
     _TEXT_WRITE_CASES,
-    ids=["create-issue", "edit-issue-body", "add-comment", "edit-comment", "add-line-comment"],
+    ids=["create-issue", "edit-issue-body", "add-comment", "add-comment-as-posted", "edit-comment", "add-line-comment"],
 )
 
 

@@ -21,6 +21,7 @@ from typing import Literal
 
 from yesmerge import workers
 from yesmerge.cli import plugin_check
+from yesmerge.cli.answers import read_human_marks
 from yesmerge.cli.approvals import live_issue_read, resolution_of
 from yesmerge.cli.backlog_line import daily_cap_reason
 from yesmerge.cli.board_facts import SeenProcesses, board_facts, newest_lease_with_transcript
@@ -209,9 +210,9 @@ def start(run: Launch, prompt: str | None) -> str:
         worktree = _stage_a(run, run.worker.environment)
         plugin_check.refuse_without_plugin(worktree, run.worker.plugin_check_environment, run.timeout)
         new_comments = _comments_since_the_last_prompt(run, begin, resume)
-        task_prompt = workers.after_the_new_comments(
-            new_comments, begin.prompt if prompt is None else prompt, run.machine.human_github_login
-        )
+        all_new_comments = [comment for comments in new_comments.values() for comment in comments]
+        marks = read_human_marks(run.connection, run.machine.human_github_login, all_new_comments)
+        task_prompt = workers.after_the_new_comments(new_comments, begin.prompt if prompt is None else prompt, marks)
         worker = BackgroundWorker(
             name=run.branch,
             prompt=task_prompt,

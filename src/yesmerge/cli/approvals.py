@@ -314,7 +314,13 @@ def checked_human_words(quote: Quote) -> HumanWords:
 def checked_words_of_project(project: Project, quote: Quote) -> HumanWords:
     """The message of the human that the quote names in a checkout of `project`, checked as `approve`
     checks it."""
-    return _checked_words([project], quote, datetime.now(UTC), load_machine_config().call_timeout_seconds)
+    return _words(quoted_message_of_project(project, quote))
+
+
+def quoted_message_of_project(project: Project, quote: Quote) -> HumanMessage:
+    """The whole message of the human that the quote names in a checkout of `project`, refused as
+    `the_quoted_message` refuses."""
+    return the_quoted_message(_quoted([project], quote, datetime.now(UTC), load_machine_config().call_timeout_seconds))
 
 
 def _checked_words(projects: Iterable[Project], quote: Quote, now: datetime, timeout: float) -> HumanWords:  # noqa: PLR0913

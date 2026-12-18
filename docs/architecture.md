@@ -181,7 +181,7 @@ Database tables, by group:
   the internet.
 - the human: `notice_clocks` holds when YesMerge last sent the notice of each item that waits for
   the human. `approvals` and `issue_approvals` hold the human's yes and hold of a PR and of an
-  issue.
+  issue. `human_answers` holds each answer of the human that `yesmerge answer` posted for a worker.
 - tiers: `tier_changes`, the first tier of a PR and every later move.
 - checks: `evidence_checks` holds the results of the checks at a head, and
   `complexity_checkpoints` holds the complexity measurements.
@@ -324,6 +324,9 @@ Commands a worker calls:
   issues for a delivery whose probes have not passed.
 - `yesmerge approve`, `yesmerge hold` and `yesmerge approval`: record the human's yes and hold.
   `approval show` prints whether a PR still has the human's yes.
+- `yesmerge answer`: posts the human's answer to a worker's decision brief, with the quote check of
+  `yesmerge approve`, and records the comment, which `yesmerge comments` then marks as the human's
+  words.
 - `yesmerge comments`: prints an issue or a PR with its body and only the comments and the reviews
   of the repository's owner, members and collaborators. The guard sends a `gh` read of comments or
   reviews here. The GitHub origin keeps only the text of these authors, except in the titles of the

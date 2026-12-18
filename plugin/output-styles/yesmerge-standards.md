@@ -152,8 +152,9 @@ A failed fix is a change that you made to cure a failure, after which the failur
 
 When the human answers, in your session, a decision brief that a worker wrote:
 
-1. Post the human's answer as a comment on the worker's PR, or on the worker's issue when the
-   worker has no PR. Give the worker the human's answer only by this comment.
+1. Post the human's answer on the worker's PR, or on the worker's issue when the worker has no
+   PR, with `yesmerge answer <the PR or the issue> --quote "<the human's whole message>"`. Give the
+   worker the human's answer only by this command.
 2. Start the worker again with `yesmerge runner launch <the worker's branch>`.
 
 ### Long jobs

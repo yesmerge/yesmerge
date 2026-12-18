@@ -10,6 +10,7 @@ from pydantic import BaseModel, ValidationError
 
 from yesmerge.cli import (
     agent_cli_source,
+    answers,
     approvals,
     attention,
     backlog,
@@ -1053,6 +1054,12 @@ def _approve(arguments: argparse.Namespace) -> int:
     if named:
         raise YesMergeError(f"{' and '.join(NAMED_ITEM_FLAGS)} name what a yes on an issue covers; pass --issue too")
     return approvals.approve(arguments.prs, _quote(arguments))
+
+
+def add_answer_command(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("number", type=_positive, help="the issue or the PR of the worker, in this project")
+    _add_quote(parser, "the human's message that answers the worker, whole", required=True)
+    set_run(parser, lambda arguments: answers.answer(arguments.number, _quote(arguments)))
 
 
 def add_hold_command(parser: argparse.ArgumentParser) -> None:

@@ -3,15 +3,27 @@ and collaborators only. It prints the title and the body of such an author, and 
 the reviews of such authors. `gh` prints the comments and the reviews of every author, and on a public
 repository any stranger can comment, so the guard sends a session's `gh` reads of comments and
 reviews to this command. A comment of the human's own GitHub login, `human_github_login` of the
-machine config, carries the mark `the human`: only such a comment is the human's words. The command
-prints each private name in place of its alias, as `config.private_text` says."""
+machine config, carries the mark `the human`, and so does a comment that `yesmerge answer` posted
+and recorded: only such a comment is the human's words. The command prints each private name in
+place of its alias, as `config.private_text` says."""
 
 from yesmerge import workers
+from yesmerge.cli.answers import read_human_marks
 from yesmerge.cli.note import project_database
 from yesmerge.config import load_machine_config
 from yesmerge.config.private_text import with_private_names
-from yesmerge.models.github import HUMAN_MARK, Comment, DiffComment, Issue, IssueReference, PullRequestReview, writer
+from yesmerge.models.github import (
+    ANSWER_MARK,
+    HUMAN_MARK,
+    Comment,
+    DiffComment,
+    Issue,
+    IssueReference,
+    PullRequestReview,
+    writer,
+)
 from yesmerge.origins import github
+from yesmerge.store.connection import open_database
 
 
 def show(number: int, repo: str | None) -> int:
@@ -32,9 +44,11 @@ def show(number: int, repo: str | None) -> int:
         if found.pull_request
         else [*github.conversation_comments(repo, number, timeout)]
     )
+    with open_database() as connection:
+        marks = read_human_marks(connection, human_login, comments)
     texts = (
         _heading(IssueReference(repo=repo, number=number), found, human_login),
-        *(workers.quoted_comment(number, comment, human_login) for comment in comments),
+        *(workers.quoted_comment(number, comment, marks) for comment in comments),
     )
     print(with_private_names("\n\n".join(texts)))
     return 0
@@ -65,8 +79,9 @@ def _heading(reference: IssueReference, found: Issue, human_login: str | None) -
 
 
 def _human_line(human_login: str | None) -> str:
-    """The line that says whose comments are the human's words: those of `human_login`, or none
-    while the machine config names no login."""
+    """The line that says whose comments are the human's words: those of `human_login` and the
+    answers of `yesmerge answer`, or only those answers while the machine config names no login."""
+    answers = f"the answers marked {HUMAN_MARK + ', ' + ANSWER_MARK!r}"
     if human_login is None:
-        return "the human's words: no comment, because the machine config names no human_github_login"
-    return f"the human's words: only the comments of {human_login}, marked {HUMAN_MARK!r}"
+        return f"the human's words: only {answers}, because the machine config names no human_github_login"
+    return f"the human's words: only the comments of {human_login}, marked {HUMAN_MARK!r}, and {answers}"

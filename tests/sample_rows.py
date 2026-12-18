@@ -135,6 +135,16 @@ VALID_ROWS: dict[str, dict[str, object]] = {
         "source": "command",
         "recorded_at": T1,
     },
+    "human_answers": {
+        "project_id": 1,
+        "number": 3103,
+        "comment_id": 7823733920,
+        "said_at": T0,
+        "words": "Keep the test of the refusal.",
+        "said_in_session": "session-1",
+        "body": "The human answered with this message:\n\n> Keep the test of the refusal.",
+        "recorded_at": T1,
+    },
     "launch_notes": {
         "project_id": 1,
         "branch": "plan/T7",

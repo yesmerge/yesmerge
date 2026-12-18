@@ -38,6 +38,7 @@ from yesmerge.cli import machine_reading, main, plugin_check, runner
 from yesmerge.cli.error_log import GITHUB_UNREACHABLE
 from yesmerge.cli.service import RUNNER_LABEL
 from yesmerge.cli.worker_start import SESSION_VARIABLES, WorkerStart
+from yesmerge.domain.answers import answer_text
 from yesmerge.domain.backlog import URGENT_LABEL
 from yesmerge.domain.clock import local_day_start, next_local_day_start
 from yesmerge.domain.display import local_time
@@ -47,8 +48,9 @@ from yesmerge.domain.leases import CALLER_SESSION_VARIABLE, IDLE_INTERACTIVE_TAK
 from yesmerge.domain.model_roles import EFFORT_OF_ROLE, MODEL_OF_ROLE, WORKER_ROLE
 from yesmerge.domain.runner import DAILY_CAP_REACHED
 from yesmerge.models import HEADLESS_PERMISSION_MODE, MemoryPressure, ProcessRow, YesMergeError
+from yesmerge.models.answers import NewHumanAnswer
 from yesmerge.models.approvals import ApprovedHead, HumanWords, NewHold, NewIssueDecision, NewYes
-from yesmerge.models.github import Comment, DiffComment
+from yesmerge.models.github import Comment, DiffComment, HumanMarks
 from yesmerge.models.launch_notes import LaunchNote
 from yesmerge.models.scheduled_jobs import JOB_NAME_VARIABLE
 from yesmerge.models.tier_changes import Tier
@@ -62,6 +64,7 @@ from yesmerge.origins.launchd import SERVICE_NAME_VARIABLE
 from yesmerge.project import load_project_config
 from yesmerge.store.approvals import add_holds, add_issue_decisions, add_yes
 from yesmerge.store.connection import open_database
+from yesmerge.store.human_answers import add_answer
 from yesmerge.store.launch_notes import find_launch_note, put_launch_note
 from yesmerge.store.projects import add_project, registered_project
 from yesmerge.store.rows import utc_text
@@ -756,15 +759,20 @@ def test_the_runner_takes_over_its_idle_worker_only_at_a_turn_end_line_that_is_n
     assert fake_claude.started[0].arguments == dispatch("backlog/1", "--resume", "worker-1", PROMPT)
 
 
-@pytest.mark.usefixtures("database")
 @pytest.mark.parametrize("branch_kind", ["open PR", "backlog issue"])
 def test_a_resume_puts_the_comments_since_the_last_prompt_before_the_prompt(  # noqa: PLR0913 -- the fixtures and the case
-    fake_claude: FakeClaude, fake_github: FakeGithub, claude_home: Path, tmp_path: Path, branch_kind: str
+    fake_claude: FakeClaude,
+    fake_github: FakeGithub,
+    claude_home: Path,
+    tmp_path: Path,
+    database: sqlite3.Connection,
+    branch_kind: str,
 ) -> None:
     """The resumed worker's last turn began at the prompt of `last_turn`, and its transcript ends
     three minutes later, after the newer comments. Of the comments on the branch's issue, in the
     conversation of its open PR and on the PR's diff, only those dated at or after `last_turn` go before the
-    prompt, the PR's oldest first. The worker may never have read them during the turn."""
+    prompt, the PR's oldest first. The worker may never have read them during the turn. The answer that
+    `yesmerge answer` recorded carries the mark of the human's words."""
     branch, issue = ("feature-7", None) if branch_kind == "open PR" else ("backlog/40", 40)
     fake_github.add(7, branch, "OPEN")
     last_turn = Human(claude_home, Path("/src/widget")).says("The task.", minutes_ago=30, session="worker-1", kind="bg")
@@ -794,7 +802,21 @@ def test_a_resume_puts_the_comments_since_the_last_prompt_before_the_prompt(  # 
         newer[issue] = [second]
         fake_github.conversation[issue] = [comment(issue, "the issue's first comment", -9), second]
     inline = on_diff("Rename this.", 1)
-    answer = comment(7, "Put the line at the right end.\nKeep the colour.", 2)
+    words = "Put the line at the right end.\nKeep the colour."
+    answer = comment(7, answer_text(last_turn, words), 2).model_copy(update={"author": "msoikis-agents"})
+    add_answer(
+        database,
+        NewHumanAnswer(
+            project_id=1,
+            number=7,
+            comment_id=answer.id,
+            said_at=last_turn,
+            words=words,
+            said_in_session="s-human",
+            body=answer.body,
+            recorded_at=last_turn,
+        ),
+    )
     newer[7] = [inline, answer]
     fake_github.conversation[7] = [comment(7, "an answer read before", -2), answer]
     fake_github.on_diff[7] = [on_diff("a finding read before", -1), inline]
@@ -804,10 +826,13 @@ def test_a_resume_puts_the_comments_since_the_last_prompt_before_the_prompt(  # 
     respond(claude_home, "GATE: waiting CI", last_turn + timedelta(minutes=3))
     (tmp_path / "config.toml").write_text('human_github_login = "msoikis"\n', encoding="utf-8")
     assert launch(branch) == 0
-    prompt = workers.after_the_new_comments(newer, PROMPT, "msoikis")
+    prompt = workers.after_the_new_comments(
+        newer, PROMPT, HumanMarks(login="msoikis", answers={answer.id: answer.body})
+    )
     assert fake_claude.started[0].arguments == dispatch(branch, "--resume", "worker-1", prompt)
-    assert "> Put the line at the right end.\n> Keep the colour." in prompt
+    assert "> > Put the line at the right end.\n> > Keep the colour." in prompt
     assert "Comment on #7 at a.py:3 by msoikis (OWNER, the human)" in prompt
+    assert "Comment on #7 by msoikis-agents (OWNER, the human, checked by yesmerge answer)" in prompt
     assert "read before" not in prompt
     assert "first comment" not in prompt
 

@@ -70,6 +70,7 @@ from yesmerge.models.github import (
     OpenItem,
     OpenPullRequest,
     OpenPullRequests,
+    PostedComment,
     PostedText,
     PullRequest,
     PullRequestComments,
@@ -215,6 +216,8 @@ type _Object = dict[str, Any]
 type _Field = tuple[str, str | int]
 #: Makes `gh api` print only the URL of the comment it added.
 _URL_ONLY = ("--jq", ".html_url")
+#: Makes `gh api` print the id and the text of the comment it posted.
+_POSTED_COMMENT = ("--jq", "{id: .id, body: .body}")
 #: Makes `gh api` print the number of the issue it opened, and the login and the role of its author.
 _FILED_ISSUE = ("--jq", "{number: .number, author: .user.login, author_role: .author_association}")
 #: The end of a bot's login in GitHub's REST answers, which GraphQL leaves out.
@@ -688,9 +691,21 @@ def parse_pull_request_reviews(output: str) -> TrustedRead[list[PullRequestRevie
 
 def add_comment(repo: str, number: int, body: str, timeout: float) -> str:  # noqa: PLR0913
     """Add a comment to the conversation of PR or issue `number`, and return the comment's URL."""
+    return _write([*_comment_post(repo, number, body, timeout), *_URL_ONLY], str, timeout)
+
+
+def add_comment_as_posted(repo: str, number: int, body: str, timeout: float) -> PostedComment:  # noqa: PLR0913 -- one IssueReference for repo and number would differ from add_comment
+    """Add a comment to the conversation of PR or issue `number`, and return the comment's id and the
+    text that GitHub holds, which the mask of `_public_texts` can differ from `body`."""
+    command = [*_comment_post(repo, number, body, timeout), *_POSTED_COMMENT]
+    return _write(command, PostedComment.model_validate_json, timeout)
+
+
+def _comment_post(repo: str, number: int, body: str, timeout: float) -> list[str]:  # noqa: PLR0913 -- one IssueReference for repo and number would differ from both posts
+    """The `gh api` command that posts `body` as a comment of PR or issue `number`, after the mask of
+    `_public_texts`."""
     (body,) = _public_texts(GithubWrite(repo=repo, write="add_comment", target=number), [body], timeout)
-    command = _rest_write("POST", f"repos/{repo}/issues/{number}/comments", [("body", body)])
-    return _write([*command, *_URL_ONLY], str, timeout)
+    return _rest_write("POST", f"repos/{repo}/issues/{number}/comments", [("body", body)])
 
 
 def edit_comment(repo: str, comment_id: int, body: str, timeout: float) -> None:  # noqa: PLR0913

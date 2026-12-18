@@ -76,7 +76,7 @@ Take these steps on macOS. Each sign-in opens a browser, so you take the sign-in
    own `gh` and `git` in a terminal stay signed in as you. Then write the line
    `human_github_login = "<your GitHub login>"` at the top of `~/.config/yesmerge/config.toml`. Only
    the comments of that login count as your words for the agents, and `yesmerge comments` marks each
-   of them `the human`. Without the line, no comment counts as your words.
+   of them `the human`. Without the line, only the answers of `yesmerge answer` count as your words.
 
 Claude Code can also take the steps for you, and fit each step to your machine. Paste this prompt
 into a Claude Code session:
@@ -1892,6 +1892,13 @@ words are several messages, the refusal lists the time of each, and `--said-at <
   that holds a row. It makes no GitHub call.
 
 `yesmerge tier promote` refuses a PR whose newest yes or hold is a hold.
+
+`yesmerge answer <number> --quote <words> [--said-at <time>]` gives a worker your answer to its
+decision brief. The command checks the quote as `yesmerge approve` checks it, posts your whole message
+on issue or PR `<number>` of the current folder's project, and records the comment in the table
+`human_answers`. The agents' account posts the comment, so only the recorded row proves that the
+comment holds your words. `yesmerge comments` and the prompt of a resumed worker mark such a comment
+`the human, checked by yesmerge answer`, while its text stays as the command posted it.
 
 ## Backlog
 

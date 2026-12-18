@@ -422,6 +422,13 @@ class FiledIssue(FrozenModel):
     author_role: AuthorRole
 
 
+class PostedComment(FrozenModel):
+    """A comment that YesMerge just posted: its id, and its text as GitHub holds it."""
+
+    id: int
+    body: str
+
+
 class NewIssue(FrozenModel):
     title: str
     body: str
@@ -501,10 +508,32 @@ def writer(item: Authored, human_login: str | None = None) -> str:
     return f"{item.author} ({item.author_role})"
 
 
-def author_and_time(comment: Comment | DiffComment | PullRequestReview, human_login: str | None = None) -> str:
+#: The words beside `HUMAN_MARK` on a comment that `yesmerge answer` posted under the agents' login.
+ANSWER_MARK = "checked by yesmerge answer"
+
+
+class HumanMarks(FrozenModel):
+    """What marks a comment as the human's words: the login `login` of the human, and each comment
+    that `yesmerge answer` posted, by its id, with its text as GitHub held it after the post."""
+
+    login: str | None
+    answers: dict[int, str]
+
+
+def comment_writer(comment: Comment | DiffComment | PullRequestReview, marks: HumanMarks) -> str:
+    """The writer of a comment, as `writer` gives it for `marks.login`. A comment of a conversation
+    that still holds the text of an answer of `marks` reads `<login> (<role>, the human, checked by
+    yesmerge answer)`."""
+    if isinstance(comment, Comment) and marks.answers.get(comment.id) == comment.body:
+        return f"{comment.author} ({comment.author_role}, {HUMAN_MARK}, {ANSWER_MARK})"
+    return writer(comment, marks.login)
+
+
+def author_and_time(comment: Comment | DiffComment | PullRequestReview, marks: HumanMarks | None = None) -> str:
     """The writer and the time of a comment, as an agent reads them:
-    `by <login> (<role>) at <YYYY-MM-DD HH:MM> UTC`, with the mark of `writer` for `human_login`."""
-    return f"by {writer(comment, human_login)} at {comment.created_at.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
+    `by <login> (<role>) at <YYYY-MM-DD HH:MM> UTC`, with the mark of `comment_writer` for `marks`."""
+    who = writer(comment) if marks is None else comment_writer(comment, marks)
+    return f"by {who} at {comment.created_at.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
 
 
 class PullRequestComments(FrozenModel):

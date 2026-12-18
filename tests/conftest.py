@@ -66,6 +66,7 @@ from yesmerge.models.github import (
     OpenItem,
     OpenPullRequest,
     OpenPullRequests,
+    PostedComment,
     PullRequest,
     PullRequestComments,
     PullRequestReview,
@@ -1361,6 +1362,11 @@ class FakeGithub:
         self.comments.append((number, body))
         return f"https://github.com/{repo}/issues/{number}#issuecomment-{len(self.comments)}"
 
+    def add_comment_as_posted(self, repo: str, number: int, body: str, timeout: float) -> PostedComment:  # noqa: PLR0913 -- fewer parameters would break the signature of `add_comment_as_posted`, which the fake replaces
+        self._write_in(repo, number)
+        self.comments.append((number, body))
+        return PostedComment(id=len(self.comments), body=body)
+
     def conversation_comments(self, repo: str, number: int, timeout: float) -> list[Comment]:
         return self.conversation.get(number, [])
 
@@ -1694,6 +1700,7 @@ FAKED_GITHUB_FUNCTIONS = (
     "add_label",
     "remove_label",
     "add_comment",
+    "add_comment_as_posted",
     "conversation_comments",
     "comments_by_marker",
     "edit_comment",

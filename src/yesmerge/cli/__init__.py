@@ -9,6 +9,7 @@ from yesmerge import tool_version
 from yesmerge.cli import backup, board, deliveries, doctor, sessions, sql, terms
 from yesmerge.cli.addons import add_addon_commands, command_names
 from yesmerge.cli.parser import (
+    add_answer_command,
     add_approval_actions,
     add_approve_command,
     add_attention_actions,
@@ -116,6 +117,11 @@ def command_parser() -> argparse.ArgumentParser:
     add_tier_actions(commands.add_parser("tier", help="the tier of a PR's work item, which its tier label shows"))
     add_approve_command(
         commands.add_parser("approve", help="record the human's yes on the PRs that one message of the human approved")
+    )
+    add_answer_command(
+        commands.add_parser(
+            "answer", help="post the human's answer to a worker's decision brief, checked against the transcript"
+        )
     )
     add_hold_command(
         commands.add_parser("hold", help="record the human's hold of the PRs or the issues, which stops their merge")

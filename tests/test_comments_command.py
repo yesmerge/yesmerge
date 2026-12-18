@@ -44,7 +44,8 @@ def test_an_issue_prints_its_body_and_then_its_comments(
         "acme/widget#41, issue, open, by acme (OWNER): Add a --dry-run flag\n"
         "labels: backlog\n"
         "comments: only those of the repository's owner, members and collaborators\n"
-        "the human's words: no comment, because the machine config names no human_github_login\n\n"
+        "the human's words: only the answers marked 'the human, checked by yesmerge answer', because the machine "
+        "config names no human_github_login\n\n"
         "**Why:** a run writes at once.\n\n"
         "Comment on #41 by acme-owner (OWNER) at 2026-12-11 09:01 UTC:\n\n"
         "> Print each file.\n"
@@ -61,7 +62,10 @@ def test_the_comments_of_the_human_s_login_carry_the_mark_of_the_human(
     fake_github.conversation[41] = [comment("Print each file.", 1), agents]
     assert main(["comments", "41"]) == 0
     output = capsys.readouterr().out
-    assert "the human's words: only the comments of acme-owner, marked 'the human'\n" in output
+    assert (
+        "the human's words: only the comments of acme-owner, marked 'the human', and the answers marked "
+        "'the human, checked by yesmerge answer'\n"
+    ) in output
     assert "Comment on #41 by acme-owner (OWNER, the human) at 2026-12-11 09:01 UTC:" in output
     assert "Comment on #41 by acme-agents (OWNER) at 2026-12-11 09:02 UTC:" in output
 
