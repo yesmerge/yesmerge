@@ -48,7 +48,12 @@ class FakeSystemctl:
         self.enabled: set[str] = set()
         self.active: set[str] = set()
         self.exits: dict[str, tuple[int, int]] = {}
-        self.linger_refused = False
+        #: `loginctl` refuses `enable-linger`, as polkit refuses a user in a login session.
+        self.enable_refused = False
+        #: The user has no login session, so `loginctl` refuses both calls.
+        self.without_session = False
+        #: systemd does not run as the first process, so `loginctl` fails on every call.
+        self.without_systemd = False
         self.lingers = False
         #: A restart leaves its unit inactive, as a unit that fails at once does.
         self.restart_fails = False
@@ -87,9 +92,15 @@ class FakeSystemctl:
         return "enabled" if unit in self.enabled else "disabled"
 
     def _loginctl(self, arguments: Sequence[str]) -> str:
-        """`loginctl` with `arguments`, which refuses both calls when `linger_refused` is set."""
+        """`loginctl` with `arguments`, which refuses as `enable_refused` and `without_session` say."""
         self.commands.append(arguments[0])
-        if self.linger_refused:
+        if self.without_systemd:
+            raise YesMergeError(f"`loginctl {arguments[0]}` exited 1: System has not been booted with systemd")
+        if self.without_session:
+            raise YesMergeError(
+                f"`loginctl {arguments[0]}` exited 1: Failed to get user: User ID 1001 is not logged in or lingering"
+            )
+        if self.enable_refused and arguments[0] == "enable-linger":
             raise YesMergeError(f"`loginctl {arguments[0]}` exited 1: Access denied")
         match list(arguments):
             case ["show-user", _user, "--property=Linger", "--value"]:
@@ -205,13 +216,14 @@ def test_install_writes_the_units_of_every_job_enables_and_starts_them(  # noqa:
             "yesmerge-runner.timer",
         }
     )
-    assert systemctl.commands[:4] == [
+    assert systemctl.commands[:6] == [
+        "show-user",
+        "enable-linger",
         "daemon-reload",
         "enable yesmerge-backup.timer",
         "restart yesmerge-backup.timer",
         "show",
     ]
-    assert systemctl.commands[-2:] == ["show-user", "enable-linger"]
     out = capsys.readouterr().out.splitlines()
     assert out[:3] == [
         f"wrote {units / 'yesmerge-backup.service'}: yesmerge backup, every day at 03:00",
@@ -225,10 +237,10 @@ def test_install_writes_the_units_of_every_job_enables_and_starts_them(  # noqa:
 def test_install_names_the_command_that_lets_the_jobs_run_before_a_login(  # noqa: PLR0913 -- pytest gives each fixture as its own parameter
     project: Path, systemctl: FakeSystemctl, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    systemctl.linger_refused = True
+    systemctl.enable_refused = True
     monkeypatch.setattr("getpass.getuser", lambda: "me")
     assert main(["service", "install", str(project)]) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == (
+    assert capsys.readouterr().out.splitlines()[0] == (
         "systemd runs the jobs only while you are logged in; run `sudo loginctl enable-linger me` to run them "
         "after a restart"
     )
@@ -240,8 +252,37 @@ def test_install_leaves_lingering_that_is_on_as_it_is(
 ) -> None:
     systemctl.lingers = True
     assert main(["service", "install", str(project)]) == 0
-    assert systemctl.commands[-1] == "show-user"
+    assert systemctl.commands[:2] == ["show-user", "daemon-reload"]
+    assert "enable-linger" not in systemctl.commands
     assert capsys.readouterr().out.splitlines()[-1] == "loaded yesmerge-runner"
+
+
+@pytest.mark.usefixtures("programs")
+def test_install_names_the_sudo_command_and_loads_nothing_for_a_user_without_a_login_session(  # noqa: PLR0913 -- pytest gives each fixture as its own parameter
+    project: Path, systemctl: FakeSystemctl, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The case of WSL2, where a later `wsl.exe` call has no login session: `systemctl --user` would
+    fail with `Failed to connect to bus`."""
+    systemctl.without_session = True
+    monkeypatch.setattr("getpass.getuser", lambda: "me")
+    assert main(["service", "install", str(project)]) == 1
+    assert systemctl.commands == ["show-user"]
+    assert capsys.readouterr().err == (
+        "yesmerge: systemd runs no user manager for me, because me has no login session and lingering is off; "
+        "run `sudo loginctl enable-linger me`, then run this command again\n"
+    )
+
+
+@pytest.mark.usefixtures("programs")
+def test_install_stops_with_the_error_of_loginctl_where_systemd_does_not_run(
+    project: Path, systemctl: FakeSystemctl, capsys: pytest.CaptureFixture[str]
+) -> None:
+    systemctl.without_systemd = True
+    assert main(["service", "install", str(project)]) == 1
+    assert systemctl.commands == ["show-user"]
+    assert (
+        capsys.readouterr().err == "yesmerge: `loginctl show-user` exited 1: System has not been booted with systemd\n"
+    )
 
 
 @pytest.mark.usefixtures("programs")

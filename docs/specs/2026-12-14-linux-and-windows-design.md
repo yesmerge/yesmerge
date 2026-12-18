@@ -406,10 +406,16 @@ Decisions and their trade-offs:
   `pyproject.toml` adds the GUI entry point `yesmerge-job`, which uv installs as `yesmerge-job.exe`
   without a console. The entry point has no standard output, so it writes its output into the
   job's two log files. `CREATE_NO_WINDOW` of section 3.3 keeps the children quiet.
-- **Lingering**: On Linux, `service install` runs `loginctl enable-linger` when
-  `loginctl show-user` reports lingering off, so that the jobs run after a restart before any
-  login. When the call fails, the command prints
-  `sudo loginctl enable-linger <user>` for the human.
+- **Lingering**: On Linux, `service install` reads the lingering of the user with
+  `loginctl show-user` before its first `systemctl --user` call. When lingering is off, the command
+  runs `loginctl enable-linger`, so that the jobs run after a restart before any login. When
+  `loginctl enable-linger` fails, the command prints `sudo loginctl enable-linger <user>` for the
+  human, then loads the jobs.
+- **No user manager**: logind refuses `loginctl show-user` for a user without a login session and
+  without lingering, and systemd then runs no user manager for the user. In WSL2, only the first
+  `wsl.exe` call after the distribution's boot has a login session. So while lingering is off, each
+  `wsl.exe` call after the end of that first call is such a case. On that refusal, `service install` stops with the sudo line and loads no job. On every
+  other failure of `loginctl show-user`, the command stops with the error of `loginctl`.
 - **systemd in WSL2**: WSL2 runs systemd only with `systemd=true` in `/etc/wsl.conf`, which Ubuntu
   sets by default. The doctor fails without it and prints the line to add.
 - **Locale**: `schtasks /Query` names its columns in the language of Windows, so the reads take the

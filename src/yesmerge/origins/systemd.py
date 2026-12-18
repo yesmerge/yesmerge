@@ -42,6 +42,9 @@ _RESTART_PAUSE_SECONDS = 10
 
 #: The folder that exists only while systemd runs as the first process of the machine.
 _BOOTED_FOLDER = Path("/run/systemd/system")
+#: The words of logind's refusal of `loginctl show-user` for a user without a login session and
+#: without lingering, such as "Failed to get user: User ID 1001 is not logged in or lingering".
+_NO_USER_REFUSAL = "is not logged in or lingering"
 
 
 def runs() -> bool:
@@ -212,14 +215,26 @@ def restart(job_name: str, timeout: float) -> None:
 
 def enable_lingering(timeout: float) -> str | None:
     """Let systemd run this user's jobs after a restart, before any login. Return the command that the
-    human runs when this user may not enable it, and None when lingering is on. `loginctl` refuses
-    both calls for a user without a login session and without lingering, and `enable-linger` needs a
-    login session even when lingering is on."""
+    human runs when this user may not enable it, and None when lingering is on. `enable-linger` needs
+    a login session even when lingering is on. When logind refuses `show-user` for a user without a
+    login session and without lingering, systemd runs no user manager, so `systemctl --user` cannot
+    reach one: raise an error that names the command. Raise every other failure of `show-user` as it
+    is, such as the error of a machine where systemd does not run."""
     user = getpass.getuser()
+    command = f"sudo loginctl enable-linger {user}"
     try:
-        if run(("loginctl", "show-user", user, "--property=Linger", "--value"), timeout) == "yes":
-            return None
+        lingering = run(("loginctl", "show-user", user, "--property=Linger", "--value"), timeout)
+    except YesMergeError as error:
+        if _NO_USER_REFUSAL not in str(error):
+            raise
+        raise YesMergeError(
+            f"systemd runs no user manager for {user}, because {user} has no login session and lingering is "
+            f"off; run `{command}`, then run this command again"
+        ) from error
+    if lingering == "yes":
+        return None
+    try:
         run(("loginctl", "enable-linger"), timeout)
     except YesMergeError:
-        return f"sudo loginctl enable-linger {user}"
+        return command
     return None

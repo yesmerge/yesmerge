@@ -112,8 +112,8 @@ def install(folder_in_project: Path, definition_folder: Path | None) -> int:
     """Write each job's definition into the scheduler's folder, and load the job into this user's
     scheduler. Each job runs in the primary checkout of the registered project that holds
     `folder_in_project`. With `definition_folder`, write the definitions there and load nothing,
-    because the scheduler loads a job only from its own folder. On Linux and WSL2, let the jobs run
-    before any login, or print the command that lets them."""
+    because the scheduler loads a job only from its own folder. On Linux and WSL2, first let the jobs
+    run before any login, or print the command that lets them."""
     timeout = load_machine_config().call_timeout_seconds
     checkout = git.primary_checkout(folder_in_project.expanduser().resolve(), timeout)
     with open_database() as connection:
@@ -126,12 +126,12 @@ def install(folder_in_project: Path, definition_folder: Path | None) -> int:
         for job in JOBS:
             _print_written(job, jobs.write(job, settings))
         return 0
+    if jobs is systemd and (command := systemd.enable_lingering(timeout)) is not None:
+        print(f"systemd runs the jobs only while you are logged in; run `{command}` to run them after a restart")
     with move_locked(MOVE_LOCK, timeout):
         for job in JOBS:
             _print_written(job, jobs.install(job, settings, timeout))
             print(f"loaded {jobs.label(job.name)}")
-    if jobs is systemd and (command := systemd.enable_lingering(timeout)) is not None:
-        print(f"systemd runs the jobs only while you are logged in; run `{command}` to run them after a restart")
     return 0
 
 
