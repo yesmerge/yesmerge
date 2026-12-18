@@ -632,9 +632,16 @@ or a release run:
   repository of the Go sample under the account, named by the platform, the date and six random
   letters, such as `tasklist-go-linux-2027-01-05-qkzmwa`, so that each attempt gets a new
   repository. No test machine signs in with the human's own account.
-- **Claude**: Each test day copies the Mac's `~/.config/yesmerge/worker.env`, which holds the token
-  of the human's Claude account, to the same path on the machine, the file of the manual's new-user
-  steps. Nobody revokes the token, as the human answered on #3002. The test days use no second
+- **Claude**: Each test day writes `~/.config/yesmerge/worker.env` on the machine, the file of the
+  manual's new-user steps. The day copies into it only the line `CLAUDE_CODE_OAUTH_TOKEN` of the
+  Mac's own file, which holds the token of the human's Claude account. The day picks the line on
+  the Mac with a command that prints no token, such as
+  `grep '^CLAUDE_CODE_OAUTH_TOKEN=' ~/.config/yesmerge/worker.env`. The day copies no other line,
+  because the Mac's file can also hold `GH_TOKEN` of the agents' own GitHub account. Under that
+  token, `gh` and YesMerge on the machine act as the agents' account in place of the test account.
+  On 2026-12-17, the third Linux test day of #2893 copied the whole file. Then `gh label create` of
+  `yesmerge project add` got HTTP 404 on the sample's private repository of the test account.
+  Nobody revokes the Claude token, as the human answered on #3002. The test days use no second
   Claude plan, as the agreed direction says, and no API key, because the manual gives a new user
   the token's sign-in.
 - **The Windows user and the Desktop app**: The worker of #3002 creates the local user
