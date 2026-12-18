@@ -142,6 +142,9 @@ FIRST_ISSUE_OPENED = datetime(2026, 9, 1, tzinfo=UTC)
 MergeAnswer = Literal["ok", "refused", "lost", "unreachable"]
 #: The error of a merge call that the fake GitHub refuses, loses, or fails as unreachable.
 MERGE_ERROR = "`gh api` exited 1: Head branch was modified"
+#: A reference in a PR's body that makes GitHub close an issue at the merge, such as `Closes #12` or
+#: `fixes: #12`. The group holds the issue's number.
+CLOSING_REFERENCE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b", re.IGNORECASE)
 #: The reason that the fake GitHub holds for each closing of an issue.
 ISSUE_CLOSINGS: dict[Closing, IssueCloseReason] = {
     "closed as completed": "completed",
@@ -1206,7 +1209,8 @@ class FakeGithub:
     started, and the runs a test reran. Every write other than `merge` fails while `writes_fail` is
     set, and `merge_answer` alone decides how a merge answers. The read of a
     number in `unknown` fails. A merge merges the PR's branch into `main` of the origin of
-    `origin_clone`, as `merge_answer` says. An issue's sub-issues are the issues that name it in
+    `origin_clone`, as `merge_answer` says, and closes each open issue that a `CLOSING_REFERENCE` of
+    the PR's body names. An issue's sub-issues are the issues that name it in
     `parents`. Also the repositories: the spelling GitHub gives each, the ones `gh` cannot read, and
     the labels of each. A call of a function named in `failing` raises, and so does a diff while
     `diff_too_large` is set."""
@@ -1233,7 +1237,7 @@ class FakeGithub:
         self.pull_requests: dict[int, tuple[str, PullRequestState, datetime]] = {}
         self.issues: dict[int, tuple[str, str]] = {}
         self.closed: dict[int, IssueCloseReason | Literal["completed"]] = {}
-        #: The PR whose merge made the newest close of each closed issue, where a test sets it.
+        #: The PR whose merge made the newest close of each closed issue, where a test or `merge` sets it.
         #: Otherwise a person closed the issue.
         self.closers: dict[int, int] = {}
         self.unknown: set[int] = set()
@@ -1600,9 +1604,19 @@ class FakeGithub:
         self.closed_at[number] = datetime.now(UTC)
         self.pull_requests[number] = (branch, "MERGED", opened)
         self.merged.append(number)
+        self.close_the_referenced_issues(number)
         if self.merge_answer == "lost":
             raise YesMergeError(MERGE_ERROR)
         return self.merge_shas[number]
+
+    def close_the_referenced_issues(self, pr: int) -> None:
+        """Close as completed each open issue that a `CLOSING_REFERENCE` in the body of PR `pr` names,
+        with PR `pr` as its closer, as GitHub does at the merge."""
+        for match in CLOSING_REFERENCE.finditer(self.bodies.get(pr, "")):
+            issue = int(match.group(1))
+            if issue in self.issues and issue not in self.closed:
+                self.closed[issue] = "completed"
+                self.closers[issue] = pr
 
     def _head(self, number: int) -> str:
         return self.heads.get(number, self.head_sha)

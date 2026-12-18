@@ -1059,12 +1059,12 @@ tasks:
 def test_the_merge_reopens_the_backlog_issue_that_it_closed_and_files_the_plan_under_it(
     site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The body of PR #9 closed issue 31 at the merge, such as by a line `Closes #31`, as #3092
-    closed #3089 on 2026-12-18. The filing opens issue 31 again, files the task under it, and the
-    close step leaves issue 31 open."""
+    """The line `Closes #31` of the body of PR #9 closes issue 31 at the merge, as #3092 closed #3089
+    on 2026-12-18. The filing opens issue 31 again, files the task under it, and the close step
+    leaves issue 31 open."""
     add_backlog_pr(site, database, ONE_TASK_PLAN)
-    file_issue_31(site.hub, "completed", NO_SUB_ISSUES)
-    site.hub.closers[31] = 9
+    file_issue_31(site.hub, None, NO_SUB_ISSUES)
+    site.hub.bodies[9] += "\n\nCloses #31"
     code, out, err = deliver(capsys, 9)
     assert (code, err) == (0, "")
     steps = said(out)
