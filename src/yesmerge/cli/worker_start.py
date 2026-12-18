@@ -2,7 +2,8 @@
 the `claude --bg` call, the variables that the worker's settings carry, and the model of
 `[runner] worker_model`. A launch reads it once, and a pass reads it once for each project. A reviewer
 run starts in the environment of `worker_environment` too, without the Claude token for a CLI of
-another vendor, as `yesmerge.origins.command` says."""
+another vendor, as `yesmerge.origins.command` says. An environment that holds the agents' GitHub
+token also holds the git settings that push with it, as `yesmerge.config.agents_account` says."""
 
 import os
 from collections.abc import Mapping
@@ -14,6 +15,7 @@ from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE, session_user_settings
 from yesmerge.cli import guard_install
 from yesmerge.cli.lease import SESSION_MARKER_VARIABLE
 from yesmerge.config import load_machine_config
+from yesmerge.config.agents_account import with_agents_git
 from yesmerge.config.files import dotenv_values
 from yesmerge.config.paths import USER_SETTINGS
 from yesmerge.domain.leases import CALLER_SESSION_VARIABLE
@@ -65,7 +67,7 @@ def worker_start(checkout: Path, runner: RunnerSection, timeout: float) -> Worke
     that does not run the installed guard."""
     machine = _machine_variables()
     host_environment = _process_environment() | machine
-    variables = machine | _project_variables(checkout, runner.environment_file)
+    variables = with_agents_git(machine | _project_variables(checkout, runner.environment_file))
     environment = host_environment | variables
     guard_install.refuse_a_wrong_entry(session_user_settings(USER_SETTINGS, environment))
     return WorkerStart(host_environment, variables, worker_model(checkout, runner, environment, timeout))
@@ -73,9 +75,9 @@ def worker_start(checkout: Path, runner: RunnerSection, timeout: float) -> Worke
 
 def worker_environment(checkout: Path, environment_file: Path | None) -> dict[str, str]:
     """The environment of stage A and of the dispatch: the environment of `machine_worker_environment`,
-    with the variables of the project's `[runner] environment_file` over it. A file that cannot be
-    read refuses."""
-    return machine_worker_environment() | _project_variables(checkout, environment_file)
+    with the variables of the project's `[runner] environment_file` over it, and the git settings of
+    `with_agents_git`. A file that cannot be read refuses."""
+    return with_agents_git(machine_worker_environment() | _project_variables(checkout, environment_file))
 
 
 def machine_worker_environment() -> dict[str, str]:

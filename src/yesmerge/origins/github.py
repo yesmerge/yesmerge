@@ -1,7 +1,8 @@
 """The GitHub origin: a repository's pull requests, branches, issues, labels, PR comments, PR
 reviews and the comparison of two commits, read through `gh`, and the writes the tool makes there:
 the merge of an expected head, a new, edited or deleted label, the labels and the comments of a PR
-or an issue, a new issue, its body and its close.
+or an issue, a new issue, its body and its close. Each write runs under the agents' own GitHub
+account when the machine holds its token, as `yesmerge.config.agents_account` says.
 
 Each read makes one `gh` call, which fetches every page, and hands the output to a pure `parse_`
 function or to the validation of a model, whose fields name GitHub's keys. A read that GitHub
@@ -31,6 +32,7 @@ from urllib.parse import quote
 
 from pydantic import BaseModel, TypeAdapter
 
+from yesmerge.config.agents_account import agents_environment
 from yesmerge.models import YesMergeError
 from yesmerge.models.github import (
     BACKLOG_LABEL,
@@ -240,6 +242,15 @@ def sign_in_failure(timeout: float) -> str | None:
     except YesMergeError as error:
         return str(error)
     return None
+
+
+def agents_login(timeout: float) -> str | None:
+    """The login of the agents' own GitHub account, or None when the machine holds no token of it. A
+    token that GitHub refuses raises."""
+    environment = agents_environment()
+    if environment is None:
+        return None
+    return _TEXT.validate_python(run(["gh", "api", "user", "--jq", ".login"], timeout, environment=environment))
 
 
 #: A version of gh: its major, minor and patch numbers.
@@ -492,7 +503,7 @@ def make_sub_issue(repo: str, number: int, parent: int, timeout: float) -> None:
     parent, and `gh issue create --parent` refuses a label that the repository lacks, which the REST
     call creates."""
     try:
-        run(["gh", "issue", "edit", str(number), "--repo", repo, "--parent", str(parent)], timeout)
+        _run_write(["gh", "issue", "edit", str(number), "--repo", repo, "--parent", str(parent)], timeout)
     except YesMergeError as error:
         raise YesMergeError(f"filed #{number}, but did not make it a sub-issue of #{parent}: {error}") from error
 
@@ -594,14 +605,14 @@ def create_label(repo: str, label: Label, timeout: float) -> None:
     `label`. Two runs of `yesmerge project add` on one repository, such as two runners of one workflow
     run, can both find the label missing, and the second create then passes too."""
     options = ["--repo", repo, "--color", label.color, "--description", label.description, "--force"]
-    run(["gh", "label", "create", label.name, *options], timeout)
+    _run_write(["gh", "label", "create", label.name, *options], timeout)
 
 
 def edit_label(repo: str, name: str, label: Label, timeout: float) -> None:  # noqa: PLR0913
     """Give the label `name` the name, the color and the description of `label`. A rename moves the
     label on every issue and PR, open and closed."""
     options = ["--repo", repo, "--name", label.name, "--color", label.color, "--description", label.description]
-    run(["gh", "label", "edit", name, *options], timeout)
+    _run_write(["gh", "label", "edit", name, *options], timeout)
 
 
 def add_label(repo: str, number: int, label: str, timeout: float) -> None:  # noqa: PLR0913
@@ -973,7 +984,12 @@ def _read[Answer](command: list[str], parse: Callable[[str], Answer], timeout: f
 def _write[Answer](command: list[str], parse: Callable[[str], Answer], timeout: float) -> Answer:
     """What `parse` reads from the output of `command`, which writes to GitHub and so runs once.
     GitHub may have made the write before a server failure, and a second run would make it twice."""
-    return _parsed(command, parse, run(command, timeout))
+    return _parsed(command, parse, _run_write(command, timeout))
+
+
+def _run_write(command: list[str], timeout: float) -> str:
+    """The output of `command`, which writes to GitHub, run in the environment of `agents_environment`."""
+    return run(command, timeout, environment=agents_environment())
 
 
 def _rest_write(method: str, route: str, fields: Sequence[_Field] = ()) -> list[str]:

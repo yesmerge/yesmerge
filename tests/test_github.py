@@ -3,8 +3,9 @@ and from msoikis/devcycle for the CI runs, the mergeability retries, the calls t
 
 import json
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any, get_args
 from zoneinfo import ZoneInfo
 
@@ -92,9 +93,11 @@ class FakeGh:
     def __init__(self, answer: str) -> None:
         self.answer = answer
         self.commands: list[list[str]] = []
+        self.environments: list[Mapping[str, str] | None] = []
 
-    def __call__(self, command: Sequence[str], timeout: float) -> str:
+    def __call__(self, command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
         self.commands.append(list(command))
+        self.environments.append(environment)
         return self.answer
 
 
@@ -334,7 +337,7 @@ def test_only_the_refusal_that_a_call_names_raises_its_own_error_with_the_messag
 ) -> None:
     messages: list[str] = []
 
-    def failing(command: Sequence[str], timeout: float) -> str:
+    def failing(command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
         messages.append(f"`{' '.join(command)}` exited 1: {stderr}")
         raise YesMergeError(messages[-1])
 
@@ -441,7 +444,7 @@ def test_a_resolved_thread_reads_its_answer_and_a_thread_github_still_shows_open
     answer = json.dumps({"data": {"resolveReviewThread": {"thread": {"isResolved": resolved}}}})
     commands: list[list[str]] = []
 
-    def answered(command: list[str], timeout: float) -> str:
+    def answered(command: list[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
         commands.append(command)
         return answer
 
@@ -531,7 +534,7 @@ def fail_once_then_print(monkeypatch: pytest.MonkeyPatch, stderr: str, output: s
     between two tries."""
     answers: list[str | YesMergeError] = [gh_failure(stderr), output]
 
-    def flaky(command: Sequence[str], timeout: float) -> str:
+    def flaky(command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
         answer = answers.pop(0)
         if isinstance(answer, YesMergeError):
             raise answer
@@ -585,7 +588,7 @@ def test_a_write_asks_once_after_a_server_failure_of_github(
 ) -> None:
     commands: list[Sequence[str]] = []
 
-    def failing(command: Sequence[str], timeout: float) -> str:
+    def failing(command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
         commands.append(command)
         raise gh_failure(GATEWAY_TIMEOUT)
 
@@ -766,6 +769,37 @@ def test_each_write_calls_gh_api_once_with_its_method_route_and_fields(
     assert fake.commands == [["gh", "api", "--method", *command]]
 
 
+@pytest.mark.parametrize(
+    ("call", "answer", "by_the_agents"),
+    [
+        (lambda: github.add_comment("acme/widget", 7, "text", CALL_TIMEOUT), "https://github.com/acme/widget/7", True),
+        (
+            lambda: github.create_label(
+                "acme/widget", Label(name="hold", color="000000", description="x"), CALL_TIMEOUT
+            ),
+            "",
+            True,
+        ),
+        (lambda: github.diff("acme/widget", 7, CALL_TIMEOUT), "diff --git a/x b/x", False),
+    ],
+    ids=["comment", "label", "read"],
+)
+def test_only_a_write_runs_under_the_agents_token_of_the_worker_environment_file(  # noqa: PLR0913 -- the fixtures and the case
+    tmp_path: Path, fake_gh: Callable[[str], FakeGh], call: Callable[[], object], answer: str, by_the_agents: bool
+) -> None:
+    (tmp_path / "worker.env").write_text("GH_TOKEN=ghp_the-agents-token\n", encoding="utf-8")
+    fake = fake_gh(answer)
+    call()
+    (environment,) = fake.environments
+    assert (environment is not None and environment["GH_TOKEN"] == "ghp_the-agents-token") is by_the_agents
+
+
+def test_a_write_without_the_agents_token_runs_in_this_process_environment(fake_gh: Callable[[str], FakeGh]) -> None:
+    fake = fake_gh("https://github.com/acme/widget/7")
+    github.add_comment("acme/widget", 7, "text", CALL_TIMEOUT)
+    assert fake.environments == [None]
+
+
 def test_a_new_issue_carries_its_labels_and_returns_its_number(fake_gh: Callable[[str], FakeGh]) -> None:
     fake = fake_gh(FILED_ISSUE)
     new = NewIssue(title="Raise the gap", body="**Why:** slow", labels=("tier:human", "cleanup"))
@@ -804,7 +838,7 @@ def test_a_named_item_reads_open_or_how_it_closed(
 
 
 def test_a_named_item_that_github_holds_nothing_under_reads_not_on_github(monkeypatch: pytest.MonkeyPatch) -> None:
-    def failing(command: Sequence[str], timeout: float) -> str:
+    def failing(command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
         raise YesMergeError(f"`{' '.join(command)}` exited 1: gh: Not Found (HTTP 404)")
 
     monkeypatch.setattr(github, "run", failing)
@@ -1081,7 +1115,7 @@ def test_a_new_issue_with_a_parent_becomes_its_sub_issue(fake_gh: Callable[[str]
 
 
 def test_a_failed_sub_issue_link_names_the_issue_that_was_filed(monkeypatch: pytest.MonkeyPatch) -> None:
-    def answer(command: Sequence[str], timeout: float) -> str:
+    def answer(command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
         if command[1] == "issue":
             raise YesMergeError("`gh issue edit` exited 1: not found")
         return FILED_ISSUE

@@ -2,7 +2,7 @@ import json
 import re
 import sqlite3
 import sys
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -469,6 +469,65 @@ def test_doctor_checks_the_claude_token_of_the_worker_environment_file(  # noqa:
     output = capsys.readouterr().out
     assert line.format(path=path) in output
     assert "sk-ant-oat01-x" not in output
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+@pytest.mark.parametrize(
+    ("content", "user_answer", "exit_status", "line"),
+    [
+        (
+            "",
+            None,
+            0,
+            "warning: the worker environment file {path} holds no GH_TOKEN; the agents post to GitHub under your "
+            "own gh sign-in, so GitHub cannot tell their words from yours",
+        ),
+        (
+            "GH_TOKEN=ghp_agents\n",
+            "yesmerge-agents",
+            0,
+            "agents' GitHub account: yesmerge-agents, by the GH_TOKEN of {path}",
+        ),
+        (
+            "GH_TOKEN=ghp_agents\n",
+            YesMergeError("`gh api user` exited 1: Bad credentials (HTTP 401)"),
+            1,
+            "agents' GitHub account: GitHub refuses the GH_TOKEN of {path}: `gh api user` exited 1: Bad credentials (HTTP 401)",
+        ),
+    ],
+    ids=["no-token", "token", "refused-token"],
+)
+def test_doctor_prints_the_login_of_the_agents_token(  # noqa: PLR0913 -- pytest passes each fixture and each parametrized value as a parameter of its own
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    content: str,
+    user_answer: str | YesMergeError | None,
+    exit_status: int,
+    line: str,
+) -> None:
+    """Only a token that GitHub refuses fails, because without a token the agents still post under gh's
+    own sign-in."""
+    path = tmp_path / "worker.env"
+    path.write_text(f"CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-x\n{content}", encoding="utf-8")
+    user_calls: list[str | None] = []
+
+    def gh(command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
+        if list(command) == GH_VERSION_CALL:
+            return "gh version 2.96.0 (2026-07-02)"
+        if list(command[:3]) != ["gh", "api", "user"]:
+            return ""
+        user_calls.append(None if environment is None else environment["GH_TOKEN"])
+        if isinstance(user_answer, YesMergeError):
+            raise user_answer
+        return user_answer or ""
+
+    monkeypatch.setattr(github, "run", gh)
+    assert main(["doctor"]) == exit_status
+    output = capsys.readouterr().out
+    assert line.format(path=path) in output.splitlines()
+    assert user_calls == ([] if user_answer is None else ["ghp_agents"])
+    assert "ghp_agents" not in output
 
 
 def link_warnings(output: str) -> list[str]:

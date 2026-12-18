@@ -1,5 +1,5 @@
 import shutil
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -718,3 +718,21 @@ def test_the_tree_of_a_worktree_changes_with_a_file_and_leaves_the_index_as_it_i
     (folder / "new.txt").write_text("written during the run\n", encoding="utf-8")
     assert origin_git.worktree_tree(folder, CALL_TIMEOUT) != before
     assert git(folder, "status", "--porcelain") == "?? new.txt"
+
+
+def test_a_push_runs_under_the_agents_token_of_the_worker_environment_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "worker.env").write_text("GH_TOKEN=ghp_the-agents-token\n", encoding="utf-8")
+    environments: list[Mapping[str, str] | None] = []
+
+    def recorded(command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
+        environments.append(environment)
+        return ""
+
+    monkeypatch.setattr(origin_git, "run", recorded)
+    origin_git.push(tmp_path, "backlog/1", CALL_TIMEOUT)
+    (environment,) = environments
+    assert environment is not None
+    assert environment["GH_TOKEN"] == "ghp_the-agents-token"
+    assert environment["GIT_CONFIG_KEY_0"] == "url.https://github.com/.insteadOf"

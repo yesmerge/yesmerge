@@ -1,10 +1,11 @@
 """`yesmerge doctor`: the platform, systemd on WSL2, Git for Windows on Windows, the tool's version,
 its database, the prices it lacks, the programs it calls, the version and the sign-in of gh, the
-worker environment file and its Claude token, the agent CLIs of the reviewers that round 1 can go
-without, the installed files and the links of the skills that are missing or differ from the
-package, the guard's entry in the user settings file, and each add-on. With `--project`, the
-project's `yesmerge.toml`, the read of its default branch, its effective tier-human list, a warning
-while its checkout holds no Python file, and its instruction files instead."""
+worker environment file with its Claude token and the login of its agents' GitHub token, the agent
+CLIs of the reviewers that round 1 can go without, the installed files and the links of the skills
+that are missing or differ from the package, the guard's entry in the user settings file, and each
+add-on. With `--project`, the project's `yesmerge.toml`, the read of its default branch, its
+effective tier-human list, a warning while its checkout holds no Python file, and its instruction
+files instead."""
 
 import json
 import os
@@ -13,6 +14,7 @@ from pathlib import Path
 from yesmerge import config, tool_version
 from yesmerge.cli import guard_install, plugin_check, project_instructions, standards
 from yesmerge.cli.addons import UsableAddons, usable_addons
+from yesmerge.config.agents_account import AGENTS_TOKEN_VARIABLE
 from yesmerge.config.files import dotenv_values
 from yesmerge.domain.human_list import EffectiveItem, EffectiveList, built_in_item, effective_list
 from yesmerge.domain.model_prices import MODEL_PRICES
@@ -82,10 +84,11 @@ def doctor() -> int:
     `YESMERGE_DB` creates no file. Exit 1 when WSL2 runs without systemd, Windows lacks Git for
     Windows, the database cannot be read or `YESMERGE_DB` names no file, the machine config is refused, a program is
     missing from the PATH, the database lies on a drive of Windows under WSL2, gh is older than
-    `github.OLDEST_GH_VERSION`, prints no version or is not signed in to GitHub, or the worker
-    environment file cannot be read. A missing agent CLI of a reviewer that round 1 can go without, such as `agy`, prints its
-    line and fails nothing, and so do a worker environment file without the Claude token, an
-    add-on that failed to load, and a fresh install without a database."""
+    `github.OLDEST_GH_VERSION`, prints no version or is not signed in to GitHub, the worker
+    environment file cannot be read, or GitHub refuses the agents' token of that file. A missing
+    agent CLI of a reviewer that round 1 can go without, such as `agy`, prints its line and fails
+    nothing, and so do a worker environment file without the Claude token or without the agents'
+    token, an add-on that failed to load, and a fresh install without a database."""
     print(f"platform: {current_platform()}")
     print(f"yesmerge {tool_version()}")
     problem = platform_problem()
@@ -146,10 +149,11 @@ def _is_fresh_install() -> bool:
 
 
 def _machine_checks_failed() -> bool:
-    """Load the machine config, then check gh and the worker environment file that the config names,
-    and print whether the plugin is in the plugin cache. Return whether the config is refused or
-    either check failed. The plugin line fails nothing, because no project needs the plugin
-    before it enables it."""
+    """Load the machine config, then check gh, the worker environment file that the config names and
+    the agents' GitHub token of the file, and print whether the plugin is in the plugin cache. Return
+    whether the config is refused or a check failed. The plugin line fails nothing, because no
+    project needs the plugin before it enables it. A gh that fails its own check skips the check of
+    the token."""
     try:
         machine = config.load_machine_config()
     except YesMergeError as error:
@@ -157,7 +161,12 @@ def _machine_checks_failed() -> bool:
         return True
     failed = _github_failed(machine.call_timeout_seconds)
     print(plugin_check.cache_line(machine.call_timeout_seconds))
-    return _worker_environment_failed(machine.usage.worker_environment_file) or failed
+    path = machine.usage.worker_environment_file
+    if _worker_environment_failed(path):
+        return True
+    if failed or program_on_path("gh") is None:
+        return failed
+    return _agents_account_failed(path, machine.call_timeout_seconds)
 
 
 def _github_failed(timeout: float) -> bool:
@@ -216,6 +225,25 @@ def _worker_environment_failed(path: Path) -> bool:
             f"write there the token that `claude setup-token` prints, unless each project's "
             f"[runner] environment_file holds it"
         )
+    return False
+
+
+def _agents_account_failed(path: Path, timeout: float) -> bool:
+    """Print the login of the agents' GitHub token of the worker environment file at `path`, and return
+    whether GitHub refuses the token, which fails every write of the agents. A file without the token
+    prints a warning and fails nothing, because the agents then post under gh's own sign-in."""
+    try:
+        login = github.agents_login(timeout)
+    except YesMergeError as error:
+        print(f"agents' GitHub account: GitHub refuses the {AGENTS_TOKEN_VARIABLE} of {path}: {error}")
+        return True
+    if login is None:
+        print(
+            f"warning: the worker environment file {path} holds no {AGENTS_TOKEN_VARIABLE}; the agents post to "
+            f"GitHub under your own gh sign-in, so GitHub cannot tell their words from yours"
+        )
+    else:
+        print(f"agents' GitHub account: {login}, by the {AGENTS_TOKEN_VARIABLE} of {path}")
     return False
 
 

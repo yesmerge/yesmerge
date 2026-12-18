@@ -65,6 +65,15 @@ Take these steps on macOS. Each sign-in opens a browser, so you take the sign-in
 6. Check every step with `yesmerge doctor`, which names each part that is missing.
 7. Optional: install `codex` or `agy`, and sign in. Then run `yesmerge standards install` again, so
    that the install links the skills for the new CLI.
+8. Optional: give the agents a GitHub account of their own, so that GitHub tells the words of the
+   runs below from yours. Create a second GitHub account, and invite it to the repository of each
+   project with write access. Sign in to GitHub as the second account, and accept each invitation,
+   because the account reaches no repository before it accepts. Create a classic token of that
+   account with the scopes `repo` and `workflow`. Write the token into
+   `~/.config/yesmerge/worker.env` as the line `GH_TOKEN=<the token>`. Each worker, reviewer run and
+   challenger, and each write of YesMerge to GitHub, such as a comment of the runner, then posts and
+   pushes under that account. A Claude session that you open still posts with its own `gh` calls and
+   pushes under your gh sign-in. Only its `yesmerge` commands write under the agents' account.
 
 Claude Code can also take the steps for you, and fit each step to your machine. Paste this prompt
 into a Claude Code session:
@@ -179,8 +188,10 @@ gh](https://github.com/cli/cli#installation) says, such as from GitHub's own pac
 gh of 2.94.0 or newer, the doctor runs `gh auth status`, and exits 1 when gh is not signed in to
 GitHub. The doctor reads the file of `[usage] worker_environment_file`, and exits 1 when the file
 cannot be read, such as a missing file. A file without `CLAUDE_CODE_OAUTH_TOKEN` gets a warning and
-fails nothing, because the `[runner] environment_file` of each project can hold the token. The
-doctor never prints the token.
+fails nothing, because the `[runner] environment_file` of each project can hold the token. With a
+usable gh, the doctor prints the login of the file's `GH_TOKEN`, the agents' own GitHub account, and
+exits 1 when GitHub refuses that token. A file without `GH_TOKEN` gets a warning and fails nothing,
+because the agents then post under your own gh sign-in. The doctor never prints a token.
 
 ## Uninstall
 
@@ -1077,7 +1088,7 @@ every default.
 | `scoped_ceiling` | 90 | no launch of a Fable model at or above this Fable percentage |
 | `stale_sample_minutes` | 60 | the pacing rule limits no launch when the newest sample is older, or when no sample exists |
 | `limits_turn_model` | `claude-haiku-5-5` | the model of the one turn of `claude -p` whose `rate_limit_event` line gives the Claude limits |
-| `worker_environment_file` | `~/.config/yesmerge/worker.env` | the file of `KEY=value` lines that the runner adds to the environment of every project's workers and headless runs, such as a reviewer run, and of the sampler's turn, and whose `CLAUDE_CODE_OAUTH_TOKEN` signs in the Claude CLI; no process of another vendor's agent CLI, such as a Codex reviewer run or the usage call of `agy`, gets `CLAUDE_CODE_OAUTH_TOKEN`; the variables of the project's `[runner] environment_file` override the variables of this file; a missing file refuses each launch |
+| `worker_environment_file` | `~/.config/yesmerge/worker.env` | the file of `KEY=value` lines that the runner adds to the environment of every project's workers and headless runs, such as a reviewer run, and of the sampler's turn, and whose `CLAUDE_CODE_OAUTH_TOKEN` signs in the Claude CLI; no process of another vendor's agent CLI, such as a Codex reviewer run or the usage call of `agy`, gets `CLAUDE_CODE_OAUTH_TOKEN`; the variables of the project's `[runner] environment_file` override the variables of this file; its `GH_TOKEN` is the token of the agents' own GitHub account, under which each agent run and each write of YesMerge to GitHub posts and pushes; a missing file refuses each launch |
 | `weeks_kept` | 5 | the current week and the previous weeks that the usage tables keep and the week picker offers |
 
 ## Notices

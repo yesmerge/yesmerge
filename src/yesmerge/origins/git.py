@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
+from yesmerge.config.agents_account import agents_environment
 from yesmerge.models import YesMergeError
 from yesmerge.models.checkout import CheckoutState
 from yesmerge.origins.command import answer_or_none, run, run_unstripped, unreadable
@@ -252,8 +253,10 @@ def unmerged_files(folder: Path, timeout: float) -> list[str]:
 
 
 def push(folder: Path, branch: str, timeout: float) -> None:
-    """Push the `HEAD` of the worktree at `folder` to `branch` of the `origin` remote, without force."""
-    _git(folder, ["push", "--quiet", "origin", f"HEAD:refs/heads/{branch}"], timeout)
+    """Push the `HEAD` of the worktree at `folder` to `branch` of the `origin` remote, without force,
+    under the agents' own GitHub account when the machine holds its token."""
+    command = ["git", "-C", str(folder), "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}"]
+    run(command, timeout, environment=agents_environment())
 
 
 def init_repository(folder: Path, branch: str, timeout: float) -> None:

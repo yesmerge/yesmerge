@@ -42,8 +42,10 @@ class UsageSettings(ConfigTable):
     #: the project's `[runner] environment_file` override the variables of this file. The file holds
     #: the long-lived sign-in token, `CLAUDE_CODE_OAUTH_TOKEN`. Among the agent CLIs, only the Claude
     #: CLI gets the token: a run of another vendor's CLI, such as a Codex reviewer run, does not. The
-    #: `[setup]` steps of a worker and the command of `[runner] worker_model` still get the token. A
-    #: missing file refuses each launch, and fails the sampler.
+    #: `[setup]` steps of a worker and the command of `[runner] worker_model` still get the token. The
+    #: file can also hold `GH_TOKEN`, the token of the agents' own GitHub account, under which every
+    #: agent run posts to GitHub and pushes, as `yesmerge.config.agents_account` says. A missing file
+    #: refuses each launch, and fails the sampler.
     worker_environment_file: ExpandedPath = Field(default_factory=lambda: MACHINE_CONFIG_PATH.parent / "worker.env")
     #: The current week and the previous weeks that the usage tables keep and the picker offers.
     weeks_kept: Annotated[int, Field(gt=0)] = 5

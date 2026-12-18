@@ -241,6 +241,19 @@ def test_a_backlog_issue_launches_with_stage_a_in_its_worktree_and_binds_its_lea
     assert leases(database) == [(1, "backlog/1", "00000001-session", "runner", None)]
 
 
+@pytest.mark.usefixtures("database")
+def test_a_worker_gets_the_agents_github_token_with_the_git_settings_that_push_with_it(
+    tmp_path: Path, fake_claude: FakeClaude
+) -> None:
+    (tmp_path / "worker.env").write_text(f"WORKER_MODEL={MODEL}\nGH_TOKEN=ghp_the-agents-token\n")
+    assert launch("backlog/1") == 0
+    (start,) = fake_claude.started
+    variables = start.settings["env"]
+    assert variables["GH_TOKEN"] == "ghp_the-agents-token"
+    assert variables["GIT_CONFIG_COUNT"] == "4"
+    assert variables["GIT_CONFIG_VALUE_3"] == "!gh auth git-credential"
+
+
 @pytest.mark.parametrize("labels", [["tier:human", "bug"], ["bug"], ["tier:auto", "tier:human"]])
 def test_a_backlog_start_reads_no_tier_label_and_creates_an_untiered_work_item(
     fake_github: FakeGithub, database: sqlite3.Connection, labels: list[str]
