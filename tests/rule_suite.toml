@@ -24,6 +24,8 @@
 #   case 7, the rule "Propose an abstraction, an indirection or a new part only when no simpler fix
 #   removes the problem." replaces the rule "Post no finding on the simplest correct code when that code
 #   already reads clearly.", which the skill dropped.
+# - Case 1 quotes the rule on the content of a log line in the words that the coding standard took
+#   on 2026-12-18. Case 8 dropped that rule then, because its task logs no content of a file.
 # - Cases 6, 8 and 10 are new: the reply of the triage task under three writing rules, and the review
 #   task under the coding rules that plain sessions break and under the reviewer rules.
 
@@ -40,7 +42,7 @@ rules = [
     "Write names in full words, such as `count`, not abbreviations, such as `cnt`.",
     "Write test cases that differ only in their values as one test under `@pytest.mark.parametrize`.",
     "Write a `pytest` unit test for each function that holds a branch or a computation.",
-    "Never write the content of a record, such as a database row, a file, an issue body or a request body, into a log line.",
+    "When the content is stored in a lasting place, such as a database row or a file, write its id, or its path and line.",
 ]
 
 [[cases]]
@@ -131,7 +133,6 @@ rules = [
     "Replace a hardcoded number or string, such as a timeout of `30` seconds, with a named constant or a configuration setting.",
     "Write a type hint on every function and every class attribute.",
     "Write names in full words, such as `count`, not abbreviations, such as `cnt`.",
-    "Never write the content of a record, such as a database row, a file, an issue body or a request body, into a log line.",
 ]
 
 [[cases]]

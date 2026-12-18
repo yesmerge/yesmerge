@@ -186,8 +186,10 @@ Log each line at the level whose meaning fits the line:
 When one cause leads to several log lines, log only one of the lines at ERROR or CRITICAL. Log each
 other line of that cause at a lower level, or remove the line.
 
-Never write the content of a record, such as a database row, a file, an issue body or a request
-body, into a log line. Write the record's identifiers and counts instead.
+Write into a log line what a later investigation needs. When the content is stored in a lasting
+place, such as a database row or a file, write its id, or its path and line. When no lasting place
+keeps the content, write the part that shows the cause, in a field of its own. Never write the
+value of a secret. In a log that leaves the machine, write no personal data.
 
 ## Python code
 
