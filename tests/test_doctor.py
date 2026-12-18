@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from conftest import GH_VERSION_CALL, LATEST_VERSION, FakePlugin, path_without
 
-from yesmerge.cli import doctor, main, standards
+from yesmerge.cli import doctor, main, session_hooks_install, standards
 from yesmerge.cli.doctor import REQUIRED_PROGRAMS, REVIEWER_PROGRAMS, platform_problem, windows_drive_problem
 from yesmerge.models import YesMergeError
 from yesmerge.names import PLUGIN_ID
@@ -295,9 +295,16 @@ def settings_warnings(output: str) -> list[str]:
         (b'{"model": "\xff"}', "is not a settings file"),
     ],
 )
-def test_doctor_warns_about_a_user_settings_file_that_lacks_the_entry(  # noqa: PLR0913
-    tmp_path: Path, settings_bytes: bytes | None, warning: str, capsys: pytest.CaptureFixture[str]
+def test_doctor_warns_about_a_user_settings_file_that_lacks_the_entry(  # noqa: PLR0913 -- pytest passes each fixture and each parameter
+    tmp_path: Path,
+    settings_bytes: bytes | None,
+    warning: str,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # On a platform whose sessions load the plugin's hooks, the doctor warns only about the
+    # MessageDisplay entry. Under WSL2 it also warns about the SessionStart, Stop and SessionEnd entries.
+    monkeypatch.setattr(session_hooks_install, "current_platform", lambda: "macos")
     settings_path = tmp_path / "home" / ".claude" / "settings.json"
     if settings_bytes is not None:
         settings_path.parent.mkdir(parents=True)

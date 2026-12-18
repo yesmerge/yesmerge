@@ -394,7 +394,6 @@ tests/test_direction_file.py: test_the_inventors_and_the_judge_of_a_file_store_t
 tests/test_direction_file.py: test_the_material_holds_the_pull_requests_the_earlier_reports_and_the_evidence(database, fake_github, monkeypatch, capsys, direction_issue)
 tests/test_direction_file.py: test_the_sequence_holds_only_an_agent_filed_issue_and_a_file_the_pull_request_changed(fake_github, agent_filed, changed, where)
 tests/test_direction_file.py: test_two_failed_runs_of_the_challenger_of_a_file_post_both_logs_and_store_no_row(database, fake_github, monkeypatch, capsys, direction_issue)
-tests/test_doctor.py: test_doctor_warns_about_a_user_settings_file_that_lacks_the_entry(tmp_path, settings_bytes, warning, capsys)
 tests/test_escape_classes.py: test_a_refused_repair_writes_no_row(arguments, words, database, capsys)
 tests/test_escapes_command.py: add_repair(connection, pr, merged_at, line)
 tests/test_evidence.py: test_run_merges_a_default_branch_without_conflict_pushes_the_merge_and_checks_it(run_checkout, tmp_path, fake_github, monkeypatch, capsys)
