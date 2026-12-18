@@ -475,8 +475,9 @@ def test_the_session_takes_the_token_of_worker_env(tmp_path: Path, monkeypatch: 
 
 
 #: A stand-in for `claude` 2.1.352: the theme screen, then the trust question of a folder that configures
-#: plugins, then the input box that `FAKE_INPUT_BOX` gives. It exits when Enter comes while "No, exit"
-#: is selected. It writes each typed line into its transcript, and answers it with a turn-end line,
+#: plugins, then the input box that `FAKE_INPUT_BOX` gives. After Down, it redraws only the selection
+#: marker, with the bytes that 2.1.352 wrote on Linux. It exits when Enter comes while "No, exit" is
+#: selected. It writes each typed line into its transcript, and answers it with a turn-end line,
 #: until `/exit`. With `FAKE_CLAUDE=--mute` it shows nothing and waits.
 FAKE_CLAUDE = """\
 import json, os, sys, time, tty
@@ -503,10 +504,13 @@ line()
 print("\\x1b[1mQuick safety check\\x1b[0m\\n⚠ This folder configures plugins", flush=True)
 print("\\x1b[38m❯\\x1b[4GNo, exit\\n   Yes, I trust this folder\\n\\nenter to confirm · esc to cancel", flush=True)
 trusted = False
-while "\\n" not in (pressed := keys()):
+while True:
+    pressed = keys()
     if "\\x1b[B" in pressed:
         trusted = True
-        print("\\r\\x1b[1C\\x1b[4A \\x1b[4GNo, exit\\r\\x1b[38m❯\\x1b[4GYes, I trust this folder", flush=True)
+        print("\\x1b(B\\x0f\\r \\r❯\\r\\r\\n\\r\\n\\r", flush=True)
+    if "\\n" in pressed:
+        break
 if not trusted:
     print("Claude Code didn't start because this folder isn't trusted.", flush=True)
     sys.exit(1)
@@ -570,6 +574,18 @@ def test_a_session_without_an_input_box_fails_at_the_deadline(
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == 'fail typing "hold PR #14": an empty screen'
     assert lines[1].startswith("fail trust of ")
+
+
+@pytest.mark.parametrize(
+    ("chunk", "text"),
+    [
+        ("\x1b(B\x0f\r \r❯\r\r\n", "\x0f\r \r❯\r\r\n"),
+        ("\x1b[38m❯\x1b[4GNo, exit", "❯No, exit"),
+        ("\x1b]0;claude\x07\x1b7Yes\x1b8", "Yes"),
+    ],
+)
+def test_the_control_sequences_leave_only_the_text(chunk: str, text: str) -> None:
+    assert scenario_driver.CONTROL_SEQUENCE.sub("", chunk) == text
 
 
 def test_a_session_needs_claude_on_the_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

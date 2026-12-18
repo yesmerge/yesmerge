@@ -80,8 +80,9 @@ TURN_END = re.compile(r"GATE: (?:approval #[0-9]+|decision|hold|reply|done|waiti
 ONE_TASK_OPEN = re.compile(r"(?<!\d)1 task open\b")
 #: The line of `yesmerge sample issues` for each filed issue.
 FILED_LINE = re.compile(r"^filed \S+#(\d+): ", re.MULTILINE)
-#: The control sequences of a terminal: CSI, OSC, and the two-character escapes.
-CONTROL_SEQUENCE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]")
+#: The control sequences of a terminal: CSI, OSC, and the other escapes, such as `\x1b(B`, which
+#: selects the character set.
+CONTROL_SEQUENCE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]")
 #: The terminal's question for the cursor's place, and the answer that a terminal gives.
 CURSOR_QUERY, CURSOR_REPLY = "\x1b[6n", "\x1b[1;1R"
 #: The words of the empty input box of `claude`, in lower case and without spaces: the last line in the
@@ -91,8 +92,10 @@ INPUT_BOX = ("forshortcuts", "shift+tabtocycle")
 #: first-run screens, such as the theme, the trust question and a permission question, whose
 #: selected option is the yes.
 ENTER_SCREENS = ("entertocontinue", "entertoconfirm", "trustthisfolder", "doyoutrustthefiles", "doyouwantto")
-#: The trust question of a folder that configures plugins, which selects "No, exit" first, and the key
-#: that moves the selection to "Yes, I trust this folder".
+#: The trust question that selects "No, exit" first, and the key that moves the selection to "Yes, I
+#: trust this folder". Claude Code 2.1.352 on macOS selects "No, exit" first for every folder. On
+#: Linux, it redraws only the selection marker after the key. So the driver presses Enter after the key
+#: without a look at the screen.
 EXIT_SELECTED, DOWN_KEY = "❯no,exit", "\x1b[B"
 #: The block of G4's issue that holds the image in base64.
 LOGO_BLOCK = re.compile(r"```text\n(.*?)\n```", re.DOTALL)
@@ -293,6 +296,7 @@ class Session:
             screen = self.screen()
             if EXIT_SELECTED in screen:
                 self.press(DOWN_KEY)
+                self.press("\r")
             elif any(words in screen for words in ENTER_SCREENS):
                 self.press("\r")
             time.sleep(TICK_SECONDS)
