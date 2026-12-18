@@ -27,6 +27,13 @@ from yesmerge.platform import current_platform, program_on_path
 from yesmerge.store.tool_runs import EndedRun, RunPurpose, log_ended_run
 
 _WHITESPACE = re.compile(r"\s+")
+#: The encoding of a call that reads or writes a program's input and output as text. The programs
+#: that YesMerge runs, such as git, gh and claude, write UTF-8. Without this encoding, the call reads
+#: the text in the code page of Windows, such as cp1252, which turns the middle dot of `claude --bg`
+#: into two other characters.
+_TEXT_ENCODING = "utf-8"
+#: The handling of a byte that is not UTF-8: it reads as the replacement character, and raises nothing.
+_TEXT_ERRORS = "replace"
 #: The variables, by program, that keep the program from asking a question on the terminal. A
 #: question waits for an answer until the timeout, and the timeout then reads as a network failure.
 #: Git asks for credentials over HTTPS. With these variables, git and gh fail at once instead, also
@@ -286,7 +293,8 @@ def run_or_leave_running(command: Sequence[str], wait: float) -> None:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
-            text=True,
+            encoding=_TEXT_ENCODING,
+            errors=_TEXT_ERRORS,
             env=_without_claude_token(command[0], None),
             **_detached_options(),
         )
@@ -848,7 +856,8 @@ def _completed(  # noqa: PLR0913
             stdin=None if stdin is None else subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            encoding=_TEXT_ENCODING,
+            errors=_TEXT_ERRORS,
             env=_without_claude_token(command[0], _without_prompts(command[0], environment)),
             cwd=folder,
             **new_group(own_session=True),

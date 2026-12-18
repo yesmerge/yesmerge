@@ -107,6 +107,29 @@ def test_the_program_reads_the_given_standard_input() -> None:
     assert run(copy, CALL_TIMEOUT, stdin="  handed over\n") == "handed over"
 
 
+#: The Python source of a caller that prints, in ASCII, what `run` and `run_allowing_exits` read. The
+#: program writes the line of `claude --bg` in UTF-8, then a byte that is not UTF-8. It writes the
+#: bytes to the standard output for `run`, and to the standard error for `run_allowing_exits`. Every
+#: character of the source is ASCII, so that a caller under an ASCII locale can start the program.
+UTF8_READER = r"""
+import sys
+from yesmerge.origins.command import run, run_allowing_exits
+written = r"import sys; sys.stdout.buffer.write(b'backgrounded \xc2\xb7 82629dc9 \xc2\xb7 backlog/2\xff')"
+print(ascii(run([sys.executable, '-c', written], 30)))
+failing = written.replace('stdout', 'stderr') + '; sys.exit(1)'
+print(ascii(run_allowing_exits([sys.executable, '-c', failing], 30, '.', {1})))
+"""
+
+
+def test_the_output_reads_as_utf_8_whatever_the_locale_of_the_caller() -> None:
+    # A locale of Latin-1 reads the output as cp1252 does on Windows. Python keeps the locale as it is.
+    # On a machine without that locale, the caller runs under the ASCII locale, which is not UTF-8 either.
+    latin_locale = {"LC_ALL": "en_US.ISO8859-1", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+    printed = run(python_command(UTF8_READER), CALL_TIMEOUT, environment={**os.environ, **latin_locale})
+    expected = ascii("backgrounded \N{MIDDLE DOT} 82629dc9 \N{MIDDLE DOT} backlog/2\N{REPLACEMENT CHARACTER}")
+    assert printed.splitlines() == [expected, expected]
+
+
 @pytest.mark.parametrize(
     ("source", "none_on", "answer"),
     [("print(' found ')", (1,), "found"), ("raise SystemExit(1)", (1,), None), ("raise SystemExit(128)", (128,), None)],
