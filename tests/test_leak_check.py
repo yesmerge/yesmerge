@@ -112,20 +112,6 @@ def test_the_check_of_a_commit_message_reads_a_line_that_starts_with_a_hash(
     assert "the commit message:3 holds name 3 of the names file" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        ("src/HUSHPROJECT/app.py", "src/<private>/app.py"),
-        ("src/STRASSE/app.py", "<private>"),
-        ("src/app.py", "src/app.py"),
-    ],
-)
-def test_the_mask_hides_each_form_of_a_name_that_the_leak_check_finds(text: str, expected: str) -> None:
-    terms = [leak_check.LeakTerm("name 1", PRIVATE_NAME), leak_check.LeakTerm("name 2", "Straße")]
-
-    assert leak_check.masked(text, terms) == expected
-
-
 def test_the_script_exits_with_the_answer_of_the_check(
     repository: Path, names: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

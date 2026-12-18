@@ -1,0 +1,77 @@
+"""The private text that a public repository must not hold: the names of the names file and the home
+folder.
+
+The names file, by default `~/.config/yesmerge/private-names.txt`, holds the private names, such as
+the names of private projects and the maintainer's mail address, one per line. A line that starts
+with `#` is a comment. The file stays outside the repository, because the repository is public.
+Without the file, the terms hold only the home folder, as on the machine of a contributor who has no
+private names. The home folder counts also in the form of the folder names of Claude Code, such as
+`-Users-alex`.
+
+The leak check of `scripts/leak_check.py` and the export of `scripts/export.py` refuse such text in a
+commit. The GitHub origin masks such text in each text that it writes to a public repository."""
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+#: The file of the private names, one per line. A line that starts with `#` is a comment.
+NAMES_FILE = Path.home() / ".config" / "yesmerge" / "private-names.txt"
+#: The first character of a comment line, and the empty first character of a blank line.
+COMMENT_OR_BLANK = ("#", "")
+#: The text that stands in place of a private name.
+MASK = "<private>"
+#: The text that stands in a public text in place of the home folder, so that each path below the
+#: home folder still names its place.
+HOME_MASK = "~"
+
+
+@dataclass(frozen=True)
+class LeakTerm:
+    """A text that the repository must not publish, and how a report names it."""
+
+    label: str
+    text: str
+
+
+def private_names(names_file: Path) -> list[LeakTerm]:
+    """The private names of `names_file`, or no name when the file does not exist."""
+    if not names_file.is_file():
+        return []
+    lines = enumerate((line.strip() for line in names_file.read_text(encoding="utf-8").splitlines()), start=1)
+    return [
+        LeakTerm(f"name {number} of the names file", line) for number, line in lines if line[:1] not in COMMENT_OR_BLANK
+    ]
+
+
+def home_terms(home: Path) -> list[LeakTerm]:
+    """The home folder, and the home folder in the form of the folder names of Claude Code."""
+    home_text = home.as_posix()
+    return [LeakTerm("the home folder", home_text), LeakTerm("the home folder", home_text.replace("/", "-"))]
+
+
+def machine_terms() -> list[LeakTerm]:
+    """The names of `NAMES_FILE` and the home folder of this machine."""
+    return [*private_names(NAMES_FILE), *home_terms(Path.home())]
+
+
+def found_terms(text: str, terms: Sequence[LeakTerm]) -> list[LeakTerm]:
+    """The terms that `text` holds, in any case."""
+    folded = text.casefold()
+    return [term for term in terms if term.text.casefold() in folded]
+
+
+def masked(text: str, terms: Sequence[LeakTerm]) -> str:
+    """`text` with `MASK` in place of each term, so that a report can name the place of a leak. A term
+    that only case folding finds, such as `STRASSE` for `Straße`, masks the whole text."""
+    for term in terms:
+        text = re.sub(re.escape(term.text), MASK, text, flags=re.IGNORECASE)
+    return MASK if found_terms(text, terms) else text
+
+
+def public_text(text: str) -> str:
+    """`text` with `HOME_MASK` in place of the home folder, and with the mask of `masked` in place of
+    each other term of `machine_terms`."""
+    home = re.sub(re.escape(Path.home().as_posix()), HOME_MASK, text, flags=re.IGNORECASE)
+    return masked(home, machine_terms())

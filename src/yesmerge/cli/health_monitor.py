@@ -31,6 +31,7 @@ from yesmerge.cli.backlog import BacklogItem, Sighting, file_issue, recurrence_r
 from yesmerge.cli.direction import open_check, repeated_problems_firings
 from yesmerge.cli.gate import GateRun
 from yesmerge.cli.weekly_issue import cursor_week, put_cursor_week
+from yesmerge.config.private_text import public_text
 from yesmerge.domain.backlog import URGENT_LABEL
 from yesmerge.domain.display import local_day, local_time, pass_line
 from yesmerge.domain.health import (
@@ -414,21 +415,29 @@ def _file_an_issue(run: GateRun, rows: Sequence[SignatureRow], source_labels: tu
 
 def _take_the_issue_of_a_failed_filing(run: GateRun, rows: Sequence[SignatureRow]) -> list[SignatureRow]:
     """Give the rows of a failed filing the open log-error issue that carries the filing's title,
-    since GitHub may make the issue of a filing whose answer fails. Return the rows that no such issue
+    since GitHub may make the issue of a filing whose answer fails. The title counts also in the form
+    that a public repository holds, with its private text masked. Return the rows that no such issue
     took."""
-    titles = {row.filing_title for row in rows if row.filing_title is not None}
+    titles = {title for row in rows for title in _filing_titles(row)}
     if not titles:
         return list(rows)
     listed = github.issues_with_label(run.project.repo, LOG_ERROR_LABEL, "open", run.timeout)
     taken = next((issue for issue in listed if issue.title in titles), None)
     if taken is None:
         return list(rows)
-    took = [row for row in rows if row.filing_title == taken.title]
+    took = [row for row in rows if taken.title in _filing_titles(row)]
     _issue_the_rows(run, taken.number, took, ", taken after a failed filing")
     if any(row.urgent for row in took) and URGENT_LABEL not in taken.labels:
         _label_urgent(run, taken.number)
     pass_line(_STEP, f"took {run.project.repo}#{taken.number}, which a failed filing made: {taken.title}")
-    return [row for row in rows if row.filing_title != taken.title]
+    return [row for row in rows if row not in took]
+
+
+def _filing_titles(row: SignatureRow) -> set[str]:
+    """The title of the row's filing, as a private and as a public repository holds it, or no title."""
+    if row.filing_title is None:
+        return set()
+    return {row.filing_title, public_text(row.filing_title)}
 
 
 def _issue_the_rows(run: GateRun, number: int, rows: Sequence[SignatureRow], how: str) -> None:  # noqa: PLR0913

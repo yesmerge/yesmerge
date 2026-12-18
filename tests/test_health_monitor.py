@@ -29,6 +29,7 @@ from yesmerge.cli.health_monitor import (
     REPORT_CURSOR,
     monitor,
 )
+from yesmerge.config import private_text
 from yesmerge.domain.backlog import HUMAN_ACTION_LABEL, URGENT_LABEL, ItemText, item_body, parse_body
 from yesmerge.domain.direction import DIRECTION_LABEL
 from yesmerge.domain.escapes import ESCAPE_LABEL
@@ -642,12 +643,13 @@ def test_a_filing_that_fails_waits_for_the_next_pass_with_every_line_counted(sce
 
 
 def _time_out_after_making_the_issue(scene: Scene, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run the pass that reads the lines, then one pass whose GitHub makes the issue and then times out."""
+    """Run the pass that reads the lines, then one pass whose GitHub makes the issue and then times out.
+    GitHub holds the title as a public repository does, with the private text of the names file masked."""
     scene.monitor()
     made_then_timed_out = scene.github.create_issue
 
     def timed_out(repo: str, new: NewIssue, timeout: float) -> int:
-        made_then_timed_out(repo, new, timeout)
+        made_then_timed_out(repo, new.model_copy(update={"title": private_text.public_text(new.title)}), timeout)
         raise YesMergeError("`gh api` timed out after 30 seconds")
 
     with monkeypatch.context() as patched:
@@ -674,6 +676,17 @@ def test_a_filing_that_timed_out_after_github_made_the_issue_takes_that_issue_ne
     assert [line["detail"] for line in health_log()] == [
         f"#1, taken after a failed filing, signatures {hash_of(BOOM)}, {hash_of(DOWN)}"
     ]
+
+
+def test_a_filing_that_timed_out_takes_the_issue_whose_title_a_public_repository_holds_masked(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    private_text.NAMES_FILE.write_text("database\n", encoding="utf-8")
+    scene.write("ERROR", DOWN)
+    _time_out_after_making_the_issue(scene, monkeypatch)
+    scene.monitor(NOW + MINUTE)
+    assert list(scene.github.issues) == [1]
+    assert scene.row(DOWN) == ("issued", 1, 1, 1, False)
 
 
 def test_a_new_signature_after_a_timed_out_filing_gets_its_own_issue(

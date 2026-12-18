@@ -51,8 +51,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from leak_check import NAMES_FILE, LeakTerm, file_report, file_text, found_terms, home_terms, private_names
+from leak_check import file_report, file_text
 
+from yesmerge.config.private_text import NAMES_FILE, LeakTerm, found_terms, home_terms, private_names
 from yesmerge.origins.command import runnable
 from yesmerge.store.connection import DatabaseOperationalError, take_lock
 

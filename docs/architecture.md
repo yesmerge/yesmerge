@@ -36,7 +36,9 @@ standard, a skill or a prompt gives to `--label`.
   the standard library only, for the guard and the `MessageDisplay` hook.
 - `src/yesmerge/project/`: the reader of a project's `yesmerge.toml`.
 - `src/yesmerge/config/`: the reader of the machine config, `~/.config/yesmerge/config.toml`, which
-  only the human edits.
+  only the human edits. `private_text.py` reads the private names of the maintainer's names file
+  and the home folder. The leak check refuses them in a commit, and each write of
+  `src/yesmerge/origins/github.py` to a public repository masks them in its text.
 - `src/yesmerge/workers/`: the settings files of the agent runs, and the code that fills the prompt
   of a worker.
 - `src/yesmerge/standards/`, `plugin/skills/` and `src/yesmerge/prompts/`: the instructions
@@ -210,7 +212,10 @@ that `yesmerge claude-file write` wrote, at WARNING, so the health step counts t
 list, that a read of `src/yesmerge/origins/github.py` dropped because its author has an untrusted
 role. The line names the read, the item's number or id, and the number of the PR or the issue whose
 items the read lists. It also names the author's login and role.
-`src/yesmerge/store/dropped_github_items.py` writes it.
+`src/yesmerge/store/dropped_github_items.py` writes it. The log `masked-github-texts` holds one line
+at WARNING for each text that `src/yesmerge/origins/github.py` masked before a write to a public
+repository. A write that GitHub then refuses keeps its line. The line names the write, its issue, PR
+or comment, and the label of each masked term, never the term. `src/yesmerge/store/masked_github_texts.py` writes it.
 
 Slots: a slot caps how many jobs of one kind run at once on the machine, such as the sessions of a
 rule test. `src/yesmerge/store/slot_locks.py` holds those slots. The machine has one test slot for

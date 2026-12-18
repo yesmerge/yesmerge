@@ -23,6 +23,7 @@ from yesmerge.origins import log_sources
 from yesmerge.project import HealthSection, ProjectConfig
 from yesmerge.store.dropped_github_items import GithubRead, log_dropped_items
 from yesmerge.store.logs import append_log_line, log_folder
+from yesmerge.store.masked_github_texts import GithubWrite, log_masked_text
 from yesmerge.store.quarantine_flags import QuarantineFlagLine, log_quarantine_flag
 from yesmerge.store.runner_errors import RUNNER_ERRORS_LOG, log_runner_error
 from yesmerge.store.tool_runs import EndedRun, RunPurpose, log_ended_run, log_spent_retries
@@ -85,6 +86,7 @@ def test_each_source_reads_the_level_and_the_message_of_its_log(own_section: Hea
         log_quarantine_flag(QuarantineFlagLine(program="codex", file="/x/0.169.0/rg", message=message), level)
     stranger = DroppedItem(id=4056221655, author="stranger", author_role="CONTRIBUTOR")
     log_dropped_items(GithubRead(repo="acme/widget", number=7, read="conversation_comments"), [stranger])
+    log_masked_text(GithubWrite(repo="acme/widget", write="add_comment", target=7), ("the home folder",))
     unrouted = _HealthLogLine(project="acme/widget", event="notice unrouted", detail="no URL in NTFY_TOPIC_URL")
     append_log_line(HEALTH_LOG, NOW, "WARNING", unrouted)
     filed = _HealthLogLine(project="acme/widget", event="issue filed", detail="#12, signature abcdef")
@@ -95,9 +97,10 @@ def test_each_source_reads_the_level_and_the_message_of_its_log(own_section: Hea
     unwritten_drop = (
         "yesmerge: the log of dropped GitHub items could not be written: [Errno 28] No space left on device"
     )
+    unwritten_mask = "yesmerge: the log of masked GitHub texts could not be written: [Errno 28] No space left on device"
     stderr = (
         f"yesmerge: msoikis/devcycle: HTTP 502\nyesmerge: HTTP 503\nthe Keychain sign-in failed\n{unwritten}\n"
-        f"{unwritten_run}\n{unwritten_flag}\n{unwritten_drop}\n{TRACEBACK}"
+        f"{unwritten_run}\n{unwritten_flag}\n{unwritten_drop}\n{unwritten_mask}\n{TRACEBACK}"
     )
     (log_folder() / "runner.err.log").write_text(stderr, encoding="utf-8")
     (log_folder() / "dashboard.err.log").write_text(
@@ -134,6 +137,7 @@ def test_each_source_reads_the_level_and_the_message_of_its_log(own_section: Hea
         ("quarantine-flags", "WARNING", "codex: removed the flag of <path>"),
         ("quarantine-flags", "CRITICAL", "codex: <path> kept it"),
         ("dropped-github-items", "WARNING", "acme/widget: conversation_comments dropped an item by a CONTRIBUTOR"),
+        ("masked-github-texts", "WARNING", "acme/widget: add_comment masked the home folder"),
         ("health", "WARNING", "acme/widget: no URL in NTFY_TOPIC_URL"),
         ("health", "INFO", "acme/widget: #<n>, signature abcdef"),
         (
@@ -156,6 +160,12 @@ def test_each_source_reads_the_level_and_the_message_of_its_log(own_section: Hea
             "runner-stderr",
             "ERROR",
             "runner.err.log: yesmerge: the log of dropped GitHub items could not be written: [Errno <n>] No space left "
+            "on device",
+        ),
+        (
+            "runner-stderr",
+            "ERROR",
+            "runner.err.log: yesmerge: the log of masked GitHub texts could not be written: [Errno <n>] No space left "
             "on device",
         ),
         ("runner-stderr", "ERROR", "runner.err.log: KeyError: 'rate_limits'"),

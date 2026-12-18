@@ -157,8 +157,9 @@ def user_settings(tmp_path: Path) -> Path:
 @pytest.fixture(autouse=True)
 def temporary_state(tmp_path: Path, user_settings: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Every test gets its own database file, its own machine config, its own empty worker
-    environment file, its own user settings file of Claude Code and its own home folder for the
-    installed standards. No test reaches the real ones. Returns the database path."""
+    environment file, its own user settings file of Claude Code, its own home folder for the
+    installed standards and its own missing names file of private names. No test reaches the real
+    ones. Returns the database path."""
     path = tmp_path / "state" / "yesmerge.db"
     monkeypatch.setenv("YESMERGE_DB", str(path))
     monkeypatch.setattr("yesmerge.config.MACHINE_CONFIG_PATH", tmp_path / "config.toml")
@@ -169,6 +170,7 @@ def temporary_state(tmp_path: Path, user_settings: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr("yesmerge.cli.worker_start.USER_SETTINGS", user_settings)
     monkeypatch.delenv(CLAUDE_CONFIG_VARIABLE, raising=False)
     monkeypatch.setattr("yesmerge.cli.standards.HOME", tmp_path / "home")
+    monkeypatch.setattr("yesmerge.config.private_text.NAMES_FILE", tmp_path / "private-names.txt")
     return path
 
 

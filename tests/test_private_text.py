@@ -1,0 +1,52 @@
+"""The private names, the home folder and their masks, in `yesmerge.config.private_text`."""
+
+from pathlib import Path
+
+import pytest
+
+from yesmerge.config import private_text
+from yesmerge.config.private_text import LeakTerm, home_terms, machine_terms, masked, public_text
+
+PRIVATE_NAME = "Hushproject"
+TERMS = [LeakTerm("name 1", PRIVATE_NAME), LeakTerm("name 2", "Straße"), *home_terms(Path("/Users/alex"))]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("src/HUSHPROJECT/app.py", "src/<private>/app.py"),
+        ("src/STRASSE/app.py", "<private>"),
+        ("src/app.py", "src/app.py"),
+    ],
+)
+def test_the_mask_hides_each_form_of_a_name_that_the_leak_check_finds(text: str, expected: str) -> None:
+    assert masked(text, TERMS) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Read <home>/dev/HUSHPROJECT/app.py", "Read ~/dev/<private>/app.py"),
+        (
+            "Read <home>/.claude/projects/<home name>-dev-app/1.jsonl",
+            "Read ~/.claude/projects/<private>-dev-app/1.jsonl",
+        ),
+        ("Read STRASSE/app.py", "<private>"),
+        ("Read ~/dev/app.py", "Read ~/dev/app.py"),
+    ],
+    ids=["home-and-name", "folder-name-of-claude-code", "only-case-folding", "clean"],
+)
+def test_a_public_text_shows_the_home_folder_as_a_tilde_and_masks_each_other_term(text: str, expected: str) -> None:
+    """`<home>` and `<home name>` stand for the test process's home folder and its form in the folder
+    names of Claude Code."""
+    private_text.NAMES_FILE.write_text(f"{PRIVATE_NAME}\nStraße\n", encoding="utf-8")
+    home = Path.home().as_posix()
+    text = text.replace("<home name>", home.replace("/", "-")).replace("<home>", home.upper())
+
+    assert public_text(text) == expected
+
+
+def test_the_terms_of_the_machine_are_the_names_of_the_names_file_and_the_home_folder() -> None:
+    private_text.NAMES_FILE.write_text(f"# The private projects.\n\n{PRIVATE_NAME}\n", encoding="utf-8")
+
+    assert machine_terms() == [LeakTerm("name 3 of the names file", PRIVATE_NAME), *home_terms(Path.home())]

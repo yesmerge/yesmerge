@@ -187,6 +187,19 @@ message = "json:message"
 service = "json:repo"
 
 [[health.sources]]
+# Each text in which a write of YesMerge's code to a public repository masked a private name or the
+# home folder, before the post. A post that GitHub then refuses keeps its line. The lines are at
+# WARNING, so that the weekly health report counts the paths by which private text reaches a public
+# text. Such a line needs no action.
+name = "masked-github-texts"
+kind = "jsonl"
+glob = "~/.local/state/yesmerge/logs/masked-github-texts-*.jsonl"
+time = "json:at"
+level = "json:level"
+message = "json:message"
+service = "json:repo"
+
+[[health.sources]]
 # The health step's own log: each pass whose project's notices miss a Slack webhook or the ntfy topic,
 # and each source that failed to read, at WARNING, so that the weekly health report counts them. The
 # step's other lines, such as an issue that it filed, are at INFO.
@@ -223,12 +236,12 @@ labels = ["human-action"]
 
 [[health.sources]]
 # The runner job's raw standard error: each traceback, and the line of a log that could not be
-# written: the runner's error log, the log of tool runs, the log of quarantine flags or the log of
-# dropped GitHub items.
+# written: the runner's error log, the log of tool runs, the log of quarantine flags, the log of
+# dropped GitHub items or the log of masked GitHub texts.
 name = "runner-stderr"
 kind = "text"
 path = "~/.local/state/yesmerge/logs/runner.err.log"
-error_pattern = "^yesmerge: the (runner's error log|log of tool runs|log of quarantine flags|log of dropped GitHub items) could not be written: "
+error_pattern = "^yesmerge: the (runner's error log|log of tool runs|log of quarantine flags|log of dropped GitHub items|log of masked GitHub texts) could not be written: "
 
 [[health.sources]]
 # The dashboard job's raw standard error: each traceback of the dashboard's server.

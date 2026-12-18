@@ -11,71 +11,37 @@ The check reads the whole message file, also each line that starts with `#`, bec
 comment line of git names a private path, such as a deleted file. `git commit -F <the message file>`
 then commits without that comment line.
 
-The names file, by default `~/.config/yesmerge/private-names.txt`, holds the private names, such as
-the names of private projects and the maintainer's mail address, one per line. A line that starts
-with `#` is a comment. The file stays outside the repository, because the repository is public.
-Without the file, the check looks only for the home folder, as on the machine of a contributor who
-has no private names. The check finds the home folder also in the form of the folder names of
-Claude Code, such as `-Users-alex`.
+The check looks for the private names of the names file, by default
+`~/.config/yesmerge/private-names.txt`, and for the home folder. The module docstring of
+`yesmerge.config.private_text` says what the names file holds.
 
 The report names each place and the label of each term, never the term itself, so that the report
 leaks nothing. A private name in a path stands as `<private>` in the report."""
 
 import argparse
-import re
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
-#: The file of the private names, one per line. A line that starts with `#` is a comment.
-NAMES_FILE = Path.home() / ".config" / "yesmerge" / "private-names.txt"
-#: The first character of a comment line, and the empty first character of a blank line.
-COMMENT_OR_BLANK = ("#", "")
-#: The text that stands in a report in place of a private name.
-MASK = "<private>"
+#: The package source of this checkout. pre-commit runs the check in parallel on parts of the files,
+#: and each `uv run` reinstalls the package yesmerge, so a run can start while another run removes the
+#: installed package. The import from the source folder does not depend on the install.
+PACKAGE_SOURCE = Path(__file__).resolve().parents[1] / "src"
+sys.path.insert(0, str(PACKAGE_SOURCE))
+
+from yesmerge.config.private_text import (  # noqa: E402 -- the import needs PACKAGE_SOURCE on the path
+    NAMES_FILE,
+    LeakTerm,
+    found_terms,
+    home_terms,
+    masked,
+    private_names,
+)
+
 #: The place of a commit message in a report.
 MESSAGE_PLACE = "the commit message"
 #: The last line of a report of the check.
 REFUSAL_HINT = "remove each private name and the home folder from these places, then commit again"
-
-
-@dataclass(frozen=True)
-class LeakTerm:
-    """A text that the repository must not publish, and how a report names it."""
-
-    label: str
-    text: str
-
-
-def private_names(names_file: Path) -> list[LeakTerm]:
-    """The private names of `names_file`, or no name when the file does not exist."""
-    if not names_file.is_file():
-        return []
-    lines = enumerate((line.strip() for line in names_file.read_text(encoding="utf-8").splitlines()), start=1)
-    return [
-        LeakTerm(f"name {number} of the names file", line) for number, line in lines if line[:1] not in COMMENT_OR_BLANK
-    ]
-
-
-def home_terms(home: Path) -> list[LeakTerm]:
-    """The home folder, and the home folder in the form of the folder names of Claude Code."""
-    home_text = home.as_posix()
-    return [LeakTerm("the home folder", home_text), LeakTerm("the home folder", home_text.replace("/", "-"))]
-
-
-def found_terms(text: str, terms: Sequence[LeakTerm]) -> list[LeakTerm]:
-    """The terms that `text` holds, in any case."""
-    folded = text.casefold()
-    return [term for term in terms if term.text.casefold() in folded]
-
-
-def masked(text: str, terms: Sequence[LeakTerm]) -> str:
-    """`text` with `MASK` in place of each term, so that a report can name the place of a leak. A term
-    that only case folding finds, such as `STRASSE` for `Straße`, masks the whole text."""
-    for term in terms:
-        text = re.sub(re.escape(term.text), MASK, text, flags=re.IGNORECASE)
-    return MASK if found_terms(text, terms) else text
 
 
 def file_text(path: Path) -> str:

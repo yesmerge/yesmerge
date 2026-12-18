@@ -17,7 +17,9 @@ the body where the read gives one.
 `pull_requests_closed_since` keeps the titles of every author for the history tab, which shows them
 to the human. The GitHub cache stores those titles too, where `yesmerge sql` can read them.
 Each issue, PR, comment, review and review thread that a read returns carries the login and the role
-of its author. A read logs each item that it leaves out to the log of `store.dropped_github_items`."""
+of its author. A read logs each item that it leaves out to the log of `store.dropped_github_items`.
+Each write of a text, such as an issue body or a comment, to a public repository masks the private
+text of `config.private_text` in it, and logs the write to the log of `store.masked_github_texts`."""
 
 import json
 import re
@@ -33,6 +35,7 @@ from urllib.parse import quote
 from pydantic import BaseModel, TypeAdapter
 
 from yesmerge.config.agents_account import agents_environment
+from yesmerge.config.private_text import found_terms, machine_terms, public_text
 from yesmerge.models import YesMergeError
 from yesmerge.models.github import (
     BACKLOG_LABEL,
@@ -71,6 +74,7 @@ from yesmerge.models.github import (
 )
 from yesmerge.origins.command import run, unreadable
 from yesmerge.store.dropped_github_items import GithubRead, log_dropped_items
+from yesmerge.store.masked_github_texts import GithubWrite, log_masked_text
 
 #: The roles of an author, by GitHub's field `author_association`, whose comments, reviews, issues
 #: and PRs the tool reads: the repository's owner, the members of its organization and its
@@ -198,6 +202,7 @@ _BOT_SUFFIX = "[bot]"
 #: Validates a field that no model holds.
 _TEXT = TypeAdapter(str)
 _NUMBER = TypeAdapter(int)
+_FLAG = TypeAdapter(bool)
 
 
 @dataclass(frozen=True)
@@ -219,6 +224,11 @@ class LineRefusedError(YesMergeError):
 
 class IssueGoneError(YesMergeError):
     """GitHub holds no issue or PR under the number, because none was made or the issue was deleted."""
+
+
+def repository_is_private(repo: str, timeout: float) -> bool:
+    """Whether `repo` is private, so that only its collaborators read it."""
+    return _read(["gh", "api", f"repos/{repo}", "--jq", ".private"], _FLAG.validate_json, timeout)
 
 
 def repository_name(repo: str, timeout: float) -> str:
@@ -490,7 +500,10 @@ def named_item_state(repo: str, number: int, timeout: float) -> NamedItemState:
 
 def create_issue(repo: str, new: NewIssue, timeout: float) -> FiledIssue:
     """Open the issue and return its number and its author."""
-    fields = [("title", new.title), ("body", new.body), *(("labels[]", label) for label in new.labels)]
+    title, body = _public_texts(
+        GithubWrite(repo=repo, write="create_issue", target=None), [new.title, new.body], timeout
+    )
+    fields = [("title", title), ("body", body), *(("labels[]", label) for label in new.labels)]
     command = [*_rest_write("POST", f"repos/{repo}/issues", fields), *_FILED_ISSUE]
     filed = _write(command, FiledIssue.model_validate_json, timeout)
     if new.parent is not None:
@@ -509,6 +522,7 @@ def make_sub_issue(repo: str, number: int, parent: int, timeout: float) -> None:
 
 
 def edit_issue_body(repo: str, number: int, body: str, timeout: float) -> None:  # noqa: PLR0913
+    (body,) = _public_texts(GithubWrite(repo=repo, write="edit_issue_body", target=number), [body], timeout)
     _write(_rest_write("PATCH", f"repos/{repo}/issues/{number}", [("body", body)]), str, timeout)
 
 
@@ -565,12 +579,14 @@ def parse_pull_request_reviews(output: str) -> TrustedRead[list[PullRequestRevie
 
 def add_comment(repo: str, number: int, body: str, timeout: float) -> str:  # noqa: PLR0913
     """Add a comment to the conversation of PR or issue `number`, and return the comment's URL."""
+    (body,) = _public_texts(GithubWrite(repo=repo, write="add_comment", target=number), [body], timeout)
     command = _rest_write("POST", f"repos/{repo}/issues/{number}/comments", [("body", body)])
     return _write([*command, *_URL_ONLY], str, timeout)
 
 
 def edit_comment(repo: str, comment_id: int, body: str, timeout: float) -> None:  # noqa: PLR0913
     """Replace the body of a comment of a PR's conversation."""
+    (body,) = _public_texts(GithubWrite(repo=repo, write="edit_comment", target=comment_id), [body], timeout)
     _write(_rest_write("PATCH", f"repos/{repo}/issues/comments/{comment_id}", [("body", body)]), str, timeout)
 
 
@@ -583,7 +599,8 @@ def add_line_comment(repo: str, number: int, comment: LineComment, timeout: floa
     """Add a review comment on one line of the diff of PR `number`, at one commit of the PR, and
     return the comment's URL. A line that GitHub refuses raises `LineRefusedError`."""
     fields: list[_Field] = [("path", comment.path), ("commit_id", comment.commit), ("side", "RIGHT")]
-    fields += [("body", comment.body), ("line", comment.line)]
+    (body,) = _public_texts(GithubWrite(repo=repo, write="add_line_comment", target=number), [comment.body], timeout)
+    fields += [("body", body), ("line", comment.line)]
     command = _rest_write("POST", f"repos/{repo}/pulls/{number}/comments", fields)
     with _reclassified(_LINE_REFUSED, LineRefusedError):
         return _write([*command, *_URL_ONLY], str, timeout)
@@ -990,6 +1007,18 @@ def _write[Answer](command: list[str], parse: Callable[[str], Answer], timeout: 
 def _run_write(command: list[str], timeout: float) -> str:
     """The output of `command`, which writes to GitHub, run in the environment of `agents_environment`."""
     return run(command, timeout, environment=agents_environment())
+
+
+def _public_texts(write: GithubWrite, texts: Sequence[str], timeout: float) -> list[str]:
+    """`texts` as `write` posts them. In a public repository, each private name and the home folder get
+    the mask of `public_text`, and the write logs the labels of the masked terms. The read of the
+    repository runs only when a text holds such a term, so a clean text costs no call to GitHub."""
+    terms = machine_terms()
+    labels = tuple(dict.fromkeys(term.label for text in texts for term in found_terms(text, terms)))
+    if not labels or repository_is_private(write.repo, timeout):
+        return list(texts)
+    log_masked_text(write, labels)
+    return [public_text(text) for text in texts]
 
 
 def _rest_write(method: str, route: str, fields: Sequence[_Field] = ()) -> list[str]:

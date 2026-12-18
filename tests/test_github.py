@@ -13,6 +13,7 @@ import pytest
 from conftest import CALL_TIMEOUT, github_sample
 from pydantic import TypeAdapter, ValidationError
 
+from yesmerge.config import private_text
 from yesmerge.models import YesMergeError
 from yesmerge.models.github import (
     BACKLOG_LABEL,
@@ -40,9 +41,10 @@ from yesmerge.models.github import (
 from yesmerge.models.tier_changes import Tier
 from yesmerge.origins import github
 from yesmerge.origins.command import run
-from yesmerge.store import dropped_github_items
+from yesmerge.store import dropped_github_items, masked_github_texts
 from yesmerge.store.dropped_github_items import DROPPED_GITHUB_ITEMS_LOG
 from yesmerge.store.logs import log_folder
+from yesmerge.store.masked_github_texts import MASKED_GITHUB_TEXTS_LOG
 
 #: The made-up repository of the samples.
 REPO = "acme/shop-app"
@@ -1412,7 +1414,12 @@ def test_the_oldest_gh_version_sorts_below_a_newer_minor_number() -> None:
 
 def _logged_drops() -> list[dict[str, Any]]:
     """Each line of the log of dropped GitHub items, without its time."""
-    paths = sorted(log_folder().glob(f"{DROPPED_GITHUB_ITEMS_LOG}-*.jsonl"))
+    return _logged_lines(DROPPED_GITHUB_ITEMS_LOG)
+
+
+def _logged_lines(log_name: str) -> list[dict[str, Any]]:
+    """Each line of the log `log_name`, without its time."""
+    paths = sorted(log_folder().glob(f"{log_name}-*.jsonl"))
     lines = [json.loads(text) for path in paths for text in path.read_text(encoding="utf-8").splitlines()]
     return [{key: value for key, value in line.items() if key != "at"} for line in lines]
 
@@ -1546,3 +1553,126 @@ def test_an_issue_and_a_listed_issue_carry_the_login_and_the_role_of_their_autho
     }
     found = github.parse_issue(json.dumps(fields))
     assert (found.author, found.author_role) == ("stranger", "NONE")
+
+
+#: A private name of the test's names file, which the file holds in lowercase.
+PRIVATE_NAME = "Hushproject"
+#: The read of the visibility of `acme/widget`.
+VISIBILITY_READ = ["gh", "api", "repos/acme/widget", "--jq", ".private"]
+
+
+class FakeRepository:
+    """Stands in for the command runner of `origins.github`: answers the read of the visibility of
+    `acme/widget` with `private`, and each other command with `answer`."""
+
+    def __init__(self, private: bool, answer: str) -> None:
+        self.private = private
+        self.answer = answer
+        self.commands: list[list[str]] = []
+
+    def __call__(self, command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
+        self.commands.append(list(command))
+        return f"{json.dumps(self.private)}\n" if list(command) == VISIBILITY_READ else self.answer
+
+
+def _leaking_text() -> str:
+    """A text that holds the home folder and the private name."""
+    return f"Read {Path.home().as_posix()}/dev/{PRIVATE_NAME.upper()}/app.py"
+
+
+def _fake_repository(monkeypatch: pytest.MonkeyPatch, private: bool, answer: str) -> FakeRepository:  # noqa: FBT001
+    """Install the fake runner, and write the private name into the test's names file."""
+    private_text.NAMES_FILE.write_text(f"# The private projects.\n{PRIVATE_NAME.lower()}\n", encoding="utf-8")
+    fake = FakeRepository(private, answer)
+    monkeypatch.setattr(github, "run", fake)
+    return fake
+
+
+#: Each write of a text: the call with the text, the answer of gh, the name of the write and its target.
+_TEXT_WRITE_CASES: list[tuple[Callable[[str], object], str, str, int | None]] = [
+    (
+        lambda text: github.create_issue("acme/widget", NewIssue(title=text, body=text, labels=()), CALL_TIMEOUT),
+        FILED_ISSUE,
+        "create_issue",
+        None,
+    ),
+    (lambda text: github.edit_issue_body("acme/widget", 7, text, CALL_TIMEOUT), "", "edit_issue_body", 7),
+    (lambda text: github.add_comment("acme/widget", 7, text, CALL_TIMEOUT), "https://x/7", "add_comment", 7),
+    (lambda text: github.edit_comment("acme/widget", 41, text, CALL_TIMEOUT), "", "edit_comment", 41),
+    (
+        lambda text: github.add_line_comment(
+            "acme/widget", 7, LineComment(path="app/a.py", line=9, commit="c0ffee", body=text), CALL_TIMEOUT
+        ),
+        "https://x/7#r1",
+        "add_line_comment",
+        7,
+    ),
+]
+TEXT_WRITES = pytest.mark.parametrize(
+    ("write", "answer", "name", "target"),
+    _TEXT_WRITE_CASES,
+    ids=["create-issue", "edit-issue-body", "add-comment", "edit-comment", "add-line-comment"],
+)
+
+
+@TEXT_WRITES
+def test_a_write_to_a_public_repository_masks_the_home_folder_and_each_private_name(  # noqa: PLR0913 -- the fixture and the case
+    monkeypatch: pytest.MonkeyPatch, write: Callable[[str], object], answer: str, name: str, target: int | None
+) -> None:
+    fake = _fake_repository(monkeypatch, private=False, answer=answer)
+
+    write(_leaking_text())
+
+    read, posted = fake.commands
+    assert read == VISIBILITY_READ
+    texts = [option.partition("=")[2] for option in posted if option.startswith(("title=", "body="))]
+    assert texts and set(texts) == {"Read ~/dev/<private>/app.py"}
+    labels = ["name 2 of the names file", "the home folder"]
+    assert _logged_lines(MASKED_GITHUB_TEXTS_LOG) == [
+        {
+            "level": "WARNING",
+            "repo": "acme/widget",
+            "write": name,
+            "target": target,
+            "terms": labels,
+            "message": f"{name} masked {', '.join(labels)}",
+        }
+    ]
+
+
+@TEXT_WRITES
+def test_a_write_to_a_private_repository_posts_its_text_as_it_was(  # noqa: PLR0913 -- the fixture and the case
+    monkeypatch: pytest.MonkeyPatch, write: Callable[[str], object], answer: str, name: str, target: int | None
+) -> None:
+    fake = _fake_repository(monkeypatch, private=True, answer=answer)
+
+    write(_leaking_text())
+
+    read, posted = fake.commands
+    assert read == VISIBILITY_READ
+    assert f"body={_leaking_text()}" in posted
+    assert _logged_lines(MASKED_GITHUB_TEXTS_LOG) == []
+
+
+def test_a_clean_text_is_posted_without_a_read_of_the_repository(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _fake_repository(monkeypatch, private=False, answer="https://x/7")
+
+    github.add_comment("acme/widget", 7, f"Read ~/dev/{PRIVATE_NAME[:4]}/app.py", CALL_TIMEOUT)
+
+    (posted,) = fake.commands
+    assert f"body=Read ~/dev/{PRIVATE_NAME[:4]}/app.py" in posted
+
+
+def test_a_masked_write_whose_log_cannot_be_written_prints_the_failure_and_posts(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def full_disk(*arguments: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(masked_github_texts, "append_log_line", full_disk)
+    fake = _fake_repository(monkeypatch, private=False, answer="https://x/7")
+
+    github.add_comment("acme/widget", 7, _leaking_text(), CALL_TIMEOUT)
+
+    assert "body=Read ~/dev/<private>/app.py" in fake.commands[-1]
+    assert "the log of masked GitHub texts could not be written: [Errno 28]" in capsys.readouterr().err
