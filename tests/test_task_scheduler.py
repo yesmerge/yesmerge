@@ -298,6 +298,12 @@ def test_a_job_is_loaded_when_its_task_is_registered_and_not_disabled(  # noqa: 
     assert task_scheduler.loaded_jobs(5) == ({} if loaded is None else {"runner": loaded})
 
 
+def test_the_loaded_jobs_leave_out_the_keeper_task_of_a_wsl2_install(scheduler: FakeTaskScheduler) -> None:
+    keeper = f"wsl-{DISTRIBUTION}"
+    scheduler.states, scheduler.results = {keeper: "Running", "runner": "Ready"}, {keeper: RUNNING_NOW, "runner": 0}
+    assert task_scheduler.loaded_jobs(5) == {"runner": LoadedJob(running=False, last_exit_status=0)}
+
+
 @pytest.mark.parametrize(
     ("job", "message"),
     [

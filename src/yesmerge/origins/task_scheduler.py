@@ -280,7 +280,7 @@ def _register(job: ScheduledJob, task_file: str, timeout: float) -> None:
     run((_SCHTASKS, "/Create", "/XML", task_file, "/TN", label(job.name), "/F"), timeout)
     if job.always_on:
         run((_SCHTASKS, "/Run", "/TN", label(job.name)), timeout)
-    if job.name not in loaded_jobs(timeout):
+    if job.name not in _loaded_tasks(timeout):
         raise YesMergeError(
             f"`schtasks /Create` of {task_file} returned, and the Task Scheduler has not loaded the job"
         )
@@ -357,12 +357,19 @@ def _end_running(job_name: str, states: dict[str, _TaskState], timeout: float) -
 
 def loaded_jobs(timeout: float) -> dict[str, LoadedJob]:
     """Each job of YesMerge whose task a trigger can start, by the job's name: a registered task that is
-    not disabled."""
+    not disabled. The keeper task of a WSL2 distribution is no such job, because the install inside
+    WSL2 registers it in the same folder, and the native install leaves it."""
     return {
         name: LoadedJob(running=state.state == _RUNNING, last_exit_status=_exit_status(state))
-        for name, state in _task_states(timeout).items()
-        if state.state != _DISABLED
+        for name, state in _loaded_tasks(timeout).items()
+        if not name.startswith(_KEEPER_PREFIX)
     }
+
+
+def _loaded_tasks(timeout: float) -> dict[str, _TaskState]:
+    """Each task of `TASK_FOLDER` that a trigger can start, by its name: a registered task that is not
+    disabled."""
+    return {name: state for name, state in _task_states(timeout).items() if state.state != _DISABLED}
 
 
 def _task_states(timeout: float) -> dict[str, _TaskState]:
