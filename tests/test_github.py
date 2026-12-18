@@ -1676,3 +1676,37 @@ def test_a_masked_write_whose_log_cannot_be_written_prints_the_failure_and_posts
 
     assert "body=Read ~/dev/<private>/app.py" in fake.commands[-1]
     assert "the log of masked GitHub texts could not be written: [Errno 28]" in capsys.readouterr().err
+
+
+#: A text that holds a made-up GitHub token, built at run time, so that no secret scan of a push reads
+#: this file as a real token.
+SECRET_TEXT = f"gh: HTTP 401, Authorization: token ghp_{'a1B2' * 9}"
+
+
+@TEXT_WRITES
+def test_a_write_to_a_public_repository_whose_text_holds_a_secret_posts_nothing(  # noqa: PLR0913 -- the fixture and the case
+    monkeypatch: pytest.MonkeyPatch, write: Callable[[str], object], answer: str, name: str, target: int | None
+) -> None:
+    fake = _fake_repository(monkeypatch, private=False, answer=answer)
+
+    with pytest.raises(github.SecretRefusedError) as refusal:
+        write(SECRET_TEXT)
+
+    assert fake.commands == [VISIBILITY_READ]
+    assert str(refusal.value) == (
+        f"{name} posts nothing to the public repository acme/widget, because its text holds a GitHub token, "
+        "the value of an Authorization header. Remove the secret from the text."
+    )
+
+
+def test_a_write_to_a_private_repository_posts_a_secret_as_it_was_after_one_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = _fake_repository(monkeypatch, private=True, answer="https://x/7")
+    text = f"{SECRET_TEXT} in {_leaking_text()}"
+
+    github.add_comment("acme/widget", 7, text, CALL_TIMEOUT)
+
+    read, posted = fake.commands
+    assert read == VISIBILITY_READ
+    assert f"body={text}" in posted

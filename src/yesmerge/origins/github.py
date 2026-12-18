@@ -19,7 +19,9 @@ to the human. The GitHub cache stores those titles too, where `yesmerge sql` can
 Each issue, PR, comment, review and review thread that a read returns carries the login and the role
 of its author. A read logs each item that it leaves out to the log of `store.dropped_github_items`.
 Each write of a text, such as an issue body or a comment, to a public repository masks the private
-text of `config.private_text` in it, and logs the write to the log of `store.masked_github_texts`."""
+text of `config.private_text` in it, and logs the write to the log of `store.masked_github_texts`.
+Such a write whose text holds a secret, such as a token, raises `SecretRefusedError` and posts
+nothing."""
 
 import json
 import re
@@ -35,7 +37,7 @@ from urllib.parse import quote
 from pydantic import BaseModel, TypeAdapter
 
 from yesmerge.config.agents_account import agents_environment
-from yesmerge.config.private_text import found_labels, machine_terms, public_text
+from yesmerge.config.private_text import found_labels, found_secrets, machine_terms, public_text
 from yesmerge.models import YesMergeError
 from yesmerge.models.github import (
     BACKLOG_LABEL,
@@ -224,6 +226,11 @@ class LineRefusedError(YesMergeError):
 
 class IssueGoneError(YesMergeError):
     """GitHub holds no issue or PR under the number, because none was made or the issue was deleted."""
+
+
+class SecretRefusedError(YesMergeError):
+    """A write to a public repository whose text holds a secret, such as a token. The message names the
+    kind of each secret, never its value."""
 
 
 def repository_is_private(repo: str, timeout: float) -> bool:
@@ -1011,12 +1018,19 @@ def _run_write(command: list[str], timeout: float) -> str:
 
 def _public_texts(write: GithubWrite, texts: Sequence[str], timeout: float) -> list[str]:
     """`texts` as `write` posts them. In a public repository, each private name and the home folder get
-    the mask of `public_text`, and the write logs the labels of the masked terms. The read of the
-    repository runs only when a text holds such a term, so a clean text costs no call to GitHub."""
+    the mask of `public_text`, and the write logs the labels of the masked terms. A text that holds a
+    secret of `found_secrets` raises `SecretRefusedError` there. The read of the repository runs only
+    when a text holds such a term or a secret, so a clean text costs no call to GitHub."""
     terms = machine_terms()
     labels = found_labels(texts, terms)
-    if not labels or repository_is_private(write.repo, timeout):
+    kinds = found_secrets(texts)
+    if not (labels or kinds) or repository_is_private(write.repo, timeout):
         return list(texts)
+    if kinds:
+        raise SecretRefusedError(
+            f"{write.write} posts nothing to the public repository {write.repo}, because its text holds "
+            f"{', '.join(kinds)}. Remove the secret from the text."
+        )
     log_masked_text(write, labels)
     return [public_text(text) for text in texts]
 

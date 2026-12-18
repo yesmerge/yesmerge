@@ -1,11 +1,20 @@
 """The private names, the home folder and their masks, in `yesmerge.config.private_text`."""
 
+import json
 from pathlib import Path
 
 import pytest
 
 from yesmerge.config import private_text
-from yesmerge.config.private_text import LeakTerm, found_labels, home_terms, machine_terms, masked, public_text
+from yesmerge.config.private_text import (
+    LeakTerm,
+    found_labels,
+    found_secrets,
+    home_terms,
+    machine_terms,
+    masked,
+    public_text,
+)
 
 PRIVATE_NAME = "Hushproject"
 TERMS = [LeakTerm("name 1", PRIVATE_NAME), LeakTerm("name 2", "Straße"), *home_terms(Path("/Users/alex"))]
@@ -55,3 +64,54 @@ def test_the_terms_of_the_machine_are_the_names_of_the_names_file_and_the_home_f
 def test_the_labels_of_the_found_terms_come_once_each_in_the_order_of_the_texts() -> None:
     texts = ["see /Users/alex/x and Hushproject", "and HUSHPROJECT again", "clean"]
     assert found_labels(texts, TERMS) == ("name 1", "the home folder")
+
+
+#: The tail of a made-up token, built at run time, so that no secret scan of a push reads this file
+#: as a real token.
+TOKEN_TAIL = "a1B2" * 9
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (f"gh: HTTP 401 for ghp_{TOKEN_TAIL}", ("a GitHub token",)),
+        (f"token github_pat_{TOKEN_TAIL}", ("a GitHub token",)),
+        (f"key sk-ant-oat01-{TOKEN_TAIL}", ("an API key that starts with sk-",)),
+        (f"xoxb-{TOKEN_TAIL}", ("a Slack token",)),
+        (f"https://hooks.slack.com/services/T0AB/B0CD/{TOKEN_TAIL}", ("a Slack webhook",)),
+        (f"AKIA{TOKEN_TAIL[:16].upper()}", ("an AWS access key",)),
+        (f"-----BEGIN OPENSSH PRIVATE KEY-----\n{TOKEN_TAIL * 2}", ("a private key",)),
+        (json.dumps({"private_key": f"-----BEGIN PRIVATE KEY-----\n{TOKEN_TAIL * 2}\n"}), ("a private key",)),
+        (
+            json.dumps({"log": json.dumps({"key": f"-----BEGIN PRIVATE KEY-----\n{TOKEN_TAIL * 2}"})}),
+            ("a private key",),
+        ),
+        (f"> authorization: Bearer {TOKEN_TAIL}", ("the value of an Authorization header",)),
+        (f"headers={{'Authorization': 'token {TOKEN_TAIL}'}}", ("the value of an Authorization header",)),
+        ("A GitHub token starts with ghp_, and an Anthropic key with sk-ant-.", ()),
+        ("Send the header Authorization: Bearer $GH_TOKEN, as `gh` does.", ()),
+        ("Post to hooks.slack.com/services/... with the webhook of the channel.", ()),
+        ("A key file starts with -----BEGIN OPENSSH PRIVATE KEY-----.", ()),
+        ("-----BEGIN PRIVATE KEY-----\nand then some plain words that hold no key material at all", ()),
+    ],
+    ids=[
+        "github-classic",
+        "github-fine-grained",
+        "anthropic",
+        "slack-token",
+        "slack-webhook",
+        "aws",
+        "private-key",
+        "private-key-in-json",
+        "private-key-in-json-in-json",
+        "authorization-header",
+        "authorization-in-a-dictionary",
+        "only-the-prefixes",
+        "header-with-a-variable",
+        "webhook-without-a-value",
+        "private-key-header-alone",
+        "private-key-header-and-words",
+    ],
+)
+def test_a_secret_is_found_by_its_value_and_not_by_its_form(text: str, expected: tuple[str, ...]) -> None:
+    assert found_secrets(["clean", text]) == expected

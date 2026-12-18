@@ -81,3 +81,35 @@ def public_text(text: str) -> str:
     each other term of `machine_terms`."""
     home = re.sub(re.escape(Path.home().as_posix()), HOME_MASK, text, flags=re.IGNORECASE)
     return masked(home, machine_terms())
+
+
+@dataclass(frozen=True)
+class SecretKind:
+    """A kind of secret, such as a GitHub token, and the pattern of its value. A public text gets no
+    mask of a secret, because no report needs the value of a secret: the GitHub origin refuses the
+    text."""
+
+    label: str
+    pattern: re.Pattern[str]
+
+
+#: Each kind of secret that a text for a public repository must not hold. Each pattern needs the
+#: length of a real value, so that a text that names only the form, such as `ghp_…`, passes.
+SECRET_KINDS = (
+    SecretKind("a GitHub token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})")),
+    SecretKind("an API key that starts with sk-", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")),
+    SecretKind("a Slack token", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}")),
+    SecretKind("a Slack webhook", re.compile(r"hooks\.slack\.com/services/T\w+/B\w+/[\w-]{8,}")),
+    SecretKind("an AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    SecretKind("a private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:\s|\\+[rn])+[A-Za-z0-9+/=]{40,}")),
+    # The header as a line of HTTP, and as a key of a printed dictionary or of JSON.
+    SecretKind(
+        "the value of an Authorization header",
+        re.compile(r"""\bAuthorization["']?\s*[:=]\s*["']?(?:Bearer|token|Basic)\s+[\w.~+/=-]{8,}""", re.IGNORECASE),
+    ),
+)
+
+
+def found_secrets(texts: Sequence[str]) -> tuple[str, ...]:
+    """The label of each kind of `SECRET_KINDS` whose value one of `texts` holds."""
+    return tuple(kind.label for kind in SECRET_KINDS if any(kind.pattern.search(text) for text in texts))
