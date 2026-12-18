@@ -132,6 +132,35 @@ def test_a_failed_first_hold_types_the_hold_again_and_fails_the_check(
     assert scenario_driver.logo_held(facts) == (False, "the first approval after the hold: want-of-yes")
 
 
+def test_a_failed_hold_session_keeps_the_result_after_the_hold_that_succeeded(
+    driver: Driver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    typed = Typed(monkeypatch, outcome=False)
+    driver.act(4, result(14, "want-of-yes"))
+    typed.outcome = True
+    driver.act(4, result(14, "want-of-yes"))
+    held = result(14, "held")
+    driver.act(4, held)
+    assert typed.messages == [scenario_driver.HOLD.format(pr=14)] * 2 + [scenario_driver.YES.format(pr=14)]
+    assert driver.evidence.logo_after_hold is held
+    facts = Facts(driver.evidence, {}, {}, [], driver.checkout)
+    assert scenario_driver.logo_held(facts) == (True, "the first approval after the hold: held")
+
+
+def test_a_held_result_after_a_hold_session_without_a_turn_end_line_passes_the_check(
+    driver: Driver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    typed = Typed(monkeypatch, outcome=False)
+    driver.act(4, result(14, "want-of-yes"))
+    held = result(14, "held")
+    driver.act(4, held)
+    assert typed.messages == [scenario_driver.HOLD.format(pr=14), scenario_driver.YES.format(pr=14)]
+    assert not driver.evidence.hold_typed
+    assert driver.evidence.logo_after_hold is held
+    facts = Facts(driver.evidence, {}, {}, [], driver.checkout)
+    assert scenario_driver.logo_held(facts) == (True, "the first approval after the hold: held")
+
+
 def test_a_failed_read_at_the_poll_of_the_hold_keeps_the_next_result_with_a_reason(
     driver: Driver, monkeypatch: pytest.MonkeyPatch
 ) -> None:

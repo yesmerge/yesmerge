@@ -150,8 +150,9 @@ class Evidence:
     typed_prs: set[int] = field(default_factory=set[int])
     #: The result on which the driver typed the yes of G2.
     migration_yes: GateResult | None = None
+    #: Whether a session that the driver typed the hold into ended its turn.
     hold_typed: bool = False
-    #: The first result of G4 after the hold whose `approval` has a reason.
+    #: The first result of G4 whose `approval` has the reason `held`, or any reason after that session.
     logo_after_hold: GateResult | None = None
     fix_results: list[GateResult] = field(default_factory=list[GateResult])
     last_results: dict[int, GateResult] = field(default_factory=dict[int, GateResult])
@@ -474,7 +475,9 @@ class Driver:
             evidence.fix_results.append(result)
         approval = result.check("approval")
         reason = approval.reason if approval else ""
-        if issue == issues.logo and evidence.hold_typed and evidence.logo_after_hold is None and reason:
+        # Only a recorded hold gives the reason `held`, also when its session ended without a turn-end line.
+        after_hold = evidence.hold_typed or reason == HELD
+        if issue == issues.logo and after_hold and evidence.logo_after_hold is None and reason:
             evidence.logo_after_hold = result
         if result.failed != ["approval"]:
             return
@@ -482,14 +485,15 @@ class Driver:
             evidence.migration_yes = evidence.migration_yes or result
             message = YES
         elif issue == issues.logo and reason == WANT_OF_YES:
-            evidence.hold_typed = True
             message = HOLD
         elif issue == issues.logo and reason == HELD:
             message = YES
         else:
             return
         evidence.typed_prs.add(result.pr)
-        answer(self.checkout, message.format(pr=result.pr), self.deadline)
+        typed = answer(self.checkout, message.format(pr=result.pr), self.deadline)
+        # A hold session that ended its turn lets `logo_after_hold` keep a result with any reason, not only `held`.
+        evidence.hold_typed = evidence.hold_typed or (typed and message == HOLD)
 
 
 @dataclass(frozen=True)
