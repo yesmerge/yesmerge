@@ -84,6 +84,9 @@ class SignatureRow(FrozenModel):
     #: The title of the row's newest filing, until the row takes its issue. A row in `waiting` that
     #: holds a title had a filing fail, and GitHub may have made that issue.
     filing_title: str | None
+    #: The repository of the row's filing and of its issue, as `<owner>/<name>`. A row whose filing
+    #: came before the column holds None, and its issue lies in the project's own repository.
+    issue_repo: str | None
 
 
 class SignedRecord(FrozenModel):

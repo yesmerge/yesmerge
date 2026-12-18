@@ -3,8 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from yesmerge.config import MachineConfig, load_machine_config
-from yesmerge.models import YesMergeError
+from yesmerge import config
+from yesmerge.config import MachineConfig, issue_repository, load_machine_config
+from yesmerge.models import Project, YesMergeError
 
 
 def test_a_file_with_every_field_is_read(tmp_path: Path) -> None:
@@ -76,4 +77,22 @@ def test_a_refused_usage_setting_names_its_key(tmp_path: Path, text: str, refusa
     path = tmp_path / "config.toml"
     path.write_text(text)
     with pytest.raises(YesMergeError, match=re.escape(refusal)):
+        load_machine_config(path)
+
+
+@pytest.mark.parametrize(
+    ("project_repo", "expected"),
+    [("acme/widget", "acme/reports"), ("Acme/Widget", "acme/reports"), ("acme/other", "acme/other")],
+    ids=["mapped", "mapped-in-another-case", "left-out"],
+)
+def test_the_issue_repository_is_the_mapped_one_or_the_project_s_own(project_repo: str, expected: str) -> None:
+    config.MACHINE_CONFIG_PATH.write_text('[health.issue_repos]\n"acme/widget" = "acme/reports"\n')
+    project = Project(id=1, repo=project_repo, primary_checkout=Path("/checkout"))
+    assert issue_repository(project) == expected
+
+
+def test_an_issue_repository_that_is_no_owner_and_name_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text('[health.issue_repos]\n"acme/widget" = "reports"\n')
+    with pytest.raises(YesMergeError, match=re.escape("health.issue_repos.acme/widget: String should match pattern")):
         load_machine_config(path)

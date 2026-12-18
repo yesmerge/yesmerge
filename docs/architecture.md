@@ -198,7 +198,8 @@ Database tables, by group:
 - usage: `usage_samples`, `usage_attributions` and `usage_cursors`, the subscription's usage and
   the tokens of each work item.
 - health: `health_signatures`, `health_signature_days` and `health_cursors`, the error signatures
-  of a project's logs, and the newest week of each weekly issue.
+  of a project's logs with the repository and the number of each signature's issue, and the newest
+  week of each weekly issue.
 - cache: `obs_github`, the cached GitHub answers, which the human can delete at any time.
   `src/yesmerge/services/github_cache.py` reads and writes it.
 

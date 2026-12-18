@@ -6,6 +6,7 @@ import sqlite3
 from datetime import datetime, timedelta
 
 from yesmerge.models import YesMergeError
+from yesmerge.models.github import IssueReference
 from yesmerge.models.health import (
     LevelClass,
     Sample,
@@ -159,19 +160,22 @@ def mark_urgent(connection: sqlite3.Connection, row_id: int) -> None:
     connection.execute("UPDATE health_signatures SET urgent = 1 WHERE id = ?", (row_id,))
 
 
-def mark_issued(connection: sqlite3.Connection, row_id: int, issue_number: int, reported_count: int) -> None:  # noqa: PLR0913
-    """Move the row to `issued` with the issue's number and the count that the issue reports."""
+def mark_issued(connection: sqlite3.Connection, row_id: int, issue: IssueReference, reported_count: int) -> None:  # noqa: PLR0913 -- a model of the issue and the count would serve this call alone
+    """Move the row to `issued` with the issue's repository and number, and the count that the issue
+    reports."""
     connection.execute(
-        "UPDATE health_signatures SET state = 'issued', issue_number = ?, reported_count = ?, filing_title = NULL "
-        "WHERE id = ?",
-        (issue_number, reported_count, row_id),
+        "UPDATE health_signatures SET state = 'issued', issue_repo = ?, issue_number = ?, reported_count = ?, "
+        "filing_title = NULL WHERE id = ?",
+        (issue.repo, issue.number, reported_count, row_id),
     )
 
 
-def mark_filing(connection: sqlite3.Connection, row_id: int, title: str) -> None:
-    """Keep the title of the waiting row's filing before the filing, since GitHub may make the issue of
-    a filing that fails."""
-    connection.execute("UPDATE health_signatures SET filing_title = ? WHERE id = ?", (title, row_id))
+def mark_filing(connection: sqlite3.Connection, row_id: int, title: str, repo: str) -> None:  # noqa: PLR0913 -- a model of the title and the repository would serve this call alone
+    """Keep the title and the repository of the waiting row's filing before the filing, since GitHub
+    may make the issue of a filing that fails."""
+    connection.execute(
+        "UPDATE health_signatures SET filing_title = ?, issue_repo = ? WHERE id = ?", (title, repo, row_id)
+    )
 
 
 def close_row(connection: sqlite3.Connection, row_id: int, closed_at: datetime) -> None:

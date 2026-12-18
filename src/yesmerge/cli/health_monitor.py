@@ -8,7 +8,9 @@ transaction, each record in the row that its time belongs to. The row `previous 
 `health_cursors` keeps the time of the newest pass after which every source held a cursor. The
 first read of a new source reads the lines after that time. Once a waiting row is urgent or an
 earlier pass started it, the step files one issue for all the rows that wait for one, so that the
-lines of one burst that reach the log across two passes share one issue. Rows whose sources give
+lines of one burst that reach the log across two passes share one issue. The step files in the issue
+repository of the project, which `[health] issue_repos` of the machine config names, and reads,
+labels and comments on each row's issue in the repository of the row's filing. Rows whose sources give
 their issue other labels, by the source key `labels`, file their own issue. The step then posts the
 urgent notice of each row that an urgent record named, once per row, and comments once a day on an issue
 whose signatures repeat: an open issue, or a closed one whose signatures returned within
@@ -30,7 +32,8 @@ from pydantic import BaseModel
 from yesmerge.cli.backlog import BacklogItem, Sighting, file_issue, recurrence_recorded
 from yesmerge.cli.direction import open_check, repeated_problems_firings
 from yesmerge.cli.gate import GateRun
-from yesmerge.cli.weekly_issue import cursor_week, put_cursor_week
+from yesmerge.cli.weekly_issue import checked_issue_repository, cursor_week, put_cursor_week
+from yesmerge.config import issue_repository
 from yesmerge.config.private_text import public_text
 from yesmerge.domain.backlog import URGENT_LABEL
 from yesmerge.domain.display import local_day, local_time, pass_line
@@ -48,7 +51,7 @@ from yesmerge.domain.health import (
     urgent_notice_text,
 )
 from yesmerge.models import YesMergeError
-from yesmerge.models.github import Issue, ListedIssue
+from yesmerge.models.github import Issue, IssueReference, ListedIssue
 from yesmerge.models.health import HealthSource, LevelClass, Record, SignatureRow, SignedRecord, SourceCursor
 from yesmerge.models.notices import Notice, NoticeClass
 from yesmerge.notices import missing_notice_variables, notice_files, send_notice
@@ -200,65 +203,75 @@ def _record_the_recurrences(run: GateRun, *, dry_run: bool) -> None:
     """Comment on each open issue whose signatures gained lines since their last report, and on each
     closed issue whose signatures returned after its close. A closed row whose lines all came before
     the close gets no comment."""
-    grown: dict[int, list[SignatureRow]] = {}
+    grown: dict[IssueReference, list[SignatureRow]] = {}
     closed = signature_rows(run.connection, run.project.id, "closed")
     returned = [row for row in closed if row.closed_at is not None and row.last_at > row.closed_at]
     for row in [*signature_rows(run.connection, run.project.id, "issued"), *returned]:
-        assert row.issue_number is not None, "a row in issued or closed carries its issue's number"
         if row.count > row.reported_count:
-            grown.setdefault(row.issue_number, []).append(row)
-    for number, rows in grown.items():
+            grown.setdefault(_issue_of(run, row), []).append(row)
+    for issue, rows in grown.items():
         if dry_run:
             signatures = ", ".join(f"`{row.signature}`" for row in rows)
-            pass_line(_STEP, f"would record a recurrence on #{number}: {signatures}")
+            pass_line(_STEP, f"would record a recurrence on {issue.name_in(run.project.repo)}: {signatures}")
         else:
-            _record_the_recurrence(run, number, rows)
+            _record_the_recurrence(run, issue, rows)
 
 
 def _read_the_issue_states(run: GateRun, *, dry_run: bool) -> None:
     """End each `issued` row whose issue closed as completed, leave counting each one whose issue
     closed as not planned, and give the urgent label to the open issue of each urgent row that lacks
-    it. A GitHub read that fails raises, so that the pass reads no source with stale row states."""
+    it. Each row's issue lies in the row's repository, so the step lists the label `log-error` once per
+    repository that the rows name. A GitHub read that fails raises, so that the pass reads no source
+    with stale row states."""
     issued = signature_rows(run.connection, run.project.id, "issued")
-    if not issued:
-        return
-    repo = run.project.repo
-    listed: dict[int, ListedIssue | Issue] = {
-        issue.number: issue for issue in github.issues_with_label(repo, LOG_ERROR_LABEL, "all", run.timeout)
-    }
+    listed: dict[IssueReference, ListedIssue | Issue] = {}
+    for repo in dict.fromkeys(_row_repository(run, row) for row in issued):
+        for found in github.issues_with_label(repo, LOG_ERROR_LABEL, "all", run.timeout):
+            listed[IssueReference(repo=repo, number=found.number)] = found
     for row in issued:
-        number = row.issue_number
-        assert number is not None, "a row in issued carries its issue's number"
-        issue = listed.get(number)
-        if issue is None:
+        issue = _issue_of(run, row)
+        state = listed.get(issue)
+        if state is None:
             try:
-                issue = github.issue(repo, number, run.timeout)
+                state = github.issue(issue.repo, issue.number, run.timeout)
             except github.IssueGoneError:
                 _ignore_the_row_of_a_gone_issue(run, row, dry_run=dry_run)
                 continue
-        _act_on_the_issue_state(run, row, issue, dry_run=dry_run)
+        _act_on_the_issue_state(run, row, state, dry_run=dry_run)
+
+
+def _row_repository(run: GateRun, row: SignatureRow) -> str:
+    """The repository of the row's filing and issue. A row from before the column `issue_repo` holds
+    no repository, and its issue lies in the project's own repository."""
+    return row.issue_repo or run.project.repo
+
+
+def _issue_of(run: GateRun, row: SignatureRow) -> IssueReference:
+    """The issue of a row in `issued`, `ignored` or `closed`, each of which carries its issue's number."""
+    assert row.issue_number is not None, f"the row of `{row.signature}` in {row.state} carries its issue's number"
+    return IssueReference(repo=_row_repository(run, row), number=row.issue_number)
 
 
 def _ignore_the_row_of_a_gone_issue(run: GateRun, row: SignatureRow, *, dry_run: bool) -> None:
     """A deleted issue reads as one the human closed as not planned: its row only counts from now on."""
-    pass_line(_STEP, f"#{row.issue_number} is gone, so the row of `{row.signature}` only counts from now on")
+    issue = _issue_of(run, row).name_in(run.project.repo)
+    pass_line(_STEP, f"{issue} is gone, so the row of `{row.signature}` only counts from now on")
     if not dry_run:
         with write_transaction(run.connection):
             ignore_row(run.connection, row.id)
 
 
 def _act_on_the_issue_state(run: GateRun, row: SignatureRow, state: ListedIssue | Issue, *, dry_run: bool) -> None:  # noqa: PLR0913
-    number = row.issue_number
-    assert number is not None, "a row in issued carries its issue's number"
+    issue = _issue_of(run, row)
     if state.closing is None:
         if row.urgent and URGENT_LABEL not in state.labels:
             if dry_run:
-                pass_line(_STEP, f"would label #{number} urgent")
+                pass_line(_STEP, f"would label {issue.name_in(run.project.repo)} urgent")
             else:
-                _label_urgent(run, number)
+                _label_urgent(run, issue)
         return
     if dry_run:
-        pass_line(_STEP, f"would mark the row of #{number} {state.closing}")
+        pass_line(_STEP, f"would mark the row of {issue.name_in(run.project.repo)} {state.closing}")
         return
     with write_transaction(run.connection):
         if state.closing == "closed as not planned":
@@ -266,16 +279,17 @@ def _act_on_the_issue_state(run: GateRun, row: SignatureRow, state: ListedIssue 
         elif state.closing == "closed as completed" and state.closed_at is not None:
             close_row(run.connection, row.id, state.closed_at)
         else:
-            raise YesMergeError(f"#{number} reads {state.closing} with the close time {state.closed_at}")
+            raise YesMergeError(f"{issue} reads {state.closing} with the close time {state.closed_at}")
 
 
-def _label_urgent(run: GateRun, number: int) -> None:
+def _label_urgent(run: GateRun, issue: IssueReference) -> None:
     """Give the issue the urgent label. A write that fails is printed, and the next pass's read of the
     issue states tries again."""
     try:
-        github.add_label(run.project.repo, number, URGENT_LABEL, run.timeout)
+        github.add_label(issue.repo, issue.number, URGENT_LABEL, run.timeout)
     except YesMergeError as error:
-        pass_line(_STEP, f"could not label #{number} urgent, the next pass tries again: {error}")
+        name = issue.name_in(run.project.repo)
+        pass_line(_STEP, f"could not label {name} urgent, the next pass tries again: {error}")
 
 
 def _read_the_source(  # noqa: PLR0913
@@ -349,7 +363,7 @@ def _print_the_dry_read(run: GateRun, section: HealthSection, source: HealthSour
     errors = [record for record in records if record.level in section.error_levels]
     for text in dict.fromkeys(signature_text(record, source.message_pattern) for record in errors):
         if open_row(run.connection, run.project.id, signature_hash(text), "issue") is None:
-            pass_line(_STEP, f"would list in a new issue in {run.project.repo}: `{text}`")
+            pass_line(_STEP, f"would list in a new issue in {issue_repository(run.project)}: `{text}`")
     urgent = [
         signature_text(record, source.message_pattern) for record in errors if record.level in section.urgent_levels
     ]
@@ -381,7 +395,7 @@ def _file(run: GateRun, rows: Sequence[SignatureRow], labels: tuple[str, ...]) -
     with the sources' `labels` for the other rows. A GitHub call that fails leaves the rows waiting
     for the next pass."""
     try:
-        rest = _take_the_issue_of_a_failed_filing(run, rows)
+        rest = _take_the_issues_of_failed_filings(run, rows)
         if rest:
             _file_an_issue(run, rest, labels)
     except YesMergeError as error:
@@ -389,16 +403,17 @@ def _file(run: GateRun, rows: Sequence[SignatureRow], labels: tuple[str, ...]) -
 
 
 def _file_an_issue(run: GateRun, rows: Sequence[SignatureRow], source_labels: tuple[str, ...]) -> None:
-    """File one issue for the rows, with the label `log-error`, the sources' labels, and `urgent` when
-    a row is urgent. The issue lists each row's signature, and names the signature's earlier issue
-    when it has one. The rows keep the issue's title from before the filing until they take the
-    issue."""
+    """File one issue for the rows in the issue repository of the project, with the label `log-error`,
+    the sources' labels, and `urgent` when a row is urgent. The issue lists each row's signature, and
+    names the signature's earlier issue when it has one. The rows keep the issue's title and
+    repository from before the filing until they take the issue."""
+    repo = checked_issue_repository(run, issue_repository(run.project))
     urgent = (URGENT_LABEL,) if any(row.urgent for row in rows) else ()
     labels = (LOG_ERROR_LABEL, *source_labels, *urgent)
     sources = list(dict.fromkeys(row.source for row in rows))
     item = BacklogItem(
         title=pass_title([row.signature for row in rows]),
-        why=pass_why([_pass_signature(run, row) for row in rows]),
+        why=pass_why([_pass_signature(run, row, repo) for row in rows]),
         where=f"the source{'s' if len(sources) > 1 else ''} {', '.join(sources)} of [health] in yesmerge.toml",
         source=HEALTH_MONITOR,
         labels=labels,
@@ -407,30 +422,39 @@ def _file_an_issue(run: GateRun, rows: Sequence[SignatureRow], source_labels: tu
     )
     with write_transaction(run.connection):
         for row in rows:
-            mark_filing(run.connection, row.id, item.title)
-    filed = file_issue(run.project.repo, run.timeout, item)
-    _issue_the_rows(run, filed.number, rows, "")
-    pass_line(_STEP, f"filed {run.project.repo}#{filed.number}: {item.title}")
+            mark_filing(run.connection, row.id, item.title, repo)
+    filed = file_issue(repo, run.timeout, item)
+    _issue_the_rows(run, IssueReference(repo=repo, number=filed.number), rows, "")
+    pass_line(_STEP, f"filed {repo}#{filed.number}: {item.title}")
 
 
-def _take_the_issue_of_a_failed_filing(run: GateRun, rows: Sequence[SignatureRow]) -> list[SignatureRow]:
-    """Give the rows of a failed filing the open log-error issue that carries the filing's title,
-    since GitHub may make the issue of a filing whose answer fails. The title counts also in the form
-    that a public repository holds, with its private text masked. Return the rows that no such issue
-    took."""
+def _take_the_issues_of_failed_filings(run: GateRun, rows: Sequence[SignatureRow]) -> list[SignatureRow]:
+    """Give the rows of each failed filing the issue that the filing may have made, in the repository
+    of the filing. Return the rows that no such issue took, in their order."""
+    taken: list[SignatureRow] = []
+    for repo in dict.fromkeys(_row_repository(run, row) for row in rows if row.filing_title is not None):
+        filed_there = [row for row in rows if _row_repository(run, row) == repo]
+        taken += _take_the_issue_of_a_failed_filing(run, repo, filed_there)
+    return [row for row in rows if row not in taken]
+
+
+def _take_the_issue_of_a_failed_filing(run: GateRun, repo: str, rows: Sequence[SignatureRow]) -> list[SignatureRow]:
+    """Give the rows of a failed filing in `repo` the open log-error issue of `repo` that carries the
+    filing's title, since GitHub may make the issue of a filing whose answer fails. The title counts
+    also in the form that a public repository holds, with its private text masked. Return the rows
+    that the issue took."""
     titles = {title for row in rows for title in _filing_titles(row)}
-    if not titles:
-        return list(rows)
-    listed = github.issues_with_label(run.project.repo, LOG_ERROR_LABEL, "open", run.timeout)
+    listed = github.issues_with_label(repo, LOG_ERROR_LABEL, "open", run.timeout)
     taken = next((issue for issue in listed if issue.title in titles), None)
     if taken is None:
-        return list(rows)
+        return []
+    issue = IssueReference(repo=repo, number=taken.number)
     took = [row for row in rows if taken.title in _filing_titles(row)]
-    _issue_the_rows(run, taken.number, took, ", taken after a failed filing")
+    _issue_the_rows(run, issue, took, ", taken after a failed filing")
     if any(row.urgent for row in took) and URGENT_LABEL not in taken.labels:
-        _label_urgent(run, taken.number)
-    pass_line(_STEP, f"took {run.project.repo}#{taken.number}, which a failed filing made: {taken.title}")
-    return [row for row in rows if row not in took]
+        _label_urgent(run, issue)
+    pass_line(_STEP, f"took {issue}, which a failed filing made: {taken.title}")
+    return took
 
 
 def _filing_titles(row: SignatureRow) -> set[str]:
@@ -440,21 +464,24 @@ def _filing_titles(row: SignatureRow) -> set[str]:
     return {row.filing_title, public_text(row.filing_title)}
 
 
-def _issue_the_rows(run: GateRun, number: int, rows: Sequence[SignatureRow], how: str) -> None:  # noqa: PLR0913
-    """Move the rows to `issued` with the issue's number, and log the filing."""
+def _issue_the_rows(run: GateRun, issue: IssueReference, rows: Sequence[SignatureRow], how: str) -> None:  # noqa: PLR0913 -- a model of the issue, the rows and the way of the filing would serve this call alone
+    """Move the rows to `issued` with the issue's repository and number, and log the filing."""
     with write_transaction(run.connection):
         for row in rows:
-            mark_issued(run.connection, row.id, number, row.count)
+            mark_issued(run.connection, row.id, issue, row.count)
     hashes = ", ".join(row.hash for row in rows)
-    log_health_event(run, "issue filed", f"#{number}{how}, signature{'s' if len(rows) > 1 else ''} {hashes}")
+    name = issue.name_in(run.project.repo)
+    log_health_event(run, "issue filed", f"{name}{how}, signature{'s' if len(rows) > 1 else ''} {hashes}")
 
 
-def _pass_signature(run: GateRun, row: SignatureRow) -> PassSignature:
-    """The row's signature in the issue of its pass: its evidence, and its earlier issue when it has one."""
+def _pass_signature(run: GateRun, row: SignatureRow, repo: str) -> PassSignature:
+    """The row's signature in the issue of its pass, which `repo` holds: its evidence, and its earlier
+    issue when it has one."""
     earlier = newest_closed_row(run.connection, row.project_id, row.hash, row.level_class)
     line = None
     if earlier is not None and earlier.closed_at is not None:
-        line = f"An earlier issue of this signature: #{earlier.issue_number}, closed as completed on {local_day(earlier.closed_at)}."
+        name = _issue_of(run, earlier).name_in(repo)
+        line = f"An earlier issue of this signature: {name}, closed as completed on {local_day(earlier.closed_at)}."
     return PassSignature(signature_text=row.signature, evidence=evidence_of_row(row), earlier=line)
 
 
@@ -463,8 +490,9 @@ def _post_the_urgent_notice(run: GateRun, found: _Urgent) -> None:
     row. A return of the signature after its row closed starts a new row, which sends a new notice.
     An issue filed before this pass marked its row urgent gets the urgent label now."""
     row = row_of_id(run.connection, found.row_id)
-    if found.label and row.issue_number is not None:
-        _label_urgent(run, row.issue_number)
+    issue = None if row.issue_number is None else _issue_of(run, row)
+    if found.label and issue is not None:
+        _label_urgent(run, issue)
     line = UrgentLine(
         repo=run.project.repo,
         record=found.record,
@@ -472,26 +500,26 @@ def _post_the_urgent_notice(run: GateRun, found: _Urgent) -> None:
         count=row.count,
         new=found.new and newest_closed_row(run.connection, row.project_id, row.hash, row.level_class) is None,
         state=row.state,
-        issue_number=row.issue_number,
+        issue=issue,
     )
     notice = Notice(item_key=f"health:urgent:{row.id}", text=urgent_notice_text(line), notice_class=NoticeClass.URGENT)
     send_notice(run.connection, run.project, notice, run.timeout)
 
 
-def _record_the_recurrence(run: GateRun, number: int, rows: Sequence[SignatureRow]) -> None:
+def _record_the_recurrence(run: GateRun, issue: IssueReference, rows: Sequence[SignatureRow]) -> None:
     """Comment on the rows' issue, at most once a local day, and take each row's count as reported when
     the comment went out. The comment of several rows gives each row's signature its own line."""
     if len(rows) == 1:
         detail = _recurrence_text(rows[0])
     else:
         detail = "".join(f"\n- `{row.signature}`: {_recurrence_text(row)}" for row in rows)
-    if not recurrence_recorded(run.project.repo, run.timeout, number, Sighting(source=HEALTH_MONITOR, detail=detail)):
+    if not recurrence_recorded(issue.repo, run.timeout, issue.number, Sighting(source=HEALTH_MONITOR, detail=detail)):
         return
     with write_transaction(run.connection):
         for row in rows:
             mark_reported(run.connection, row.id, row.count)
     signatures = ", ".join(f"`{row.signature}`" for row in rows)
-    pass_line(_STEP, f"recorded a recurrence on #{number}: {signatures}")
+    pass_line(_STEP, f"recorded a recurrence on {issue.name_in(run.project.repo)}: {signatures}")
 
 
 def _recurrence_text(row: SignatureRow) -> str:

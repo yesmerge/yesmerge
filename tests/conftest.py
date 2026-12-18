@@ -1215,6 +1215,11 @@ class FakeGithub:
         self.now = datetime.now(UTC)
         #: The name of each function of `github` that the code called, in the order of the calls.
         self.calls: list[str] = []
+        #: The name and the repository of each call of a function of `github` whose first argument
+        #: names a repository, in the order of the calls.
+        self.repository_calls: list[tuple[str, str]] = []
+        #: The repositories that anyone can read. Every other repository is private.
+        self.public_repositories: set[str] = set()
         #: The PRs whose read fails, as GitHub's answer of HTTP 502 makes it fail.
         self.failing_pull_requests: set[int] = set()
         #: The open PRs that are drafts.
@@ -1294,6 +1299,11 @@ class FakeGithub:
         if repo in self.unreadable_repositories:
             raise YesMergeError(f"`gh repo view {repo}` exited 1: Could not resolve to a Repository")
         return self.spellings.get(repo, repo)
+
+    def repository_is_private(self, repo: str, timeout: float) -> bool:
+        if repo in self.unreadable_repositories:
+            raise YesMergeError(f"`gh api repos/{repo}` exited 1: HTTP 404")
+        return repo not in self.public_repositories
 
     def labels_of(self, repo: str, timeout: float) -> list[Label]:
         return list(self.repository_labels.get(repo, {}).values())
@@ -1667,6 +1677,7 @@ def add_a_plan_of_two_tasks(fake: FakeGithub) -> None:
 #: The functions of `origins/github.py` that the fixture `fake_github` replaces with the methods of
 #: `FakeGithub` of the same names.
 FAKED_GITHUB_FUNCTIONS = (
+    "repository_is_private",
     "open_pull_requests",
     "pull_request",
     "branches",
@@ -1723,6 +1734,8 @@ def _logged(fake: FakeGithub, name: str, watch: SecretWatch) -> Callable[..., ob
     @functools.wraps(function)
     def call(*arguments: object, **keywords: object) -> object:
         fake.calls.append(name)
+        if arguments and isinstance(arguments[0], str) and "/" in arguments[0]:
+            fake.repository_calls.append((name, arguments[0]))
         watch.saw(f"the GitHub call {name}", repr((arguments, keywords)))
         if name in fake.failing:
             raise YesMergeError(f"`gh {name}` exited 1: HTTP 502")

@@ -4,9 +4,11 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, StringConstraints
 
 from yesmerge.config.files import load_toml_model
+from yesmerge.models import Project
+from yesmerge.models.github import same_repository
 from yesmerge.models.guard import GuardMode
 from yesmerge.models.human_list import HumanTiers
 from yesmerge.models.toml_file import ConfigTable, ExpandedPath, Text
@@ -94,6 +96,21 @@ class EditorSettings(ConfigTable):
     command: Annotated[tuple[Text, ...], Field(min_length=1)] = Field(default_factory=default_editor_command)
 
 
+#: A GitHub repository as `<owner>/<name>`.
+RepositoryName = Annotated[str, StringConstraints(pattern=r"^[\w.-]+/[\w.-]+$")]
+
+
+class MachineHealthSettings(ConfigTable):
+    """`[health]` of the machine config, where the health step, the vendor step and the weekly-report
+    step of a project file their issues."""
+
+    #: The issue repository of each project, by the project's repository, such as
+    #: `"yesmerge/yesmerge" = "acme/private-reports"`. A project that the table leaves out files in its
+    #: own repository. The table lives in the machine config, because a public project commits its
+    #: `yesmerge.toml`, and the name of a private repository can be private.
+    issue_repos: dict[RepositoryName, RepositoryName] = {}
+
+
 class MachineTiers(ConfigTable):
     """`[tiers]` of the machine config, which holds only `[tiers.human]`. A project's
     `[tiers.human]` overrides each switch of it."""
@@ -140,6 +157,7 @@ class MachineConfig(ConfigTable):
     editor: EditorSettings = EditorSettings()
     notices: NoticeSettings = Field(default_factory=NoticeSettings)
     tiers: MachineTiers = MachineTiers()
+    health: MachineHealthSettings = MachineHealthSettings()
 
     def lease_bind_timeout(self) -> timedelta:
         return timedelta(minutes=self.lease_bind_timeout_minutes)
@@ -157,3 +175,11 @@ def load_machine_config(path: Path | None = None) -> MachineConfig:
     if not path.exists():
         return MachineConfig()
     return load_toml_model(path, MachineConfig)
+
+
+def issue_repository(project: Project) -> str:
+    """The repository in which the health step, the vendor step and the weekly-report step of the
+    project file their issues: the one that `[health] issue_repos` of the machine config names for the
+    project, or the project's own repository."""
+    mapped = load_machine_config().health.issue_repos.items()
+    return next((target for source, target in mapped if same_repository(source, project.repo)), project.repo)

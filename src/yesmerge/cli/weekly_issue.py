@@ -3,8 +3,11 @@ which the vendor step files. A pass step of an add-on can file its own weekly is
 Sunday 06:00, a step files the week's issue once. A row of `health_cursors` holds the first day of
 the newest week whose issue the step filed or found, so that an empty answer of GitHub's list of the
 label's issues files no second issue of the week. The step builds the week's issue from the label's
-issues, open and closed. A GitHub call that fails is printed, and the next pass tries again. A dry
-run prints the issue that the step would file, and writes nothing."""
+issues, open and closed. A step lists and files in the issue repository of its project, which
+`[health] issue_repos` of the machine config names. A GitHub call that fails is printed, and the next
+pass tries again. A dry run prints the issue that the step would file, and writes nothing. The module
+also holds the check that a filing in an issue repository other than the project's own goes to a
+private repository, which the health step makes too."""
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -12,10 +15,11 @@ from datetime import date
 
 from yesmerge.cli.backlog import BacklogItem, file_issue
 from yesmerge.cli.gate import GateRun
+from yesmerge.config import issue_repository
 from yesmerge.domain.display import pass_line
 from yesmerge.domain.health import ReportWeek
 from yesmerge.models import YesMergeError
-from yesmerge.models.github import ListedIssue
+from yesmerge.models.github import IssueReference, ListedIssue, same_repository
 from yesmerge.models.health import SourceCursor
 from yesmerge.origins import github
 from yesmerge.store.health import put_cursor, source_cursor
@@ -39,12 +43,12 @@ class WeeklyIssue:
     item: Callable[[Sequence[ListedIssue]], BacklogItem]
 
 
-def file_weekly_issue(run: GateRun, weekly: WeeklyIssue, *, dry_run: bool) -> int | None:
+def file_weekly_issue(run: GateRun, weekly: WeeklyIssue, *, dry_run: bool) -> IssueReference | None:
     """File the week's issue, unless the step's cursor holds the week, or an issue with the step's
-    label carries the week's title already. Return the number of the filed issue, or None when the
-    pass filed nothing. The step asks GitHub again after an empty list before it files, for a week
+    label carries the week's title already. Return the filed issue, or None when the pass filed
+    nothing. The step asks GitHub again after an empty list before it files, for a week
     that the cursor has not reached yet."""
-    repo = run.project.repo
+    repo = issue_repository(run.project)
     if cursor_week(run, weekly.cursor) >= weekly.week.first:
         return None
     try:
@@ -57,13 +61,22 @@ def file_weekly_issue(run: GateRun, weekly: WeeklyIssue, *, dry_run: bool) -> in
         if dry_run:
             pass_line(weekly.step, f"would file in {repo}: {item.title}")
             return None
-        filed = file_issue(repo, run.timeout, item)
+        filed = file_issue(checked_issue_repository(run, repo), run.timeout, item)
     except YesMergeError as error:
-        pass_line(weekly.step, f"could not file {weekly.subject}, the next pass tries again: {error}")
+        pass_line(weekly.step, f"could not file {weekly.subject} in {repo}, the next pass tries again: {error}")
         return None
     put_cursor_week(run, weekly.cursor, weekly.week)
     pass_line(weekly.step, f"filed {repo}#{filed.number}: {item.title}")
-    return filed.number
+    return IssueReference(repo=repo, number=filed.number)
+
+
+def checked_issue_repository(run: GateRun, repo: str) -> str:
+    """`repo`, the issue repository of the run's project, for a filing. Raises when `repo` differs
+    from the project's own repository and is public, because its issues describe the machine. Raises
+    also when GitHub cannot say whether `repo` is private."""
+    if same_repository(repo, run.project.repo) or github.repository_is_private(repo, run.timeout):
+        return repo
+    raise YesMergeError(f"the issue repository {repo} is public, so the step files nothing")
 
 
 def cursor_week(run: GateRun, cursor_name: str) -> date:

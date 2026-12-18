@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from conftest import CALL_TIMEOUT, FakeGithub
 
+from yesmerge import config
 from yesmerge.cli.gate import GateRun
 from yesmerge.cli.vendor_check import VENDOR_CHECK_LABEL, check_vendors, last_check_day, pin_files_text
 from yesmerge.config.files import load_toml_model
@@ -22,6 +23,8 @@ ROOT = Path(__file__).parent.parent
 #: A Thursday, in the week whose check is due on Sunday 2026-09-27.
 NOW = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
 TITLE = "Weekly vendor check of acme/widget, 2026-09-27"
+#: The issue repository that a test maps acme/widget to.
+REPORTS = "acme/reports"
 VENDORS = VendorsSection(pin_files=[Path("src/app/models.py")])
 #: 00:30 of Monday 2026-09-21 in Jerusalem, the local time of the tests.
 LAST_CHECK_CLOSED = datetime(2026, 9, 20, 21, 30, tzinfo=UTC)
@@ -165,3 +168,57 @@ def test_yesmerge_s_own_vendors_section_names_files_that_exist() -> None:
     assert section is not None
     assert section.pin_files
     assert all((ROOT / path).is_file() for path in section.pin_files)
+
+
+def map_the_issue_repository() -> None:
+    """Name the issue repository of acme/widget in the machine config."""
+    config.MACHINE_CONFIG_PATH.write_text(f'[health.issue_repos]\n"acme/widget" = "{REPORTS}"\n')
+
+
+@pytest.mark.parametrize(
+    ("mapped", "repositories"), [(False, {"acme/widget"}), (True, {REPORTS})], ids=["own", "mapped"]
+)
+def test_the_check_lists_and_files_in_the_issue_repository(  # noqa: PLR0913 -- the fixtures and the parameters
+    project: tuple[sqlite3.Connection, Project],
+    fake_github: FakeGithub,
+    capsys: pytest.CaptureFixture[str],
+    mapped: bool,
+    repositories: set[str],
+) -> None:
+    if mapped:
+        map_the_issue_repository()
+    check(project, ProjectConfig(vendors=VENDORS))
+    assert list(fake_github.issues) == [1]
+    assert {repo for _name, repo in fake_github.repository_calls} == repositories
+    assert ("repository_is_private" in fake_github.calls) == mapped
+    assert capsys.readouterr().out.splitlines()[-1].endswith(f"vendors: filed {min(repositories)}#1: {TITLE}")
+
+
+@pytest.mark.parametrize(
+    ("public", "cause"),
+    [
+        (True, f"the issue repository {REPORTS} is public, so the step files nothing"),
+        (False, f"`gh api repos/{REPORTS}` exited 1: HTTP 404"),
+    ],
+    ids=["public", "unreadable"],
+)
+def test_a_public_or_unreadable_issue_repository_gets_no_check_until_a_later_pass(  # noqa: PLR0913 -- the fixtures and the parameters
+    project: tuple[sqlite3.Connection, Project],
+    fake_github: FakeGithub,
+    capsys: pytest.CaptureFixture[str],
+    public: bool,
+    cause: str,
+) -> None:
+    map_the_issue_repository()
+    (fake_github.public_repositories if public else fake_github.unreadable_repositories).add(REPORTS)
+    check(project, ProjectConfig(vendors=VENDORS))
+    assert fake_github.issues == {}
+    assert (
+        capsys.readouterr()
+        .out.splitlines()[-1]
+        .endswith(f"vendors: could not file the weekly vendor check in {REPORTS}, the next pass tries again: {cause}")
+    )
+    fake_github.public_repositories.clear()
+    fake_github.unreadable_repositories.clear()
+    check(project, ProjectConfig(vendors=VENDORS), NOW + timedelta(hours=1))
+    assert list(fake_github.issues) == [1]

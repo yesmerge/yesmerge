@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
 from yesmerge.domain.display import cut_text
+from yesmerge.models.github import IssueReference
 from yesmerge.models.health import Record, Sample, SignatureRow, SignatureState
 
 #: The label of every issue that the health monitor files for a signature.
@@ -218,7 +219,7 @@ class UrgentLine:
     count: int
     new: bool
     state: SignatureState
-    issue_number: int | None
+    issue: IssueReference | None
 
 
 def urgent_notice_text(line: UrgentLine) -> str:
@@ -231,7 +232,7 @@ def urgent_notice_text(line: UrgentLine) -> str:
             f"{line.repo}, {line.record.level} at {line.local_time}",
             cut_text(line.record.text, _URGENT_TEXT_LENGTH),
             f"{lines}, signature {'new' if line.new else 'known'}.",
-            _urgent_state_line(line.state, line.issue_number),
+            _urgent_state_line(line.state, None if line.issue is None else line.issue.name_in(line.repo)),
         ]
     )
 
@@ -243,17 +244,18 @@ def _cause(record: Record) -> str:
     return message if record.service is None else f"{record.service}: {message}"
 
 
-def _urgent_state_line(state: SignatureState, issue_number: int | None) -> str:
-    """Where the signature row stands once the pass has filed what it could."""
+def _urgent_state_line(state: SignatureState, issue: str | None) -> str:
+    """Where the signature row stands once the pass has filed what it could. `issue` names the row's
+    issue as a text of the project's repository names it, such as `#7`."""
     match state:
         case "waiting":
             return "Its issue is filed once GitHub answers."
         case "issued":
-            return f"Its urgent issue is #{issue_number}, and a worker starts on it now."
+            return f"Its urgent issue is {issue}, and a worker starts on it now."
         case "closed":
-            return f"Its issue #{issue_number} closed as completed."
+            return f"Its issue {issue} closed as completed."
         case "ignored":
-            return f"Its issue #{issue_number} was closed as not planned."
+            return f"Its issue {issue} was closed as not planned."
         case "counting":
             raise ValueError("a row of warnings has no urgent line, because no urgent level is a warning level")
 

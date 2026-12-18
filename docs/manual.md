@@ -1375,6 +1375,15 @@ is a line at level ERROR, with the message `a line of <source> is not a JSON obj
   the file. The counts of a file start at the close of its newest closed direction issue when that
   came in the week. A failed measure leaves the week, so the next pass measures again.
 
+The table `[health] issue_repos` of the machine config maps a project's repository to its issue
+repository, each as `<owner>/<name>`, such as `"yesmerge/yesmerge" = "acme/private-reports"`. The
+health step, the vendor step and the weekly-report step of a project file their issues in its issue
+repository. A project that the table leaves out files in its own repository. Before each filing in a
+repository other than the project's own, the step reads whether that repository is private. On a
+public repository, or on a failed read, the step files nothing, prints why, and tries again at the
+next pass. Each signature row keeps the repository of its issue, so the step reads, labels and
+comments on that issue there, also after the table changes.
+
 YesMerge writes the field `level` on each line of its own logs, and `~` in place of the home folder
 in each text of the line. YesMerge's own `yesmerge.toml` declares its `[health]` section over the
 logs, so the issues land in YesMerge's repository. Each of

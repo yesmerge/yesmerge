@@ -1,6 +1,6 @@
 """The vendor step of the runner pass, for a project whose `yesmerge.toml` holds a `[vendors]` section.
-From Sunday 06:00, the step files the week's vendor-check issue once in the project's own repository,
-as `yesmerge.cli.weekly_issue` says. The issue's body is the prompt `vendors/weekly_check.md`, and an
+From Sunday 06:00, the step files the week's vendor-check issue once, as
+`yesmerge.cli.weekly_issue` says. The issue's body is the prompt `vendors/weekly_check.md`, and an
 ordinary worker of the runner follows it: the worker checks the AI vendors that the project uses, and
 files one backlog issue for each change that it finds. The prompt names the day since which the
 worker reads the vendors' pages: the local day on which the newest vendor-check issue closed as

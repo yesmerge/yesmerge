@@ -50,7 +50,7 @@ from yesmerge.domain.health import (
 )
 from yesmerge.models import Project, YesMergeError
 from yesmerge.models.escapes import EscapeLine, NewEscape
-from yesmerge.models.github import NewIssue
+from yesmerge.models.github import IssueReference, NewIssue
 from yesmerge.models.health import LevelClass, Record, Sample, SignedRecord, SourceCursor
 from yesmerge.origins import github
 from yesmerge.project import HealthSection, ProjectConfig
@@ -241,7 +241,13 @@ def test_the_signature_of_a_record_carries_its_service_and_the_pattern_s_group(
 def test_the_first_line_of_an_urgent_notice_names_the_cause(service: str | None, message: str, first_line: str) -> None:
     record = Record(source="app", at=NOW, level="CRITICAL", message=message, service=service, text=message)
     line = UrgentLine(
-        repo="acme/widget", record=record, local_time="10:00", count=1, new=True, state="issued", issue_number=1
+        repo="acme/widget",
+        record=record,
+        local_time="10:00",
+        count=1,
+        new=True,
+        state="issued",
+        issue=IssueReference(repo="acme/widget", number=1),
     )
     assert urgent_notice_text(line).splitlines()[:2] == [first_line, "acme/widget, CRITICAL at 10:00"]
 
@@ -273,7 +279,7 @@ def test_a_row_keeps_its_first_time_its_count_and_its_newest_ten_samples(connect
 def test_a_record_goes_to_the_row_its_time_belongs_to(connection: sqlite3.Connection) -> None:
     with write_transaction(connection):
         first = add_record(connection, signed("boom", NOW))
-        mark_issued(connection, first.id, 7, first.count)
+        mark_issued(connection, first.id, IssueReference(repo="acme/widget", number=7), first.count)
         close_row(connection, first.id, NOW + 10 * MINUTE)
         end_of_the_grace = NOW + 10 * MINUTE + CLOSE_GRACE
         after_the_close = add_record(connection, signed("boom", end_of_the_grace + MINUTE))
@@ -910,6 +916,138 @@ def test_a_dry_run_prints_what_it_would_file_and_post_and_writes_nothing(
     assert source_cursor(scene.connection, scene.project.id, "app") == before
     assert source_cursor(scene.connection, scene.project.id, PREVIOUS_READ_CURSOR) == previous_read
     assert (list(scene.github.issues), scene.github.labels[1]) == ([1], ["backlog", LOG_ERROR_LABEL])
+
+
+#: The issue repository that a test maps acme/widget to.
+ISSUE_REPOSITORY = "acme/reports"
+
+
+def map_the_issue_repository() -> None:
+    """Name the issue repository of acme/widget in the machine config."""
+    config.MACHINE_CONFIG_PATH.write_text(f'[health.issue_repos]\n"acme/widget" = "{ISSUE_REPOSITORY}"\n')
+
+
+def issue_repo_of(scene: Scene, message: str) -> str | None:
+    """The column `issue_repo` of the message's open row."""
+    found = open_row(scene.connection, scene.project.id, hash_of(message), "issue")
+    assert found is not None
+    return found.issue_repo
+
+
+def test_a_project_without_an_issue_repository_files_and_reads_in_its_own_repository(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene.write("ERROR", BOOM)
+    scene.read_and_file()
+    monkeypatch.setattr(backlog, "datetime", _Tomorrow)
+    scene.write("ERROR", BOOM)
+    scene.monitor()
+    assert {repo for _name, repo in scene.github.repository_calls} == {"acme/widget"}
+    assert "repository_is_private" not in scene.github.calls
+    assert ("add_comment", "acme/widget") in scene.github.repository_calls
+    assert issue_repo_of(scene, BOOM) == "acme/widget"
+
+
+def test_a_project_with_an_issue_repository_files_labels_comments_and_reads_there(  # noqa: PLR0913 -- the fixtures
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, fake_slack: FakeSlack, fake_desktop: FakeDesktop
+) -> None:
+    map_the_issue_repository()
+    scene.write("ERROR", DOWN)
+    scene.read_and_file()
+    monkeypatch.setattr(backlog, "datetime", _Tomorrow)
+    scene.write("CRITICAL", DOWN, at=NOW + MINUTE)
+    scene.monitor(NOW + 2 * MINUTE)
+    scene.close(1, "completed", NOW + 3 * MINUTE)
+    scene.monitor(NOW + 4 * MINUTE)
+    calls = scene.github.repository_calls
+    assert {repo for _name, repo in calls} == {ISSUE_REPOSITORY}
+    assert {"repository_is_private", "create_issue", "add_label", "add_comment", "label_list"} <= {
+        name for name, _repo in calls
+    }
+    assert (
+        fake_slack.lines[0].splitlines()[-1]
+        == f"Its urgent issue is {ISSUE_REPOSITORY}#1, and a worker starts on it now."
+    )
+    closed = scene.connection.execute("SELECT state, issue_repo, issue_number FROM health_signatures")
+    assert closed.fetchall() == [("closed", ISSUE_REPOSITORY, 1)]
+    assert [line["detail"] for line in health_log()] == [f"{ISSUE_REPOSITORY}#1, signature {hash_of(DOWN)}"]
+
+
+@pytest.mark.parametrize(
+    ("public", "cause"),
+    [
+        (True, f"the issue repository {ISSUE_REPOSITORY} is public, so the step files nothing"),
+        (False, f"`gh api repos/{ISSUE_REPOSITORY}` exited 1: HTTP 404"),
+    ],
+    ids=["public", "unreadable"],
+)
+def test_a_public_or_unreadable_issue_repository_gets_no_issue_and_the_rows_wait(  # noqa: PLR0913 -- the fixtures and the parameters
+    scene: Scene, capsys: pytest.CaptureFixture[str], public: bool, cause: str
+) -> None:
+    map_the_issue_repository()
+    (scene.github.public_repositories if public else scene.github.unreadable_repositories).add(ISSUE_REPOSITORY)
+    scene.write("ERROR", BOOM)
+    scene.read_and_file()
+    assert scene.github.issues == {}
+    assert scene.row(BOOM) == ("waiting", None, 1, 0, False)
+    assert issue_repo_of(scene, BOOM) is None
+    assert (
+        capsys.readouterr()
+        .out.splitlines()[-1]
+        .endswith(f"health: could not file the issue of 1 signatures, the next pass tries again: {cause}")
+    )
+
+
+def test_a_row_filed_before_the_column_reads_its_issue_in_the_project_s_repository(scene: Scene) -> None:
+    """The new issue lies in the issue repository, so it names the earlier issue with its repository."""
+    scene.write("ERROR", BOOM)
+    scene.read_and_file()
+    with write_transaction(scene.connection):
+        scene.connection.execute("UPDATE health_signatures SET issue_repo = NULL")
+    map_the_issue_repository()
+    scene.close(1, "completed", NOW + MINUTE)
+    scene.github.repository_calls.clear()
+    scene.write("ERROR", BOOM, at=NOW + 2 * MINUTE + CLOSE_GRACE)
+    scene.read_and_file(NOW + 3 * MINUTE + CLOSE_GRACE)
+    assert scene.github.repository_calls[0] == ("label_list", "acme/widget")
+    assert ("create_issue", ISSUE_REPOSITORY) in scene.github.repository_calls
+    assert "An earlier issue of this signature: acme/widget#1, closed as completed on" in scene.github.issues[2][1]
+    assert issue_repo_of(scene, BOOM) == ISSUE_REPOSITORY
+
+
+def test_a_timed_out_filing_takes_its_issue_in_the_repository_of_the_filing_after_the_key_changed(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    map_the_issue_repository()
+    scene.write("ERROR", BOOM)
+    _time_out_after_making_the_issue(scene, monkeypatch)
+    assert issue_repo_of(scene, BOOM) == ISSUE_REPOSITORY
+    config.MACHINE_CONFIG_PATH.write_text("")
+    scene.github.repository_calls.clear()
+    scene.monitor(NOW + MINUTE)
+    assert scene.github.repository_calls == [("label_list", ISSUE_REPOSITORY)]
+    assert list(scene.github.issues) == [1]
+    assert (scene.row(BOOM), issue_repo_of(scene, BOOM)) == (("issued", 1, 1, 1, False), ISSUE_REPOSITORY)
+
+
+def test_two_rows_with_one_number_in_two_repositories_get_a_recurrence_each(
+    scene: Scene, capsys: pytest.CaptureFixture[str]
+) -> None:
+    scene.write("ERROR", BOOM)
+    scene.write("ERROR", DOWN)
+    scene.read_and_file()
+    with write_transaction(scene.connection):
+        scene.connection.execute(
+            "UPDATE health_signatures SET issue_repo = ? WHERE hash = ?", (ISSUE_REPOSITORY, hash_of(DOWN))
+        )
+        scene.connection.execute("UPDATE health_signatures SET count = count + 1")
+    capsys.readouterr()
+    scene.monitor(dry_run=True)
+    lines = [line.split(" ", 1)[1] for line in capsys.readouterr().out.splitlines() if "recurrence" in line]
+    assert lines == [
+        "health: would record a recurrence on #1: `api: the export of order <n> failed`",
+        f"health: would record a recurrence on {ISSUE_REPOSITORY}#1: `api: the database is down`",
+    ]
 
 
 def test_a_project_without_a_health_section_gets_no_row_and_no_cursor(scene: Scene) -> None:
