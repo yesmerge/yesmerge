@@ -96,6 +96,21 @@ def project_of_id(connection: sqlite3.Connection, project_id: int) -> Project:
     return _project(row)
 
 
+def chosen_daily_cap(connection: sqlite3.Connection, project_id: int) -> int | None:
+    """The daily start cap that the human chose on the dashboard, or None while the project follows its
+    `yesmerge.toml`."""
+    row = connection.execute("SELECT chosen_daily_cap FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if row is None:
+        raise YesMergeError(f"no project has the id {project_id}")
+    return row[0]
+
+
+def set_chosen_daily_cap(connection: sqlite3.Connection, project_id: int, cap: int | None) -> None:
+    """Keep `cap` as the project's daily start cap. None makes the project follow its `yesmerge.toml`."""
+    with write_transaction(connection):
+        connection.execute("UPDATE projects SET chosen_daily_cap = ? WHERE id = ?", (cap, project_id))
+
+
 def _project(row: tuple[int, str, str]) -> Project:
     project_id, repo, primary_checkout = row
     return Project(id=project_id, repo=repo, primary_checkout=Path(primary_checkout))

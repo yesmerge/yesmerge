@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, Field
 
-from yesmerge.cli.backlog_line import capped_starts_today
+from yesmerge.cli.backlog_line import capped_starts_today, daily_cap_of
 from yesmerge.cli.board_facts import SeenProcesses
 from yesmerge.cli.machine_reading import machine_reading
 from yesmerge.cli.usage import pacing_now
@@ -23,7 +23,7 @@ from yesmerge.domain.runner import GIGABYTE, memory_needed, pressure_refuses_lau
 from yesmerge.models import FrozenModel, Project, YesMergeError
 from yesmerge.project import load_project_config
 from yesmerge.store.connection import Connection, open_database
-from yesmerge.store.projects import list_projects
+from yesmerge.store.projects import chosen_daily_cap, list_projects, set_chosen_daily_cap
 
 LimitLevel = Literal["green", "amber", "red"]
 #: The share of its limit at which a bar turns amber, and the share at which it turns red.
@@ -39,13 +39,15 @@ _STARTS_WHILE_AT_MOST_THE_LIMIT = "A new worker starts only while {measure} is a
 class LimitBar(FrozenModel):
     """One bar: what it measures, the project it measures when it measures one, its figures as
     `used/limit`, the share of the limit used, and the hint that a hover over the bar shows. The hint
-    holds one line per step of the calculation of the figures."""
+    holds one line per step of the calculation of the figures. `cap` is the daily cap that a click on the
+    bar edits, and None on a bar that nobody edits."""
 
     label: str
     scope: str = ""
     figures: str
     share: Annotated[float, Field(ge=0, le=1)]
     hint: str
+    cap: int | None = None
 
     @property
     def level(self) -> LimitLevel:
@@ -65,6 +67,11 @@ class LimitBars(FrozenModel):
     def daily_cap_bars_of(self, project: str) -> tuple[LimitBar, ...]:
         """The daily-cap bar of the chosen project, or of every project when the choice is empty."""
         return tuple(bar for bar in self.daily_cap_bars if project in ("", bar.scope))
+
+    def with_daily_cap_bar(self, new: LimitBar) -> LimitBars:
+        """The bars with `new` in place of the daily-cap bar of the same project."""
+        bars = tuple(new if bar.scope == new.scope else bar for bar in self.daily_cap_bars)
+        return self.model_copy(update={"daily_cap_bars": bars})
 
 
 def limit_bars(machine: MachineConfig, now: datetime) -> LimitBars:
@@ -117,13 +124,20 @@ def memory_bar(connection: Connection, machine: MachineConfig, now: datetime) ->
 def daily_cap_bar(connection: Connection, project: Project, now: datetime) -> LimitBar:
     """The backlog and tier-auto work items the runner started in the local day that opened a PR or
     still run, against the project's daily cap."""
-    cap = load_project_config(project.primary_checkout).tiers.auto_daily_cap
+    default_cap = load_project_config(project.primary_checkout).tiers.auto_daily_cap
+    cap = daily_cap_of(connection, project.id, default_cap)
+    source = (
+        "set by auto_daily_cap in [tiers] of the project's yesmerge.toml."
+        if chosen_daily_cap(connection, project.id) is None
+        else f"set on the dashboard. The project's yesmerge.toml says {default_cap}."
+    )
     counted = capped_starts_today(connection, project.id, now)
     hint = (
         f"Backlog and tier-auto work items started since local midnight that opened a PR or still run: {counted}.",
         "A start that ends without a PR does not count.",
-        f"Limit: {cap}, set by auto_daily_cap in [tiers] of the project's yesmerge.toml.",
+        f"Limit: {cap}, {source}",
         "Once the count reaches the limit, the runner starts no more of them until midnight.",
+        "Click the limit to change it.",
     )
     return LimitBar(
         label=DAILY_CAP,
@@ -131,7 +145,15 @@ def daily_cap_bar(connection: Connection, project: Project, now: datetime) -> Li
         figures=f"{counted}/{cap}",
         share=limit_share(counted, cap),
         hint="\n".join(hint),
+        cap=cap,
     )
+
+
+def choose_daily_cap(connection: Connection, project: Project, cap: int) -> None:
+    """Keep `cap` as the project's daily cap. The default of the project's `yesmerge.toml` removes the
+    choice, so the project follows the file again."""
+    default_cap = load_project_config(project.primary_checkout).tiers.auto_daily_cap
+    set_chosen_daily_cap(connection, project.id, None if cap == default_cap else cap)
 
 
 def pace_bar(connection: Connection, machine: MachineConfig, now: datetime) -> LimitBar:

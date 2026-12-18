@@ -22,7 +22,7 @@ from yesmerge.models.work import Lease
 #: A launch after new input passes the hour window, as `relaunch_limit` says.
 RELAUNCH_INTERVAL = timedelta(hours=1)
 RELAUNCHES_PER_DAY = 3
-#: The start of the reason of the throttled note that `[tiers] auto_daily_cap` writes.
+#: The start of the reason of the throttled note that the daily cap writes.
 DAILY_CAP_REACHED = "the daily cap of backlog and tier-auto starts is reached"
 #: A pass stops the runner's worker that has rested this long since its turn ended at a stop for the human,
 #: at `GATE: done` or with no turn-end line. Its process holds memory a launch needs, and a relaunch

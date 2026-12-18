@@ -943,17 +943,19 @@ A launch note says why the runner did not start a branch: `throttled`, `failed` 
 `settle` and `clear` also delete the notice clock of the item `launch:<branch>`, so the
 next refusal of the branch gets its notice at once.
 
-The runner starts at most `[tiers] auto_daily_cap` new backlog and tier-auto work items of a
-project in one local day. A start counts when the runner opened the work item's first lease since
-local midnight, the item is on a backlog branch or its intake tier is auto, and the item opened a PR
-or is still open. A work item that closed without a PR, such as a worker that found the issue
-already fixed or waiting for another item, gives its place back. A start from the
+The runner starts at most the daily cap of new backlog and tier-auto work items of a project in one
+local day. The daily cap is `[tiers] auto_daily_cap` of `yesmerge.toml`, until the human changes it
+on the dashboard: a click on the limit of the bar "daily start cap" edits the number. YesMerge keeps
+the new cap in its database until the human changes it again, and a change back to the number of the
+file makes the project follow the file again. A start counts when the runner opened the work item's
+first lease since local midnight, the item is on a backlog branch or its intake tier is auto, and
+the item opened a PR or is still open. A work item that closed without a PR, such as a worker that
+found the issue already fixed or waiting for another item, gives its place back. A start from the
 dashboard's Start now is a runner launch, so it counts and the cap refuses it too. A session that
 the human opens with `yesmerge work start` counts toward no cap. Once the cap is reached, a launch
 refuses every new backlog work item but an urgent one, and writes a throttled note that names the
 next local midnight. A pass then passes over every backlog issue but an urgent one. A relaunch of a
-work item that is already open passes the cap. The next
-launch after midnight settles the note.
+work item that is already open passes the cap. The next launch after midnight settles the note.
 
 ## Usage pacing
 

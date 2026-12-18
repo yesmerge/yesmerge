@@ -81,6 +81,7 @@ from yesmerge.store.connection import database_path
 from yesmerge.store.launch_notes import find_launch_note
 from yesmerge.store.logs import LoggedLine, logged_between
 from yesmerge.store.obs_github import put_observation
+from yesmerge.store.projects import set_chosen_daily_cap
 from yesmerge.store.rows import utc_text
 from yesmerge.store.usage import add_usage_row, newest_sample, open_launch_block
 
@@ -1216,6 +1217,22 @@ def test_at_the_daily_cap_a_pass_starts_an_urgent_issue_and_passes_over_the_othe
         f"the pass: passes over the backlog issues: {DAILY_CAP_REACHED}: 2 of 1 starts today opened a PR or still run, next after {midnight}",
         "the pass: no branch waits",
     ]
+
+
+def test_a_pass_and_a_launch_follow_the_daily_cap_that_the_human_chose_on_the_dashboard(
+    scene: Scene, fake_desktop: FakeDesktop, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with (scene.checkout / "yesmerge.toml").open("a") as config_file:
+        config_file.write("\n[tiers]\nauto_daily_cap = 1\n")
+    scene.file_issue(43)
+    set_chosen_daily_cap(scene.database, 1, 0)
+    assert DAILY_CAP_REACHED in passed(capsys)[0]
+    with pytest.raises(YesMergeError, match="0 of 0 starts today"):
+        runner.launch_in(scene.checkout, "backlog/43", None)
+    set_chosen_daily_cap(scene.database, 1, 2)
+    assert passed(capsys) == ["backlog/43: launched worker 00000001 in lease 1"]
+    scene.file_issue(44)
+    assert passed(capsys) == ["backlog/44: launched worker 00000002 in lease 2"]
 
 
 def test_many_branches_that_wait_for_the_human_hold_no_backlog_start(

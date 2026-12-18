@@ -58,7 +58,8 @@ enabled = true
 backlog_auto_start = true
 
 [tiers]
-# The most new backlog and tier-auto work items that the runner starts in one local day.
+# The most new backlog and tier-auto work items that the runner starts in one local day. A cap that the
+# human chose on the dashboard replaces this number.
 # The human raised auto_daily_cap from 30 to 100 for 2026-12-18 and 2026-12-19 only.
 # On 2026-12-20 the runner starts a backlog issue whose PR sets auto_daily_cap back to 30.
 auto_daily_cap = 100

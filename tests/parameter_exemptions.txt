@@ -13,7 +13,6 @@ src/yesmerge/cli/backlog.py: close_issue_with_comment(repo, timeout, number, clo
 src/yesmerge/cli/backlog.py: drop_issue(repo, timeout, number, reason)
 src/yesmerge/cli/backlog.py: record_recurrence(repo, timeout, number, sighting)
 src/yesmerge/cli/backlog.py: recurrence_recorded(repo, timeout, number, sighting)
-src/yesmerge/cli/backlog_line.py: daily_cap_reason(connection, project_id, cap, now)
 src/yesmerge/cli/blocking.py: _stuck_comment(marker, row, refused, time_limit)
 src/yesmerge/cli/blocking.py: tell_the_stuck_pr(project, row, refused, time_limit, timeout)
 src/yesmerge/cli/board.py: _inbox_text(repo, asks, undelivered, now)

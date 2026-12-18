@@ -226,7 +226,8 @@ class ReviewSection(ConfigTable):
 class TiersSection(ConfigTable):
     auto_max_cognitive_delta: Annotated[int, Field(ge=0)] = 30
     #: The most new backlog and tier-auto work items that the runner starts in one local day, from one
-    #: local midnight of the machine's time zone to the next, as `domain/clock.py` says.
+    #: local midnight of the machine's time zone to the next, as `domain/clock.py` says. A cap that the
+    #: human chose on the dashboard replaces this number.
     auto_daily_cap: Annotated[int, Field(ge=0)] = 30
     forecast_overrun_multiple: Annotated[float, Field(gt=1, allow_inf_nan=False)] = 2.0
     #: Path prefixes of protected markdown files that a tier-auto PR may change by a small change.

@@ -173,7 +173,8 @@ Parent issues and plans:
 
 Database tables, by group:
 
-- projects: `projects`, one row per registered repository.
+- projects: `projects`, one row per registered repository, with the daily start cap that the human
+  chose on the dashboard.
 - work: `work_items` holds the work items, and `leases` holds the leases.
 - runner: `launch_notes` holds the launch notes. `launch_blocks` holds each span of time in which
   the runner held back its launches, with the cause, such as low memory or `offline`, a Mac without

@@ -86,6 +86,7 @@ MODELS: dict[str, tuple[type[BaseModel], ...]] = {
 
 #: The columns of a table that no model of its rows holds: the store writes them, or reads them as plain values.
 COLUMNS_WITHOUT_MODEL: dict[str, set[str]] = {
+    "projects": {"chosen_daily_cap"},
     "usage_samples": {"id", "vendor", "failed"},
     "judged_reports": {
         "judge_id",

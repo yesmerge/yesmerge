@@ -88,6 +88,24 @@ a { color: var(--blue); }
 .limit-bar.level-amber { --tone: var(--amber); }
 .limit-bar.level-red { --tone: var(--red); }
 .limit-bar.level-red .limit-figures { color: var(--red); font-weight: 600; }
+/* The cap of a daily-cap bar, drawn as a text box. A click turns it into the input of `header.js`, which
+   has the same box, so that the number stays in its place. */
+.cap-value, .cap-edit input {
+  width: 6ch; margin-left: 3px; padding: 1px 4px; font: inherit; text-align: left;
+  border: 1px solid var(--grey); border-radius: 3px; background: var(--bg);
+}
+.cap-value { color: inherit; cursor: text; }
+.cap-value:hover { border-color: var(--blue); }
+.cap-edit { display: inline-flex; align-items: center; gap: 3px; }
+.cap-edit input { color: var(--fg); }
+.cap-value:focus-visible, .cap-edit input:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
+.cap-edit input[aria-invalid="true"] { border-color: var(--red); outline-color: var(--red); }
+.cap-edit button {
+  font: inherit; padding: 0 4px; border: 1px solid var(--border); border-radius: 3px;
+  background: var(--bg); color: var(--fg); cursor: pointer;
+}
+.cap-edit[data-saving] { opacity: 0.5; }
+.cap-error { grid-column: 1 / -1; color: var(--red); max-width: 260px; }
 .computed-line { margin: 0; font-size: 12px; color: var(--grey); font-variant-numeric: tabular-nums; }
 .pill {
   display: inline-block; min-width: 1.6em; padding: 0 6px; margin-left: 4px; border-radius: 9px;

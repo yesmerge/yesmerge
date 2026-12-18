@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup, escape
-from pydantic import AwareDatetime, ConfigDict, PositiveInt, StringConstraints
+from pydantic import AwareDatetime, ConfigDict, Field, PositiveInt, StringConstraints
 from starlette.datastructures import URL
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -41,7 +41,7 @@ from yesmerge.dashboard.board import (
 from yesmerge.dashboard.brief import brief_html, linked_text
 from yesmerge.dashboard.graph import task_graph
 from yesmerge.dashboard.kept_view import KeptPoll, KeptView, KeptWeeks
-from yesmerge.dashboard.limits import limit_bars
+from yesmerge.dashboard.limits import choose_daily_cap, daily_cap_bar, limit_bars
 from yesmerge.dashboard.review_panel import review_panel
 from yesmerge.dashboard.reviews import (
     LINE_HEIGHT,
@@ -91,6 +91,8 @@ from yesmerge.store.projects import list_projects
 from yesmerge.store.work import leases_of, work_items_of_branch
 
 _FOLDER = Path(__file__).parent
+#: The highest daily cap that the dashboard takes, the most that the four digits of its input hold.
+MAX_DAILY_CAP = 9999
 _LOG = logging.getLogger(__name__)
 #: How long the server keeps a computed board and the limit bars. A worker moves the board at any time.
 VIEW_SECONDS = 30.0
@@ -194,6 +196,13 @@ def create_app(*, warm: bool = False) -> FastAPI:
     ]
     for path, endpoint in actions:
         app.add_api_route(path, endpoint, methods=["POST"], dependencies=[Depends(_require_own_origin)])
+    app.add_api_route(
+        "/api/daily-cap",
+        dashboard.set_daily_cap,
+        methods=["POST"],
+        dependencies=[Depends(_require_own_origin)],
+        response_class=HTMLResponse,
+    )
     for loaded in usable.addons:
         _add_addon_routes(app, dashboard, loaded)
     return app
@@ -267,6 +276,11 @@ class _Message(FrozenModel):
 class _Issues(_Message):
     repository: str
     numbers: tuple[PositiveInt, ...]
+
+
+class _DailyCap(_Message):
+    repository: str
+    cap: Annotated[int, Field(ge=0, le=MAX_DAILY_CAP)]
 
 
 class _Drop(_Issues):
@@ -414,6 +428,8 @@ class _Dashboard:
         self.starts = _Starts()
         #: One backlog action at a time, so the backlogs they read reach the kept board in order.
         self.backlog_writes = threading.Lock()
+        #: One save of a daily cap at a time, so the kept bars show the cap that the database holds.
+        self.daily_cap_writes = threading.Lock()
         self.templates = page_templates()
         # Jinja types its globals by its own default globals only. Every template reads the add-ons, for
         # their tabs and their scripts, and the Tasks list gives each row a cell when an add-on fills
@@ -585,6 +601,22 @@ class _Dashboard:
         for number in payload.numbers:
             self.starts.start(project, number)
         return {"status": "starting"}
+
+    def set_daily_cap(self, request: Request, payload: _DailyCap) -> HTMLResponse:
+        """Keep the daily cap that the human typed, and answer the project's new daily-cap bar. The edit
+        of the boards changes no board: it moves their count of changes, so an open Tasks tab reads again
+        which issues the cap holds."""
+        project = _project(payload.repository)
+        with self.daily_cap_writes:
+            try:
+                with open_database() as connection:
+                    choose_daily_cap(connection, project, payload.cap)
+                    bar = daily_cap_bar(connection, project, datetime.now(UTC))
+            except YesMergeError as error:
+                raise HTTPException(500, detail=str(error)) from error
+            self.limits.edit(lambda bars: bars.with_daily_cap_bar(bar))
+        self.boards.edit(lambda boards: boards)
+        return self.templates.TemplateResponse(request, "_limit_bar.html", {"bar": bar})
 
     def open_session(self, payload: _SessionToOpen) -> dict[str, str]:
         """Answer the address at which the Claude desktop app opens the branch's session. The app

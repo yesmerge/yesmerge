@@ -145,7 +145,7 @@ steps = [
 [tiers]
 approve_every_pr = true  # every PR waits for your yes; remove this line after the first week
 # auto_max_cognitive_delta  = 30              # an overrun triggers one simplification pass
-# auto_daily_cap            = 30              # the most backlog and tier-auto starts of one local day that open a PR or still run
+# auto_daily_cap            = 30              # the most backlog and tier-auto starts of one local day that open a PR or still run; a cap chosen on the dashboard replaces it
 # forecast_overrun_multiple = 2               # at this multiple of a task's forecast, the checkpoint warns
 # small_change_paths            = []          # protected markdown files that a tier-auto PR may change a little
 # small_change_max_growth_bytes = 300         # a small change grows the file by at most this many bytes

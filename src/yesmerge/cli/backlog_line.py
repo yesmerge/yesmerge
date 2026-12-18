@@ -17,6 +17,7 @@ from yesmerge.models.github import BacklogIssue
 from yesmerge.services.github_cache import BRANCHES
 from yesmerge.store.connection import Connection
 from yesmerge.store.launch_notes import capped_branches
+from yesmerge.store.projects import chosen_daily_cap
 from yesmerge.store.work import count_runner_starts, open_work_items
 
 
@@ -79,10 +80,20 @@ def capped_starts_today(connection: Connection, project_id: int, now: datetime) 
     return count_runner_starts(connection, project_id, local_day_start(now))
 
 
-def daily_cap_reason(connection: Connection, project_id: int, cap: int, now: datetime) -> str | None:  # noqa: PLR0913
-    """The reason that refuses a new backlog work item once `cap` of the runner's starts in the local
-    day of `now` opened a PR or still run, naming the next local midnight. None while the cap allows
-    a start."""
+def daily_cap_of(connection: Connection, project_id: int, default_cap: int) -> int:
+    """The project's daily cap: the cap that the human chose on the dashboard, else `default_cap`, the
+    `[tiers] auto_daily_cap` of the project's `yesmerge.toml`."""
+    chosen = chosen_daily_cap(connection, project_id)
+    return default_cap if chosen is None else chosen
+
+
+def daily_cap_reason(  # noqa: PLR0913 -- a pass, a launch and the board share no one model that holds the four
+    connection: Connection, project_id: int, default_cap: int, now: datetime
+) -> str | None:
+    """The reason that refuses a new backlog work item once the runner's starts in the local day of
+    `now` that opened a PR or still run reach the cap of `daily_cap_of`, naming the next local midnight.
+    None while the cap allows a start."""
+    cap = daily_cap_of(connection, project_id, default_cap)
     counted = capped_starts_today(connection, project_id, now)
     if counted < cap:
         return None

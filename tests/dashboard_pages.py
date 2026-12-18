@@ -80,7 +80,7 @@ def limit_bars_of(page: str) -> list[tuple[str, str, str]]:
         page,
         re.DOTALL,
     )
-    return [(level, text_of(label), text_of(figures)) for level, label, figures in bars]
+    return [(level, text_of(label), text_of(re.sub(r"</?button[^>]*>", "", figures))) for level, label, figures in bars]
 
 
 def limit_hints_of(page: str) -> list[str]:

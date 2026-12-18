@@ -104,11 +104,11 @@ window.pollPageParts = (() => {
 
   const HEADER_ID = "board-header";
 
-  // A new header would close the choice list that the human has open, and new parts would remove the
+  // A new header would close the part that `headerInUse` of header.js names, and new parts would remove the
   // element of the hint bubble that hint.js shows.
   function headerOrHintInUse() {
     return Boolean(
-      document.activeElement?.matches("select[data-navigate]") ||
+      window.headerInUse() ||
         document.getElementById("hint-bubble")?.hidden === false,
     );
   }

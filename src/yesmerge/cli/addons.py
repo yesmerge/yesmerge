@@ -33,6 +33,7 @@ CORE_ROUTE_PATHS = frozenset(
         "/api/backlog/hold",
         "/api/backlog/done",
         "/api/approve",
+        "/api/daily-cap",
         "/api/session/open",
         "/api/reveal",
         "/api/open-in-editor",

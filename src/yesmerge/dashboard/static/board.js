@@ -271,9 +271,9 @@
     // slot around the filters form and the bulk bar, which the refetch leaves alone.
     const fragment = document.createElement("template");
     fragment.innerHTML = text;
-    // A new header would close the project list that the human has open. The old header keeps its
-    // count of the board's changes, so the next poll reads the page again once the list loses the focus.
-    if (!document.activeElement?.matches("select[data-navigate]")) {
+    // A new header would close the project list or the cap's input that the human has open. The old header keeps its
+    // count of the board's changes, so the next poll reads the page again once neither is in use.
+    if (!window.headerInUse()) {
       pageHeader.replaceChildren(...fragment.content.getElementById("fragment-header").childNodes);
     }
     const scrollsBefore = scrolledParts();

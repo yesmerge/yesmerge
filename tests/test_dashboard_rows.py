@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sqlite3
+import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
@@ -58,19 +59,20 @@ from widget_board import (
 
 from yesmerge.dashboard import server
 from yesmerge.dashboard.board import ProjectBoard, kept_through_refusal, project_board, with_page_reads
+from yesmerge.dashboard.limits import LimitBar, daily_cap_bar
 from yesmerge.dashboard.statuses import AUTO_START_OFF, OUT_OF_LINE, RUNNER_OFF
 from yesmerge.domain.backlog import HOLD_LABEL, HUMAN_ACTION_LABEL, URGENT_LABEL, ItemText, item_body
 from yesmerge.domain.clock import next_local_day_start
 from yesmerge.domain.direction import DIRECTION_LABEL
 from yesmerge.domain.display import local_clock, local_time
 from yesmerge.domain.runner import DAILY_CAP_REACHED
-from yesmerge.models import YesMergeError
+from yesmerge.models import Project, YesMergeError
 from yesmerge.models.github import BacklogIssue, Closing, ListedIssue
 from yesmerge.models.launch_notes import LaunchNote
 from yesmerge.models.usage import LaunchBlockScope, LaunchCause
 from yesmerge.models.work import Claim
 from yesmerge.store.launch_notes import put_launch_note
-from yesmerge.store.projects import add_project, list_projects
+from yesmerge.store.projects import add_project, chosen_daily_cap, list_projects, set_chosen_daily_cap
 from yesmerge.store.rows import utc_text
 from yesmerge.store.usage import open_launch_block
 from yesmerge.store.work import claim, end_lease
@@ -1448,6 +1450,94 @@ def test_the_board_shows_the_reason_of_the_offline_block_before_an_older_machine
     assert statuses == ["throttled: offline: the reason"]
 
 
+def test_a_cap_set_on_the_dashboard_replaces_the_cap_of_the_file_until_the_human_sets_the_files_number(
+    board_checkout: Path, board_github: FakeGithub, board_database: sqlite3.Connection
+) -> None:
+    """The runner started one item today against a cap of 2 in the file. A cap of 1 holds the backlog."""
+    with (board_checkout / "yesmerge.toml").open("a") as config_file:
+        config_file.write(AUTO_START + "\n[tiers]\nauto_daily_cap = 2\n")
+    open_lease(board_database, "widget/T4", "worker-4", "runner", board_github.now)
+    with with_limit_bars(dashboard_client(server.create_app())) as board_client:
+        for cap, level, source, stored in [
+            (1, "red", "Limit: 1, set on the dashboard. The project's yesmerge.toml says 2.", 1),
+            (2, "green", "Limit: 2, set by auto_daily_cap in [tiers] of the project's yesmerge.toml.", None),
+        ]:
+            passes = board_client.get("/api/passes").json()["passes"]
+            answer = board_client.post("/api/daily-cap", json={"repository": REPO, "cap": cap})
+            bar = (level, "daily start cap acme/widget", f"1/{cap}")
+            assert limit_bars_of(answer.text) == [bar]
+            page = board_client.get("/board").text
+            assert limit_bars_of(page)[-1] == bar
+            assert source in limit_hints_of(page)[-1]
+            assert chosen_daily_cap(board_database, 1) == stored
+            assert board_client.get("/api/passes").json()["passes"] > passes
+            held = [status.startswith(f"throttled: {DAILY_CAP_REACHED}") for status in backlog_statuses(board_client)]
+            assert set(held) == {cap == 1}
+
+
+def test_two_saves_of_a_cap_at_the_same_time_leave_the_bar_at_the_stored_cap(
+    board_checkout: Path, board_database: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second save starts after the first save read its bar, and before that bar reaches the page."""
+    read_bar = daily_cap_bar
+    second_saves: list[threading.Thread] = []
+
+    with with_limit_bars(dashboard_client(server.create_app())) as board_client:
+        board_client.get("/board")
+
+        def save(cap: int) -> None:
+            assert board_client.post("/api/daily-cap", json={"repository": REPO, "cap": cap}).status_code == 200
+
+        def read_bar_during_a_second_save(connection: sqlite3.Connection, project: Project, now: datetime) -> LimitBar:
+            bar = read_bar(connection, project, now)
+            if not second_saves:
+                second_saves.append(threading.Thread(target=save, args=(7,)))
+                second_saves[0].start()
+                second_saves[0].join(timeout=0.5)
+            return bar
+
+        monkeypatch.setattr(server, "daily_cap_bar", read_bar_during_a_second_save)
+        save(5)
+        second_saves[0].join()
+        shown = limit_bars_of(board_client.get("/board").text)[-1]
+    assert (chosen_daily_cap(board_database, 1), shown[-1]) == (7, "0/7")
+
+
+def test_the_hint_of_a_chosen_cap_names_the_dashboard_also_when_the_file_comes_to_hold_the_same_number(
+    board_checkout: Path, board_database: sqlite3.Connection
+) -> None:
+    set_chosen_daily_cap(board_database, 1, 5)
+    with (board_checkout / "yesmerge.toml").open("a") as config_file:
+        config_file.write("\n[tiers]\nauto_daily_cap = 5\n")
+    with with_limit_bars(dashboard_client(server.create_app())) as board_client:
+        hint = limit_hints_of(board_client.get("/board").text)[-1]
+    assert "Limit: 5, set on the dashboard. The project's yesmerge.toml says 5." in hint
+
+
+@pytest.mark.parametrize(
+    ("repository", "cap", "origin", "status_code"),
+    [
+        (REPO, -1, None, 422),
+        (REPO, server.MAX_DAILY_CAP + 1, None, 422),
+        ("acme/unknown", 5, None, 404),
+        (REPO, 5, "http://other.example", 403),
+    ],
+    ids=["a-cap-under-zero", "a-cap-over-the-highest", "an-unregistered-project", "a-page-of-another-site"],
+)
+def test_a_refused_daily_cap_leaves_the_cap_as_it_was(  # noqa: PLR0913 -- two fixtures and four parameters, which one model would only rename
+    board_client: TestClient,
+    board_database: sqlite3.Connection,
+    repository: str,
+    cap: int,
+    origin: str | None,
+    status_code: int,
+) -> None:
+    headers = {} if origin is None else {"Origin": origin}
+    answer = board_client.post("/api/daily-cap", json={"repository": repository, "cap": cap}, headers=headers)
+    assert answer.status_code == status_code
+    assert chosen_daily_cap(board_database, 1) is None
+
+
 def test_the_board_shows_the_limit_bars_with_their_hints_above_its_tabs(
     board_checkout: Path, board_github: FakeGithub, board_database: sqlite3.Connection
 ) -> None:
@@ -1474,7 +1564,8 @@ def test_the_board_shows_the_limit_bars_with_their_hints_above_its_tabs(
         "Backlog and tier-auto work items started since local midnight that opened a PR or still run: 1. "
         "A start that ends without a PR does not count. "
         "Limit: 2, set by auto_daily_cap in [tiers] of the project's yesmerge.toml. "
-        "Once the count reaches the limit, the runner starts no more of them until midnight.",
+        "Once the count reaches the limit, the runner starts no more of them until midnight. "
+        "Click the limit to change it.",
     ]
     with with_limit_bars(dashboard_client(server.create_app())) as board_client:
         for show in ("", "needs-you", "up-next"):
