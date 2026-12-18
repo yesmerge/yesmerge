@@ -1,6 +1,7 @@
 """`yesmerge doctor`: the platform, systemd on WSL2, Git for Windows on Windows, the tool's version,
 its database, the prices it lacks, the programs it calls, the version and the sign-in of gh, the
-worker environment file with its Claude token and the login of its agents' GitHub token, the agent
+worker environment file with its Claude token and the login of its agents' GitHub token, the human's
+own GitHub login of the machine config, the agent
 CLIs of the reviewers that round 1 can go without, the installed files and the links of the skills
 that are missing or differ from the package, the guard's entry in the user settings file, and each
 add-on. With `--project`, the project's `yesmerge.toml`, the read of its default branch, its
@@ -85,10 +86,12 @@ def doctor() -> int:
     Windows, the database cannot be read or `YESMERGE_DB` names no file, the machine config is refused, a program is
     missing from the PATH, the database lies on a drive of Windows under WSL2, gh is older than
     `github.OLDEST_GH_VERSION`, prints no version or is not signed in to GitHub, the worker
-    environment file cannot be read, or GitHub refuses the agents' token of that file. A missing
+    environment file cannot be read, GitHub refuses the agents' token of that file, or the agents'
+    comments would carry the login of `human_github_login`, as `human_login_failed` says. A missing
     agent CLI of a reviewer that round 1 can go without, such as `agy`, prints its line and fails
-    nothing, and so do a worker environment file without the Claude token or without the agents'
-    token, an add-on that failed to load, and a fresh install without a database."""
+    nothing, and so do a worker environment file without the Claude token, a machine config without
+    `human_github_login`, with or without the agents' token, an add-on that failed to load, and a
+    fresh install without a database."""
     print(f"platform: {current_platform()}")
     print(f"yesmerge {tool_version()}")
     problem = platform_problem()
@@ -166,7 +169,7 @@ def _machine_checks_failed() -> bool:
         return True
     if failed or program_on_path("gh") is None:
         return failed
-    return _agents_account_failed(path, machine.call_timeout_seconds)
+    return _agents_account_failed(machine)
 
 
 def _github_failed(timeout: float) -> bool:
@@ -228,12 +231,14 @@ def _worker_environment_failed(path: Path) -> bool:
     return False
 
 
-def _agents_account_failed(path: Path, timeout: float) -> bool:
-    """Print the login of the agents' GitHub token of the worker environment file at `path`, and return
-    whether GitHub refuses the token, which fails every write of the agents. A file without the token
-    prints a warning and fails nothing, because the agents then post under gh's own sign-in."""
+def _agents_account_failed(machine: config.MachineConfig) -> bool:
+    """Print the login of the agents' GitHub token of the machine's worker environment file, then the
+    line of `human_login_failed`. Return whether GitHub refuses the token, which fails every write of
+    the agents, or `human_login_failed` fails. A file without the token prints a warning, and fails
+    only through `human_login_failed`, because the agents then post under gh's own sign-in."""
+    path = machine.usage.worker_environment_file
     try:
-        login = github.agents_login(timeout)
+        login = github.agents_login(machine.call_timeout_seconds)
     except YesMergeError as error:
         print(f"agents' GitHub account: GitHub refuses the {AGENTS_TOKEN_VARIABLE} of {path}: {error}")
         return True
@@ -244,6 +249,35 @@ def _agents_account_failed(path: Path, timeout: float) -> bool:
         )
     else:
         print(f"agents' GitHub account: {login}, by the {AGENTS_TOKEN_VARIABLE} of {path}")
+    return human_login_failed(machine.human_github_login, login)
+
+
+def human_login_failed(human_login: str | None, agents_login: str | None) -> bool:
+    """Print the human's own GitHub login of the machine config, and return whether the agents' comments
+    would carry that login and so count as the human's words. They do when `agents_login` is that login,
+    and when the machine holds no agents' token, so that the agents post under gh's own sign-in. A
+    config without the login prints a warning and fails nothing, because no comment then counts as the
+    human's words."""
+    if human_login is None:
+        print(
+            "warning: the machine config names no human_github_login, so no GitHub comment counts as your words; "
+            'add the line human_github_login = "<your GitHub login>" at the top of the file'
+        )
+        return False
+    if agents_login is None:
+        print(
+            f"human_github_login: {human_login}, but the agents have no token of their own and post under your gh "
+            "sign-in, so every agent's comment would count as your words. Give the agents a token of another "
+            "account, or remove human_github_login."
+        )
+        return True
+    if human_login.casefold() == agents_login.casefold():
+        print(
+            f"human_github_login: {human_login} is the agents' GitHub account too, so every agent's comment "
+            "would count as your words. Name your own login, or give the agents a token of another account."
+        )
+        return True
+    print(f"human_github_login: {human_login}, whose comments alone count as your words")
     return False
 
 

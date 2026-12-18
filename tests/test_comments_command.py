@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from conftest import FakeGithub, RegisteredCheckout
@@ -40,11 +41,27 @@ def test_an_issue_prints_its_body_and_then_its_comments(
     assert capsys.readouterr().out == (
         "acme/widget#41, issue, open, by acme (OWNER): Add a --dry-run flag\n"
         "labels: backlog\n"
-        "comments: only those of the repository's owner, members and collaborators\n\n"
+        "comments: only those of the repository's owner, members and collaborators\n"
+        "the human's words: no comment, because the machine config names no human_github_login\n\n"
         "**Why:** a run writes at once.\n\n"
         "Comment on #41 by acme-owner (OWNER) at 2026-12-11 09:01 UTC:\n\n"
         "> Print each file.\n"
     )
+
+
+@pytest.mark.usefixtures("repository")
+def test_the_comments_of_the_human_s_login_carry_the_mark_of_the_human(
+    fake_github: FakeGithub, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "config.toml").write_text('human_github_login = "acme-owner"\n', encoding="utf-8")
+    fake_github.issues[41] = ("Add a --dry-run flag", "")
+    agents = comment("[Claude] Printed each file.", 2).model_copy(update={"author": "acme-agents"})
+    fake_github.conversation[41] = [comment("Print each file.", 1), agents]
+    assert main(["comments", "41"]) == 0
+    output = capsys.readouterr().out
+    assert "the human's words: only the comments of acme-owner, marked 'the human'\n" in output
+    assert "Comment on #41 by acme-owner (OWNER, the human) at 2026-12-11 09:01 UTC:" in output
+    assert "Comment on #41 by acme-agents (OWNER) at 2026-12-11 09:02 UTC:" in output
 
 
 @pytest.mark.usefixtures("repository")

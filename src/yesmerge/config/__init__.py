@@ -132,6 +132,9 @@ class MachineConfig(ConfigTable):
     #: took 7.2 minutes. An inventor killed at this limit and a judge of 8 minutes take 28 minutes,
     #: within the 30 minutes that the `direction-check` skill gives the command.
     design_run_timeout_minutes: PositiveNumber = 20.0
+    #: The human's own GitHub login, such as `alice`. Only the comments of this login count as the
+    #: human's words, because the agents' account has a trusted role too. None counts no comment.
+    human_github_login: Text | None = None
     usage: UsageSettings = Field(default_factory=UsageSettings)
     supervisor: SupervisorSettings = SupervisorSettings()
     editor: EditorSettings = EditorSettings()

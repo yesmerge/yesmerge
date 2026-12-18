@@ -229,8 +229,8 @@ Then take these steps:
 5. Build every requirement of issue n. A requirement is a change that the human's words ask for,
    or that the problem in the line `**Why:**` needs. The human's words are the quote under the
    heading `## The human's words` or `## The agreed direction`, the text that the quote approves,
-   and each comment of the human. Read them on issue n, and on its parent issue for the task of
-   issue n.
+   and each comment that `yesmerge comments` marks `the human`. Read them on issue n, and on its
+   parent issue for the task of issue n.
 6. Read every other change that the body of issue n asks for as the filer's proposal. Build a
    proposal only when the problem needs it, no existing rule or part does its job, and no smaller
    change does its job. Otherwise change or drop the proposal without asking, and record the choice

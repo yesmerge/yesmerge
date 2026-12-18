@@ -91,21 +91,26 @@ def standing_yes_paragraph(number: int, issue_name: str | None) -> str:
     return _filled("standing_yes", number=number, given_on=given_on)
 
 
-def after_the_new_comments(comments: Mapping[int, Sequence[Comment | DiffComment]], prompt: str) -> str:
+def after_the_new_comments(
+    comments: Mapping[int, Sequence[Comment | DiffComment]], prompt: str, human_login: str | None
+) -> str:
     """The prompt after the comments that arrived since a resumed session's last prompt, by the issue or
-    the PR they are on, each quoted whole with its author and time, and a diff comment with its file
-    and line. No comments leave the prompt as it is."""
+    the PR they are on, each quoted as `quoted_comment` quotes it. No comments leave the prompt as it is."""
     if not comments:
         return prompt
-    quoted = [quoted_comment(number, comment) for number, on_item in comments.items() for comment in on_item]
+    quoted = [
+        quoted_comment(number, comment, human_login) for number, on_item in comments.items() for comment in on_item
+    ]
     return "\n\n".join((_filled("new_comments"), *quoted, prompt))
 
 
-def quoted_comment(number: int, comment: Comment | DiffComment | PullRequestReview) -> str:
+def quoted_comment(number: int, comment: Comment | DiffComment | PullRequestReview, human_login: str | None) -> str:
     """A comment or a review on issue or PR `number`, quoted whole with its author and time, and a
-    diff comment with its file and line."""
+    diff comment with its file and line. A comment of `human_login`, the human's own GitHub login,
+    carries the mark of `writer`."""
     kind = "Review" if isinstance(comment, PullRequestReview) else "Comment"
-    return f"{kind} on #{number}{_place(comment)} {author_and_time(comment)}:\n\n{markdown_quote(comment.body)}"
+    writer_and_time = author_and_time(comment, human_login)
+    return f"{kind} on #{number}{_place(comment)} {writer_and_time}:\n\n{markdown_quote(comment.body)}"
 
 
 def _place(comment: Comment | DiffComment | PullRequestReview) -> str:

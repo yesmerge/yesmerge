@@ -456,15 +456,23 @@ class Authored(Protocol):
     def author_role(self) -> AuthorRole: ...
 
 
-def writer(item: Authored) -> str:
-    """The writer of `item`'s text, as an agent reads it: `<login> (<role>)`, such as `alice (CONTRIBUTOR)`."""
+#: The mark of the writer whose login is the human's own, the only writer whose comments are the human's words.
+HUMAN_MARK = "the human"
+
+
+def writer(item: Authored, human_login: str | None = None) -> str:
+    """The writer of `item`'s text, as an agent reads it: `<login> (<role>)`, such as `alice (CONTRIBUTOR)`.
+    The writer whose login is `human_login` reads `<login> (<role>, the human)`. GitHub reads a login
+    in any case, such as `Alice` for `alice`."""
+    if human_login is not None and item.author.casefold() == human_login.casefold():
+        return f"{item.author} ({item.author_role}, {HUMAN_MARK})"
     return f"{item.author} ({item.author_role})"
 
 
-def author_and_time(comment: Comment | DiffComment | PullRequestReview) -> str:
+def author_and_time(comment: Comment | DiffComment | PullRequestReview, human_login: str | None = None) -> str:
     """The writer and the time of a comment, as an agent reads them:
-    `by <login> (<role>) at <YYYY-MM-DD HH:MM> UTC`."""
-    return f"by {writer(comment)} at {comment.created_at.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
+    `by <login> (<role>) at <YYYY-MM-DD HH:MM> UTC`, with the mark of `writer` for `human_login`."""
+    return f"by {writer(comment, human_login)} at {comment.created_at.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
 
 
 class PullRequestComments(FrozenModel):

@@ -1,7 +1,7 @@
 """The settings file and the prompt templates that the tool carries for its workers."""
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -166,7 +166,7 @@ def test_a_new_comment_that_is_a_finding_goes_to_the_triage_and_every_other_comm
         author_role="OWNER",
         created_at=datetime(2026, 10, 20, tzinfo=ZoneInfo("UTC")),
     )
-    prompt = workers.after_the_new_comments({647: [comment]}, "The task.")
+    prompt = workers.after_the_new_comments({647: [comment]}, "The task.", None)
     assert (
         "- When the comment is a reviewer's finding, or quotes one, invoke the `independent-review` skill, and triage "
         "the finding as *Triage* of the skill says.\n- Do what every other comment asks.\n\n"
@@ -178,7 +178,7 @@ def test_the_comments_since_the_last_turn_began_go_before_the_prompt_quoted_whol
     comment = Comment(
         id=1, body="Put it at the right end.\n\nKeep the colour.", author="msoikis", author_role="OWNER", created_at=at
     )
-    prompt = workers.after_the_new_comments({647: [comment]}, "The task.")
+    prompt = workers.after_the_new_comments({647: [comment]}, "The task.", None)
     quoted = "Comment on #647 by msoikis (OWNER) at 2026-10-20 10:09 UTC:\n\n> Put it at the right end.\n>\n> Keep the colour."
     on_file = DiffComment(
         id=2,
@@ -194,9 +194,29 @@ def test_the_comments_since_the_last_turn_began_go_before_the_prompt_quoted_whol
     on_line = on_file.model_copy(update={"original_line": 7})
     assert prompt.startswith("GitHub received the comments below after your last turn began.")
     assert prompt.endswith(f"{quoted}\n\nThe task.")
-    assert "Comment on #647 at a.py by" in workers.after_the_new_comments({647: [on_file]}, "")
-    assert "Comment on #647 at a.py:7 by" in workers.after_the_new_comments({647: [on_line]}, "")
-    assert workers.after_the_new_comments({}, "The task.") == "The task."
+    assert "Comment on #647 at a.py by" in workers.after_the_new_comments({647: [on_file]}, "", None)
+    assert "Comment on #647 at a.py:7 by" in workers.after_the_new_comments({647: [on_line]}, "", None)
+    assert workers.after_the_new_comments({}, "The task.", None) == "The task."
+
+
+@pytest.mark.parametrize(
+    ("author", "human_login", "writer"),
+    [
+        ("msoikis", "msoikis", "msoikis (OWNER, the human)"),
+        ("MSoikis", "msoikis", "MSoikis (OWNER, the human)"),
+        ("msoikis-agents", "msoikis", "msoikis-agents (OWNER)"),
+        ("msoikis", None, "msoikis (OWNER)"),
+    ],
+    ids=["the-human", "the-human-in-another-case", "another-login", "no-login-set"],
+)
+def test_only_a_comment_of_the_human_s_login_carries_the_mark_of_the_human(
+    author: str, human_login: str | None, writer: str
+) -> None:
+    comment = Comment(
+        id=1, body="Keep it.", author=author, author_role="OWNER", created_at=datetime(2026, 10, 20, tzinfo=UTC)
+    )
+    prompt = workers.after_the_new_comments({647: [comment]}, "The task.", human_login)
+    assert f"Comment on #647 by {writer} at 2026-10-20 00:00 UTC:" in prompt
 
 
 def test_a_direction_issue_s_prompt_sends_the_worker_to_the_skill_once_and_not_to_the_development_cycle() -> None:

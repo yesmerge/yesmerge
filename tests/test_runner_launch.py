@@ -749,7 +749,7 @@ def test_the_runner_takes_over_its_idle_worker_only_at_a_turn_end_line_that_is_n
 @pytest.mark.usefixtures("database")
 @pytest.mark.parametrize("branch_kind", ["open PR", "backlog issue"])
 def test_a_resume_puts_the_comments_since_the_last_prompt_before_the_prompt(  # noqa: PLR0913 -- the fixtures and the case
-    fake_claude: FakeClaude, fake_github: FakeGithub, claude_home: Path, branch_kind: str
+    fake_claude: FakeClaude, fake_github: FakeGithub, claude_home: Path, tmp_path: Path, branch_kind: str
 ) -> None:
     """The resumed worker's last turn began at the prompt of `last_turn`, and its transcript ends
     three minutes later, after the newer comments. Of the comments on the branch's issue, in the
@@ -792,11 +792,12 @@ def test_a_resume_puts_the_comments_since_the_last_prompt_before_the_prompt(  # 
     fake_claude.list_session("worker-1", "background", os.getpid(), "work0001")
     fake_claude.sessions[-1] |= {"status": "idle", "waitingFor": "permission prompt"}
     respond(claude_home, "GATE: waiting CI", last_turn + timedelta(minutes=3))
+    (tmp_path / "config.toml").write_text('human_github_login = "msoikis"\n', encoding="utf-8")
     assert launch(branch) == 0
-    prompt = workers.after_the_new_comments(newer, PROMPT)
+    prompt = workers.after_the_new_comments(newer, PROMPT, "msoikis")
     assert fake_claude.started[0].arguments == dispatch(branch, "--resume", "worker-1", prompt)
     assert "> Put the line at the right end.\n> Keep the colour." in prompt
-    assert "Comment on #7 at a.py:3 by msoikis" in prompt
+    assert "Comment on #7 at a.py:3 by msoikis (OWNER, the human)" in prompt
     assert "read before" not in prompt
     assert "first comment" not in prompt
 

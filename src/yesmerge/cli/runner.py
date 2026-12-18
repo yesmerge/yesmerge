@@ -204,7 +204,9 @@ def start(run: Launch, prompt: str | None) -> str:
         worktree = _stage_a(run, run.worker.environment)
         plugin_check.refuse_without_plugin(worktree, run.worker.plugin_check_environment, run.timeout)
         new_comments = _comments_since_the_last_prompt(run, begin, resume)
-        task_prompt = workers.after_the_new_comments(new_comments, begin.prompt if prompt is None else prompt)
+        task_prompt = workers.after_the_new_comments(
+            new_comments, begin.prompt if prompt is None else prompt, run.machine.human_github_login
+        )
         worker = BackgroundWorker(
             name=run.branch,
             prompt=task_prompt,

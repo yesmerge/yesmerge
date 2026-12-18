@@ -73,7 +73,10 @@ Take these steps on macOS. Each sign-in opens a browser, so you take the sign-in
    `~/.config/yesmerge/worker.env` as the line `GH_TOKEN=<the token>`. Each worker, reviewer run and
    challenger, each Claude session that you open in a project with the plugin, and each write of
    YesMerge to GitHub, such as a comment of the runner, then posts and pushes under that account. Your
-   own `gh` and `git` in a terminal stay signed in as you.
+   own `gh` and `git` in a terminal stay signed in as you. Then write the line
+   `human_github_login = "<your GitHub login>"` at the top of `~/.config/yesmerge/config.toml`. Only
+   the comments of that login count as your words for the agents, and `yesmerge comments` marks each
+   of them `the human`. Without the line, no comment counts as your words.
 
 Claude Code can also take the steps for you, and fit each step to your machine. Paste this prompt
 into a Claude Code session:
@@ -209,7 +212,11 @@ cannot be read, such as a missing file. A file without `CLAUDE_CODE_OAUTH_TOKEN`
 fails nothing, because the `[runner] environment_file` of each project can hold the token. With a
 usable gh, the doctor prints the login of the file's `GH_TOKEN`, the agents' own GitHub account, and
 exits 1 when GitHub refuses that token. A file without `GH_TOKEN` gets a warning and fails nothing,
-because the agents then post under your own gh sign-in. The doctor never prints a token.
+because the agents then post under your own gh sign-in. The doctor then prints `human_github_login`
+of the machine config. The doctor exits 1 when `human_github_login` names the agents' account, and
+when `human_github_login` is set while the file holds no `GH_TOKEN`, because the agents' comments
+then carry your login. A machine config without `human_github_login` gets a warning and fails
+nothing. The doctor never prints a token.
 
 ## Uninstall
 

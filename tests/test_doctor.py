@@ -530,6 +530,62 @@ def test_doctor_prints_the_login_of_the_agents_token(  # noqa: PLR0913 -- pytest
     assert "ghp_agents" not in output
 
 
+@pytest.mark.parametrize(
+    ("human_login", "agents_login", "failed", "line"),
+    [
+        (
+            None,
+            "acme-agents",
+            False,
+            "warning: the machine config names no human_github_login, so no GitHub comment counts as your words; "
+            'add the line human_github_login = "<your GitHub login>" at the top of the file',
+        ),
+        ("acme", "acme-agents", False, "human_github_login: acme, whose comments alone count as your words"),
+        (
+            "acme",
+            None,
+            True,
+            "human_github_login: acme, but the agents have no token of their own and post under your gh sign-in, so "
+            "every agent's comment would count as your words. Give the agents a token of another account, or remove "
+            "human_github_login.",
+        ),
+        (
+            "Acme-Agents",
+            "acme-agents",
+            True,
+            "human_github_login: Acme-Agents is the agents' GitHub account too, so every agent's comment would count "
+            "as your words. Name your own login, or give the agents a token of another account.",
+        ),
+    ],
+    ids=["no-login", "own-login", "own-login-without-agents-token", "agents-login"],
+)
+def test_the_doctor_fails_only_a_human_login_that_is_the_agents_login(  # noqa: PLR0913 -- pytest passes each fixture and each parametrized value as a parameter of its own
+    human_login: str | None, agents_login: str | None, failed: bool, line: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert doctor.human_login_failed(human_login, agents_login) is failed
+    assert capsys.readouterr().out == f"{line}\n"
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+def test_doctor_exits_1_when_the_human_login_is_the_login_of_the_agents_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "worker.env"
+    path.write_text("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-x\nGH_TOKEN=ghp_agents\n", encoding="utf-8")
+    (tmp_path / "config.toml").write_text(
+        f"human_github_login = \"acme-agents\"\n[usage]\nworker_environment_file = '{path}'\n", encoding="utf-8"
+    )
+
+    def gh(command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
+        if list(command) == GH_VERSION_CALL:
+            return "gh version 2.96.0 (2026-07-02)"
+        return "acme-agents" if list(command[:3]) == ["gh", "api", "user"] else ""
+
+    monkeypatch.setattr(github, "run", gh)
+    assert main(["doctor"]) == 1
+    assert "human_github_login: acme-agents is the agents' GitHub account too" in capsys.readouterr().out
+
+
 def link_warnings(output: str) -> list[str]:
     return [line for line in output.splitlines() if line.startswith("warning: the skill link")]
 
