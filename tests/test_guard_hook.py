@@ -34,6 +34,8 @@ from yesmerge.hooks.guard import (
     CONFIRM_RULE,
     GUARD_ERROR_RULE,
     GUARD_LOG,
+    GUARD_RUN_POLL_SECONDS,
+    GUARD_RUN_WAIT_SECONDS,
     HUMAN_ROUTE,
     MASK,
     PRODUCTION_STEPS,
@@ -467,9 +469,9 @@ def test_a_tool_from_an_index_takes_a_release_of_the_index(
 
 
 #: The pid of the guard's parent in the fake process table, such as the launcher of the tool's Python,
-#: and of another process of the tool, such as a review round.
-GUARD_PARENT = 4001
-OTHER_TOOL_PROCESS = 4002
+#: and of another process of the tool, such as a review round. Both differ from the pid of the test.
+GUARD_PARENT = os.getpid() + 1
+OTHER_TOOL_PROCESS = os.getpid() + 2
 NO_HOLDER: set[int] = set()
 
 
@@ -496,27 +498,110 @@ def test_an_upgrade_on_windows_waits_until_no_other_process_holds_the_tool_s_fil
     round, holds the tool's files, so `uv tool upgrade` would stop halfway. The guard knows the jobs by
     their task XML, which `yesmerge service install` writes and `yesmerge service uninstall` removes,
     and the other processes by the holders of the tool's Python, outside the guard's own parents."""
-    monkeypatch.setattr("yesmerge.hooks.guard.installed_repository", lambda: "")
-    monkeypatch.setattr("yesmerge.hooks.guard.installed_from_index", lambda: True)
     monkeypatch.setattr("yesmerge.hooks.guard.current_platform", lambda: platform)
-    started_at = datetime.now(UTC)
-    table = [ProcessRow(pid=os.getpid(), parent_pid=GUARD_PARENT, started_at=started_at, command="python")]
-
-    def process_table(_timeout: float) -> list[ProcessRow]:
-        return table
-
-    def holders_of(file: Path, _timeout: float) -> set[int]:
-        return holders if file.name == "python.exe" else NO_HOLDER
-
-    monkeypatch.setattr(processes, "process_table", process_table)
-    monkeypatch.setattr(processes, "holders", holders_of)
+    _fake_tool_processes(monkeypatch, [], lambda: holders)
     task_scheduler.TASKS_FOLDER.mkdir(parents=True)
     for name in task_files:
         (task_scheduler.TASKS_FOLDER / name).write_text("")
-    status, err, _ = run_guard(**bash("uv tool upgrade yesmerge", widget.worktree))
-    assert (status, "Usual route: Run `yesmerge service uninstall` first" in err) == (
-        (2, True) if warned else (0, False)
+    assert _upgrade_warned(run_guard, widget) == warned
+
+
+#: The command line of the Python of the plugin's guard hook on Windows, which Claude Code starts
+#: beside the guard's entry for the same call.
+PLUGIN_GUARD_COMMAND = (
+    r"C:\Users\me\yesmerge\Scripts\python.exe C:\Users\me\.local\bin\yesmerge.exe hook guard --plugin"
+)
+
+
+class FakeClock:
+    """The clock of the guard's wait: `sleep` moves `monotonic` on, and takes no real time."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+#: The polls of the guard's wait until its deadline.
+POLLS_TO_THE_DEADLINE = round(GUARD_RUN_WAIT_SECONDS / GUARD_RUN_POLL_SECONDS)
+
+
+@pytest.mark.parametrize(
+    ("command", "reads_while_running", "warned", "polls"),
+    [
+        (PLUGIN_GUARD_COMMAND, 2, False, 2),
+        (PLUGIN_GUARD_COMMAND, None, True, POLLS_TO_THE_DEADLINE),
+        (None, 2, False, 2),
+        ("pythonw.exe -m yesmerge review round", 2, True, 0),
+    ],
+)
+def test_an_upgrade_on_windows_waits_for_the_other_guard_run_of_the_call(  # noqa: PLR0913 -- pytest passes each fixture and each parameter
+    widget: Widget,
+    run_guard: RunGuard,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str | None,
+    reads_while_running: int | None,
+    warned: bool,  # noqa: FBT001 -- a parameter of the test
+    polls: int,
+) -> None:
+    """Claude Code starts the guard's entry and the plugin's guard hook of one call at the same time,
+    so each run holds the tool's Python while the other checks the holders. The guard waits for
+    another guard run to end, also one that the process table does not name yet, and warns only when
+    it still runs after the wait. Another process of the tool, such as a review round, gets the
+    warning at once. `reads_while_running` counts the reads of the holders that still find the other
+    process, and None keeps it running for good. A `command` of None leaves the process out of the
+    process table. `polls` counts the pauses of the wait between two reads."""
+    clock = FakeClock()
+    monkeypatch.setattr("yesmerge.hooks.guard.current_platform", lambda: "windows")
+    monkeypatch.setattr("yesmerge.hooks.guard.time", clock)
+    started_at = datetime.now(UTC)
+    others = (
+        []
+        if command is None
+        else [ProcessRow(pid=OTHER_TOOL_PROCESS, parent_pid=1, started_at=started_at, command=command)]
     )
+    reads: list[int] = []
+
+    def holders() -> set[int]:
+        reads.append(OTHER_TOOL_PROCESS)
+        still_runs = reads_while_running is None or len(reads) <= reads_while_running
+        return {OTHER_TOOL_PROCESS} if still_runs else NO_HOLDER
+
+    _fake_tool_processes(monkeypatch, others, holders)
+    expected_seconds = pytest.approx(polls * GUARD_RUN_POLL_SECONDS)
+    assert (_upgrade_warned(run_guard, widget), clock.now) == (warned, expected_seconds)
+
+
+def _fake_tool_processes(
+    monkeypatch: pytest.MonkeyPatch, others: list[ProcessRow], holders: Callable[[], set[int]]
+) -> None:
+    """Fake an install of the tool from an index, a process table of the guard under `GUARD_PARENT`
+    and of `others`, and the holders of the tool's `python.exe` that `holders` gives at each read."""
+    monkeypatch.setattr("yesmerge.hooks.guard.installed_repository", lambda: "")
+    monkeypatch.setattr("yesmerge.hooks.guard.installed_from_index", lambda: True)
+    own = ProcessRow(pid=os.getpid(), parent_pid=GUARD_PARENT, started_at=datetime.now(UTC), command="python")
+
+    def process_table(_timeout: float) -> list[ProcessRow]:
+        return [own, *others]
+
+    def holders_of(file: Path, _timeout: float) -> set[int]:
+        return holders() if file.name == "python.exe" else NO_HOLDER
+
+    monkeypatch.setattr(processes, "process_table", process_table)
+    monkeypatch.setattr(processes, "holders", holders_of)
+
+
+def _upgrade_warned(run_guard: RunGuard, widget: Widget) -> bool:
+    """Whether the guard warns on `uv tool upgrade yesmerge` with the route of the held files. A call
+    that gets no such warning runs."""
+    status, err, _ = run_guard(**bash("uv tool upgrade yesmerge", widget.worktree))
+    warned = "Usual route: Run `yesmerge service uninstall` first" in err
+    assert status == (2 if warned else 0)
+    return warned
 
 
 class RefusedCall(NamedTuple):

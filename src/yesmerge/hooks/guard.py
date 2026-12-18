@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import time
 from collections.abc import Callable, Generator, Iterable, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
@@ -32,7 +33,7 @@ from yesmerge.domain.guard import (
     lease_held,
     written_paths,
 )
-from yesmerge.domain.guard.entry import entry_judges
+from yesmerge.domain.guard.entry import entry_judges, runs_guard
 from yesmerge.domain.guard.production import PRODUCTION_RULES
 from yesmerge.domain.guard.verdicts import (
     ALLOW,
@@ -75,6 +76,11 @@ if TYPE_CHECKING:
 #: The programs of the tool's environment on Windows: `python.exe`, which runs a command of the tool,
 #: and `pythonw.exe`, which runs a job of the Task Scheduler. Each process of the tool runs one of them.
 _TOOL_PROGRAMS = ("python.exe", "pythonw.exe")
+#: How long the check of the tool's files waits for the other guard runs that hold them to end. The
+#: plugin's guard hook ends after 15 seconds at most, and a run that steps aside ends within about
+#: one second.
+GUARD_RUN_WAIT_SECONDS = 5.0
+GUARD_RUN_POLL_SECONDS = 0.2
 #: The run of `yesmerge hook guard` that `GUARD_RUNS` of `yesmerge.entry` picks by its arguments.
 GuardRun = Literal["guard", "dry-run", "plugin"]
 GUARD_LOG = "guard"
@@ -341,16 +347,40 @@ def windows_tool_files_held(timeout: float) -> bool:
     installed tool: the Task Scheduler holds the jobs of YesMerge, or a process outside the guard's
     own line of parents runs a program of the tool, such as a review round. Only Windows lets no
     process delete the file of a running program. The imports wait until a `uv tool` command of the
-    tool asks for the check."""
+    tool asks for the check.
+
+    Claude Code starts the guard's entry and the plugin's guard hook of one call at the same time, so
+    each run sees the other as such a process. A guard run ends within seconds, and before the call
+    runs. So the check waits up to `GUARD_RUN_WAIT_SECONDS` while every such process runs the guard
+    or has no command yet, and counts the processes that still run after the wait. A process with a
+    command other than the guard's counts at once."""
     if current_platform() != "windows":
         return False
-    from yesmerge.origins import processes, task_scheduler  # noqa: PLC0415 -- see the docstring
+    from yesmerge.origins import task_scheduler  # noqa: PLC0415 -- see the docstring
 
     if task_scheduler.jobs_registered():
         return True
+    deadline = time.monotonic() + GUARD_RUN_WAIT_SECONDS
+    commands = _other_tool_processes(timeout)
+    while commands and all(not command or runs_guard(command) for command in commands) and time.monotonic() < deadline:
+        time.sleep(GUARD_RUN_POLL_SECONDS)
+        commands = _other_tool_processes(timeout)
+    return bool(commands)
+
+
+def _other_tool_processes(timeout: float) -> list[str]:
+    """The command of each process outside the guard's own line of parents that runs a program of
+    the tool. The command is empty for a process that the process table lacks, such as one that
+    started after the table's read. The table
+    comes first, so a guard run that ends between the two reads holds no file in the second read
+    and is left out."""
+    from yesmerge.origins import processes  # noqa: PLC0415 -- see `windows_tool_files_held`
+
+    table = processes.process_table(timeout)
     programs = Path(sys.executable).parent
     running = {pid for name in _TOOL_PROGRAMS for pid in processes.holders(programs / name, timeout)}
-    return bool(running - processes.lineage(os.getpid(), processes.process_table(timeout)))
+    commands = {row.pid: row.command for row in table}
+    return [commands.get(pid, "") for pid in running - processes.lineage(os.getpid(), table)]
 
 
 def _verdict(call: ToolCall, machine: MachineConfig, *, consume: bool) -> tuple[Verdict, str, str]:
