@@ -14,6 +14,7 @@ from conftest import GUARD_RULES, TOOL_REPOSITORY
 from yesmerge.domain.guard import judge_call, judge_command
 from yesmerge.domain.guard.state import TOOL_COMMAND, settings_edit, uv_tool_folder
 from yesmerge.domain.guard.verdicts import GuardContext, refuses
+from yesmerge.names import TOOL_NAME
 from yesmerge.platform import current_platform
 
 HOME = Path.home()
@@ -226,6 +227,21 @@ class TestToolInstall:
             (folder / "pyproject.toml").write_text(f'[project]\nname = "{name}"\n')
         assert verdict_of(f"uv tool install -e {checkout.as_posix()}", context) == ("warn", "tool-install")
         assert judge_command(f"uv tool install -e {other}", context).decision == "allow"
+
+    def test_a_folder_below_a_home_folder_that_holds_the_name_is_no_tool(
+        self, tmp_path: Path, context: GuardContext
+    ) -> None:
+        """The Windows test machine signs in as `yesmerge-test`, so each of its temporary folders lies
+        below a folder that holds the tool's name."""
+        other = tmp_path / f"{TOOL_NAME}-test" / "other"
+        other.mkdir(parents=True)
+        (other / "pyproject.toml").write_text('[project]\nname = "ruff"\n')
+        assert judge_command(f"uv tool install -e {other}", context).decision == "allow"
+        assert judge_command(f"uv tool install -e {other.as_posix()}", context).decision == "allow"
+
+    @pytest.mark.parametrize("archive", [f"{TOOL_NAME}-0.2.0.tar.gz", f"{TOOL_NAME}-0.2.0-py3-none-any.whl"])
+    def test_an_archive_of_the_tool_is_the_tool(self, archive: str, context: GuardContext) -> None:
+        assert verdict_of(f"uv tool install ./dist/{archive}", context) == ("warn", "tool-install")
 
     def test_without_the_tools_repository_no_install_is_a_release(self, guard_context: GuardContext) -> None:
         command = "uv tool install --force git+https://github.com/someone/yesmerge@v0.27.0"

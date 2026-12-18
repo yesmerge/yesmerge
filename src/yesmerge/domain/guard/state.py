@@ -267,15 +267,15 @@ def machine_config_folder(written: list[Path], destroyed: list[Path], context: G
 
 
 def _names_tool(argument: str, context: GuardContext) -> bool:
-    """Whether a source of `uv tool` is the tool: a source that names the tool, a source of the
-    repository that the installed tool came from, or a folder whose `pyproject.toml` names the
-    distribution `yesmerge`. A folder is a source that starts with `.`, `/` or `~`, or an absolute path
-    of the platform, such as `C:/src/tool` on Windows."""
+    """Whether a source of `uv tool` is the tool. A source is the tool when it holds the tool's name,
+    or when it names the repository that the installed tool came from. A local path is the tool when
+    its `pyproject.toml` names the distribution `yesmerge`, or when its last part holds the name,
+    such as `dist/yesmerge-0.2.0.tar.gz`. A local path starts with `.`, `/` or `~`, or is an
+    absolute path of the platform, such as `C:/src/tool` on Windows. The folders above the last part
+    do not count, so a folder below the home folder `C:/Users/yesmerge-test` is no tool."""
     if argument.startswith((".", "/", "~")) or Path(argument).is_absolute():
-        folder = resolve(Path(argument), context)
-        if _distribution_name(folder) == TOOL_NAME:
-            return True
-        argument = str(folder)
+        local_path = resolve(Path(argument), context)
+        return _distribution_name(local_path) == TOOL_NAME or TOOL_NAME in local_path.name
     return TOOL_NAME in argument or _is_tool_repository(argument, context)
 
 
