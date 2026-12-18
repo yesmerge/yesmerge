@@ -35,7 +35,7 @@ from urllib.parse import quote
 from pydantic import BaseModel, TypeAdapter
 
 from yesmerge.config.agents_account import agents_environment
-from yesmerge.config.private_text import found_terms, machine_terms, public_text
+from yesmerge.config.private_text import found_labels, machine_terms, public_text
 from yesmerge.models import YesMergeError
 from yesmerge.models.github import (
     BACKLOG_LABEL,
@@ -1014,7 +1014,7 @@ def _public_texts(write: GithubWrite, texts: Sequence[str], timeout: float) -> l
     the mask of `public_text`, and the write logs the labels of the masked terms. The read of the
     repository runs only when a text holds such a term, so a clean text costs no call to GitHub."""
     terms = machine_terms()
-    labels = tuple(dict.fromkeys(term.label for text in texts for term in found_terms(text, terms)))
+    labels = found_labels(texts, terms)
     if not labels or repository_is_private(write.repo, timeout):
         return list(texts)
     log_masked_text(write, labels)

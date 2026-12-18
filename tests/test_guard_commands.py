@@ -1,7 +1,7 @@
 """The guard's rules on shell commands, rule by rule, on the `[guard]` of a made-up project,
 shop-app, in `guard_rules.toml`."""
 
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pytest
@@ -610,3 +610,107 @@ def test_a_folder_named_in_a_cd_is_read_from_the_home_folder(guard_context: Guar
     """`cd` alone goes home."""
     verdict = judge_command("cd && cd .local/state && rm -rf -- yesmerge", guard_context)
     assert verdict.rule == "guard-state"
+
+
+#: The place of the home folder in a command of a test. The test fills it in, because each worker of
+#: pytest-xdist has a home folder of its own, and the ids of the cases must not differ between workers.
+HOME = "<home>"
+
+
+def with_home(command: str) -> str:
+    """The command with the home folder in place of `HOME`."""
+    return command.replace(HOME, Path.home().as_posix())
+
+
+@dataclass
+class VisibilityReads:
+    """The fact `repository_is_private` of a test: the answer, and each repository and folder that a
+    rule asked about."""
+
+    private: bool = False
+    asked: list[tuple[str, Path]] = field(default_factory=list[tuple[str, Path]])
+
+    def __call__(self, repository: str, folder: Path) -> bool:
+        self.asked.append((repository, folder))
+        return self.private
+
+
+class TestPublicText:
+    @pytest.mark.parametrize(
+        "command",
+        [
+            f'gh pr comment 12 --body "see {HOME}/notes.md"',
+            f"gh issue create --title t -b 'see {HOME}/x'",
+            f"gh pr create --title 'in {HOME}' --body-file body.md",
+            f"gh pr edit 12 -b=see{HOME}",
+            f"gh pr review 12 --approve --body={HOME}",
+            f"gh pr comment 12 --body \"$(cat <<'EOF'\nsee {HOME}/notes.md\nEOF\n)\"",
+            f"cat > /tmp/b.md <<'EOF'\nsee {HOME}\nEOF\ngh issue comment 3 --body-file /tmp/b.md",
+            f"gh api repos/o/r/issues/3/comments -f body='see {HOME}'",
+            f"gh api -X PATCH repos/o/r/issues/3 -F body=see{HOME}",
+            f"gh api repos/o/r/issues/3/comments -f body='@octocat see {HOME}'",
+            f"gh release create v1 --notes '{HOME}'",
+            f"gh issue close 1 --comment 'see {HOME}'",
+            f"gh issue reopen 1 -c 'see {HOME}'",
+            f"gh pr close 1 --comment='see {HOME}'",
+            f"gh pr reopen 1 -c 'see {HOME}'",
+        ],
+    )
+    def test_a_post_of_the_home_folder_to_a_public_repository_is_warned(
+        self, command: str, guard_context: GuardContext
+    ) -> None:
+        verdict = judge_command(with_home(command), replace(guard_context, repository_is_private=VisibilityReads()))
+        assert (verdict.decision, verdict.rule) == ("warn", "public-text")
+        assert "the home folder" in verdict.reason
+
+    def test_a_file_of_the_post_is_read_for_the_term(self, guard_context: GuardContext) -> None:
+        (guard_context.cwd / "body.md").write_text(with_home(f"see {HOME}/notes.md\n"), encoding="utf-8")
+        context = replace(guard_context, repository_is_private=VisibilityReads())
+        assert judge_command("gh pr comment 12 --body-file body.md", context).rule == "public-text"
+        assert judge_command("gh api repos/o/r/issues/3/comments -F body=@body.md", context).rule == "public-text"
+
+    def test_a_private_name_is_warned_by_its_label_only(self, guard_context: GuardContext, tmp_path: Path) -> None:
+        (tmp_path / "private-names.txt").write_text("# names\nsecret-shop\n", encoding="utf-8")
+        context = replace(guard_context, repository_is_private=VisibilityReads())
+        verdict = judge_command("gh issue comment 3 --body 'the Secret-Shop run failed'", context)
+        assert (verdict.rule, "name 2 of the names file" in verdict.reason) == ("public-text", True)
+        assert "secret-shop" not in verdict.model_dump_json().casefold()
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            f"gh pr comment 12 --body-file {HOME}/tmp/body.md",
+            f"gh issue view 3 --repo o/r --json body --jq .body > {HOME}/tmp/issue.md",
+            f"gh api -X GET search/issues -f q={HOME}",
+            f"gh pr comment 12 --body-file - <<'EOF'\nall clean\nEOF\necho {HOME}",
+        ],
+    )
+    def test_a_clean_text_asks_no_visibility(self, command: str, guard_context: GuardContext) -> None:
+        reads = VisibilityReads()
+        assert judge_command(with_home(command), replace(guard_context, repository_is_private=reads)) == ALLOW
+        assert reads.asked == []
+
+    def test_a_private_repository_gets_the_text(self, guard_context: GuardContext) -> None:
+        context = replace(guard_context, repository_is_private=VisibilityReads(private=True))
+        assert judge_command(with_home(f"gh pr comment 12 --body '{HOME}'"), context) == ALLOW
+
+    @pytest.mark.parametrize(
+        ("command", "repository"),
+        [
+            (f"gh pr comment 12 --body '{HOME}'", "{owner}/{repo}"),
+            (f"gh -R o/r pr comment 12 --body '{HOME}'", "o/r"),
+            (f"gh pr comment 12 --repo=o/r --body '{HOME}'", "o/r"),
+            (f"gh pr comment https://github.com/o/r/pull/12 --body '{HOME}'", "o/r"),
+            (f"gh pr comment --body '{HOME}' https://github.com/o/r/pull/12", "o/r"),
+            (f"gh pr review --approve -b '{HOME}' https://github.com/o/r/pull/12", "o/r"),
+            (f"gh pr review --comment -b '{HOME}' https://github.com/o/r/pull/12", "o/r"),
+            (f"gh issue close --reason completed https://github.com/o/r/issues/1 -c '{HOME}'", "o/r"),
+            (f"gh pr comment 12 --body 'https://github.com/a/b/pull/1 {HOME}'", "{owner}/{repo}"),
+            (f"gh api /repos/o/r/issues/3/comments -f body={HOME}", "o/r"),
+            (f"gh api repos/{{owner}}/{{repo}}/issues/3/comments -f body={HOME}", "{owner}/{repo}"),
+        ],
+    )
+    def test_the_repository_of_the_post(self, command: str, repository: str, guard_context: GuardContext) -> None:
+        reads = VisibilityReads()
+        judge_command(with_home(f"cd sub && {command}"), replace(guard_context, repository_is_private=reads))
+        assert reads.asked == [(repository, guard_context.cwd / "sub")]

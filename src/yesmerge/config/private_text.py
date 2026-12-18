@@ -9,7 +9,8 @@ private names. The home folder counts also in the form of the folder names of Cl
 `-Users-alex`.
 
 The leak check of `scripts/leak_check.py` and the export of `scripts/export.py` refuse such text in a
-commit. The GitHub origin masks such text in each text that it writes to a public repository."""
+commit. The GitHub origin masks such text in each text that it writes to a public repository. The
+guard's rule `public-text` warns on an agent's `gh` call that posts such text to a public repository."""
 
 import re
 from collections.abc import Sequence
@@ -60,6 +61,11 @@ def found_terms(text: str, terms: Sequence[LeakTerm]) -> list[LeakTerm]:
     """The terms that `text` holds, in any case."""
     folded = text.casefold()
     return [term for term in terms if term.text.casefold() in folded]
+
+
+def found_labels(texts: Sequence[str], terms: Sequence[LeakTerm]) -> tuple[str, ...]:
+    """The label of each term that one of `texts` holds, each once, so that a report names no term."""
+    return tuple(dict.fromkeys(term.label for text in texts for term in found_terms(text, terms)))
 
 
 def masked(text: str, terms: Sequence[LeakTerm]) -> str:

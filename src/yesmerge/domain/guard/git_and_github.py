@@ -1,11 +1,14 @@
-"""The git and GitHub rules: commits and pushes, the merge route, tier labels and the reads of comments."""
+"""The git and GitHub rules: commits and pushes, the merge route, tier labels, the reads of comments and
+the texts that a `gh` call posts to a public repository."""
 
 import re
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from pathlib import Path
 
+from yesmerge.config.private_text import HOME_MASK, MASK, found_labels, machine_terms
 from yesmerge.domain.guard.paths import resolve
+from yesmerge.domain.guard.shell import SimpleCommand, heredoc_bodies
 from yesmerge.domain.guard.verdicts import GitFacts, GuardContext, RuleText, Verdict, warn
 
 _COMMIT_CREATING = frozenset({"commit", "merge", "rebase", "cherry-pick", "revert", "am"})
@@ -30,6 +33,28 @@ _GH_JSON_READS = frozenset({"view", "list", "status"})
 _GH_API_OPTIONS_WITH_VALUE = _GH_API_BODY_OPTIONS | frozenset(
     {"-X", "--method", "-H", "--header", "--jq", "-q", "-t", "--template", "--cache", "-p", "--preview", "--hostname"}
 )
+PUBLIC_TEXT_RULE = "public-text"
+#: The `gh` commands that post a text, beside `gh api`.
+_GH_TEXT_POSTS = frozenset(
+    {("issue", "create"), ("issue", "comment"), ("issue", "edit"), ("pr", "create"), ("pr", "comment")}
+    | {("pr", "edit"), ("pr", "review"), ("release", "create"), ("release", "edit")}
+    | {("issue", "close"), ("issue", "reopen"), ("pr", "close"), ("pr", "reopen")}
+)
+#: The options of a command of `_GH_TEXT_POSTS` that hold a text. `-c` of `gh pr review` takes no
+#: value, so the rule reads the next word as a text too.
+_GH_TEXT_OPTIONS = frozenset({"-t", "--title", "-b", "--body", "-n", "--notes", "-c", "--comment"})
+#: The options of a command of `_GH_TEXT_POSTS` that name the file of a text.
+_GH_TEXT_FILE_OPTIONS = frozenset({"-F", "--body-file", "--notes-file"})
+#: The options of `gh api` that hold a field of plain text, as `<key>=<value>`.
+_GH_API_RAW_FIELD_OPTIONS = frozenset({"-f", "--raw-field"})
+#: The options of `gh api` that hold a typed field, as `<key>=<value>`, whose value `@<file>` names the
+#: file of the value.
+_GH_API_TYPED_FIELD_OPTIONS = frozenset({"-F", "--field"})
+_GH_REPO_OPTIONS = frozenset({"-R", "--repo"})
+#: The repository of a REST path or of a URL of github.com.
+_GH_REPOSITORY = re.compile(r"(?:^/?repos/|^https://github\.com/)(?P<repository>[^/?]+/[^/?]+)")
+#: The repository that `gh` reads from the checkout of the folder where it runs.
+_CHECKOUT_REPOSITORY = "{owner}/{repo}"
 _COMMIT_ON_MASTER = RuleText(
     fact="The commit lands on the default branch, outside any pull request.",
     consequence="The next push of the branch carries a change that no check passed and that no review read.",
@@ -139,8 +164,7 @@ def github(tokens: list[str], context: GuardContext) -> Verdict | None:
     tier label and a read of the comments or the reviews of an issue or a PR."""
     if tokens[0] != "gh":
         return None
-    group, *after_group = _without_gh_global_options(tokens[1:]) or [""]
-    command = [group, *_without_gh_global_options(after_group)]
+    command = _gh_command(tokens[1:])
     head = command[:2]
     routes = context.rules.routes
     if head == ["pr", "merge"] or (head[:1] == ["api"] and _gh_api_merges(command[1:])):
@@ -164,6 +188,13 @@ def github(tokens: list[str], context: GuardContext) -> Verdict | None:
             ),
         )
     return None
+
+
+def _gh_command(arguments: list[str]) -> list[str]:
+    """The words of a `gh` call after `gh`, without the global options before and after the group, such
+    as `["pr", "merge", "1"]` for `gh -R o/r pr merge 1`."""
+    group, *after_group = _without_gh_global_options(arguments) or [""]
+    return [group, *_without_gh_global_options(after_group)]
 
 
 def _without_gh_global_options(arguments: list[str]) -> list[str]:
@@ -219,3 +250,109 @@ def _gh_api_request(arguments: list[str]) -> tuple[str, str]:
         elif not word.startswith("-"):
             path = path or word.split("?", 1)[0]
     return method or ("POST" if has_body else "GET"), path
+
+
+@dataclass(frozen=True)
+class _TextPost:
+    """A `gh` call that posts texts: the repository it posts to, the texts, and its context."""
+
+    repository: str
+    texts: list[str]
+    context: GuardContext
+
+
+def public_text(command: str, commands: list[SimpleCommand]) -> Verdict | None:
+    """A warning on a `gh` call that posts to a public repository a text that holds a private name or
+    the home folder, the terms of `machine_terms`. The texts of a call are the values of its text
+    options, the files that it names and each heredoc of the command, which may feed a text, as
+    `--body "$(cat <<'EOF'` does. A heredoc that feeds no post, such as the script of `python3 - <<'EOF'`,
+    therefore also stops the post of the same call, and the agent confirms the warning. The read of the
+    repository runs only when a text holds a term."""
+    posts = [post for simple in commands if (post := _text_post(simple)) is not None]
+    for post in posts:
+        labels = found_labels([*heredoc_bodies(command), *post.texts], machine_terms())
+        if labels and not post.context.repository_is_private(post.repository, post.context.cwd):
+            return warn(
+                PUBLIC_TEXT_RULE,
+                RuleText(
+                    fact=f"The call posts to a public repository a text that holds {', '.join(labels)}.",
+                    consequence="Every reader of GitHub then reads the term, and GitHub keeps it in the "
+                    "edit history of a body or a comment after a later edit.",
+                    route=f"Write {HOME_MASK} in place of the home folder and {MASK} in place of each private "
+                    "name, then post the text.",
+                ),
+            )
+    return None
+
+
+def _text_post(command: SimpleCommand) -> _TextPost | None:
+    """The post of a `gh` command of `_GH_TEXT_POSTS` or of a `gh api` write, or None for any other
+    command."""
+    if command.words[:1] != ["gh"]:
+        return None
+    group, *arguments = _gh_command(command.words[1:])
+    if group == "api" and (request := _gh_api_request(arguments))[0] != "GET":
+        (texts, files), target = _gh_api_texts(arguments), request[1]
+    elif (group, *arguments[:1]) in _GH_TEXT_POSTS:
+        texts, files = _option_values(arguments, _GH_TEXT_OPTIONS), _option_values(arguments, _GH_TEXT_FILE_OPTIONS)
+        target = _post_target(arguments)
+    else:
+        return None
+    texts += [_file_text(Path(file), command.context) for file in files]
+    return _TextPost(_repository(command.words, target), texts, command.context)
+
+
+def _post_target(arguments: list[str]) -> str:
+    """The first URL of github.com after the subcommand that is no value of a text option or a file
+    option. `gh` takes the URL also after the options. `-c` and `--comment` of `gh pr review` take no
+    value."""
+    with_value = _GH_TEXT_OPTIONS | _GH_TEXT_FILE_OPTIONS
+    if arguments[:1] == ["review"]:
+        with_value -= {"-c", "--comment"}
+    words = iter(arguments[1:])
+    for word in words:
+        if word in with_value:
+            next(words, None)
+        elif _GH_REPOSITORY.match(word):
+            return word
+    return ""
+
+
+def _gh_api_texts(arguments: list[str]) -> tuple[list[str], list[str]]:
+    """The values of the fields of a `gh api` call, and the files that it names by `@<file>` of a typed
+    field or by `--input`."""
+    raw = [field.partition("=")[2] for field in _option_values(arguments, _GH_API_RAW_FIELD_OPTIONS)]
+    typed = [field.partition("=")[2] for field in _option_values(arguments, _GH_API_TYPED_FIELD_OPTIONS)]
+    texts = [*raw, *(value for value in typed if not value.startswith("@"))]
+    files = [value[1:] for value in typed if value.startswith("@")]
+    return texts, [*files, *_option_values(arguments, frozenset({"--input"}))]
+
+
+def _option_values(arguments: list[str], options: frozenset[str]) -> list[str]:
+    """The value of each option of `options`, in the spelling `--body x`, `--body=x`, `-b x` or `-b=x`."""
+    values: list[str] = []
+    for word, following in pairwise([*arguments, ""]):
+        name, equals, attached = word.partition("=")
+        if word in options:
+            values.append(following)
+        elif equals and name in options:
+            values.append(attached)
+    return values
+
+
+def _file_text(file: Path, context: GuardContext) -> str:
+    """The text of a file that a call posts, or no text when the file does not exist yet, such as a file
+    that an earlier command of the call writes from a heredoc. The name `-` of stdin names no file, and
+    the guard reads the text of stdin only from a heredoc."""
+    path = resolve(file, context)
+    return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+
+
+def _repository(words: list[str], target: str) -> str:
+    """The repository of a `gh` call: its `-R` or `--repo`, else the repository of its target, the REST
+    path or the URL of an issue or a PR, else the repository of the checkout where it runs."""
+    named = _option_values(words, _GH_REPO_OPTIONS)
+    if named:
+        return named[0]
+    match = _GH_REPOSITORY.search(target)
+    return _CHECKOUT_REPOSITORY if match is None else match["repository"]

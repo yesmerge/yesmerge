@@ -68,10 +68,11 @@ class SimpleCommand:
     cut_by_substitution: bool
 
 
-def _without_heredocs_and_comments(command: str) -> str:
-    """The command without each heredoc body, each comment and each line continuation. A heredoc body
-    runs from the next line break to the first line that holds the delimiter alone."""
-    kept: list[str] = []
+def _heredocs_apart(command: str) -> tuple[str, list[str]]:
+    """The command without each heredoc body, each comment and each line continuation, and the heredoc
+    bodies. A heredoc body runs from the next line break to the first line that holds the delimiter
+    alone."""
+    kept, removed = list[str](), list[str]()
     bodies: list[re.Pattern[str]] = []
     position, in_double_quotes = 0, False
     while (piece := _PIECES[in_double_quotes].search(command, position)) is not None:
@@ -88,9 +89,16 @@ def _without_heredocs_and_comments(command: str) -> str:
         if found["line_break"] is not None:
             for body in bodies:
                 end = body.search(command, position)
-                position = len(command) if end is None else end.end()
+                start, stop = (len(command), len(command)) if end is None else (end.start(), end.end())
+                removed.append(command[position:start])
+                position = stop
             bodies = []
-    return "".join([*kept, command[position:]])
+    return "".join([*kept, command[position:]]), removed
+
+
+def heredoc_bodies(command: str) -> list[str]:
+    """The body of each heredoc of the command, such as the text that `--body "$(cat <<'EOF'` posts."""
+    return _heredocs_apart(command)[1]
 
 
 def split_commands(command: str) -> list[list[str]] | None:
@@ -114,7 +122,7 @@ def _split_after_pipes(command: str) -> list[_SplitCommand] | None:
     """Each simple command, or None for a command that `shlex` cannot split. A pipe before an opening
     parenthesis feeds the first command inside, and a pipe after a closing parenthesis feeds the next
     command."""
-    lexer = shlex.shlex(_without_heredocs_and_comments(command), posix=True, punctuation_chars=_PUNCTUATION)
+    lexer = shlex.shlex(_heredocs_apart(command)[0], posix=True, punctuation_chars=_PUNCTUATION)
     lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
     commands = [_SplitCommand()]
     try:

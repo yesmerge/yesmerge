@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Literal
 
 from yesmerge.config.paths import USER_SETTINGS
-from yesmerge.domain.guard.git_and_github import git_write, git_write_folder, github
+from yesmerge.domain.guard.git_and_github import git_write, git_write_folder, github, public_text
 from yesmerge.domain.guard.paths import git_entry_verdict, path_write_verdict, resolve
 from yesmerge.domain.guard.production import (
     PRODUCTION_RULES,
@@ -110,11 +110,12 @@ def _file_path(tool_input: Mapping[str, object]) -> Path:
 
 def judge_command(command: str, context: GuardContext) -> Verdict:
     """The strongest verdict over the simple commands of `command`, each judged in the folder where
-    it runs. A command that the reader cannot split is allowed and logged."""
+    it runs, and of the rule `public-text`, which also reads the heredocs of `command`. A command that
+    the reader cannot split is allowed and logged."""
     commands = simple_commands(command, context)
     if commands is None:
         return UNREAD
-    return strongest(_judge_simple(simple) for simple in commands) or ALLOW
+    return strongest([*(_judge_simple(simple) for simple in commands), public_text(command, commands)]) or ALLOW
 
 
 def _judge_simple(command: SimpleCommand) -> Verdict:

@@ -114,6 +114,10 @@ def _not_from_index() -> bool:
     return False
 
 
+def _never_private(_repository: str, _folder: Path) -> bool:
+    return False
+
+
 @dataclass(frozen=True)
 class GuardContext:
     """What the rules judge a call against, beside the call itself."""
@@ -134,6 +138,9 @@ class GuardContext:
     #: Whether the installed tool came from a package index, such as PyPI. Only the rule
     #: `tool-install` asks for it.
     tool_from_index: Callable[[], bool] = _not_from_index
+    #: Whether a GitHub repository is private, read in a folder, where `{owner}/{repo}` names the
+    #: repository of the folder's checkout. Only the rule `public-text` asks for it.
+    repository_is_private: Callable[[str, Path], bool] = _never_private
 
     def effective(self, name: str, assignments: Mapping[str, str]) -> str | None:
         """An inline assignment wins over the inherited environment."""

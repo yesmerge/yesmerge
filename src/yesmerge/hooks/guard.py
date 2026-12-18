@@ -21,7 +21,7 @@ from functools import cached_property, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel, PrivateAttr
+from pydantic import BaseModel, PrivateAttr, TypeAdapter, ValidationError
 
 from yesmerge.config import MachineConfig, load_machine_config
 from yesmerge.domain.guard import (
@@ -43,7 +43,7 @@ from yesmerge.domain.guard.verdicts import (
     strongest,
 )
 from yesmerge.entry import GUARD_INSTALL_ERROR_RULE, installing
-from yesmerge.models import Project
+from yesmerge.models import Project, YesMergeError
 from yesmerge.models.guard import (
     RULES_SEPARATOR,
     CallKey,
@@ -53,7 +53,7 @@ from yesmerge.models.guard import (
 )
 from yesmerge.models.work import BranchLease, WorkItem
 from yesmerge.origins import git
-from yesmerge.origins.command import CommandTimedOutError
+from yesmerge.origins.command import CommandTimedOutError, run
 from yesmerge.project import ProjectConfig, load_project_config
 from yesmerge.store.connection import (
     Connection,
@@ -82,6 +82,9 @@ _PYDANTIC_LINK = "For further information visit "
 #: The longest wait of each git call and each SQLite lock of the hook, well inside the 15 seconds
 #: of the hook's entry, after which Claude Code would run the call.
 TIMEOUT_SECONDS = 2.0
+#: The longest wait of the read of a repository's visibility on GitHub, inside the 15 seconds of the
+#: hook's entry with the git calls and the SQLite locks.
+GITHUB_TIMEOUT_SECONDS = 6.0
 _EXCERPT_LENGTH = 200
 #: What the excerpt keeps in place of the value of a flag of `[guard] masked_flags`.
 MASK = "[masked]"
@@ -355,6 +358,7 @@ def _verdict(call: ToolCall, machine: MachineConfig, *, consume: bool) -> tuple[
             environment=os.environ,
             tool_repository=installed_repository,
             tool_from_index=installed_from_index,
+            repository_is_private=repository_is_private,
             worker_environment_file=machine.usage.worker_environment_file,
         )
         folders = _project_folders(project, config)
@@ -383,6 +387,18 @@ def _verdict(call: ToolCall, machine: MachineConfig, *, consume: bool) -> tuple[
             return verdict, code, ""
         moved, note = _with_lease_changes(connection, writes, verdict)
         return moved, "", note
+
+
+def repository_is_private(repository: str, folder: Path) -> bool:
+    """Whether GitHub names `repository` private, read by `gh` in `folder`, where `{owner}/{repo}`
+    names the repository of the folder's checkout. A failed read counts as a public repository, so
+    that the rule `public-text` still warns. Unlike `repository_is_private` of the GitHub origin, the
+    read runs once, inside the time of the hook, and in the folder of the call."""
+    try:
+        answer = run(["gh", "api", f"repos/{repository}", "--jq", ".private"], GITHUB_TIMEOUT_SECONDS, folder=folder)
+        return TypeAdapter(bool).validate_json(answer)
+    except YesMergeError, ValidationError:
+        return False
 
 
 @contextmanager

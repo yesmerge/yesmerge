@@ -39,6 +39,7 @@ from yesmerge.hooks.guard import (
     PRODUCTION_STEPS,
     ToolCall,
     masked,
+    repository_is_private,
 )
 from yesmerge.hooks.guard_lease import HeldBranch, moved_leases, opened_lease
 from yesmerge.models import YesMergeError
@@ -1462,3 +1463,42 @@ def test_a_write_whose_holder_the_sweep_ends_during_the_guard_runs_with_the_note
     assert (exit_status, err, note_of(out)) == (0, "", CHANGED_LEASE_NOTE)
     assert GUARD_ERROR_RULE not in [line.get("rule") for line in log_lines(GUARD_LOG)]
     assert open_leases_by_branch(database) == [("feature", OTHER_SESSION, SESSION_GONE)]
+
+
+@pytest.mark.parametrize(
+    ("answer", "private"),
+    [("true", True), ("false", False), (YesMergeError("gh: Not Found (HTTP 404)"), False), ("<html>", False)],
+)
+def test_a_failed_read_of_the_visibility_counts_as_public(
+    answer: str | YesMergeError, private: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rule `public-text` then warns on a post whose repository GitHub did not answer for."""
+    calls: list[tuple[list[str], Path | None]] = []
+
+    def fake_run(command: list[str], _timeout: float, *, folder: Path | None = None) -> str:
+        calls.append((command, folder))
+        if isinstance(answer, YesMergeError):
+            raise answer
+        return answer
+
+    monkeypatch.setattr("yesmerge.hooks.guard.run", fake_run)
+    folder = Path("checkout")
+    assert repository_is_private("{owner}/{repo}", folder) is private
+    assert calls == [(["gh", "api", "repos/{owner}/{repo}", "--jq", ".private"], folder)]
+
+
+@pytest.mark.parametrize(("private", "rule"), [("false", "public-text"), ("true", "")])
+def test_the_hook_reads_the_visibility_of_the_repository_of_a_post_that_holds_a_term(  # noqa: PLR0913 -- pytest passes each fixture and each parameter
+    widget: Widget, run_guard: RunGuard, monkeypatch: pytest.MonkeyPatch, private: str, rule: str
+) -> None:
+    asked: list[list[str]] = []
+
+    def fake_run(command: list[str], _timeout: float, *, folder: Path | None = None) -> str:
+        asked.append([*command, str(folder)])
+        return private
+
+    monkeypatch.setattr("yesmerge.hooks.guard.run", fake_run)
+    command = f"gh issue comment 3 --repo o/r --body 'see {Path.home().as_posix()}/notes.md'"
+    status, _err, out = run_guard("--dry-run", **bash(command, widget.worktree))
+    assert (status, json.loads(out)["rule"]) == (0, rule)
+    assert asked == [["gh", "api", "repos/o/r", "--jq", ".private", str(widget.worktree)]]

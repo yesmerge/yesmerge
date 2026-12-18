@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from yesmerge.config import private_text
-from yesmerge.config.private_text import LeakTerm, home_terms, machine_terms, masked, public_text
+from yesmerge.config.private_text import LeakTerm, found_labels, home_terms, machine_terms, masked, public_text
 
 PRIVATE_NAME = "Hushproject"
 TERMS = [LeakTerm("name 1", PRIVATE_NAME), LeakTerm("name 2", "Straße"), *home_terms(Path("/Users/alex"))]
@@ -50,3 +50,8 @@ def test_the_terms_of_the_machine_are_the_names_of_the_names_file_and_the_home_f
     private_text.NAMES_FILE.write_text(f"# The private projects.\n\n{PRIVATE_NAME}\n", encoding="utf-8")
 
     assert machine_terms() == [LeakTerm("name 3 of the names file", PRIVATE_NAME), *home_terms(Path.home())]
+
+
+def test_the_labels_of_the_found_terms_come_once_each_in_the_order_of_the_texts() -> None:
+    texts = ["see /Users/alex/x and Hushproject", "and HUSHPROJECT again", "clean"]
+    assert found_labels(texts, TERMS) == ("name 1", "the home folder")

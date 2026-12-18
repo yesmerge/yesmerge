@@ -38,7 +38,8 @@ standard, a skill or a prompt gives to `--label`.
 - `src/yesmerge/config/`: the reader of the machine config, `~/.config/yesmerge/config.toml`, which
   only the human edits. `private_text.py` reads the private names of the maintainer's names file
   and the home folder. The leak check refuses them in a commit, and each write of
-  `src/yesmerge/origins/github.py` to a public repository masks them in its text.
+  `src/yesmerge/origins/github.py` to a public repository masks them in its text. The guard's rule
+  `public-text` warns on an agent's `gh` call that posts them to a public repository.
 - `src/yesmerge/workers/`: the settings files of the agent runs, and the code that fills the prompt
   of a worker.
 - `src/yesmerge/standards/`, `plugin/skills/` and `src/yesmerge/prompts/`: the instructions
