@@ -34,6 +34,7 @@ from yesmerge.models.github import (
     ListedIssue,
     Mergeable,
     NewIssue,
+    PostedText,
     PullRequest,
     PullRequestState,
     SubIssueCount,
@@ -1330,6 +1331,22 @@ def test_the_backlog_issues_match_the_rest_list_of_the_trusted_authors() -> None
 
 
 @pytest.mark.contract
+def test_the_changed_texts_hold_the_newest_issue_conversation_comment_and_review_comment() -> None:
+    lists = ("issues?state=all&", "issues/comments?", "pulls/comments?")
+    newest = [
+        next(
+            item
+            for item in json.loads(gh("api", f"repos/{LIVE_REPO}/{path}sort=updated&direction=desc&per_page=100"))
+            if item["author_association"] in github.TRUSTED_AUTHOR_ROLES
+        )
+        for path in lists
+    ]
+    since = min(datetime.fromisoformat(item["updated_at"]) for item in newest)
+    places = {text.place for text in github.texts_changed_since(LIVE_REPO, since, CALL_TIMEOUT)}
+    assert {item["html_url"] for item in newest} <= places
+
+
+@pytest.mark.contract
 def test_an_issue_and_a_pull_request_read_as_issues() -> None:
     (backlog_item, *_) = github.open_backlog_issues(LIVE_REPO, CALL_TIMEOUT)
     found = github.issue(LIVE_REPO, backlog_item.number, CALL_TIMEOUT)
@@ -1728,3 +1745,64 @@ def test_a_write_to_a_private_repository_posts_a_secret_as_it_was_after_one_read
     read, posted = fake.commands
     assert read == VISIBILITY_READ
     assert f"body={text}" in posted
+
+
+def _listed_text(page: str, route: str, **fields: object) -> dict[str, object]:
+    """An item of a REST list by an owner, unless `fields` gives another role."""
+    owner = {"id": 5, "user": {"login": "ann"}, "author_association": "OWNER", "body": None}
+    return owner | {"html_url": f"https://github.com/acme/widget/{page}", "url": f"https://x/{route}"} | fields
+
+
+def test_the_changed_texts_hold_each_list_and_the_review_summaries_of_each_changed_pr_by_a_trusted_author(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    review = _listed_text("", "", id=6, state="COMMENTED", body="A summary", submitted_at="2026-12-17T07:00:00Z")
+    stranger = {"author_association": "NONE", "body": "A stranger's text"}
+    pages = {
+        "issues?state=all&": [
+            _listed_text("issues/7", "issues/7", title="A title"),
+            _listed_text("pull/8", "issues/8", title="A PR", number=8, pull_request={}),
+            _listed_text("pull/9", "issues/9", title="A stranger's PR", number=9, pull_request={}, **stranger),
+        ],
+        "issues/comments?": [_listed_text("pull/8#issuecomment-9", "issues/comments/9", body="A comment")],
+        "pulls/comments?": [_listed_text("pull/8#discussion_r4", "pulls/comments/4", **stranger)],
+        "pulls/8/reviews": [review | stranger],
+        "pulls/9/reviews": [review],
+    }
+    paths: list[str] = []
+
+    def answer(command: Sequence[str], *_arguments: object, **_options: object) -> str:
+        paths.append(command[-1].removeprefix("repos/acme/widget/"))
+        return json.dumps([pages[paths[-1].split("since=")[0]]])
+
+    monkeypatch.setattr(github, "run", answer)
+
+    texts = github.texts_changed_since("acme/widget", datetime(2026, 12, 17, 6, 30, 15, 500, tzinfo=UTC), CALL_TIMEOUT)
+
+    assert [(text.kind, text.texts, text.route) for text in texts] == [
+        ("issue", ("A title",), "https://x/issues/7"),
+        ("PR", ("A PR",), "https://x/issues/8"),
+        ("comment", ("A comment",), "https://x/issues/comments/9"),
+        ("review summary", ("A summary",), "repos/acme/widget/pulls/9/reviews/6"),
+    ]
+    assert texts[-1].place == "https://github.com/acme/widget/pull/9#pullrequestreview-6"
+    assert paths[:3] == [
+        "issues?state=all&since=2026-12-17T06:30:15Z",
+        "issues/comments?since=2026-12-17T06:30:15Z",
+        "pulls/comments?since=2026-12-17T06:30:15Z",
+    ]
+    assert sorted(paths[3:]) == ["pulls/8/reviews", "pulls/9/reviews"]
+
+
+@pytest.mark.parametrize(
+    ("page", "method"), [("issues/7", "PATCH"), ("pull/8#pullrequestreview-6", "PUT")], ids=["issue", "review"]
+)
+def test_the_edit_of_a_posted_text_sends_only_the_parts_that_it_holds(
+    fake_gh: Callable[[str], FakeGh], page: str, method: str
+) -> None:
+    fake = fake_gh("{}")
+    text = PostedText(place=f"https://github.com/acme/widget/{page}", route="the/route", author="ann", body="New")
+
+    github.edit_posted_text("acme/widget", text, CALL_TIMEOUT)
+
+    assert fake.commands == [["gh", "api", "--method", method, "the/route", "-f", "body=New"]]

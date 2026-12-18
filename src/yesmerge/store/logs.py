@@ -6,7 +6,7 @@ signature at an error level. The runner reads the log of cleared notes to count 
 branch since the human last cleared its note. The inbox and the dashboard read the guard's log to
 show its failures. The Usage tab reads the log of tool runs, and names each line that does not
 parse. Each text of a line holds `~` in place of the home folder, so that a reader, such as an issue
-of the health monitor, finds no home folder to mask."""
+of the health monitor, finds no home folder to mask. Only the field `original_lines` keeps its text."""
 
 import json
 import os
@@ -25,6 +25,9 @@ _DECEMBER = 12
 #: The text that a log line holds in place of the home folder, so that each path below it still names
 #: its place.
 HOME_MARK = "~"
+#: The field of a log line that keeps the home folder: the lines of a leaked text as they stood. No
+#: message holds the field, so the health monitor leaves it out of its issues.
+VERBATIM_FIELD = "original_lines"
 
 #: The levels of a log line, as the section *Log levels* of the coding standard defines them.
 LogLevel = Literal["CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"]
@@ -133,8 +136,11 @@ def log_folder() -> Path:
 
 def log_line_text(at: datetime, level: LogLevel, fields: BaseModel) -> str:
     """One log line as JSON: `at`, the time in UTC, then `level`, then the fields, each text with `~` in
-    place of the home folder."""
-    values = {key: _home_shortened(value) for key, value in fields.model_dump(mode="json").items()}
+    place of the home folder except in `VERBATIM_FIELD`."""
+    values = {
+        key: value if key == VERBATIM_FIELD else _home_shortened(value)
+        for key, value in fields.model_dump(mode="json").items()
+    }
     return json.dumps({"at": utc_text(at), "level": level} | values)
 
 

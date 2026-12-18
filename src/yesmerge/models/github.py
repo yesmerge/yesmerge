@@ -190,6 +190,38 @@ MODIFIED_STATUS = "modified"
 ADDED_STATUS = "added"
 
 
+#: The part of a page's URL that marks the summary of a PR's review.
+REVIEW_MARK = "#pullrequestreview"
+
+
+class PostedText(_GithubAnswer):
+    """One text that an account posted to a repository: an issue or a PR with its title and its body,
+    or a comment or the summary of a review with its body. `place` is the text's page on GitHub, and
+    `route` is the URL of GitHub's REST API that edits the text."""
+
+    place: str = Field(validation_alias="html_url")
+    route: str = Field(validation_alias="url")
+    author: str = Field(validation_alias=AliasPath("user", "login"))
+    title: str | None = None
+    body: str | None = None
+
+    @property
+    def texts(self) -> tuple[str, ...]:
+        """The title and the body that the text holds, without a missing one."""
+        return tuple(text for text in (self.title, self.body) if text)
+
+    @property
+    def kind(self) -> str:
+        """What the text is, as its page's URL shows it."""
+        marks = (
+            ("#issuecomment", "comment"),
+            ("#discussion_r", "review comment"),
+            (REVIEW_MARK, "review summary"),
+            ("/pull/", "PR"),
+        )
+        return next((kind for mark, kind in marks if mark in self.place), "issue")
+
+
 class ChangedFile(_GithubAnswer):
     path: str = Field(validation_alias="filename")
     additions: int

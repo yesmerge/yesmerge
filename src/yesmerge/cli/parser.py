@@ -43,6 +43,7 @@ from yesmerge.cli import (
     list_of_keeps,
     note,
     project,
+    public_text_source,
     review,
     review_replay,
     review_round,
@@ -193,13 +194,33 @@ def add_health_actions(health_parser: argparse.ArgumentParser) -> None:
             agent_cli_source.sign_in_lines,
         ),
     ):
-        source_parser = health_actions.add_parser(
-            action, help=f"a command source of the health monitor: a day after --since, {what_it_does}"
-        )
-        source_parser.add_argument(
-            "--since", type=_aware_time, required=True, help="the time of the source's last line"
-        )
+        source_parser = health_actions.add_parser(action, help=_command_source_help(what_it_does))
+        _add_since(source_parser)
         set_run(source_parser, lambda arguments, lines=lines: lines(arguments.since))
+    texts_parser = health_actions.add_parser(
+        "public-texts",
+        help=_command_source_help(
+            "scan the texts of the current folder's public repository that changed since --since for a private "
+            "name, the home folder and a secret, and print a JSON line for each kind found and one for the scan"
+        ),
+    )
+    _add_since(texts_parser)
+    texts_parser.add_argument(
+        "--replace",
+        action="store_true",
+        help="write a mask in place of each name, home folder and secret on GitHub; without it, only list the texts",
+    )
+    set_run(
+        texts_parser, lambda arguments: public_text_source.public_text_lines(arguments.since, replace=arguments.replace)
+    )
+
+
+def _command_source_help(what_it_does: str) -> str:
+    return f"a command source of the health monitor: a day after --since, {what_it_does}"
+
+
+def _add_since(source_parser: argparse.ArgumentParser) -> None:
+    source_parser.add_argument("--since", type=_aware_time, required=True, help="the time of the source's last line")
 
 
 def add_dashboard_actions(dashboard_parser: argparse.ArgumentParser) -> None:

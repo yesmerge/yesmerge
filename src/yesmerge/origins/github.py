@@ -27,6 +27,7 @@ import json
 import re
 import time
 from collections.abc import Callable, Generator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -43,6 +44,7 @@ from yesmerge.models.github import (
     BACKLOG_LABEL,
     GHOST_LOGIN,
     NO_SUB_ISSUES,
+    REVIEW_MARK,
     BacklogIssue,
     Branch,
     BranchPullRequest,
@@ -68,6 +70,7 @@ from yesmerge.models.github import (
     OpenItem,
     OpenPullRequest,
     OpenPullRequests,
+    PostedText,
     PullRequest,
     PullRequestComments,
     PullRequestReview,
@@ -130,6 +133,8 @@ BRANCH_PULL_REQUESTS = 10
 #: with more is refused, because the PRs past the limit would go unread.
 CLOSED_SEARCH_LIMIT = 1000
 _PAGE_SIZE = 100
+#: The PRs whose reviews `texts_changed_since` reads at one time.
+_REVIEW_READERS = 8
 #: A search, because `gh pr list` gives no role of a PR's author. `gh api --paginate` follows the one
 #: `pageInfo` of a query that takes `$endCursor`.
 _CLOSED_PULL_REQUESTS_QUERY = f"""
@@ -450,6 +455,56 @@ def issues_changed_since(repo: str, since: datetime, timeout: float) -> list[Lis
         _read(_rest_list(path), parse_listed_issues, timeout),
         GithubRead(repo=repo, number=None, read="issues_changed_since"),
     )
+
+
+def texts_changed_since(repo: str, since: datetime, timeout: float) -> list[PostedText]:
+    """Every issue, PR, conversation comment and review comment of `repo` that changed at `since` or
+    later, and the summary of every review of a PR that changed, when the text's author is trusted. The
+    scan edits a text that holds a private term, and a stranger's text is no leak of the project. GitHub
+    lists the review summaries only per PR and without a time filter, so an old one comes back at each
+    later change of its PR."""
+    read = GithubRead(repo=repo, number=None, read="texts_changed_since")
+    changed = f"since={_utc_text(since)}"
+    issues, pull_requests = _read(_rest_list(f"repos/{repo}/issues?state=all&{changed}"), _parse_issue_texts, timeout)
+    comments = [
+        _read(_rest_list(f"repos/{repo}/{path}?{changed}"), partial(parse_trusted_pages, PostedText), timeout)
+        for path in ("issues/comments", "pulls/comments")
+    ]
+    texts = [text for trusted in (issues, *comments) for text in _kept(trusted, read)]
+    with ThreadPoolExecutor(_REVIEW_READERS) as readers:
+        summaries = readers.map(partial(_review_summaries, repo, timeout), pull_requests)
+        return texts + [summary for of_one_pr in summaries for summary in of_one_pr]
+
+
+def _parse_issue_texts(output: str) -> tuple[TrustedRead[list[PostedText]], list[int]]:
+    """The issues and the PRs of a trusted author, and the number of every PR of the list. A PR of a
+    stranger can hold a review of a trusted author."""
+    numbers = [item["number"] for item in _items(output) if "pull_request" in item]
+    return parse_trusted_pages(PostedText, output), numbers
+
+
+def _review_summaries(repo: str, timeout: float, number: int) -> list[PostedText]:
+    return [
+        PostedText(
+            place=f"https://github.com/{repo}/pull/{number}{REVIEW_MARK}-{review.id}",
+            route=f"repos/{repo}/pulls/{number}/reviews/{review.id}",
+            author=review.author,
+            body=review.body,
+        )
+        for review in pull_request_reviews(repo, number, timeout)
+    ]
+
+
+def edit_posted_text(repo: str, text: PostedText, timeout: float) -> None:
+    """Replace the title and the body of a posted text by those that `text` holds. A missing one stays
+    as it is on GitHub."""
+    parts = [(name, value) for name, value in (("title", text.title), ("body", text.body)) if value is not None]
+    values = _public_texts(
+        GithubWrite(repo=repo, write="edit_posted_text", target=None), [value for _, value in parts], timeout
+    )
+    fields: list[_Field] = [(name, value) for (name, _), value in zip(parts, values, strict=True)]
+    method = "PUT" if REVIEW_MARK in text.place else "PATCH"
+    _write(_rest_write(method, text.route, fields), str, timeout)
 
 
 def label_list(repo: str, label: str, state: IssueState, timeout: float) -> LabelList:  # noqa: PLR0913

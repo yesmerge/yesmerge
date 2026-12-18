@@ -188,7 +188,8 @@ service = "json:repo"
 # Each text in which a write of YesMerge's code to a public repository masked a private name or the
 # home folder, before the post. A post that GitHub then refuses keeps its line. The lines are at
 # WARNING, so that the weekly health report counts the paths by which private text reaches a public
-# text. Such a line needs no action.
+# text. Also each text that the daily scan of `public-texts` replaced, with its original lines in a
+# field that no issue shows. Such a line needs no action.
 name = "masked-github-texts"
 kind = "jsonl"
 glob = "~/.local/state/yesmerge/logs/masked-github-texts-*.jsonl"
@@ -231,6 +232,15 @@ name = "agent-cli-sign-ins"
 kind = "command"
 run = "yesmerge health agent-cli-sign-ins"
 labels = ["human-action"]
+
+[[health.sources]]
+# Once a day, in a public repository only, the scan of the issues, PRs, comments and reviews that changed
+# for a private name of the names file, the home folder and a secret, such as a token. The scan writes a
+# mask in place of each one on GitHub. A private name and the home folder are ERROR, and a secret is
+# CRITICAL. Each line names the place and the label of the term, never the term.
+name = "public-texts"
+kind = "command"
+run = "yesmerge health public-texts --replace"
 
 [[health.sources]]
 # The runner job's raw standard error: each traceback, and the line of a log that could not be

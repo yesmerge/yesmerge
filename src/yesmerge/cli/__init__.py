@@ -179,7 +179,7 @@ def command_parser() -> argparse.ArgumentParser:
     add_health_actions(
         commands.add_parser(
             "health",
-            help="the daily contract tests and the daily check of the agent CLIs",
+            help="the daily contract tests, the daily check of the agent CLIs and the daily scan of public texts",
         )
     )
     add_dashboard_actions(commands.add_parser("dashboard", help="the dashboard server"))

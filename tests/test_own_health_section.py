@@ -189,6 +189,7 @@ def test_each_command_source_runs_a_command_that_the_parser_takes(own_section: H
         "yesmerge health contract-tests",
         "yesmerge health agent-cli-upgrades",
         "yesmerge health agent-cli-sign-ins",
+        "yesmerge health public-texts --replace",
     ]
     for run in commands:
         assert run is not None

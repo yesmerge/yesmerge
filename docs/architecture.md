@@ -43,6 +43,8 @@ standard, a skill or a prompt gives to `--label`.
   of a token, a webhook or the URL of the ntfy topic of the machine's own files. The guard's
   rule `public-text` warns on an agent's `gh` call that posts them to a public repository. The
   rule refuses the call when its text for a public repository holds such a secret or such a value.
+  The health source `public-texts` finds them and a secret a day after the post, in a text that
+  passed both, and writes a mask in their place.
 - `src/yesmerge/workers/`: the settings files of the agent runs, and the code that fills the prompt
   of a worker.
 - `src/yesmerge/standards/`, `plugin/skills/` and `src/yesmerge/prompts/`: the instructions
@@ -346,7 +348,8 @@ Commands of the runner and the jobs:
 - `yesmerge hook`: `guard`, `stop`, `session-start`, `session-end` and `message-display` are the Claude Code hooks.
 - `yesmerge health`: `contract-tests` runs the tests of the outside systems that YesMerge reads, such as GitHub, and
   `agent-cli-upgrades` and `agent-cli-sign-ins` upgrade the agent CLIs, such as Codex, and run one
-  headless prompt on each.
+  headless prompt on each. `public-texts` scans the new texts of a public repository once a day for a
+  private name, the home folder and a secret. With `--replace`, it writes a mask in their place.
 - `yesmerge backup`: the daily copy of the database, which also trims the output logs of the
   scheduled jobs.
 - `yesmerge dashboard`: `serve` serves the dashboard.

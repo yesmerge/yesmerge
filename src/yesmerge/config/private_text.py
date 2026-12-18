@@ -11,10 +11,12 @@ private names. The home folder counts also in the form of the folder names of Cl
 The leak check of `scripts/leak_check.py` and the export of `scripts/export.py` refuse such text in a
 commit. The GitHub origin masks such text in each text that it writes to a public repository. The
 guard's rule `public-text` warns on an agent's `gh` call that posts such text to a public repository.
+The health source `public-texts` scans the texts of a public repository once a day for such text.
 
-A secret, such as a token, gets no mask: the GitHub origin and the guard's rule `public-text` refuse
-a text for a public repository that holds the form of a kind of `SECRET_KINDS`, or the value of one
-of this machine's own secrets."""
+A secret, such as a token, gets no mask before a post: the GitHub origin and the guard's rule
+`public-text` refuse a text for a public repository that holds the form of a kind of `SECRET_KINDS`,
+or the value of one of this machine's own secrets. Only the daily scan, which finds a text after its
+post, writes `SECRET_MASK` in place of a secret."""
 
 import re
 from collections.abc import Sequence
@@ -35,6 +37,9 @@ MASK = "<private>"
 #: The text that stands in a public text in place of the home folder, so that each path below the
 #: home folder still names its place.
 HOME_MASK = "~"
+#: The text that the daily scan writes in place of a secret. The braces keep it visible, because a page
+#: of GitHub hides a word in angle brackets as an HTML tag.
+SECRET_MASK = "{secret}"
 
 
 @dataclass(frozen=True)
@@ -110,7 +115,15 @@ SECRET_KINDS = (
     SecretKind("a Slack token", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}")),
     SecretKind("a Slack webhook", re.compile(r"hooks\.slack\.com/services/T\w+/B\w+/[\w-]{8,}")),
     SecretKind("an AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
-    SecretKind("a private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:\s|\\+[rn])+[A-Za-z0-9+/=]{40,}")),
+    # The match runs to the key's END line, or to the end of a text without one, so that a replacement
+    # leaves no part of the key.
+    SecretKind(
+        "a private key",
+        re.compile(
+            r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:\s|\\+[rn])+[A-Za-z0-9+/=]{40,}"
+            r"[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)"
+        ),
+    ),
     # The header as a line of HTTP, and as a key of a printed dictionary or of JSON.
     SecretKind(
         "the value of an Authorization header",
@@ -149,3 +162,13 @@ def found_secrets(texts: Sequence[str]) -> tuple[str, ...]:
     secret of `machine_secrets` whose value one of `texts` holds, in any format around the value."""
     kinds = tuple(kind.label for kind in SECRET_KINDS if any(kind.pattern.search(text) for text in texts))
     return kinds + found_labels(texts, machine_secrets())
+
+
+def without_secrets(text: str) -> str:
+    """`text` with `SECRET_MASK` in place of each secret that `found_secrets` finds. A secret that only
+    case folding finds replaces the whole text."""
+    for secret in machine_secrets():
+        text = re.sub(re.escape(secret.text), SECRET_MASK, text, flags=re.IGNORECASE)
+    for kind in SECRET_KINDS:
+        text = kind.pattern.sub(SECRET_MASK, text)
+    return SECRET_MASK if found_secrets([text]) else text

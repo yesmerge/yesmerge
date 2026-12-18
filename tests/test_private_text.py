@@ -15,6 +15,7 @@ from yesmerge.config.private_text import (
     machine_terms,
     masked,
     public_text,
+    without_secrets,
 )
 
 PRIVATE_NAME = "Hushproject"
@@ -167,3 +168,14 @@ def test_a_secret_of_the_machine_is_found_by_its_value_in_any_format(
     (tmp_path / "worker.env").write_text(f"CLAUDE_CODE_OAUTH_TOKEN={MACHINE_SECRET}\n", encoding="utf-8")
 
     assert found_secrets(["clean", text]) == expected
+
+
+def test_the_mask_of_a_secret_hides_its_whole_value_and_keeps_the_text_around_it(tmp_path: Path) -> None:
+    """The test's machine config folder is `tmp_path`, so the worker file is its `worker.env`."""
+    (tmp_path / "worker.env").write_text(f"CLAUDE_CODE_OAUTH_TOKEN=oat01-{TOKEN_TAIL}\n", encoding="utf-8")
+    key = f"-----BEGIN PRIVATE KEY-----\n{TOKEN_TAIL * 2}\n{TOKEN_TAIL}\n-----END PRIVATE KEY-----"
+
+    text = without_secrets(f"a ghp_{TOKEN_TAIL} b OAT01-{TOKEN_TAIL} c {key} d")
+
+    assert text == "a {secret} b {secret} c {secret} d"
+    assert without_secrets(f"cut {key[:-30]}") == "cut {secret}"
