@@ -438,12 +438,12 @@ def test_a_hook_in_the_shell_form_runs_with_the_plugin_root_and_without_the_entr
 ) -> None:
     monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", "sdk-cli")
     monkeypatch.setattr(platform_check, "hook_shell", lambda: [sys.executable, "-c"])
-    program = "import os; print(os.environ['CLAUDE_PLUGIN_ROOT'], 'CLAUDE_CODE_ENTRYPOINT' in os.environ)"
+    program = "import os; print(os.environ['CLAUDE_PLUGIN_ROOT'], 'CLAUDE_CODE_ENTRYPOINT' in os.environ, end='')"
     entry = HookEntry("Stop", "", {"command": program, "timeout": 5}, tmp_path / "plugin")
 
     run = platform_check.run_hook(entry, b"{}", tmp_path)
 
-    assert run == HookRun(0, f"{tmp_path / 'plugin'} False\n", "")
+    assert run == HookRun(0, f"{tmp_path / 'plugin'} False", "")
 
 
 def test_a_hook_that_cannot_start_has_no_exit_status(tmp_path: Path) -> None:
