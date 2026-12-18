@@ -95,7 +95,7 @@ _BIND_READ_INTERVAL_SECONDS = 2.0
 STOP_FAILED = f"{LAUNCH_FAILED}the holder could not be stopped"
 #: The settings file of the branch's worker, in the git folder of the branch's worktree. The worker's
 #: session reads the file after `claude --bg` returns, and the file goes when `git worktree remove`
-#: removes the worktree.
+#: removes the worktree. `yesmerge uninstall` removes the file of a worktree that stayed.
 WORKER_SETTINGS_NAME = f"{TOOL_NAME}-worker-settings.json"
 #: The machine's launch block of a worker that failed on its sign-in token.
 SIGN_IN_BLOCK = LaunchBlockScope(cause="sign_in", project_id=None, branch=None)

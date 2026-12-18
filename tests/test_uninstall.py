@@ -10,6 +10,7 @@ from test_service import GUI_DOMAIN, FakeLaunchctl
 from test_task_scheduler import DISTRIBUTION, KEEPER_END, FakeTaskScheduler
 
 from yesmerge.cli import main, plugin_check, service, standards, uninstall
+from yesmerge.cli.runner import WORKER_SETTINGS_NAME
 from yesmerge.cli.runner_lock import runner_lock
 from yesmerge.config import paths
 from yesmerge.models import YesMergeError
@@ -231,6 +232,35 @@ def test_with_yes_the_command_removes_each_part_and_names_the_project_files(  # 
     }
     assert main(["uninstall"]) == 0
     assert capsys.readouterr().out.splitlines()[:-1] == []
+
+
+@pytest.mark.usefixtures("machine")
+def test_the_worker_settings_file_of_a_worktree_that_stayed_is_listed_and_removed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file holds the Claude token. On Windows, the worktree of a merged branch stayed while its
+    idle session still worked in it, and git keeps the file until it removes the worktree."""
+    checkout = tmp_path / "widget"
+    git_folders = [checkout / ".git/worktrees" / name for name in ("1", "3")]
+    for git_folder in git_folders:
+        git_folder.mkdir(parents=True)
+        (git_folder / "HEAD").write_text("ref: refs/heads/backlog/1\n")
+        (git_folder / WORKER_SETTINGS_NAME).write_text('{"env": {"CLAUDE_CODE_OAUTH_TOKEN": "a token"}}')
+    with registered(checkout, monkeypatch):
+        pass
+    settings_files = [str(git_folder / WORKER_SETTINGS_NAME) for git_folder in git_folders]
+    assert main(["uninstall"]) == 0
+    assert capsys.readouterr().out.splitlines()[-3:-1] == [f"would remove: {path}" for path in settings_files]
+    assert main(["uninstall", "--yes"]) == 0
+    removed = [line for line in capsys.readouterr().out.splitlines() if line.startswith("removed: ")]
+    assert removed[-2:] == [f"removed: {path}" for path in settings_files]
+    assert {path.relative_to(checkout).as_posix() for path in _files_below(checkout / ".git")} == {
+        ".git/worktrees",
+        ".git/worktrees/1",
+        ".git/worktrees/1/HEAD",
+        ".git/worktrees/3",
+        ".git/worktrees/3/HEAD",
+    }
 
 
 @pytest.mark.usefixtures("machine")

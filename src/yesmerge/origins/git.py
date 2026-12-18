@@ -592,9 +592,15 @@ def remove_worktree(folder: Path, path: Path, timeout: float) -> None:
 
 def _forget_parked(folder: Path, path: Path, timeout: float) -> None:
     """Move the worktree at `path` into a new hidden folder beside it, and let git forget the
-    worktree. A worktree with changes, or one that git refuses to forget, moves back to `path`."""
+    worktree. A worktree with changes, or one that git refuses to forget, moves back to `path`. A
+    worktree that cannot move stays at `path`, and its hidden folder goes, such as on Windows, where a
+    process whose working folder lies inside the worktree holds the folder in place."""
     parking = Path(tempfile.mkdtemp(prefix=f".{path.name}{_PARKING_MARKER}", dir=path.parent))
-    parked = path.rename(parking / path.name)
+    try:
+        parked = path.rename(parking / path.name)
+    except OSError as error:
+        parking.rmdir()
+        raise YesMergeError(f"the worktree {path} cannot move: {error}") from error
     try:
         if not is_clean(parked, timeout):
             raise YesMergeError(f"the worktree {path} has changed or untracked files")

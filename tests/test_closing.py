@@ -16,12 +16,13 @@ from conftest import FakeClaude, FakeGithub, MakeRepository, RegisteredCheckout,
 from runner_error_lines import runner_errors
 from sample_rows import insert
 from test_codex import FIRST_COUNT, FIRST_TOTAL, META, SOL_TURN, write_rollout
+from test_dashboard_backlog_actions import a_stop_ends_the_process
 
 from yesmerge.cli import ended_worktrees, main
-from yesmerge.models import YesMergeError
+from yesmerge.models import ClaudeSession, YesMergeError
 from yesmerge.models.github import Branch
 from yesmerge.models.usage import TokenCounts
-from yesmerge.models.work import Claim, Closing, Intake, NewWorkItem, Outcome, WorkItem
+from yesmerge.models.work import AcquiredBy, Claim, Closing, Intake, NewWorkItem, Outcome, WorkItem
 from yesmerge.origins import github
 from yesmerge.store.logs import home_shortened, log_folder
 from yesmerge.store.projects import add_project
@@ -302,6 +303,86 @@ def test_the_sweep_leaves_the_worktrees_of_live_work_of_changed_work_and_of_no_w
     assert runner_errors() == []
 
 
+def worker_of_closed_item(database: sqlite3.Connection, fake_claude: FakeClaude, acquired_by: AcquiredBy) -> Path:
+    """The worktree of `feature` beside the current folder, the checkout, whose work item closed after
+    a lease of `acquired_by` for the session `worker`. The session's live process still runs in the
+    worktree, and `claude stop` ends it."""
+    request = Claim(project_id=1, branch="feature", session_id="worker", acquired_by=acquired_by, at=NOW, intake=INTAKE)
+    end_lease(database, claim(database, request), "complete", NOW)
+    close_work_item(database, Closing(work_item=find_item(database, "feature"), outcome="completed", usage={}, at=NOW))
+    worktree = in_worktree(Path.cwd(), "feature")
+    fake_claude.list_session("worker", "background", os.getpid(), "worker01", ("feature", worktree))
+    a_stop_ends_the_process(fake_claude)
+    return worktree
+
+
+@pytest.mark.usefixtures("checkout", "own_process_table")
+def test_the_sweep_stops_the_worker_of_closed_work_at_rest_in_the_worktree_and_removes_the_worktree(
+    fake_claude: FakeClaude, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Windows lets no process remove a folder in which another process works, so the session goes first."""
+    worktree = worker_of_closed_item(database, fake_claude, "runner")
+    fake_claude.end_the_turn("worker")
+    assert main(["lease", "sweep"]) == 0
+    assert fake_claude.stopped == ["worker01"]
+    assert capsys.readouterr().out.splitlines() == [
+        f"cleanup: stopped the worker worker of closed work, at rest in {worktree}",
+        f"cleanup: removed the worktree {worktree}",
+        "cleanup: deleted the branch feature",
+    ]
+    assert not worktree.exists()
+
+
+@pytest.mark.usefixtures("checkout", "own_process_table")
+@pytest.mark.parametrize(("acquired_by", "at_rest"), [("runner", False), ("human", True)])
+def test_the_sweep_keeps_the_worktree_of_a_worker_in_a_turn_and_of_a_session_the_human_started(  # noqa: PLR0913 -- pytest gives each fixture and each case value as its own parameter
+    fake_claude: FakeClaude, database: sqlite3.Connection, acquired_by: AcquiredBy, at_rest: bool
+) -> None:
+    worktree = worker_of_closed_item(database, fake_claude, acquired_by)
+    if at_rest:
+        fake_claude.end_the_turn("worker")
+    assert main(["lease", "sweep"]) == 0
+    assert fake_claude.stopped == []
+    assert worktree.exists()
+
+
+@pytest.mark.usefixtures("checkout", "own_process_table")
+def test_the_sweep_keeps_the_worktree_of_a_worker_that_does_not_stop_and_logs_it_after_a_day(
+    fake_claude: FakeClaude, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    worktree = worker_of_closed_item(database, fake_claude, "runner")
+    database.execute("UPDATE work_items SET closed_at = ?", (utc_text(NOW - timedelta(days=2)),))
+    database.commit()
+    fake_claude.end_the_turn("worker")
+    fake_claude.stop_fails = True
+    assert main(["lease", "sweep"]) == 0
+    reason = "the worker worker did not stop: `claude stop` exited 1: no such session"
+    assert capsys.readouterr().out.splitlines() == [f"cleanup: left the worktree {worktree}: {reason}"]
+    assert worktree.exists()
+    error = f"the worktree {worktree} of the ended work of feature stays: {reason}"
+    assert runner_errors() == [("acme/widget", home_shortened(error), "ERROR")]
+
+
+@pytest.mark.usefixtures("checkout", "own_process_table")
+def test_the_sweep_keeps_the_worktree_of_a_branch_that_work_start_claims_while_its_worker_stops(
+    fake_claude: FakeClaude, database: sqlite3.Connection
+) -> None:
+    """`yesmerge work start` takes no runner lock, so it can claim the branch while the stop waits."""
+    worktree = worker_of_closed_item(database, fake_claude, "runner")
+    fake_claude.end_the_turn("worker")
+    end_the_process = fake_claude.on_stop
+    assert end_the_process is not None
+
+    def claimed_during_the_stop(short_id: str) -> None:
+        end_the_process(short_id)
+        lease_on(database, "feature", "human", (timedelta(0), None))
+
+    fake_claude.on_stop = claimed_during_the_stop
+    assert main(["lease", "sweep"]) == 0
+    assert fake_claude.stopped == ["worker01"]
+    assert worktree.exists()
+
+
 @pytest.mark.parametrize("ended_then_reclaimed", [("closed", "start"), ("merged", "start"), ("closed", "adopt")])
 def test_the_sweep_keeps_the_worktree_of_a_branch_whose_work_begins_again_during_the_pass(  # noqa: PLR0913
     checkout: Path,
@@ -320,16 +401,16 @@ def test_the_sweep_keeps_the_worktree_of_a_branch_whose_work_begins_again_during
     else:
         merged_item(database, fake_github, "feature", 8)
     worktree = in_worktree(checkout, "feature")
-    read_live_folders = ended_worktrees._live_folders  # pyright: ignore[reportPrivateUsage]
+    read_live_sessions = ended_worktrees._live_sessions  # pyright: ignore[reportPrivateUsage]
 
-    def reclaimed_while_read(timeout: float, since: datetime) -> list[Path]:
+    def reclaimed_while_read(timeout: float, since: datetime) -> list[tuple[ClaudeSession, set[Path]]]:
         if reclaim == "start":
             lease_on(database, "feature", "human", (timedelta(0), None))
         else:
             add_item(database, "feature")
-        return read_live_folders(timeout, since)
+        return read_live_sessions(timeout, since)
 
-    monkeypatch.setattr(ended_worktrees, "_live_folders", reclaimed_while_read)
+    monkeypatch.setattr(ended_worktrees, "_live_sessions", reclaimed_while_read)
     assert main(["lease", "sweep"]) == 0
     assert worktree.exists()
 

@@ -1,9 +1,10 @@
 """`yesmerge uninstall`: the removal of what YesMerge wrote on the machine. The command builds one list of
 removals by reads only, and prints it. With `--yes`, it holds the runner's lock and runs the removals in
 order: the scheduled jobs, the marketplace with the plugin, the plugin's folders of the Claude config
-folder, the old Claude Code parts, the skill links of Codex and of the Antigravity CLI, and the
-installed folder. With `--purge`, the machine config folder and the file of the move lock go last, and
-the state folder after the lock is released. Then it prints each file of each registered project that
+folder, the old Claude Code parts, the skill links of Codex and of the Antigravity CLI, the installed
+folder, and the worker settings file of each worktree of each registered project, which holds the
+Claude token. With `--purge`, the machine config folder and the file of the move lock go last, and the
+state folder after the lock is released. Then it prints each file of each registered project that
 still names YesMerge, and the command that removes the package."""
 
 import os
@@ -15,6 +16,7 @@ from typing import NamedTuple
 from yesmerge.claude_config import session_user_settings
 from yesmerge.cli import plugin_check, service, standards
 from yesmerge.cli.plugin_check import LOCAL_SETTINGS, PROJECT_SETTINGS
+from yesmerge.cli.runner import WORKER_SETTINGS_NAME
 from yesmerge.cli.runner_lock import runner_lock
 from yesmerge.config import load_machine_config, paths
 from yesmerge.config.paths import USER_SETTINGS_BELOW_HOME
@@ -67,17 +69,17 @@ def uninstall(confirmed: bool, purge: bool) -> int:
     file of each registered project that still names YesMerge, and the command that removes the package.
     Without `confirmed`, write nothing. A failed removal raises with its error, and names each removal
     that did not run."""
+    checkouts = _registered_checkouts()
     if not confirmed:
-        for line in _lines(_removals(purge)):
+        for line in _lines(_removals(purge, checkouts)):
             print(f"would remove: {line}")
         print(_HINT_WITH_PURGE if purge else _HINT)
         return 0
-    checkouts = _registered_checkouts()
     # The lock creates its file in the state folder, so the list is built after the lock is taken. The
     # open lock file blocks the removal of its folder on Windows, so the state folder goes after the
     # lock is released.
     with runner_lock(wait=True):
-        removals = _removals(purge)
+        removals = _removals(purge, checkouts)
         after_the_lock = [removal for removal in removals[-1:] if removal.lines == [str(STATE_FOLDER)]]
         _run(removals[: len(removals) - len(after_the_lock)], after_the_lock)
     _run(after_the_lock, [])
@@ -102,9 +104,10 @@ def _lines(removals: Iterable[_Removal]) -> list[str]:
     return [line for removal in removals for line in removal.lines]
 
 
-def _removals(purge: bool) -> list[_Removal]:
-    """The removals of what exists now, in their order, by reads only. A removal whose things are all
-    gone is left out, so a second run starts again and skips what the first run removed."""
+def _removals(purge: bool, checkouts: Sequence[Path]) -> list[_Removal]:
+    """The removals of what exists now, in their order, by reads only, with the worker settings files
+    of the worktrees of `checkouts`. A removal whose things are all gone is left out, so a second run
+    starts again and skips what the first run removed."""
     home = standards.HOME
     config_folder = claude_config_folder(home)
     job_files = [str(path) for path in service.installed_files()]
@@ -116,6 +119,7 @@ def _removals(purge: bool) -> list[_Removal]:
         _Removal(standards.old_parts(home), lambda: standards.remove_old_parts(home)),
         _reviewer_links_removal(home),
         *_path_removals([standards.installed_folder(home)]),
+        *_path_removals(_worker_settings_files(checkouts)),
     ]
     if purge:
         # The removal of the jobs takes the move lock, which creates its file.
@@ -205,6 +209,15 @@ def _remove_path(path: Path) -> None:
         shutil.rmtree(path)
     else:
         path.unlink(missing_ok=True)
+
+
+def _worker_settings_files(checkouts: Iterable[Path]) -> list[Path]:
+    """The worker settings file that the runner writes into the git folder of each worktree, of each
+    checkout of `checkouts`. Git removes the file with its worktree, so the files listed here belong to
+    worktrees that stayed, such as one whose removal Windows refused."""
+    return sorted(
+        path for checkout in checkouts for path in (checkout / ".git" / "worktrees").glob(f"*/{WORKER_SETTINGS_NAME}")
+    )
 
 
 def _registered_checkouts() -> list[Path]:

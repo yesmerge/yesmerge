@@ -1,23 +1,30 @@
 """The sweep's cleanup of the worktrees of ended work. On every sweep, each worktree of a project
 whose branch's work ended loses its worktree and its branch, as `clean_up_closed_branch` says, once
-no live Claude session runs in the worktree. The work of a branch ended when the branch's newest
-work item closed with any outcome, or when the delivery of that item merged. A worktree whose branch
-has no work item stays, because YesMerge did not make it. Just before each removal, the sweep reads
+no live Claude session runs in the worktree. A background session at rest whose every lease the
+runner started, on a work item that closed, stops first, because Windows lets no process remove a
+folder in which another process works. The work of a branch ended when the branch's newest work
+item closed with any outcome, or when the delivery of that item merged. A worktree whose branch has
+no work item stays, because YesMerge did not make it. Just before each removal, the sweep reads
 the branch's work items again, and keeps the worktree of a branch that `yesmerge work start`
 reclaimed during the pass. A worktree of ended work that stays more than one day goes to the
 runner's error log once."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from yesmerge.cli.finished_workers import finished_worker_sessions
 from yesmerge.cli.worktree_cleanup import clean_up_closed_branch
-from yesmerge.origins import claude, transcripts
+from yesmerge.domain.wedge import at_rest
+from yesmerge.models import ClaudeSession, YesMergeError
+from yesmerge.origins import claude, processes, transcripts
+from yesmerge.project import load_project_config
 from yesmerge.services.github_cache import GithubCache
 from yesmerge.store.deliveries import deliveries_of_project
 from yesmerge.store.logs import LoggedLine, home_shortened, logged_between
 from yesmerge.store.runner_errors import RUNNER_ERRORS_LOG, RunnerErrorLine, log_runner_error
-from yesmerge.store.work import open_lease_of_branch, work_items_of_branch
+from yesmerge.store.work import every_lease, every_work_item, open_lease_of_branch, work_items_of_branch
 
 #: How long a worktree of ended work may stay before the sweep logs it to the runner's error log.
 REPORT_AFTER = timedelta(days=1)
@@ -37,22 +44,52 @@ class _LoggedFailure(LoggedLine, RunnerErrorLine):
 
 def clean_up_ended_worktrees(cache: GithubCache, worktrees: dict[str, Path], held: set[int]) -> None:
     """Clean up the branch of each of the project's `worktrees` whose work ended and in which no live
-    Claude session runs. A merged work item that a lease in `held` holds has not ended. Log once to
-    the runner's error log each worktree of ended work that stays more than `REPORT_AFTER` after its
-    work ended, with the reason it stays. A live session in the worktree is no failure, and is not
-    logged."""
+    Claude session runs, after `_stopped_every_holder` stopped the runner's idle workers of closed work. A
+    merged work item that a lease in `held` holds has not ended. Log once to the runner's error log
+    each worktree of ended work that stays more than `REPORT_AFTER` after its work ended, with the
+    reason it stays. A live session in the worktree is no failure, and is not logged."""
     ended = _ended_work(cache, worktrees, held)
     if not ended:
         return
     now = datetime.now(UTC)
-    live_folders = _live_folders(cache.timeout, now - transcripts.RECENT_WORK_WINDOW)
+    live = _live_sessions(cache.timeout, now - transcripts.RECENT_WORK_WINDOW)
     for work in ended:
         worktree = work.worktree.resolve()
-        if any(folder.is_relative_to(worktree) for folder in live_folders) or _reclaimed(cache, work):
-            continue
-        left = clean_up_closed_branch(cache.project.primary_checkout, work.branch, cache.timeout)
+        holders = [session for session, folders in live if any(folder.is_relative_to(worktree) for folder in folders)]
+        try:
+            if not _stopped_every_holder(cache, work, holders) or _reclaimed(cache, work):
+                continue
+        except YesMergeError as error:
+            left = str(error)
+            print(f"cleanup: left the worktree {work.worktree}: {left}")
+        else:
+            left = clean_up_closed_branch(cache.project.primary_checkout, work.branch, cache.timeout)
         if left is not None and now - work.ended_at > REPORT_AFTER:
             _report_once(cache.project.repo, work, left, now)
+
+
+def _stopped_every_holder(cache: GithubCache, work: _EndedWork, holders: Sequence[ClaudeSession]) -> bool:
+    """Stop each live session of `holders`, which work in the worktree of the ended work, when each
+    holder is a background session at rest whose every lease the runner started, on a work item that
+    closed, as `finished_worker_sessions` reads the leases. Returns whether no holder works there any
+    more. Any other holder keeps the worktree, and no holder stops. A project config that cannot be read, and a holder that does not stop, raise
+    `YesMergeError` with the reason."""
+    if not holders:
+        return True
+    finished = finished_worker_sessions(every_lease(cache.connection), every_work_item(cache.connection))
+    if any(session.kind != "background" or session.session_id not in finished for session in holders):
+        return False
+    markers = load_project_config(cache.project.primary_checkout).runner.job_command_markers
+    table = processes.process_table(cache.timeout)
+    if not all(at_rest(session, table, markers) for session in holders):
+        return False
+    for session in holders:
+        try:
+            claude.stop_and_wait(session, cache.timeout)
+        except YesMergeError as error:
+            raise YesMergeError(f"the worker {session.session_id} did not stop: {error}") from error
+        print(f"cleanup: stopped the worker {session.session_id} of closed work, at rest in {work.worktree}")
+    return True
 
 
 def _ended_work(cache: GithubCache, worktrees: dict[str, Path], held: set[int]) -> list[_EndedWork]:
@@ -85,16 +122,17 @@ def _reclaimed(cache: GithubCache, work: _EndedWork) -> bool:
     return newest.id != work.work_item_id or open_lease is not None
 
 
-def _live_folders(timeout: float, since: datetime) -> list[Path]:
-    """The resolved folders that each live Claude session works in: the folder that the session list
-    gives it, and each folder that its transcript shows it worked in at `since` or later."""
+def _live_sessions(timeout: float, since: datetime) -> list[tuple[ClaudeSession, set[Path]]]:
+    """Each live Claude session, with the resolved folders that it works in: the folder that the
+    session list gives it, and each folder that its transcript shows it worked in at `since` or later."""
     live = [session for session in claude.session_list(timeout) if claude.has_live_process(session)]
-    folders = {
-        folder
+    return [
+        (
+            session,
+            {folder.resolve() for folder in (session.cwd, *transcripts.folders_worked_in(session.session_id, since))},
+        )
         for session in live
-        for folder in {session.cwd, *transcripts.folders_worked_in(session.session_id, since)}
-    }
-    return [folder.resolve() for folder in folders]
+    ]
 
 
 def _report_once(repo: str, work: _EndedWork, left: str, now: datetime) -> None:  # noqa: PLR0913

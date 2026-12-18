@@ -235,6 +235,10 @@ nothing. The doctor never prints a token.
 4. The old Claude Code parts.
 5. The links of the skills in `~/.codex/skills/` and `~/.gemini/skills/`.
 6. `~/.local/share/yesmerge/`.
+7. The worker settings file `yesmerge-worker-settings.json` in each folder below `.git/worktrees/`
+   of each registered project. The runner writes the file for a worker, and the file holds the
+   Claude token of the worker. Git removes the file with its worktree, so only the file of a
+   worktree that stayed is left.
 
 With `--purge`, the command also removes `~/.config/yesmerge/`, the lock file
 `~/.local/state/.yesmerge-move.lock`, and last `~/.local/state/yesmerge/`, which holds the database
@@ -1714,7 +1718,10 @@ the others, and it exits 1.
 Then the sweep cleans up the worktree of each branch whose work ended, in every project. The work
 of a branch ended when the branch's newest work item closed with any outcome, or when its delivery
 merged and no lease holds the item. The sweep leaves the primary checkout, a worktree whose branch has
-no work item, and a worktree in which a live Claude session runs. Every other such worktree gets the
+no work item, and a worktree in which a live Claude session runs. A background session at rest whose
+every lease the runner started, on a work item that closed, keeps no worktree: the sweep stops it
+with `claude stop` first. Windows lets no process remove a folder in which another process works, so
+the idle worker of a merged branch would keep its worktree there. Every other such worktree gets the
 cleanup that the close of a merged delivery runs, which the section *Deliveries* describes. A
 worktree of ended work that stays more than one day after its work ended goes to the `runner-errors`
 log once, at level ERROR, with the reason it stays. `yesmerge complete` and `yesmerge resolve` still

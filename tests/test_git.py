@@ -229,6 +229,23 @@ def test_a_held_worktree_stays_whole_at_its_path(
     assert origin_git.worktree_of_branch(repository, "feature", CALL_TIMEOUT) == worktree
 
 
+def test_a_worktree_that_cannot_move_stays_and_leaves_no_hidden_folder(
+    feature_worktree: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows refuses the move of a folder in which another process works, such as an idle session."""
+    repository, worktree = feature_worktree
+
+    def refuse(folder: Path, target: Path) -> Path:
+        raise PermissionError(f"the process cannot access {folder}")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "rename", refuse)
+        with pytest.raises(YesMergeError, match=r"the worktree .*feature cannot move: the process cannot access"):
+            origin_git.remove_worktree(repository, worktree, CALL_TIMEOUT)
+    assert list(worktree.parent.iterdir()) == [worktree]
+    assert origin_git.worktree_of_branch(repository, "feature", CALL_TIMEOUT) == worktree
+
+
 def test_git_forgets_a_worktree_whose_folder_is_gone(feature_worktree: tuple[Path, Path]) -> None:
     repository, worktree = feature_worktree
     shutil.rmtree(worktree)
