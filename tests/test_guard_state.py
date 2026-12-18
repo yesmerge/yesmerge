@@ -5,6 +5,7 @@ on any install while the scheduled jobs hold the tool's files,
 `dashboard-approve` refuses a request to the dashboard's approve route, and `guard-entry` warns on an
 edit that removes the guard's entry."""
 
+import shlex
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -35,6 +36,12 @@ def id_without_home(command: str) -> str:
     """The test id of `command`, with `$HOME` for the test session's random home folder, so every
     pytest-xdist worker collects the same ids."""
     return command.replace(str(HOME), "$HOME").replace(HOME.as_posix(), "$HOME")
+
+
+def native_word(path: Path) -> str:
+    """`path` in the platform's own form, as a shell word that keeps it whole. Git Bash, the shell of
+    the Bash tool on Windows, drops each backslash of an unquoted word, and so does the guard."""
+    return shlex.quote(str(path))
 
 
 def verdict_of(command: str, context: GuardContext) -> tuple[str, str]:
@@ -227,7 +234,7 @@ class TestToolInstall:
             folder.mkdir()
             (folder / "pyproject.toml").write_text(f'[project]\nname = "{name}"\n')
         assert verdict_of(f"uv tool install -e {checkout.as_posix()}", context) == ("warn", "tool-install")
-        assert judge_command(f"uv tool install -e {other}", context).decision == "allow"
+        assert judge_command(f"uv tool install -e {native_word(other)}", context).decision == "allow"
 
     def test_a_folder_below_a_home_folder_that_holds_the_name_is_no_tool(
         self, tmp_path: Path, context: GuardContext
@@ -237,7 +244,7 @@ class TestToolInstall:
         other = tmp_path / f"{TOOL_NAME}-test" / "other"
         other.mkdir(parents=True)
         (other / "pyproject.toml").write_text('[project]\nname = "ruff"\n')
-        assert judge_command(f"uv tool install -e {other}", context).decision == "allow"
+        assert judge_command(f"uv tool install -e {native_word(other)}", context).decision == "allow"
         assert judge_command(f"uv tool install -e {other.as_posix()}", context).decision == "allow"
 
     @pytest.mark.parametrize("archive", [f"{TOOL_NAME}-0.2.0.tar.gz", f"{TOOL_NAME}-0.2.0-py3-none-any.whl"])
