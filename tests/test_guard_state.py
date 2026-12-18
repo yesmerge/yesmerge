@@ -351,8 +351,8 @@ class TestToolInstallFromIndex:
 
 JOBS_ROUTE = (
     "Run `yesmerge service uninstall` first when the scheduled jobs are installed, and wait until no other "
-    "process of YesMerge runs. After an install or an upgrade, install those jobs again with "
-    "`yesmerge service install <a folder of the project>`"
+    "process of YesMerge runs. After an install or an upgrade, run "
+    "`yesmerge service install <a folder of the project>` only when the first step removed jobs"
 )
 
 

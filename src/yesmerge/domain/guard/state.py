@@ -172,8 +172,8 @@ _TOOL_INSTALL_WHILE_HELD = RuleText(
     consequence="uv then removes part of the installed tool and stops, so `yesmerge` and the guard of every session "
     "fail until `uv tool uninstall yesmerge` and a new install.",
     route="Run `yesmerge service uninstall` first when the scheduled jobs are installed, and wait until no other "
-    "process of YesMerge runs. After an install or an upgrade, install those jobs again with "
-    "`yesmerge service install <a folder of the project>`",
+    "process of YesMerge runs. After an install or an upgrade, run "
+    "`yesmerge service install <a folder of the project>` only when the first step removed jobs",
 )
 #: The option of `uv tool upgrade` that upgrades every tool, the tool among them.
 _EVERY_TOOL = "--all"
