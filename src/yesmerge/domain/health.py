@@ -6,10 +6,10 @@ import hashlib
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from yesmerge.domain.display import cut_text
-from yesmerge.models.health import Record, SignatureRow, SignatureState
+from yesmerge.models.health import Record, Sample, SignatureRow, SignatureState
 
 #: The label of every issue that the health monitor files for a signature.
 LOG_ERROR_LABEL = "log-error"
@@ -17,8 +17,8 @@ _TITLE_PREFIX = "Health review: "
 _TITLE_LENGTH = 100
 _SIGNATURE_HASH_LENGTH = 16
 _EXAMPLES_KEPT = 3
-#: GitHub refuses an issue body over 65,536 characters. The texts of an issue's signatures and examples
-#: share this many.
+#: GitHub refuses an issue body over 65,536 characters. The texts of an issue's signatures share this
+#: many.
 _BODY_TEXT_LENGTH = 15_000
 #: The longest Why of the issue of a pass, which leaves room for the body's other lines.
 _BODY_LENGTH = 60_000
@@ -146,31 +146,40 @@ def _signature_section(signature: PassSignature, signature_count: int) -> str:
 @dataclass(frozen=True)
 class Evidence:
     """What the issue of a signature reports: how many times the health monitor read the error, the
-    first and the last time, and the raw text of up to three examples."""
+    first and the last time, the newest samples first, and the source that read them."""
 
     count: int
     first_at: datetime
     last_at: datetime
-    examples: tuple[str, ...]
+    samples: tuple[Sample, ...]
+    source: str
 
 
 def issue_why(signature_text: str, evidence: Evidence, signature_count: int = 1) -> str:
     """The Why of the issue of a signature: the count, the first and the last time, the `Signature:`
-    line, the signature, and up to three examples. In an issue of several signatures, each keeps one
-    example. The signature and each example are cut at a length that keeps the body within GitHub's
-    limit."""
-    length = _BODY_TEXT_LENGTH // signature_count
-    kept = _EXAMPLES_KEPT if signature_count == 1 else 1
-    examples = "\n\n".join(f"```\n{cut_text(text, length)}\n```" for text in evidence.examples[:kept])
+    line, the signature, and the time and the log file of up to three examples. The issue leaves out
+    the raw text of each example, which can name the machine's folders and projects, and the worker
+    reads the line in its log file. The signature is cut at a length that keeps the body within
+    GitHub's limit."""
     lines = [
         f"the health monitor read this error {times_text(evidence.count)} from {evidence.first_at:%Y-%m-%d %H:%M} UTC "
         f"to {evidence.last_at:%Y-%m-%d %H:%M} UTC.",
         "",
         f"Signature: {signature_hash(signature_text)}",
         "",
-        f"`{cut_text(signature_text, length)}`",
+        f"`{cut_text(signature_text, _BODY_TEXT_LENGTH // signature_count)}`",
+        "",
+        "The newest lines of the signature:",
+        "",
+        *(_sample_line(sample, evidence.source) for sample in evidence.samples[:_EXAMPLES_KEPT]),
     ]
-    return "\n".join([*lines, "", examples])
+    return "\n".join(lines)
+
+
+def _sample_line(sample: Sample, source: str) -> str:
+    """The time of the sample in UTC, and its log file, or its source when the sample names no file."""
+    place = f"the source {source}" if sample.file is None else f"`{sample.file}`"
+    return f"- {sample.at.astimezone(UTC):%Y-%m-%d %H:%M:%S} UTC, {place}"
 
 
 def times_text(count: int) -> str:
@@ -193,7 +202,8 @@ def evidence_of_row(row: SignatureRow) -> Evidence:
         count=row.count,
         first_at=row.first_at,
         last_at=row.last_at,
-        examples=tuple(sample.text for sample in reversed(row.samples)),
+        samples=tuple(reversed(row.samples)),
+        source=row.source,
     )
 
 

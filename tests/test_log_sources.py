@@ -77,9 +77,9 @@ def test_a_jsonl_read_takes_the_lines_after_the_stored_offset_that_meet_every_co
     )
     write_lines(new, {"at": "yesterday", "level": "warning", "error": "slow"})
     reading = read(jsonl_source(where=["kind!=health"]), json.dumps({str(old): offset}), NOW, tmp_path)
-    assert [(record.at, record.level, record.message, record.service) for record in reading.records] == [
-        (datetime(2026, 10, 1, tzinfo=UTC), "ERROR", "boom 1", "api"),
-        (NOW, "WARNING", "slow", None),
+    assert [(record.at, record.level, record.message, record.service, record.file) for record in reading.records] == [
+        (datetime(2026, 10, 1, tzinfo=UTC), "ERROR", "boom 1", "api", "app-2026-09.jsonl"),
+        (NOW, "WARNING", "slow", None, "app-2026-10.jsonl"),
     ]
     assert json.loads(reading.cursor) == {str(old): old.stat().st_size, str(new): new.stat().st_size}
 
@@ -130,9 +130,9 @@ def test_a_text_read_finds_each_traceback_and_each_line_the_pattern_matches(tmp_
     with path.open("a", encoding="utf-8") as file:
         file.write(f"starting\n{TRACEBACK}fatal: the disk is full\nnot fatal: fine\nhalf a line")
     reading = read(source, first.cursor, NOW, tmp_path)
-    assert [(record.message, record.level, record.service, record.at) for record in reading.records] == [
-        ("KeyError: 'user'", "ERROR", "app.err.log", NOW),
-        ("fatal: the disk is full", "ERROR", "app.err.log", NOW),
+    assert [(record.message, record.level, record.service, record.at, record.file) for record in reading.records] == [
+        ("KeyError: 'user'", "ERROR", "app.err.log", NOW, "app.err.log"),
+        ("fatal: the disk is full", "ERROR", "app.err.log", NOW, "app.err.log"),
     ]
     assert reading.records[0].text == TRACEBACK.rstrip("\n")
     assert offset_of(reading.cursor) == path.stat().st_size - len("half a line")

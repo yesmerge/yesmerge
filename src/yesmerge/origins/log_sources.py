@@ -116,6 +116,7 @@ def _read_jsonl(  # noqa: PLR0913 -- one model of the two times would change the
                 file_records.append(_not_an_object(source, line, untimed_line_time))
             elif fields is not None and _meets_every_condition(fields, source.where):
                 file_records.append(_record(source, line, fields, {}, untimed_line_time))
+        file_records = [record.model_copy(update={"file": path.name}) for record in file_records]
         if previous_read is not None and (cursor is None or start < stored):
             file_records = [record for record in file_records if record.at > previous_read]
         records += file_records
@@ -162,7 +163,15 @@ def _read_text(  # noqa: PLR0913 -- one model of the two times would change the 
         offset -= len(text[unfinished.start() :].encode())
         text = text[: unfinished.start()]
     records = tuple(
-        Record(source=source.name, at=now, level=TEXT_LEVEL, message=message, service=path.name, text=full_text)
+        Record(
+            source=source.name,
+            at=now,
+            level=TEXT_LEVEL,
+            message=message,
+            service=path.name,
+            text=full_text,
+            file=path.name,
+        )
         for message, full_text in text_errors(text, source.error_pattern)
     )
     # An offset inside `<name>.1` puts the cursor at the start of the file.

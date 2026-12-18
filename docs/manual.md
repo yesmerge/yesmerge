@@ -1315,8 +1315,11 @@ is a line at level ERROR, with the message `a line of <source> is not a JSON obj
   one digit and one letter from a to f.
 - The new signatures of a pass at an error level get one backlog issue at once, with the label
   `log-error`. The title is `Health review: ` and the signature, or the count of the signatures
-  and the first one. The issue's worker fixes the shared cause and files a backlog issue for each
-  signature of another cause. A line at a level of `urgent_levels` posts a notice at once, and its
+  and the first one. For each signature, the issue gives the count, the first and the last time,
+  and the time and the log file of the three newest lines. The issue leaves out the raw lines,
+  which can name the machine's folders and projects, so the worker reads each line in its log file.
+  The issue's worker fixes the shared cause and files a backlog issue for each signature of another
+  cause. A line at a level of `urgent_levels` posts a notice at once, and its
   issue carries the label `urgent`, which the runner starts before every other backlog issue.
 - While an error repeats, the open issue gets one comment a day. An issue closed as completed ends
   the rows of its signatures, and the next line of a signature files a new issue that names the
@@ -1329,8 +1332,9 @@ is a line at level ERROR, with the message `a line of <source> is not a JSON obj
   the file. The counts of a file start at the close of its newest closed direction issue when that
   came in the week. A failed measure leaves the week, so the next pass measures again.
 
-YesMerge writes the field `level` on each line of its own logs, and YesMerge's own `yesmerge.toml`
-declares its `[health]` section over them, so the issues land in YesMerge's repository. Each of
+YesMerge writes the field `level` on each line of its own logs, and `~` in place of the home folder
+in each text of the line. YesMerge's own `yesmerge.toml` declares its `[health]` section over the
+logs, so the issues land in YesMerge's repository. Each of
 these JSON logs of the `logs` folder is one source: `runner-errors`, `hooks`, `notices`,
 `supervisor` and `guard`. The step's own log, `health`, is no source, because the step writes the
 log only at INFO and WARNING. The source `runner-stderr` reads each traceback of `runner.err.log`, the raw standard

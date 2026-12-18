@@ -23,8 +23,10 @@ from yesmerge.models.github import Branch
 from yesmerge.models.usage import TokenCounts
 from yesmerge.models.work import Claim, Closing, Intake, NewWorkItem, Outcome, WorkItem
 from yesmerge.origins import github
+from yesmerge.store.logs import home_shortened, log_folder
 from yesmerge.store.projects import add_project
 from yesmerge.store.rows import utc_text
+from yesmerge.store.runner_errors import RUNNER_ERRORS_LOG
 from yesmerge.store.work import (
     add_work_item,
     claim,
@@ -350,6 +352,38 @@ def test_a_worktree_of_ended_work_that_stays_more_than_a_day_goes_to_the_error_l
             "ERROR",
         )
     ]
+
+
+def test_a_worktree_below_the_home_folder_that_stays_goes_to_the_error_log_once_in_the_tilde_form(
+    checkout: Path, database: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The log holds the worktree's path in the `~` form, so the second sweep finds the line of the first."""
+    monkeypatch.setattr(Path, "home", lambda: checkout.parent)
+    closed_item(database, "changed", "dropped", ago=timedelta(days=2))
+    changed = in_worktree(checkout, "changed")
+    (changed / "draft.txt").write_text("unsaved work\n")
+    assert main(["lease", "sweep"]) == 0
+    assert main(["lease", "sweep"]) == 0
+    ((_, error, _),) = runner_errors()
+    assert error.startswith(home_shortened(f"the worktree {changed} of the ended work of changed stays"))
+    assert error.startswith("the worktree ~")
+
+
+def test_a_worktree_that_an_earlier_release_logged_with_its_full_path_goes_to_the_error_log_no_second_time(
+    checkout: Path, database: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: checkout.parent)
+    closed_item(database, "changed", "dropped", ago=timedelta(days=2))
+    changed = in_worktree(checkout, "changed")
+    (changed / "draft.txt").write_text("unsaved work\n")
+    now = datetime.now(UTC)
+    earlier = {"at": now.isoformat(), "level": "ERROR", "project": "acme/widget"}
+    earlier["error"] = f"the worktree {changed} of the ended work of changed stays: the worktree has changed files"
+    log = log_folder() / f"{RUNNER_ERRORS_LOG}-{now:%Y-%m}.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(f"{json.dumps(earlier)}\n")
+    assert main(["lease", "sweep"]) == 0
+    assert [error for _, error, _ in runner_errors()] == [earlier["error"]]
 
 
 def test_the_sweep_writes_the_pr_number_of_an_open_item_and_leaves_a_held_item_open(  # noqa: PLR0913

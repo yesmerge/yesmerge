@@ -5,21 +5,26 @@ through the `[health]` section of YesMerge's own `yesmerge.toml`, and files an i
 signature at an error level. The runner reads the log of cleared notes to count the launches of a
 branch since the human last cleared its note. The inbox and the dashboard read the guard's log to
 show its failures. The Usage tab reads the log of tool runs, and names each line that does not
-parse."""
+parse. Each text of a line holds `~` in place of the home folder, so that a reader, such as an issue
+of the health monitor, finds no home folder to mask."""
 
 import json
 import os
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO, Literal
 
-from pydantic import AwareDatetime, BaseModel, ValidationError
+from pydantic import AwareDatetime, BaseModel, JsonValue, ValidationError
 
 from yesmerge.models import YesMergeError
 from yesmerge.store.connection import database_path, take_lock
 from yesmerge.store.rows import utc_text
 
 _DECEMBER = 12
+#: The text that a log line holds in place of the home folder, so that each path below it still names
+#: its place.
+HOME_MARK = "~"
 
 #: The levels of a log line, as the section *Log levels* of the coding standard defines them.
 LogLevel = Literal["CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"]
@@ -127,5 +132,28 @@ def log_folder() -> Path:
 
 
 def log_line_text(at: datetime, level: LogLevel, fields: BaseModel) -> str:
-    """One log line as JSON: `at`, the time in UTC, then `level`, then the fields."""
-    return json.dumps({"at": utc_text(at), "level": level} | fields.model_dump(mode="json"))
+    """One log line as JSON: `at`, the time in UTC, then `level`, then the fields, each text with `~` in
+    place of the home folder."""
+    values = {key: _home_shortened(value) for key, value in fields.model_dump(mode="json").items()}
+    return json.dumps({"at": utc_text(at), "level": level} | values)
+
+
+def _home_shortened(value: JsonValue) -> JsonValue:
+    """`value` with `~` in place of the home folder in each text that it holds, at any depth of its
+    lists and objects."""
+    if isinstance(value, str):
+        return home_shortened(value)
+    if isinstance(value, dict):
+        return {key: _home_shortened(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_home_shortened(item) for item in value]
+    return value
+
+
+def home_shortened(text: str) -> str:
+    """`text` with `HOME_MARK` in place of the home folder, in any case, where the folder's name ends.
+    So `/Users/al/x` and the `/Users/al` of a sentence's end become `~`, and `/Users/alex` and
+    `/Users/al.old` stay. On Windows, the home folder counts with each kind of slash."""
+    home = Path.home()
+    forms = "|".join(re.escape(form) for form in dict.fromkeys((str(home), home.as_posix())))
+    return re.sub(rf"(?:{forms})(?![\w-]|\.\w)", HOME_MARK, text, flags=re.IGNORECASE)

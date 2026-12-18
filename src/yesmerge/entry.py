@@ -11,6 +11,7 @@ that the guard imports. Every other failure takes the level ERROR."""
 
 import json
 import os
+import re
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -35,11 +36,12 @@ MESSAGE_DISPLAY_RUNS: dict[tuple[str, ...], bool] = {
 }
 #: The runs that judge a call before Claude Code runs it, so that a failure allows the call.
 _GUARDED_RUNS: frozenset[GuardRun] = frozenset({"guard", "plugin"})
-#: Copies of the constants of `yesmerge.store.connection` and `yesmerge.hooks.guard` and of the
-#: fields of `GuardLogLine`, which a test holds equal to the originals.
+#: Copies of the constants of `yesmerge.store.connection`, `yesmerge.store.logs` and `yesmerge.hooks.guard`
+#: and of the fields of `GuardLogLine`, which a test holds equal to the originals.
 DATABASE_PATH_VARIABLE = "YESMERGE_DB"
 DEFAULT_DATABASE_PATH = Path.home() / ".local" / "state" / "yesmerge" / "yesmerge.db"
 GUARD_LOG = "guard"
+HOME_MARK = "~"
 GUARD_ERROR_RULE = "guard-error"
 GUARD_INSTALL_ERROR_RULE = "guard-error-during-install"
 #: The file beside the database that `scripts/release.py` holds from the fetch of the merge commit,
@@ -110,15 +112,24 @@ def append_guard_error(at: datetime, reason: str) -> None:
     """Append a guard failure line to the guard log for the month of `at`, as `append_log_line` of
     `yesmerge.store.logs` writes a `GuardLogLine` of a call that the guard could not read. The line
     takes the rule `guard-error-during-install` and the level WARNING while a release installs, and
-    `guard-error` and the level ERROR otherwise."""
+    `guard-error` and the level ERROR otherwise. The reason holds `~` in place of the home folder, as
+    the writer of `yesmerge.store.logs` stores it."""
     at = at.astimezone(UTC)
     path = _database_path().parent / "logs" / f"{GUARD_LOG}-{at:%Y-%m}.jsonl"
     rule, level = (GUARD_INSTALL_ERROR_RULE, "WARNING") if installing(at) else (GUARD_ERROR_RULE, "ERROR")
     head = {"at": at.isoformat(timespec="microseconds"), "level": level}
-    line = head | _ERROR_LINE_FIELDS | {"rule": rule, "reason": reason}
+    line = head | _ERROR_LINE_FIELDS | {"rule": rule, "reason": home_shortened(reason)}
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as file:
         file.write(f"{json.dumps(line)}\n")
+
+
+def home_shortened(text: str) -> str:
+    """A copy of `home_shortened` of `yesmerge.store.logs`, which a test holds equal to the original:
+    `text` with `~` in place of the home folder, where the folder's name ends."""
+    home = Path.home()
+    forms = "|".join(re.escape(form) for form in dict.fromkeys((str(home), home.as_posix())))
+    return re.sub(rf"(?:{forms})(?![\w-]|\.\w)", HOME_MARK, text, flags=re.IGNORECASE)
 
 
 def install_marker() -> Path:

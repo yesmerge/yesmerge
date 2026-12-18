@@ -48,6 +48,7 @@ from yesmerge.models.work import AcquiredBy, Claim, Intake
 from yesmerge.origins import git as origin_git
 from yesmerge.store.connection import DATABASE_PATH_VARIABLE, DEFAULT_DATABASE_PATH
 from yesmerge.store.guard_confirmations import CODE_ALPHABET, CODE_LENGTH
+from yesmerge.store.logs import HOME_MARK, home_shortened
 from yesmerge.store.migrate import latest_version
 from yesmerge.store.rows import utc_text
 from yesmerge.store.work import claim, end_lease, find_open_work_item, open_lease_of_branch
@@ -789,11 +790,30 @@ def test_a_failed_write_of_the_guard_error_line_joins_the_failure_that_the_sessi
 
 
 def test_the_program_holds_the_constants_of_its_guard_error_line_equal_to_their_originals() -> None:
-    assert (entry.GUARD_LOG, entry.GUARD_ERROR_RULE) == (GUARD_LOG, GUARD_ERROR_RULE)
+    assert (entry.GUARD_LOG, entry.GUARD_ERROR_RULE, entry.HOME_MARK) == (GUARD_LOG, GUARD_ERROR_RULE, HOME_MARK)
     assert (DATABASE_PATH_VARIABLE, DEFAULT_DATABASE_PATH) == (
         entry.DATABASE_PATH_VARIABLE,
         entry.DEFAULT_DATABASE_PATH,
     )
+
+
+def test_a_guard_error_line_holds_a_tilde_in_place_of_the_home_folder(
+    monkeypatch: pytest.MonkeyPatch, log_lines: LogLines
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: Path("/Users/al"))
+    entry.append_guard_error(datetime.now(UTC), "OperationalError: unable to open /Users/al/.local/state/yesmerge.db")
+    (line,) = log_lines("guard")
+    assert line["reason"] == "OperationalError: unable to open ~/.local/state/yesmerge.db"
+
+
+@pytest.mark.parametrize(
+    "text", ["open /Users/al/x", "cd /USERS/AL.", "/Users/alex, /Users/al-old and /Users/al.old", "no path"]
+)
+def test_the_program_holds_its_copy_of_the_tilde_rule_equal_to_the_rule_of_the_log_writer(
+    monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: Path("/Users/al"))
+    assert entry.home_shortened(text) == home_shortened(text)
 
 
 def test_the_program_of_a_checkout_logs_no_guard_error_beside_the_real_database(

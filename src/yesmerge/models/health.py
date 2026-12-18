@@ -33,17 +33,20 @@ SIGNATURE_STATE_MEANINGS: dict[SignatureState, str] = {
 
 
 class Sample(FrozenModel):
-    """One of the newest records of a signature: its time, its level, its service and its raw text."""
+    """One of the newest records of a signature: its time, its level, its service, its raw text, and
+    the name of its log file, or None for a source without files or a sample stored before the name."""
 
     at: AwareDatetime
     level: str
     service: str | None
     text: str
+    file: str | None = None
 
 
 class Record(FrozenModel):
     """One log line as the health monitor reads it: its source, its time, its level in capitals, its
-    message, its service and its raw text."""
+    message, its service, its raw text, and the name of its log file. A `loki` and a `command` source
+    read no file, so their records name none."""
 
     source: str
     at: AwareDatetime
@@ -51,9 +54,10 @@ class Record(FrozenModel):
     message: str
     service: str | None
     text: str
+    file: str | None = None
 
     def sample(self) -> Sample:
-        return Sample(at=self.at, level=self.level, service=self.service, text=self.text)
+        return Sample(at=self.at, level=self.level, service=self.service, text=self.text, file=self.file)
 
 
 class SignatureRow(FrozenModel):

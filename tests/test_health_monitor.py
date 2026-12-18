@@ -162,15 +162,44 @@ def test_the_title_of_a_pass_of_many_signatures_leaves_out_the_time_of_the_first
     )
 
 
+def _long_samples(file: str | None) -> tuple[Sample, ...]:
+    """Four samples of a long raw text, a minute apart, the newest first."""
+    return tuple(
+        Sample(at=NOW - timedelta(minutes=minute), level="ERROR", service=None, text="x" * 40_000, file=file)
+        for minute in range(4)
+    )
+
+
 def test_a_long_error_gives_a_body_within_the_limit_of_github() -> None:
-    body = issue_why("x" * 40_000, Evidence(count=3, first_at=NOW, last_at=NOW, examples=("x" * 40_000,) * 3))
+    body = issue_why(
+        "x" * 40_000, Evidence(count=3, first_at=NOW, last_at=NOW, samples=_long_samples(None), source="api")
+    )
     assert len(body) < 65_536
-    assert body.endswith("x…\n```")
+    assert "x…`" in body
+
+
+@pytest.mark.parametrize(
+    ("file", "place"),
+    [("runner-errors-2026-10.jsonl", "`runner-errors-2026-10.jsonl`"), (None, "the source api")],
+    ids=["a-file", "no-file"],
+)
+def test_an_issue_names_the_time_and_the_log_file_of_each_line_and_leaves_out_its_raw_text(
+    file: str | None, place: str
+) -> None:
+    body = issue_why(
+        "api: boom", Evidence(count=4, first_at=NOW, last_at=NOW, samples=_long_samples(file), source="api")
+    )
+    assert "x" * 100 not in body
+    assert "```" not in body
+    assert body.endswith(
+        f"The newest lines of the signature:\n\n- 2026-10-01 09:00:00 UTC, {place}\n"
+        f"- 2026-10-01 08:59:00 UTC, {place}\n- 2026-10-01 08:58:00 UTC, {place}"
+    )
 
 
 @pytest.mark.parametrize(("count", "sections"), [(2, 2), (15, 15), (400, 0)])
 def test_an_issue_of_many_long_signatures_names_each_one_within_the_limit_of_github(count: int, sections: int) -> None:
-    evidence = Evidence(count=3, first_at=NOW, last_at=NOW, examples=("x" * 40_000,) * 3)
+    evidence = Evidence(count=3, first_at=NOW, last_at=NOW, samples=_long_samples("api-2026-10.jsonl"), source="api")
     texts = [f"{number} {'x' * 40_000}" for number in range(count)]
     body = pass_why([PassSignature(signature_text=text, evidence=evidence, earlier=None) for text in texts])
     assert len(body) < 65_536

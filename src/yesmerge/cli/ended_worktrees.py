@@ -15,7 +15,7 @@ from yesmerge.cli.worktree_cleanup import clean_up_closed_branch
 from yesmerge.origins import claude, transcripts
 from yesmerge.services.github_cache import GithubCache
 from yesmerge.store.deliveries import deliveries_of_project
-from yesmerge.store.logs import LoggedLine, logged_between
+from yesmerge.store.logs import LoggedLine, home_shortened, logged_between
 from yesmerge.store.runner_errors import RUNNER_ERRORS_LOG, RunnerErrorLine, log_runner_error
 from yesmerge.store.work import open_lease_of_branch, work_items_of_branch
 
@@ -99,9 +99,10 @@ def _live_folders(timeout: float, since: datetime) -> list[Path]:
 
 def _report_once(repo: str, work: _EndedWork, left: str, now: datetime) -> None:  # noqa: PLR0913
     """Log the worktree that stays to the runner's error log at ERROR, unless the log holds a line of
-    that worktree since its work ended."""
+    that worktree since its work ended. The log holds the worktree's path in the `~` form, and in the
+    full form in a line of a release before that form."""
     subject = f"the worktree {work.worktree} of the ended work of {work.branch} stays"
     logged = logged_between(RUNNER_ERRORS_LOG, _LoggedFailure, work.ended_at, now)
-    if any(line.project == repo and line.error.startswith(subject) for line in logged):
+    if any(line.project == repo and line.error.startswith((subject, home_shortened(subject))) for line in logged):
         return
     log_runner_error(repo, f"{subject}: {left}")
