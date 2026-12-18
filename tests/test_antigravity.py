@@ -278,6 +278,9 @@ FIVE_HOUR_BUCKET = {"window": "5h", "remaining_fraction": 0.5, "reset_time": "20
 #: on 2026-12-09: the whole share remains, and the bucket has no reset time.
 UNSTARTED_WEEK = {"window": "weekly", "remaining_fraction": 1}
 UNSTARTED_FIVE_HOURS = {"window": "5h", "remaining_fraction": 1}
+#: A five-hour bucket that does not apply, as `agy` 1.6.0 gave the group "Gemini Models" on
+#: 2026-12-18, after its week was spent: a used share, and no reset time.
+DISABLED_FIVE_HOURS = {"window": "5h", "disabled": True, "remaining_fraction": 0.5890178680419922}
 
 
 @pytest.mark.parametrize(
@@ -295,10 +298,24 @@ UNSTARTED_FIVE_HOURS = {"window": "5h", "remaining_fraction": 1}
             [("Gemini Models", 50.0, None, None)],
         ),
         ([{"name": "Gemini Models", "buckets": [UNSTARTED_WEEK]}], []),
+        (
+            [{"name": "Gemini Models", "buckets": [WEEK_BUCKET | {"remaining_fraction": 0}, DISABLED_FIVE_HOURS]}],
+            [("Gemini Models", 100.0, None, None)],
+        ),
+        (
+            [{"name": "Gemini Models", "buckets": [WEEK_BUCKET, FIVE_HOUR_BUCKET | {"disabled": True}]}],
+            [("Gemini Models", 50.0, None, None)],
+        ),
     ],
-    ids=["unstarted-group", "unstarted-five-hours", "no-started-week"],
+    ids=[
+        "unstarted-group",
+        "unstarted-five-hours",
+        "no-started-week",
+        "disabled-five-hours",
+        "disabled-five-hours-with-reset",
+    ],
 )
-def test_a_group_without_a_started_week_gives_no_sample_and_unstarted_five_hours_give_none(
+def test_a_group_without_a_started_week_gives_no_sample_and_unstarted_or_disabled_five_hours_give_none(
     groups: list[dict[str, object]], found: list[tuple[object, ...]]
 ) -> None:
     samples = antigravity.usage_samples(usage_answer(groups), USAGE_AT)
@@ -328,6 +345,10 @@ def test_a_group_without_a_started_week_gives_no_sample_and_unstarted_five_hours
             [{"name": "Gemini Models", "buckets": [WEEK_BUCKET | {"reset_time": None}]}],
             ("command.data.groups.0.buckets.0",),
         ),
+        (
+            [{"name": "Gemini Models", "buckets": [{"window": "weekly", "disabled": True, "remaining_fraction": 0.3}]}],
+            ("command.data.groups.0.buckets.0",),
+        ),
     ],
     ids=[
         "no-group",
@@ -337,6 +358,7 @@ def test_a_group_without_a_started_week_gives_no_sample_and_unstarted_five_hours
         "share-above-one",
         "no-name",
         "used-share-without-reset",
+        "disabled-week-without-reset",
     ],
 )
 def test_an_unreadable_usage_answer_gives_an_invalid_answer_with_its_fields(

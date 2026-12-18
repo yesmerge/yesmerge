@@ -158,15 +158,20 @@ class _Bucket(BaseModel):
     """One limit of a group of models. The reader reads no bucket of another window than the week and
     the five hours, but Pydantic still validates each bucket. A bucket whose window has not started
     has no reset time: on 2026-12-09, `agy` gave the unused group "Claude and GPT models" two such
-    buckets, each with the whole share remaining."""
+    buckets, each with the whole share remaining. A disabled five-hour bucket is a limit that does
+    not apply now, and it can have a used share and no reset time: on 2026-12-18, `agy` 1.6.0 gave
+    the group "Gemini Models", whose week was spent, such a bucket. No answer of `agy` has shown a
+    disabled week, so the reader refuses a used week without a reset time."""
 
     window: str
     remaining_fraction: float = Field(ge=0, le=1, allow_inf_nan=False)
     reset_time: AwareDatetime | None = None
+    disabled: bool = False
 
     @model_validator(mode="after")
     def _used_bucket_has_a_reset_time(self) -> Self:
-        if self.reset_time is None and self.remaining_fraction != 1:
+        five_hours_off = self.disabled and self.window == FIVE_HOUR_WINDOW
+        if self.reset_time is None and self.remaining_fraction != 1 and not five_hours_off:
             raise ValueError(f"the {self.window} bucket has a used share and no reset time")
         return self
 
@@ -251,11 +256,11 @@ def usage_samples(output: str, at: datetime) -> list[Sample] | FailedRow:
 
 def _group_sample(group: _Group, at: datetime) -> Sample | None:
     """The sample of `group`, or None while the group's week has not started. The five-hour fields
-    are None also while the group's five hours have not started."""
+    are None also while the group's five hours have not started or are disabled."""
     week, five_hour = group.week, group.five_hour
     if week.reset_time is None:
         return None
-    if five_hour is not None and five_hour.reset_time is None:
+    if five_hour is not None and (five_hour.reset_time is None or five_hour.disabled):
         five_hour = None
     return Sample(
         at=at,
