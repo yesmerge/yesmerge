@@ -92,11 +92,12 @@ INPUT_BOX = ("forshortcuts", "shift+tabtocycle")
 #: first-run screens, such as the theme, the trust question and a permission question, whose
 #: selected option is the yes.
 ENTER_SCREENS = ("entertocontinue", "entertoconfirm", "trustthisfolder", "doyoutrustthefiles", "doyouwantto")
-#: The trust question that selects "No, exit" first, and the key that moves the selection to "Yes, I
-#: trust this folder". Claude Code 2.1.352 on macOS selects "No, exit" first for every folder. On
-#: Linux, it redraws only the selection marker after the key. So the driver presses Enter after the key
-#: without a look at the screen.
-EXIT_SELECTED, DOWN_KEY = "❯no,exit", "\x1b[B"
+#: The trust question that selects "No, exit" first, with each selection marker, and the key that
+#: moves the selection to "Yes, I trust this folder". Claude Code 2.1.352 on macOS selects "No, exit"
+#: first for every folder. It marks the selected option with "❯", and with ">" in the ConPTY of native
+#: Windows. On Linux, it redraws only the selection marker after the key. So the driver presses Enter
+#: after the key without a look at the screen.
+EXIT_SELECTED, DOWN_KEY = ("❯no,exit", ">no,exit"), "\x1b[B"
 #: The block of G4's issue that holds the image in base64.
 LOGO_BLOCK = re.compile(r"```text\n(.*?)\n```", re.DOTALL)
 #: One record of the JSON of `gh`, before the checks read it.
@@ -294,7 +295,7 @@ class Session:
             if ready():
                 return True
             screen = self.screen()
-            if EXIT_SELECTED in screen:
+            if any(question in screen for question in EXIT_SELECTED):
                 self.press(DOWN_KEY)
                 self.press("\r")
             elif any(words in screen for words in ENTER_SCREENS):

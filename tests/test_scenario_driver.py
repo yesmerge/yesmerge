@@ -500,10 +500,10 @@ def test_the_session_takes_the_token_of_worker_env(tmp_path: Path, monkeypatch: 
 
 
 #: A stand-in for `claude` 2.1.352: the theme screen, then the trust question of a folder that configures
-#: plugins, then the input box that `FAKE_INPUT_BOX` gives. After Down, it redraws only the selection
-#: marker, with the bytes that 2.1.352 wrote on Linux. It exits when Enter comes while "No, exit" is
-#: selected. It writes each typed line into its transcript, and answers it with a turn-end line,
-#: until `/exit`. With `FAKE_CLAUDE=--mute` it shows nothing and waits.
+#: plugins, then the input box that `FAKE_INPUT_BOX` gives. The line of the selected option "No, exit"
+#: is the one that `FAKE_EXIT_LINE` gives. After Down, it redraws only the selection marker, with the
+#: bytes that 2.1.352 wrote on Linux. It exits when Enter comes while "No, exit" is selected. It writes each typed line
+#: into its transcript, and answers it with a turn-end line, until `/exit`. With `FAKE_CLAUDE=--mute` it shows nothing and waits.
 FAKE_CLAUDE = """\
 import json, os, sys, time, tty
 from pathlib import Path
@@ -527,7 +527,7 @@ def line():
 print("Choose the text style\\n\\x1b[2m↑/↓ to navigate · enter to continue\\x1b[0m", flush=True)
 line()
 print("\\x1b[1mQuick safety check\\x1b[0m\\n⚠ This folder configures plugins", flush=True)
-print("\\x1b[38m❯\\x1b[4GNo, exit\\n   Yes, I trust this folder\\n\\nenter to confirm · esc to cancel", flush=True)
+print(os.environ["FAKE_EXIT_LINE"] + "\\n   Yes, I trust this folder\\n\\nenter to confirm · esc to cancel", flush=True)
 trusted = False
 while True:
     pressed = keys()
@@ -549,6 +549,9 @@ while (text := line()) != "/exit":
 """
 #: The last line of the empty input box in the default permission mode, and in auto mode.
 INPUT_BOX_LINES = ("? for shortcuts", "⏵⏵ auto mode on (shift+tab to cycle) · ← for agents")
+#: The line "No, exit" of the trust question, selected, as 2.1.352 writes it on macOS and Linux, and in
+#: the ConPTY of native Windows.
+EXIT_LINES = ("\x1b[38m❯\x1b[4GNo, exit", ">\x1b[4GNo,\x1b[8Gexit")
 
 
 @pytest.fixture
@@ -567,6 +570,7 @@ def fake_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("FAKE_TRANSCRIPTS", str(tmp_path / "projects"))
     monkeypatch.setenv("FAKE_INPUT_BOX", str(getattr(request, "param", INPUT_BOX_LINES[0])))
+    monkeypatch.setenv("FAKE_EXIT_LINE", EXIT_LINES[0])
     monkeypatch.setattr(scenario_driver, "WORKER_ENVIRONMENT_FILE", worker_env)
     monkeypatch.setattr(scenario_driver, "TRANSCRIPTS", tmp_path / "projects")
     monkeypatch.setattr(scenario_driver, "TICK_SECONDS", 0.05)
@@ -587,6 +591,15 @@ def test_answer_types_into_a_session_and_reads_its_turn_end_line(
         capsys.readouterr().out
         == 'typed "yes, approve PR #12 and deliver it": the session ended its turn with GATE: done\n'
     )
+
+
+@only_on_posix
+@pytest.mark.parametrize("exit_line", EXIT_LINES)
+def test_trust_selects_yes_with_each_selection_marker(
+    fake_claude: Path, monkeypatch: pytest.MonkeyPatch, exit_line: str
+) -> None:
+    monkeypatch.setenv("FAKE_EXIT_LINE", exit_line)
+    assert scenario_driver.trust(fake_claude, time.monotonic() + 20)
 
 
 @only_on_posix
