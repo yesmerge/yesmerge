@@ -617,6 +617,10 @@ def test_a_folder_named_in_a_cd_is_read_from_the_home_folder(guard_context: Guar
 HOME = "<home>"
 
 
+#: A value in the form of a GitHub token, which the rule `public-text` refuses in a public text.
+GITHUB_TOKEN = "ghp_" + "a1" * 18
+
+
 def with_home(command: str) -> str:
     """The command with the home folder in place of `HOME`."""
     return command.replace(HOME, Path.home().as_posix())
@@ -689,6 +693,77 @@ class TestPublicText:
         reads = VisibilityReads()
         assert judge_command(with_home(command), replace(guard_context, repository_is_private=reads)) == ALLOW
         assert reads.asked == []
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            f"gh pr comment 12 --body 'the token {GITHUB_TOKEN} failed'",
+            f"gh issue create --title t --body \"$(cat <<'EOF'\nAuthorization: Bearer {GITHUB_TOKEN}\nEOF\n)\"",
+            f"gh api repos/o/r/issues/3/comments -f body='{GITHUB_TOKEN}'",
+            f"gh pr comment 12 --body 'see {HOME}' && gh pr comment 12 --body '{GITHUB_TOKEN}'",
+        ],
+    )
+    def test_a_post_of_a_secret_to_a_public_repository_is_refused(
+        self, command: str, guard_context: GuardContext
+    ) -> None:
+        verdict = judge_command(with_home(command), replace(guard_context, repository_is_private=VisibilityReads()))
+        assert (verdict.decision, verdict.rule) == ("refuse", "public-text")
+        assert "a GitHub token" in verdict.reason
+        assert GITHUB_TOKEN not in verdict.model_dump_json()
+
+    def test_the_post_of_a_secret_is_read_first_and_the_first_public_repository_ends_the_reads(
+        self, guard_context: GuardContext
+    ) -> None:
+        """One read of the visibility per call, so that the reads stay inside the time of the hook."""
+        reads = VisibilityReads()
+        command = with_home(f"gh -R o/a pr comment 1 --body '{HOME}' && gh -R o/b pr comment 2 --body '{GITHUB_TOKEN}'")
+        verdict = judge_command(command, replace(guard_context, repository_is_private=reads))
+        assert (verdict.decision, [repository for repository, _folder in reads.asked]) == ("refuse", ["o/b"])
+
+    def test_a_private_repository_of_a_secret_post_moves_the_reads_to_the_next_post(
+        self, guard_context: GuardContext
+    ) -> None:
+        asked: list[str] = []
+
+        def only_a_is_private(repository: str, _folder: Path) -> bool:
+            asked.append(repository)
+            return repository == "o/a"
+
+        command = f"gh -R o/a pr comment 1 --body '{GITHUB_TOKEN}' && gh -R o/b pr comment 2 --body '{GITHUB_TOKEN}'"
+        verdict = judge_command(command, replace(guard_context, repository_is_private=only_a_is_private))
+        assert (verdict.decision, asked) == ("refuse", ["o/a", "o/b"])
+
+    def test_the_value_of_a_secret_of_the_machine_is_refused_by_its_variable_only(
+        self, guard_context: GuardContext, tmp_path: Path
+    ) -> None:
+        """The test's machine config folder is `tmp_path`, so the worker environment file is its `worker.env`."""
+        value = "oat01-" + "b2" * 20
+        (tmp_path / "worker.env").write_text(f"CLAUDE_CODE_OAUTH_TOKEN={value}\n", encoding="utf-8")
+        context = replace(guard_context, repository_is_private=VisibilityReads())
+        verdict = judge_command(f"gh issue comment 3 --body 'log: {value}'", context)
+        assert (verdict.decision, verdict.reason) == (
+            "refuse",
+            "The call posts to a public repository a text that holds the value of CLAUDE_CODE_OAUTH_TOKEN.",
+        )
+        assert value not in verdict.model_dump_json()
+
+    def test_a_file_of_the_post_is_read_for_a_secret(self, guard_context: GuardContext) -> None:
+        (guard_context.cwd / "body.md").write_text(f"token {GITHUB_TOKEN}\n", encoding="utf-8")
+        context = replace(guard_context, repository_is_private=VisibilityReads())
+        assert judge_command("gh pr comment 12 --body-file body.md", context).decision == "refuse"
+
+    @pytest.mark.parametrize(
+        ("command", "private"),
+        [
+            (f"gh pr comment 12 --body '{GITHUB_TOKEN}'", True),
+            ("gh pr comment 12 --body 'a token has the form ghp_…'", False),
+        ],
+    )
+    def test_a_secret_to_a_private_repository_and_the_form_of_a_secret_are_allowed(
+        self, command: str, private: bool, guard_context: GuardContext
+    ) -> None:
+        context = replace(guard_context, repository_is_private=VisibilityReads(private=private))
+        assert judge_command(command, context) == ALLOW
 
     def test_a_private_repository_gets_the_text(self, guard_context: GuardContext) -> None:
         context = replace(guard_context, repository_is_private=VisibilityReads(private=True))

@@ -6,10 +6,10 @@ from dataclasses import dataclass, replace
 from itertools import pairwise
 from pathlib import Path
 
-from yesmerge.config.private_text import HOME_MASK, MASK, found_labels, machine_terms
+from yesmerge.config.private_text import HOME_MASK, MASK, found_labels, found_secrets, machine_terms
 from yesmerge.domain.guard.paths import resolve
 from yesmerge.domain.guard.shell import SimpleCommand, heredoc_bodies
-from yesmerge.domain.guard.verdicts import GitFacts, GuardContext, RuleText, Verdict, warn
+from yesmerge.domain.guard.verdicts import GitFacts, GuardContext, RuleText, Verdict, refuse, warn
 
 _COMMIT_CREATING = frozenset({"commit", "merge", "rebase", "cherry-pick", "revert", "am"})
 _GIT_OPTIONS_WITH_VALUE = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace"})
@@ -55,6 +55,9 @@ _GH_REPO_OPTIONS = frozenset({"-R", "--repo"})
 _GH_REPOSITORY = re.compile(r"(?:^/?repos/|^https://github\.com/)(?P<repository>[^/?]+/[^/?]+)")
 #: The repository that `gh` reads from the checkout of the folder where it runs.
 _CHECKOUT_REPOSITORY = "{owner}/{repo}"
+#: The consequence of a post that the rule `public-text` stops, after a first clause that says what
+#: every reader of GitHub can do.
+_EDIT_HISTORY = "{exposure}, and GitHub keeps it in the edit history of a body or a comment after a later edit."
 _COMMIT_ON_MASTER = RuleText(
     fact="The commit lands on the default branch, outside any pull request.",
     consequence="The next push of the branch carries a change that no check passed and that no review read.",
@@ -262,27 +265,54 @@ class _TextPost:
 
 
 def public_text(command: str, commands: list[SimpleCommand]) -> Verdict | None:
-    """A warning on a `gh` call that posts to a public repository a text that holds a private name or
-    the home folder, the terms of `machine_terms`. The texts of a call are the values of its text
-    options, the files that it names and each heredoc of the command, which may feed a text, as
-    `--body "$(cat <<'EOF'` does. A heredoc that feeds no post, such as the script of `python3 - <<'EOF'`,
-    therefore also stops the post of the same call, and the agent confirms the warning. The read of the
-    repository runs only when a text holds a term."""
-    posts = [post for simple in commands if (post := _text_post(simple)) is not None]
-    for post in posts:
-        labels = found_labels([*heredoc_bodies(command), *post.texts], machine_terms())
-        if labels and not post.context.repository_is_private(post.repository, post.context.cwd):
-            return warn(
-                PUBLIC_TEXT_RULE,
-                RuleText(
-                    fact=f"The call posts to a public repository a text that holds {', '.join(labels)}.",
-                    consequence="Every reader of GitHub then reads the term, and GitHub keeps it in the "
-                    "edit history of a body or a comment after a later edit.",
-                    route=f"Write {HOME_MASK} in place of the home folder and {MASK} in place of each private "
-                    "name, then post the text.",
-                ),
-            )
+    """The verdict of the first `gh` call of `command` that posts private text to a public repository,
+    the calls with a refusal first. The rule refuses a call whose text holds a secret of
+    `found_secrets`, such as a token, because no report needs the value of a secret. The rule warns
+    on a call whose text holds a private name or the home folder, the terms of `machine_terms`. The
+    texts of a call are the values of its text options, the files that it names and each heredoc of
+    the command, which may feed a text, as `--body "$(cat <<'EOF'` does. A heredoc that feeds no post,
+    such as the script of `python3 - <<'EOF'`, therefore also stops the post of the same call. The
+    rule reads the visibility of a repository only for a call whose text holds a term or a secret,
+    and stops at the first public repository, so that the reads stay inside the time of the hook."""
+    stops = [
+        (verdict, post)
+        for simple in commands
+        if (post := _text_post(simple)) is not None
+        and (verdict := _public_text_stop(post, heredoc_bodies(command))) is not None
+    ]
+    for verdict, post in sorted(stops, key=lambda stop: stop[0].rank(), reverse=True):
+        if not post.context.repository_is_private(post.repository, post.context.cwd):
+            return verdict
     return None
+
+
+def _public_text_stop(post: _TextPost, heredocs: list[str]) -> Verdict | None:
+    """The verdict on `post` when its repository is public: a refusal when its texts or `heredocs` hold
+    a secret, else a warning when they hold a term, else None."""
+    texts = [*heredocs, *post.texts]
+    if kinds := found_secrets(texts):
+        return refuse(PUBLIC_TEXT_RULE, _secret_text(kinds))
+    if not (labels := found_labels(texts, machine_terms())):
+        return None
+    return warn(
+        PUBLIC_TEXT_RULE,
+        RuleText(
+            fact=f"The call posts to a public repository a text that holds {', '.join(labels)}.",
+            consequence=_EDIT_HISTORY.format(exposure="Every reader of GitHub then reads the term"),
+            route=f"Write {HOME_MASK} in place of the home folder and {MASK} in place of each private "
+            "name, then post the text.",
+        ),
+    )
+
+
+def _secret_text(kinds: tuple[str, ...]) -> RuleText:
+    """The text of the refusal of a post that holds the secrets of `kinds`."""
+    return RuleText(
+        fact=f"The call posts to a public repository a text that holds {', '.join(kinds)}.",
+        consequence=_EDIT_HISTORY.format(exposure="Every reader of GitHub then can use the secret"),
+        route="Remove the secret from the text, then post the text. When the secret stands in a heredoc "
+        "that feeds no post, run that command in a Bash call of its own.",
+    )
 
 
 def _text_post(command: SimpleCommand) -> _TextPost | None:

@@ -41,7 +41,8 @@ standard, a skill or a prompt gives to `--label`.
   `src/yesmerge/origins/github.py` to a public repository masks them in its text. That write
   posts nothing when its text holds a secret of `private_text.py`, such as a token, or the value
   of a token, a webhook or the URL of the ntfy topic of the machine's own files. The guard's
-  rule `public-text` warns on an agent's `gh` call that posts them to a public repository.
+  rule `public-text` warns on an agent's `gh` call that posts them to a public repository. The
+  rule refuses the call when its text for a public repository holds such a secret or such a value.
 - `src/yesmerge/workers/`: the settings files of the agent runs, and the code that fills the prompt
   of a worker.
 - `src/yesmerge/standards/`, `plugin/skills/` and `src/yesmerge/prompts/`: the instructions

@@ -1522,3 +1522,23 @@ def test_the_hook_reads_the_visibility_of_the_repository_of_a_post_that_holds_a_
     status, _err, out = run_guard("--dry-run", **bash(command, widget.worktree))
     assert (status, json.loads(out)["rule"]) == (0, rule)
     assert asked == [["gh", "api", "repos/o/r", "--jq", ".private", str(widget.worktree)]]
+
+
+def test_the_hook_refuses_a_post_of_a_secret_to_a_public_repository(
+    widget: Widget, run_guard: RunGuard, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hook prints the kind of the secret, never its value."""
+
+    def public_repository(_command: list[str], _timeout: float, *, folder: Path | None = None) -> str:
+        del folder
+        return "false"
+
+    monkeypatch.setattr("yesmerge.hooks.guard.run", public_repository)
+    token = "ghp_" + "a1" * 18
+    status, err, _out = run_guard(**bash(f"gh issue comment 3 --repo o/r --body 'token {token}'", widget.worktree))
+    assert (status, err.startswith("REFUSED (public-text): "), "a GitHub token" in err, token in err) == (
+        2,
+        True,
+        True,
+        False,
+    )

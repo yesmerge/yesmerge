@@ -12,8 +12,9 @@ The leak check of `scripts/leak_check.py` and the export of `scripts/export.py` 
 commit. The GitHub origin masks such text in each text that it writes to a public repository. The
 guard's rule `public-text` warns on an agent's `gh` call that posts such text to a public repository.
 
-A secret, such as a token, gets no mask: the GitHub origin refuses a text for a public repository that
-holds the form of a kind of `SECRET_KINDS`, or the value of one of this machine's own secrets."""
+A secret, such as a token, gets no mask: the GitHub origin and the guard's rule `public-text` refuse
+a text for a public repository that holds the form of a kind of `SECRET_KINDS`, or the value of one
+of this machine's own secrets."""
 
 import re
 from collections.abc import Sequence

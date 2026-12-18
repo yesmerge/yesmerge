@@ -392,7 +392,7 @@ def _verdict(call: ToolCall, machine: MachineConfig, *, consume: bool) -> tuple[
 def repository_is_private(repository: str, folder: Path) -> bool:
     """Whether GitHub names `repository` private, read by `gh` in `folder`, where `{owner}/{repo}`
     names the repository of the folder's checkout. A failed read counts as a public repository, so
-    that the rule `public-text` still warns. Unlike `repository_is_private` of the GitHub origin, the
+    that the rule `public-text` still warns or refuses. Unlike `repository_is_private` of the GitHub origin, the
     read runs once, inside the time of the hook, and in the folder of the call."""
     try:
         answer = run(["gh", "api", f"repos/{repository}", "--jq", ".private"], GITHUB_TIMEOUT_SECONDS, folder=folder)
