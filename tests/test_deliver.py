@@ -44,7 +44,7 @@ from yesmerge.cli.backlog import PlanFiling
 from yesmerge.domain.leases import CALLER_SESSION_VARIABLE
 from yesmerge.models import YesMergeError
 from yesmerge.models.evidence import CheckName, EvidenceCheck
-from yesmerge.models.github import NO_SUB_ISSUES, Comment, Issue, IssueCloseReason, SubIssueCount
+from yesmerge.models.github import ADDED_STATUS, NO_SUB_ISSUES, Comment, Issue, IssueCloseReason, SubIssueCount
 from yesmerge.models.tier_changes import Tier
 from yesmerge.models.work import Claim, Intake, NewWorkItem
 from yesmerge.origins import command as origin_command
@@ -854,11 +854,16 @@ def test_a_delivery_that_restarts_after_the_merge_writes_the_row_from_the_body_g
     assert escape_rows(database) == [(1, 5, "D", "weak-test", None)]
 
 
-def add_backlog_pr(site: Site, database: sqlite3.Connection) -> None:
-    """PR #9 on `backlog/31` at tier auto, which changes a text file, with the records of its head."""
+def add_backlog_pr(site: Site, database: sqlite3.Connection, plan: str | None = None) -> None:
+    """PR #9 on `backlog/31` at tier auto, which changes a text file, with the records of its head.
+    With `plan`, the PR also adds the plan document `PLAN_PATH` with that text."""
     git(site.author, "checkout", "--quiet", "-b", "backlog/31", "origin/main")
     (site.author / "app").mkdir(exist_ok=True)
     (site.author / "app" / "backlog.txt").write_text("issue 31\n")
+    if plan is not None:
+        (site.author / PLAN_PATH).parent.mkdir(parents=True, exist_ok=True)
+        (site.author / PLAN_PATH).write_text(plan)
+        site.hub.file_statuses[PLAN_PATH] = ADDED_STATUS
     git(site.author, "add", ".")
     git(site.author, "commit", "--quiet", "--message", "issue 31")
     git(site.author, "push", "--quiet", "origin", "backlog/31")
@@ -1033,6 +1038,45 @@ def test_the_merge_files_the_plans_before_the_close_and_a_failed_filing_stops_at
         files=tuple(site.hub.files("acme/widget", 9, 0)),
     )
     assert filings == [expected, expected]
+
+
+#: The plan document that `add_backlog_pr` adds, and its short manifest of one task.
+PLAN_PATH = "docs/plans/2026-12-18-widget-plan.md"
+ONE_TASK_PLAN = """# Plan — widget
+
+## Tasks
+
+```yaml
+name: widget
+tasks:
+  - id: T1
+    title: Build the widget
+    start_after: []
+```
+"""
+
+
+def test_the_merge_reopens_the_backlog_issue_that_it_closed_and_files_the_plan_under_it(
+    site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The body of PR #9 closed issue 31 at the merge, such as by a line `Closes #31`, as #3092
+    closed #3089 on 2026-12-18. The filing opens issue 31 again, files the task under it, and the
+    close step leaves issue 31 open."""
+    add_backlog_pr(site, database, ONE_TASK_PLAN)
+    file_issue_31(site.hub, "completed", NO_SUB_ISSUES)
+    site.hub.closers[31] = 9
+    code, out, err = deliver(capsys, 9)
+    assert (code, err) == (0, "")
+    steps = said(out)
+    filed = steps.index("filed the plan widget under #31: T1 #32")
+    assert steps[filed + 1] == "left acme/widget#31 open: it has 1 open sub-issue of 1"
+    assert (site.hub.closed, site.hub.parents[32]) == ({}, 31)
+    assert site.hub.comments == [
+        (
+            31,
+            "Reopened: the merge of #9 closed this issue, which takes the tasks of its plan, and closes at its last sub-issue.",
+        )
+    ]
 
 
 @pytest.mark.usefixtures("database")

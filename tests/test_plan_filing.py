@@ -154,6 +154,58 @@ def test_the_filing_files_each_task_under_the_parent_in_start_order(  # noqa: PL
         assert (fake_github.issues[51], fake_github.labels[51]) == (("Plan widget", NEW_PARENT_BODY), [])
 
 
+REOPEN_COMMENT = (
+    f"Reopened: the merge of #{SPEC_PR} closed this issue, which takes the tasks of its plan, "
+    "and closes at its last sub-issue."
+)
+
+
+@pytest.mark.parametrize(
+    ("branch", "manifest_parent"), [("backlog/40", None), ("feature", 40)], ids=["backlog-branch", "parent-key"]
+)
+def test_the_filing_reopens_a_parent_that_the_merge_of_the_spec_pr_closed(  # noqa: PLR0913 -- two fixtures and the two values of a case, which a model of the case would only rename
+    fake_github: FakeGithub, texts: dict[str, str], branch: str, manifest_parent: int | None
+) -> None:
+    """The spec PR's body closed the parent, such as by a line `Closes #40`, as #3092 did on 2026-12-18."""
+    add_issue(fake_github, 40)
+    fake_github.closed[40] = "completed"
+    fake_github.closers[40] = SPEC_PR
+    if manifest_parent is not None:
+        texts[PLAN_PATH] = MANIFEST.replace("name: widget\n", f"name: widget\nparent: {manifest_parent}\n")
+    assert file_the_plans(filing(branch)) == ["filed the plan widget under #40: T1 #41, T2 #42, T3 #43"]
+    assert_filed(fake_github, 40, {"T1": 41, "T2": 42, "T3": 43})
+    assert (fake_github.closed, fake_github.comments) == ({}, [(40, REOPEN_COMMENT)])
+
+
+def test_a_failed_comment_after_the_reopen_names_the_command_that_posts_it(
+    fake_github: FakeGithub, texts: dict[str, str]
+) -> None:
+    add_issue(fake_github, 40)
+    fake_github.closed[40] = "completed"
+    fake_github.closers[40] = SPEC_PR
+    fake_github.failing.add("add_comment")
+    with pytest.raises(YesMergeError) as raised:
+        file_the_plans(filing("backlog/40"))
+    assert str(raised.value) == (
+        f"reopened {REPO}#40, but could not post why: `gh add_comment` exited 1: HTTP 502; run "
+        f'`gh issue comment 40 --repo {REPO} --body "{REOPEN_COMMENT}"`'
+    )
+    assert (fake_github.closed, sorted(fake_github.issues)) == ({}, [40])
+
+
+@pytest.mark.parametrize("closer", [None, SPEC_PR - 1], ids=["closed-by-a-person", "closed-by-another-pr"])
+def test_the_filing_leaves_closed_a_parent_that_the_spec_pr_did_not_close(
+    fake_github: FakeGithub, texts: dict[str, str], closer: int | None
+) -> None:
+    add_issue(fake_github, 40)
+    fake_github.closed[40] = "completed"
+    if closer is not None:
+        fake_github.closers[40] = closer
+    with pytest.raises(YesMergeError, match="the parent #40 is no open issue"):
+        file_the_plans(filing("backlog/40"))
+    assert (fake_github.closed, fake_github.comments, sorted(fake_github.issues)) == ({40: "completed"}, [], [40])
+
+
 def test_a_rerun_finds_the_new_parent_of_the_first_run_and_opens_no_issue(
     fake_github: FakeGithub, texts: dict[str, str]
 ) -> None:

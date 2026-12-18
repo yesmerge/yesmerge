@@ -1232,6 +1232,9 @@ class FakeGithub:
         self.pull_requests: dict[int, tuple[str, PullRequestState, datetime]] = {}
         self.issues: dict[int, tuple[str, str]] = {}
         self.closed: dict[int, IssueCloseReason | Literal["completed"]] = {}
+        #: The PR whose merge made the newest close of each closed issue, where a test sets it.
+        #: Otherwise a person closed the issue.
+        self.closers: dict[int, int] = {}
         self.unknown: set[int] = set()
         self.labels: dict[int, list[str]] = {}
         #: The issues and PRs of an author outside `TRUSTED_AUTHOR_ROLES`.
@@ -1517,6 +1520,13 @@ class FakeGithub:
         self._write_in(repo, number)
         self.closed[number] = reason
 
+    def reopen_issue(self, repo: str, number: int, timeout: float) -> None:
+        self._write_in(repo, number)
+        del self.closed[number]
+
+    def closing_pull_request(self, repo: str, number: int, timeout: float) -> int | None:
+        return self.closers.get(number) if number in self.closed else None
+
     def open_backlog_issues(self, repo: str, timeout: float) -> list[BacklogIssue]:
         return [
             BacklogIssue(
@@ -1695,6 +1705,8 @@ FAKED_GITHUB_FUNCTIONS = (
     "issue",
     "edit_issue_body",
     "close_issue",
+    "reopen_issue",
+    "closing_pull_request",
     "open_backlog_issues",
     "issues_changed_since",
     "label_list",

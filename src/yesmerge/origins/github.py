@@ -188,6 +188,19 @@ query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {{
   }}
 }}
 """
+#: The newest close of an issue, and the PR whose merge made it, such as by a line `Closes #12` of the
+#: PR's body. The REST API names no PR in a close.
+_CLOSER_QUERY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      timelineItems(itemTypes: [CLOSED_EVENT], last: 1) {
+        nodes { ... on ClosedEvent { closer { __typename ... on PullRequest { number repository { nameWithOwner } } } } }
+      }
+    }
+  }
+}
+"""
 _RESOLVE_REVIEW_THREAD_MUTATION = """
 mutation($thread: ID!) {
   resolveReviewThread(input: {threadId: $thread}) { thread { isResolved } }
@@ -602,6 +615,29 @@ def edit_issue_body(repo: str, number: int, body: str, timeout: float) -> None: 
 def close_issue(repo: str, number: int, reason: IssueCloseReason, timeout: float) -> None:  # noqa: PLR0913
     fields = [("state", "closed"), ("state_reason", reason)]
     _write(_rest_write("PATCH", f"repos/{repo}/issues/{number}", fields), str, timeout)
+
+
+def reopen_issue(repo: str, number: int, timeout: float) -> None:
+    _write(_rest_write("PATCH", f"repos/{repo}/issues/{number}", [("state", "open")]), str, timeout)
+
+
+def closing_pull_request(repo: str, number: int, timeout: float) -> int | None:
+    """The PR of `repo` whose merge made the newest close of issue `number`, or None when the issue
+    never closed, or when a person or a commit closed it last."""
+    command = _graphql(repo, _CLOSER_QUERY, ["-F", f"number={number}"])
+    return _read(command, partial(parse_closing_pull_request, repo), timeout)
+
+
+def parse_closing_pull_request(repo: str, output: str) -> int | None:
+    """The answer to `_CLOSER_QUERY`: the number of the closing PR when it lies in `repo`."""
+    (repository,) = _repositories(output)
+    nodes = repository["issue"]["timelineItems"]["nodes"]
+    closer = nodes[-1]["closer"] if nodes else None
+    if closer is None or closer["__typename"] != "PullRequest":
+        return None
+    if _TEXT.validate_python(closer["repository"]["nameWithOwner"]).lower() != repo.lower():
+        return None
+    return _NUMBER.validate_python(closer["number"])
 
 
 def comments_by_marker(repo: str, number: int, marker: str, timeout: float) -> list[Comment]:  # noqa: PLR0913

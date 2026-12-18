@@ -360,14 +360,17 @@ def _plan_line(plan: ShortPlan, tasks: FiledTasks) -> str:
 
 def _plan_parent(filing: PlanFiling, plan: ShortPlan) -> int:
     """The parent of the plan: the open issue that `parent` names, issue n of a `backlog/<n>`
-    branch, or the issue `Plan <name>` of the spec PR as `_open_plan_issue` finds or opens it."""
+    branch, or the issue `Plan <name>` of the spec PR as `_open_plan_issue` finds or opens it. A parent
+    that the spec PR's merge closed opens again first, as `_reopen_a_parent_that_the_merge_closed` does."""
     if plan.parent is not None:
+        _reopen_a_parent_that_the_merge_closed(filing, plan.parent)
         _refuse_a_parent_that_is_no_open_issue(
             lambda item: github.issue(filing.repo, item, filing.timeout), plan.parent
         )
         return plan.parent
     number = backlog_issue(filing.branch)
     if number is not None:
+        _reopen_a_parent_that_the_merge_closed(filing, number)
         return number
     mark = f"The plan {plan.name} of spec PR #{filing.pr}."
     spec = next(iter(added_documents(filing.files, filing.specs_dir)), f"spec PR #{filing.pr}")
@@ -375,6 +378,29 @@ def _plan_parent(filing: PlanFiling, plan: ShortPlan) -> int:
     body = f"{why}\n\n**Done when:** every sub-issue has closed.\n"
     new = NewIssue(title=f"Plan {plan.name}", body=body, labels=())
     return _open_plan_issue(filing.repo, filing.timeout, new, mark)
+
+
+def _reopen_a_parent_that_the_merge_closed(filing: PlanFiling, parent: int) -> None:
+    """Open the closed issue `parent` again, with a comment that says why, when the merge of the spec
+    PR closed it last, such as by a line `Closes #12` of the PR's body. A parent holds no work of its
+    own, and closes at its last sub-issue. Any other closed parent stays closed."""
+    found = github.named_item(filing.repo, parent, filing.timeout)
+    if found is None or found.pull_request or found.state == "open":
+        return
+    if github.closing_pull_request(filing.repo, parent, filing.timeout) != filing.pr:
+        return
+    github.reopen_issue(filing.repo, parent, filing.timeout)
+    comment = (
+        f"Reopened: the merge of #{filing.pr} closed this issue, which takes the tasks of its plan, "
+        "and closes at its last sub-issue."
+    )
+    try:
+        github.add_comment(filing.repo, parent, comment, filing.timeout)
+    except YesMergeError as error:
+        raise YesMergeError(
+            f"reopened {filing.repo}#{parent}, but could not post why: {error}; run "
+            f'`gh issue comment {parent} --repo {filing.repo} --body "{comment}"`'
+        ) from error
 
 
 def _open_plan_issue(repo: str, timeout: float, new: NewIssue, mark: str) -> int:  # noqa: PLR0913
