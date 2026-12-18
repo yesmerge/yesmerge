@@ -4,7 +4,7 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Collection, Generator, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -368,12 +368,25 @@ SAMPLE_OF_NO_FRAME = """Call graph:
       1 thread_start  (in libsystem_pthread.dylib) + 8  [0x1846f6c1c]
 
 """
+#: The whole file of a `sleep` that exited during the run, as `sample` wrote it on macOS 27.
+SAMPLE_OF_AN_EXITED_PROCESS = """Analysis of sampling sleep (pid 53211) every 1 millisecond
+Call graph:
+
+Total number in stack (recursive counted multiple, when >=5):
+
+Sort by top of stack, same collapsed (when >= 5):
+"""
 
 
 @pytest.mark.parametrize(
     ("text", "expected"),
-    [(SAMPLE_OF_CAT, "read"), (SAMPLE_OF_TWO_THREADS, "read"), (SAMPLE_OF_NO_FRAME, None)],
-    ids=["one-thread", "the-main-thread-of-two", "no-frame"],
+    [
+        (SAMPLE_OF_CAT, "read"),
+        (SAMPLE_OF_TWO_THREADS, "read"),
+        (SAMPLE_OF_NO_FRAME, None),
+        (SAMPLE_OF_AN_EXITED_PROCESS, None),
+    ],
+    ids=["one-thread", "the-main-thread-of-two", "no-frame", "exited-during-the-run"],
 )
 def test_the_stack_top_is_the_last_frame_of_the_main_thread(text: str, expected: str | None) -> None:
     assert processes.parse_stack_top(text) == expected
@@ -434,6 +447,41 @@ def test_the_reader_of_a_socket_waits_in_a_read_and_the_sleeper_elsewhere(
     assert tops.keys() == {cat, sleeper}
     assert tops[cat] == "read"
     assert tops[sleeper] != "read"
+
+
+@pytest.fixture
+def sample_that_writes_no_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A `sample` that exits 0 and writes no file, as it does in some runs on a process that ends
+    during the run."""
+
+    def sample(_command: Sequence[str], _timeout: float, *, none_on: Collection[int]) -> str:
+        return ""
+
+    monkeypatch.setattr(processes, "current_platform", lambda: "macos")
+    monkeypatch.setattr(processes, "answer_or_none", sample)
+
+
+@pytest.fixture
+def zombie() -> Generator[int]:
+    """A child that has exited and that this process has not reaped yet."""
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    deadline = time.monotonic() + CALL_TIMEOUT
+    while psutil.Process(child.pid).status() != psutil.STATUS_ZOMBIE:
+        assert time.monotonic() < deadline, "the child never became a zombie"
+    yield child.pid
+    child.wait()
+
+
+@not_on_windows
+@pytest.mark.usefixtures("sample_that_writes_no_file")
+def test_a_process_that_ended_without_a_sample_file_has_no_entry(zombie: int) -> None:
+    assert processes.stack_tops([exited_pid(), zombie], CALL_TIMEOUT) == {}
+
+
+@pytest.mark.usefixtures("sample_that_writes_no_file")
+def test_a_running_process_without_a_sample_file_raises() -> None:
+    with pytest.raises(YesMergeError, match=f"wrote no file for the process {os.getpid()}"):
+        processes.stack_tops([os.getpid()], CALL_TIMEOUT)
 
 
 def test_no_pid_needs_no_sample() -> None:

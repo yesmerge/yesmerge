@@ -50,14 +50,15 @@ _SOCKET_TYPES = frozenset({"unix", "IPv4", "IPv6", "sock"})
 #: run of one second took 1.1 seconds, and once more than 2 seconds. `-mayDie` reads the symbols at the start, so that a
 #: process that exits during the run still gets its call graph.
 _SAMPLE = ("sample", "{pid}", "0", "-mayDie", "-file", "{file}")
-#: `sample` exits 255 when no process has the pid.
+#: `sample` exits 255 when no process has the pid. It exits 0 and writes no file in some runs on a
+#: process that ends during the run, with `Failed to create CSSymbolicatorRef` on its error output.
 _SAMPLE_NO_PROCESS = 255
 #: The call graph of a `sample` file starts after this line, with one line per thread, the main
 #: thread first, such as `876 Thread_69398744   DispatchQueue_1: com.apple.main-thread  (serial)`.
 #: Each frame of the thread follows on its own line, one level deeper per call, such as
 #: `+ 876 read  (in libsystem_kernel.dylib) + 8  [0x1846b891c]`. The number counts the samples. The
 #: characters `+!:|` draw the tree when the process has two or more threads. A blank line ends the
-#: call graph.
+#: call graph. The blank line follows this line at once when the process exited during the run.
 _CALL_GRAPH = "\nCall graph:\n"
 _THREAD_LINE = re.compile(r"\s*\d+ Thread_.*")
 _FRAME_LINE = re.compile(r"[\s+!:|]*\d+ (?P<symbol>\S+).*")
@@ -144,11 +145,24 @@ def _sample_stack_tops(pids: Sequence[int], timeout: float) -> dict[int, str]:
 
 def _stack_top(pid: int, file: Path, timeout: float) -> str | None:
     """The top frame of the main thread of the process `pid`, as `parse_stack_top` gives it. None
-    also when no process has the pid."""
+    also when no process has the pid, and when the process ended during the run and `sample` wrote
+    no file. A missing file of a process that still runs raises."""
     command = [part.format(pid=pid, file=file) for part in _SAMPLE]
     if answer_or_none(command, timeout, none_on=(_SAMPLE_NO_PROCESS,)) is None:
         return None
+    if not file.exists():
+        if _ended(pid):
+            return None
+        raise YesMergeError(f"`sample` wrote no file for the process {pid}, which still runs")
     return parse_stack_top(file.read_text(encoding="utf-8"))
+
+
+def _ended(pid: int) -> bool:
+    """Whether the process `pid` has ended, also as a zombie that its parent has not reaped yet."""
+    try:
+        return psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return True
 
 
 def holders(file: Path, timeout: float) -> set[int]:
@@ -309,9 +323,13 @@ def parse_socket_inputs(output: str) -> set[int]:
 
 def parse_stack_top(text: str) -> str | None:
     """The top frame of the main thread in the call graph of a `sample` file of one sample, such as
-    `read` for a thread that waits in a read. None when the main thread shows no frame. A file
-    without a call graph, or whose call graph starts with no thread, raises."""
-    graph = f"\n{text}".partition(_CALL_GRAPH)[2].partition("\n\n")[0].splitlines()
+    `read` for a thread that waits in a read. None when the main thread shows no frame, and when the
+    call graph is empty, because the process exited during the run. A file without a call graph, or
+    whose call graph starts with no thread, raises."""
+    _, heading, after_heading = f"\n{text}".partition(_CALL_GRAPH)
+    if heading and after_heading.startswith("\n"):
+        return None
+    graph = after_heading.partition("\n\n")[0].splitlines()
     if not graph or _THREAD_LINE.fullmatch(graph[0]) is None:
         raise unreadable(_SAMPLE, text)
     main_thread = takewhile(lambda line: _THREAD_LINE.fullmatch(line) is None, graph[1:])
