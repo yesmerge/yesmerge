@@ -35,6 +35,7 @@ from yesmerge.domain.turn_end import (
     NO_TURN_END_LINE_REASON,
     STALLED_WAIT_REASON,
     STDIN_READER_REASON,
+    YES_ARRIVED_REASON,
 )
 from yesmerge.hooks import stop as stop_hook
 from yesmerge.hooks.stop import (
@@ -427,30 +428,87 @@ def add_a_yes_on_pr_5(head_sha: str, *, then_a_hold: bool = False) -> None:
 
 
 @pytest.mark.parametrize(
-    ("at_the_head", "then_a_hold", "refused_before", "refused"),
-    [(True, False, False, True), (False, False, False, False), (True, True, False, False), (True, False, True, False)],
-    ids=["yes-at-the-head", "yes-at-an-older-commit", "a-hold-after-the-yes", "after-a-refusal"],
+    ("at_the_head", "then_a_hold", "refused"),
+    [(True, False, True), (False, False, False), (True, True, False)],
+    ids=["yes-at-the-head", "yes-at-an-older-commit", "a-hold-after-the-yes"],
 )
-def test_an_approval_stop_on_a_pr_with_a_yes_at_the_sessions_commit_is_refused_and_sends_no_notice(  # noqa: PLR0913 -- three fixtures and the four values of a case, which a model of the case would only rename
+def test_an_approval_stop_on_a_pr_with_a_yes_at_the_sessions_commit_is_refused_and_sends_no_notice(  # noqa: PLR0913 -- three fixtures and the three values of a case, which a model of the case would only rename
     run_hook: RunHook,
     checkout: Path,
     fake_desktop: FakeDesktop,
     at_the_head: bool,
     then_a_hold: bool,
-    refused_before: bool,
     refused: bool,
 ) -> None:
     """The yes arrived while the session wrote its approval request, so the refusal sends the
     session to the delivery. A yes at an older commit may not cover a later commit, and a later hold
     stops the PR, so both turns end and send the notice."""
     add_a_yes_on_pr_5(git(checkout, "rev-parse", "HEAD") if at_the_head else "0" * 40, then_a_hold=then_a_hold)
-    hook = run_hook(last_assistant_message=f"{BRIEF}GATE: approval #5", stop_hook_active=refused_before)
+    hook = run_hook(last_assistant_message=f"{BRIEF}GATE: approval #5")
     assert hook.status == (2 if refused else 0)
     assert ("`yesmerge gate check` on the PR" in hook.err) is refused
-    expected_verdict = "block" if refused else ("would-block" if refused_before else "allow")
-    assert [line["verdict"] for line in hook.turn_ends] == [expected_verdict]
+    assert [line["verdict"] for line in hook.turn_ends] == ["block" if refused else "allow"]
     assert fake_desktop.banners == ([] if refused else [APPROVAL])
     assert hook.failures == []
+
+
+def test_an_arrived_yes_refuses_the_approval_stop_once_also_after_a_refusal_for_another_reason(
+    run_hook: RunHook, checkout: Path, fake_desktop: FakeDesktop
+) -> None:
+    """The hook refuses an approval request for a dead link, and the human's yes arrives while the
+    session writes the request again. The hook refuses the next end of the turn for the arrived yes.
+    It allows a third end, which the session takes when the yes does not cover the PR."""
+    dead_link = "See [it](docs/no-such-file.md).\n\nGATE: approval #5"
+    assert run_hook("blocking", last_assistant_message=dead_link).status == 2
+    add_a_yes_on_pr_5(git(checkout, "rev-parse", "HEAD"))
+    message = f"{BRIEF}GATE: approval #5"
+    refused = run_hook(last_assistant_message=message, stop_hook_active=True)
+    assert refused.status == 2
+    assert "`yesmerge gate check` on the PR" in refused.err
+    hook = run_hook(last_assistant_message=message, stop_hook_active=True)
+    assert hook.status == 0
+    assert "refused" not in hook.err
+    assert [(line["verdict"], line["reason"]) for line in hook.turn_ends] == [
+        ("block", DEAD_LINK_REASON),
+        ("block", YES_ARRIVED_REASON),
+        ("would-block", YES_ARRIVED_REASON),
+    ]
+    assert fake_desktop.banners == [APPROVAL]
+    assert hook.failures == []
+
+
+def test_an_arrived_yes_refused_in_an_earlier_turn_is_refused_again_in_a_new_turn(
+    run_hook: RunHook, checkout: Path
+) -> None:
+    """The refusal of an earlier turn of the session lies behind the first end of the new turn, so
+    the walk back through the stop log stops before it."""
+    add_a_yes_on_pr_5(git(checkout, "rev-parse", "HEAD"))
+    message = f"{BRIEF}GATE: approval #5"
+    assert run_hook(last_assistant_message=message).status == 2
+    assert run_hook(last_assistant_message=message, stop_hook_active=True).status == 0
+    assert run_hook("blocking", last_assistant_message="Continuing…").status == 2
+    hook = run_hook(last_assistant_message=message, stop_hook_active=True)
+    assert hook.status == 2
+    assert [line["reason"] for line in hook.turn_ends][-2:] == [NO_TURN_END_LINE_REASON, YES_ARRIVED_REASON]
+
+
+def test_a_failed_read_of_the_stop_log_allows_an_approval_stop_after_a_refusal(  # noqa: PLR0913 -- four fixtures, which a model would only rename
+    run_hook: RunHook, checkout: Path, monkeypatch: pytest.MonkeyPatch, fake_desktop: FakeDesktop
+) -> None:
+    """A read that fails cannot tell whether the turn already got the refusal by the arrived yes, so
+    the hook refuses nothing, which keeps a broken read from refusing the turn without end."""
+    add_a_yes_on_pr_5(git(checkout, "rev-parse", "HEAD"))
+
+    def fail(*_: object) -> None:
+        raise YesMergeError("the stop log cannot be read")
+
+    monkeypatch.setattr(stop_hook, "parsed_between", fail)
+    hook = run_hook(last_assistant_message=f"{BRIEF}GATE: approval #5", stop_hook_active=True)
+    assert hook.status == 0
+    assert "refused" not in hook.err
+    assert [line["verdict"] for line in hook.turn_ends] == ["would-block"]
+    assert fake_desktop.banners == [APPROVAL]
+    assert hook.failures == ["yesmerge.models.YesMergeError: the stop log cannot be read"]
 
 
 @pytest.mark.parametrize(

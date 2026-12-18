@@ -105,7 +105,7 @@ def asks_for_a_brief(line: str | None) -> TypeGuard[str]:
     return line is not None and (line == DECISION_TURN_END_LINE or approval_pr(line) is not None)
 
 
-def stop_verdict(  # noqa: PLR0913 -- one model of the five flags would serve only this one call
+def stop_verdict(  # noqa: PLR0913 -- one model of the six flags would serve only this one call
     message: str,
     mode: Literal["advisory", "blocking"],
     *,
@@ -114,6 +114,7 @@ def stop_verdict(  # noqa: PLR0913 -- one model of the five flags would serve on
     dead_link: bool,
     yes_arrived: bool,
     refused_once: bool,
+    refused_for_the_yes: bool,
 ) -> StopVerdict:
     """The verdict on a turn that ends with `message`. A turn-end line that asks for a brief and is the
     whole message is refused in both modes. `yes_arrived` says that the PR of a `GATE: approval #<pr>`
@@ -123,12 +124,15 @@ def stop_verdict(  # noqa: PLR0913 -- one model of the five flags would serve on
     `GATE: waiting` turn waits on its standard input, so that the call never ends. `dead_link` says
     that the message holds a link that leads nowhere in the Claude app. The verdict judges a stdin
     reader before a stalled wait, whose refusal would hide the hung call, and a dead link last.
-    `refused_once` says that the turn went on after a refusal, so the verdict refuses nothing again."""
+    `refused_once` says that the turn went on after a refusal, so the verdict refuses nothing again,
+    except an arrived yes. `refused_for_the_yes` says that the turn went on after a refusal by an
+    arrived yes, so the verdict refuses no arrived yes again. An earlier refusal for another reason
+    thus leaves the arrived yes one refusal."""
     line = turn_end_line(message)
     if asks_for_a_brief(line) and len(_non_blank_lines(message)) == 1:
         return _refusal(line, BARE_STOP_REASON, logged_only=refused_once)
     if yes_arrived and line is not None and approval_pr(line) is not None:
-        return _refusal(line, YES_ARRIVED_REASON, logged_only=refused_once)
+        return _refusal(line, YES_ARRIVED_REASON, logged_only=refused_for_the_yes)
     if line is None:
         reason = NO_TURN_END_LINE_REASON
     elif stdin_reader:

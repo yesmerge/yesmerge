@@ -203,6 +203,7 @@ def test_the_verdict_on_a_turn_end(  # noqa: PLR0913
             dead_link=False,
             yes_arrived=False,
             refused_once=False,
+            refused_for_the_yes=False,
         )
         == expected
     )
@@ -235,6 +236,7 @@ def test_a_stdin_reader_refuses_a_waiting_turn(  # noqa: PLR0913 -- one model of
             dead_link=dead_link,
             yes_arrived=False,
             refused_once=refused_once,
+            refused_for_the_yes=False,
         )
         == expected
     )
@@ -255,7 +257,14 @@ def test_a_dead_link_refuses_a_turn_end_that_is_otherwise_allowed(
 ) -> None:
     assert (
         stop_verdict(
-            message, mode, stalled_wait=False, stdin_reader=False, dead_link=True, yes_arrived=False, refused_once=False
+            message,
+            mode,
+            stalled_wait=False,
+            stdin_reader=False,
+            dead_link=True,
+            yes_arrived=False,
+            refused_once=False,
+            refused_for_the_yes=False,
         )
         == expected
     )
@@ -284,25 +293,42 @@ def test_a_turn_end_that_went_on_after_a_refusal_is_not_refused_again(  # noqa: 
             dead_link=dead_link,
             yes_arrived=False,
             refused_once=True,
+            refused_for_the_yes=False,
         )
         == expected
     )
 
 
 @pytest.mark.parametrize(
-    ("message", "mode", "refused_once", "expected"),
+    ("message", "mode", "refused", "expected"),
     [
-        (f"The brief.\n\n{APPROVAL}", "advisory", False, verdict("block", APPROVAL, YES_ARRIVED_REASON)),
-        (f"The brief.\n\n{APPROVAL}", "blocking", False, verdict("block", APPROVAL, YES_ARRIVED_REASON)),
-        (f"The brief.\n\n{APPROVAL}", "blocking", True, verdict("would-block", APPROVAL, YES_ARRIVED_REASON)),
-        (APPROVAL, "blocking", False, verdict("block", APPROVAL, BARE_STOP_REASON)),
-        ("The brief.\n\nGATE: decision", "blocking", False, verdict("allow", "GATE: decision")),
+        (f"The brief.\n\n{APPROVAL}", "advisory", (False, False), verdict("block", APPROVAL, YES_ARRIVED_REASON)),
+        (f"The brief.\n\n{APPROVAL}", "blocking", (False, False), verdict("block", APPROVAL, YES_ARRIVED_REASON)),
+        (f"The brief.\n\n{APPROVAL}", "blocking", (True, False), verdict("block", APPROVAL, YES_ARRIVED_REASON)),
+        (
+            f"The brief.\n\n{APPROVAL}",
+            "blocking",
+            (True, True),
+            verdict("would-block", APPROVAL, YES_ARRIVED_REASON),
+        ),
+        (APPROVAL, "blocking", (False, False), verdict("block", APPROVAL, BARE_STOP_REASON)),
+        ("The brief.\n\nGATE: decision", "blocking", (False, False), verdict("allow", "GATE: decision")),
     ],
-    ids=["advisory-mode", "blocking-mode", "after-a-refusal", "a-bare-stop-comes-first", "no-approval-line"],
+    ids=[
+        "advisory-mode",
+        "blocking-mode",
+        "after-a-refusal-for-another-reason",
+        "after-a-refusal-for-the-yes",
+        "a-bare-stop-comes-first",
+        "no-approval-line",
+    ],
 )
 def test_a_yes_that_arrived_refuses_the_approval_stop_in_both_modes(  # noqa: PLR0913 -- one model of the case would hide the values that each case sets
-    message: str, mode: Literal["advisory", "blocking"], refused_once: bool, expected: StopVerdict
+    message: str, mode: Literal["advisory", "blocking"], refused: tuple[bool, bool], expected: StopVerdict
 ) -> None:
+    """`refused` holds whether the turn went on after a refusal, and whether that refusal was for the
+    arrived yes."""
+    refused_once, refused_for_the_yes = refused
     assert (
         stop_verdict(
             message,
@@ -312,6 +338,7 @@ def test_a_yes_that_arrived_refuses_the_approval_stop_in_both_modes(  # noqa: PL
             dead_link=False,
             yes_arrived=True,
             refused_once=refused_once,
+            refused_for_the_yes=refused_for_the_yes,
         )
         == expected
     )

@@ -3,16 +3,17 @@ message, refuses the end with exit 2 once per turn, and logs the turn end. A tur
 the human's yes or decision sends the stop notice, once per stop. A `GATE: waiting` turn whose Bash
 call waits on its standard input is refused, and its log line names each such process. A
 `GATE: approval #<pr>` turn whose PR already holds the human's yes at the session's commit is
-refused, so that the session delivers the PR. A turn that ends at `GATE: done` ends the session's
-open lease. The run of the plugin's hook exits 0 at once while the session's user settings file
-holds the `Stop` entry, as `yesmerge.domain.session_hooks` says.
+refused, so that the session delivers the PR. That refusal comes once per turn too, also after a
+refusal for another reason earlier in the turn, which the stop log shows. A turn that ends at
+`GATE: done` ends the session's open lease. The run of the plugin's hook exits 0 at once while the
+session's user settings file holds the `Stop` entry, as `yesmerge.domain.session_hooks` says.
 
 Only the verdict decides the exit status. A later step that fails goes to the hook log."""
 
 import os
 import sys
 from contextlib import redirect_stdout
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal, NamedTuple
 
@@ -35,7 +36,7 @@ from yesmerge.origins import claude, git, processes, transcripts
 from yesmerge.project import ProjectConfig, load_project_config
 from yesmerge.store.approvals import approvals_of
 from yesmerge.store.connection import open_database
-from yesmerge.store.logs import append_log_line
+from yesmerge.store.logs import LoggedLine, append_log_line, parsed_between
 from yesmerge.store.projects import project_at_checkout
 from yesmerge.store.work import find_work_item_of_pr, newest_lease_of_session, newest_work_item_of_session
 
@@ -59,6 +60,9 @@ _SESSION_LIST_TIMEOUT_SECONDS = 5.0
 _SAMPLE_TIMEOUT_SECONDS = 1.0
 #: The top frame of a process that waits in a read, as `sample` names the system call.
 _READ_FRAME = "read"
+#: How far back the hook reads the stop log for the earlier ends of a turn that went on after a
+#: refusal. Such a turn goes on for minutes, and a day reads at most two files of the log.
+_TURN_LOOKBACK = timedelta(days=1)
 #: How long the Slack line of the stop notice gets.
 _NOTICE_TIMEOUT_SECONDS = 5.0
 _REFUSALS = {
@@ -141,6 +145,15 @@ class _TurnEnd(BaseModel):
     stdin_readers: list[str] | None = None
 
 
+class _LoggedTurnEnd(LoggedLine):
+    """A line of the stop log as the check for an earlier refusal by an arrived yes reads it."""
+
+    session_id: str | None = None
+    verdict: str
+    reason: str
+    stop_hook_active: bool | None = None
+
+
 def stop(*, plugin: bool) -> int:
     """Judge the end of the turn on standard input, record it, and return the exit status. Exit 2
     refuses the end, and Claude Code hands the text on standard error to the model. A session whose
@@ -182,14 +195,16 @@ def stop(*, plugin: bool) -> int:
     found = _dead_links(turn.last_assistant_message, checkout)
     session = _waiting_session(turn)
     stdin_readers = _stdin_readers(session)
+    yes_arrived = _yes_at_the_head(turn, site)
     verdict = turn_end.stop_verdict(
         turn.last_assistant_message,
         mode,
         stalled_wait=_stalled_wait(turn, site, session),
         stdin_reader=bool(stdin_readers),
         dead_link=bool(found),
-        yes_arrived=_yes_at_the_head(turn, site),
+        yes_arrived=yes_arrived,
         refused_once=refused_once,
+        refused_for_the_yes=refused_once and yes_arrived and _refused_for_the_yes(turn.session_id),
     )
     _record(turn, verdict, mode, site, branch, stdin_readers)
     if verdict.verdict != "block":
@@ -263,6 +278,23 @@ def _yes_at_the_head(turn: _StopInput, site: _Site | None) -> bool:
             yes = None if item is None else standing_yes(approvals_of(connection, item.id))
         return yes is not None and yes.head_sha == git.head_commit(turn.cwd, _READ_TIMEOUT_SECONDS)
     return False
+
+
+def _refused_for_the_yes(session_id: str) -> bool:
+    """Whether an earlier end of the session's current turn got the refusal by an arrived yes. The
+    earlier ends are the session's newest lines of the stop log, back to the line of the turn's first
+    end, whose `stop_hook_active` is not true. True when the read fails, which goes to the hook log,
+    so that a failed read cannot refuse the turn again and again."""
+    now = datetime.now(UTC)
+    with logged_failure(_HOOK):
+        lines, _unparsed = parsed_between(STOP_LOG, _LoggedTurnEnd, now - _TURN_LOOKBACK, now)
+        for line in reversed([line for line in lines if line.session_id == session_id]):
+            if line.verdict == "block" and line.reason == turn_end.YES_ARRIVED_REASON:
+                return True
+            if line.stop_hook_active is not True:
+                return False
+        return False
+    return True
 
 
 def _waiting_session(turn: _StopInput) -> _SessionProcesses | None:

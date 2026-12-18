@@ -550,14 +550,17 @@ last message, which must be one of `GATE: approval #<pr>`, `GATE: decision`, `GA
 Code then hands the refusal to the model.
 
 - The hook refuses a turn end once. Claude Code marks with `stop_hook_active` a turn end that went
-  on after a refusal. The hook never refuses such a turn end. The hook logs such a turn end as
-  `would-block` when a rule below would refuse it, and as `allow` otherwise.
+  on after a refusal. The hook refuses such a turn end only for an arrived yes, as the rule on
+  `GATE: approval #<pr>` below says. The hook logs every other such turn end as `would-block` when
+  a rule below would refuse it, and as `allow` otherwise.
 - A message that is only `GATE: approval #<pr>` or only `GATE: decision` is refused in every mode,
   because the human would get nothing to read.
 - A turn at `GATE: approval #<pr>` is refused in every mode when the PR's newest approval row is
   the human's yes at the commit of the session's folder. Such a yes arrived while the session wrote
   its approval request, and the refusal sends the session to the delivery of the PR. The refused
-  turn sends no notice.
+  turn sends no notice. The hook refuses an arrived yes once per turn, also after a refusal for
+  another reason earlier in the turn. The hook reads the turn's earlier refusals from the stop log,
+  and refuses nothing when that read fails.
 - In blocking mode, a turn without a turn-end line is refused, and so is a `GATE: waiting` turn
   with no job under the session's process. A job is what the wedge rule counts as one, with the project's
   `[runner] job_command_markers`. Advisory mode logs both as `would-block` and lets the turn end.
