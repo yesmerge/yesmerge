@@ -242,7 +242,9 @@ and WSL2, and under the Task Scheduler on Windows. The names below are the jobs'
 Under systemd, the job `runner` is the user units `yesmerge-runner.service` and
 `yesmerge-runner.timer`. Under the Task Scheduler, it is the task `\YesMerge\runner`, which runs
 only while the user is signed in. Under both, the variable `YESMERGE_JOB` names the job in its
-process. Add a recurring task as a step of the runner pass, such as the health step,
+process. In WSL2, `service install` also registers the task `\YesMerge\wsl-<the distribution>` of
+the Task Scheduler of Windows, which keeps the distribution running, as `keep_running` of
+`src/yesmerge/origins/task_scheduler.py` says. Add a recurring task as a step of the runner pass, such as the health step,
 in place of a new job.
 
 - `com.yesmerge.runner`: `yesmerge runner pass` every 300 seconds, in

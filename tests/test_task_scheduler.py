@@ -4,6 +4,7 @@ Scheduler, and the task folder is the test's own, from the autouse fixture `no_l
 
 import json
 import os
+import re
 import sys
 import tomllib
 import xml.etree.ElementTree as ElementTree
@@ -13,17 +14,25 @@ from pathlib import Path
 
 import pytest
 from conftest import MakeRepository
+from test_systemd import PROGRAMS as SYSTEMD_PROGRAMS
+from test_systemd import TOOL_COMMAND as SYSTEMD_TOOL_COMMAND
+from test_systemd import UNITS as SYSTEMD_UNITS
+from test_systemd import FakeSystemctl
 
 from yesmerge import entry, job_entry
 from yesmerge.cli import main, service
 from yesmerge.cli.job_check import job_reports
 from yesmerge.models import YesMergeError
 from yesmerge.models.scheduled_jobs import JOB_NAME_VARIABLE, JobSettings, LoadedJob, ScheduledJob
-from yesmerge.origins import task_scheduler
+from yesmerge.origins import systemd, task_scheduler
 from yesmerge.store.connection import open_database
 from yesmerge.store.logs import log_folder
 from yesmerge.store.projects import add_project
 
+#: The WSL2 distribution of the tests that run inside WSL2.
+DISTRIBUTION = "Ubuntu-24.04"
+#: The end of the processes of the keeper task, which `schtasks /End` leaves running.
+KEEPER_END = f"end wsl.exe --distribution {DISTRIBUTION} --exec sleep infinity"
 NAMESPACE = {"task": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
 #: The last results of a task that has not yet run, that runs now, and that `schtasks /End` ended.
 NOT_YET_RUN = 0x41303
@@ -48,10 +57,27 @@ class FakeTaskScheduler:
         self.results: dict[str, int] = {}
         #: A registration leaves the task disabled, as a task that a policy disables.
         self.create_disables = False
-        #: Each command of `schtasks` without the program, and `read` for each read of PowerShell.
+        #: The end of the processes of a keeper task fails, as when Windows refuses to end them.
+        self.end_fails = False
+        #: Each command of `schtasks` without the program, `read` for each read of the tasks, `user` for
+        #: each read of the Windows user, `wslpath <the path>` for each path that WSL2 turns into a path
+        #: of Windows, and `end <the command line>` for each end of the processes of a keeper task.
         self.commands: list[str] = []
 
     def run(self, command: Sequence[str], timeout: float) -> str:
+        if command[0] == "wslpath":
+            self.commands.append(f"wslpath {Path(command[-1]).name}")
+            return f"\\\\wsl.localhost\\{DISTRIBUTION}\\{Path(command[-1]).name}"
+        if command[0] == "powershell.exe" and "WindowsIdentity" in command[-1]:
+            self.commands.append("user")
+            return "DESKTOP-1\\me"
+        if command[0] == "powershell.exe" and "Stop-Process" in command[-1]:
+            if self.end_fails:
+                raise YesMergeError("powershell.exe exited 1: a process of the keeper task still runs")
+            ended = re.search(r"-eq '([^']*)'", command[-1])
+            assert ended is not None
+            self.commands.append(f"end {ended[1]}")
+            return ""
         if command[0] == "powershell.exe":
             self.commands.append("read")
             return json.dumps(
@@ -61,19 +87,19 @@ class FakeTaskScheduler:
                 ]
             )
         match list(command):
-            case ["schtasks", "/Create", "/XML", _path, "/TN", task, "/F"]:
+            case ["schtasks.exe", "/Create", "/XML", _path, "/TN", task, "/F"]:
                 self.commands.append(f"create {task}")
                 self.states[_name(task)] = "Disabled" if self.create_disables else "Ready"
                 self.results[_name(task)] = NOT_YET_RUN
-            case ["schtasks", "/Run", "/TN", task]:
+            case ["schtasks.exe", "/Run", "/TN", task]:
                 self.commands.append(f"run {task}")
                 self.states[_name(task)] = "Running"
                 self.results[_name(task)] = RUNNING_NOW
-            case ["schtasks", "/End", "/TN", task]:
+            case ["schtasks.exe", "/End", "/TN", task]:
                 self.commands.append(f"end {task}")
                 self.states[_name(task)] = "Ready"
                 self.results[_name(task)] = ENDED_BY_USER
-            case ["schtasks", "/Delete", "/TN", task, "/F"]:
+            case ["schtasks.exe", "/Delete", "/TN", task, "/F"]:
                 self.commands.append(f"delete {task}")
                 del self.states[_name(task)], self.results[_name(task)]
             case _:
@@ -282,7 +308,10 @@ def test_a_job_is_loaded_when_its_task_is_registered_and_not_disabled(  # noqa: 
         ),
     ],
 )
-def test_a_job_without_a_schedule_of_the_task_scheduler_raises(tmp_path: Path, job: ScheduledJob, message: str) -> None:
+def test_a_job_without_a_schedule_of_the_task_scheduler_raises(  # noqa: PLR0913 -- pytest gives each fixture and case as its own parameter
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job: ScheduledJob, message: str
+) -> None:
+    monkeypatch.setattr(task_scheduler, "_user_id", lambda: "DESKTOP-1\\me")
     settings = JobSettings(
         program=tmp_path / "yesmerge.exe", working_folder=tmp_path, environment={}, logs=tmp_path, definitions=tmp_path
     )
@@ -380,3 +409,132 @@ def test_the_job_program_stops_without_a_readable_launch_file_and_logs_why(
 def test_the_package_installs_the_job_program_that_each_task_runs() -> None:
     project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     assert project["gui-scripts"] == {task_scheduler.JOB_PROGRAM.removesuffix(".exe"): "yesmerge.job_entry:main"}
+
+
+@pytest.fixture
+def wsl(scheduler: FakeTaskScheduler, monkeypatch: pytest.MonkeyPatch) -> FakeSystemctl:
+    """Inside the WSL2 distribution `DISTRIBUTION`: systemd runs the jobs, and the fake Task Scheduler of
+    Windows the task that keeps the distribution running."""
+    systemctl = FakeSystemctl()
+    systemctl.lingers = True
+    monkeypatch.setattr(systemd, "run", systemctl.run)
+    monkeypatch.setattr(service, "current_platform", lambda: "wsl")
+    monkeypatch.setenv("WSL_DISTRO_NAME", DISTRIBUTION)
+    monkeypatch.setattr(service, "program_on_path", SYSTEMD_PROGRAMS.get)
+    monkeypatch.setattr(service, "TOOL_COMMAND", Path(SYSTEMD_TOOL_COMMAND))
+    return systemctl
+
+
+def test_install_in_wsl_registers_and_runs_a_hidden_task_that_keeps_the_distribution_running(  # noqa: PLR0913 -- pytest gives each fixture as its own parameter
+    tmp_path: Path,
+    project: Path,
+    scheduler: FakeTaskScheduler,
+    wsl: FakeSystemctl,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["service", "install", str(project)]) == 0
+    assert wsl.enabled == {"yesmerge-backup.timer", "yesmerge-dashboard.service", "yesmerge-runner.timer"}
+    folder = tmp_path / "scheduled-tasks"
+    assert [path.name for path in folder.iterdir()] == [f"wsl-{DISTRIBUTION}.xml"]
+    keeper = read_task(folder / f"wsl-{DISTRIBUTION}.xml")
+    assert text_of(keeper, "task:RegistrationInfo/task:URI") == f"\\YesMerge\\wsl-{DISTRIBUTION}"
+    assert text_of(keeper, "task:Principals/task:Principal/task:UserId") == "DESKTOP-1\\me"
+    assert text_of(keeper, "task:Principals/task:Principal/task:LogonType") == "InteractiveToken"
+    assert text_of(keeper, "task:Triggers/task:LogonTrigger/task:UserId") == "DESKTOP-1\\me"
+    assert text_of(keeper, "task:Triggers/task:TimeTrigger/task:Repetition/task:Interval") == "PT5M"
+    assert text_of(keeper, "task:Settings/task:MultipleInstancesPolicy") == "IgnoreNew"
+    assert text_of(keeper, "task:Settings/task:ExecutionTimeLimit") == "PT0S"
+    assert text_of(keeper, "task:Actions/task:Exec/task:Command") == "%SystemRoot%\\System32\\conhost.exe"
+    assert text_of(keeper, "task:Actions/task:Exec/task:Arguments") == (
+        f"--headless wsl.exe --distribution {DISTRIBUTION} --exec sleep infinity"
+    )
+    assert keeper.find("task:Actions/task:Exec/task:WorkingDirectory", NAMESPACE) is None
+    assert scheduler.commands == [
+        "user",
+        KEEPER_END,
+        f"wslpath wsl-{DISTRIBUTION}.xml",
+        "read",
+        f"create \\YesMerge\\wsl-{DISTRIBUTION}",
+        f"run \\YesMerge\\wsl-{DISTRIBUTION}",
+        "read",
+    ]
+    assert scheduler.states == {f"wsl-{DISTRIBUTION}": "Running"}
+    assert capsys.readouterr().out.splitlines()[-3:] == [
+        "loaded yesmerge-runner",
+        f"wrote {folder / f'wsl-{DISTRIBUTION}.xml'}: wsl.exe keeps {DISTRIBUTION} running while you are signed in "
+        "to Windows",
+        f"loaded \\YesMerge\\wsl-{DISTRIBUTION}",
+    ]
+
+
+@pytest.mark.usefixtures("wsl")
+def test_install_in_wsl_ends_the_running_keeper_before_it_registers_the_new_task(
+    project: Path, scheduler: FakeTaskScheduler
+) -> None:
+    keeper = f"wsl-{DISTRIBUTION}"
+    scheduler.states, scheduler.results = {keeper: "Running"}, {keeper: RUNNING_NOW}
+    assert main(["service", "install", str(project)]) == 0
+    assert scheduler.commands[1:7] == [
+        KEEPER_END,
+        f"wslpath {keeper}.xml",
+        "read",
+        f"end \\YesMerge\\{keeper}",
+        f"create \\YesMerge\\{keeper}",
+        f"run \\YesMerge\\{keeper}",
+    ]
+
+
+@pytest.mark.usefixtures("wsl")
+def test_uninstall_in_wsl_ends_and_deletes_the_keeper_after_the_jobs(  # noqa: PLR0913 -- pytest gives each fixture as its own parameter
+    tmp_path: Path, project: Path, scheduler: FakeTaskScheduler, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["service", "install", str(project)])
+    scheduler.commands.clear()
+    capsys.readouterr()
+    assert main(["service", "uninstall"]) == 0
+    assert list((tmp_path / "scheduled-tasks").iterdir()) == []
+    assert list((tmp_path / "systemd-user").iterdir()) == []
+    assert scheduler.states == {}
+    assert scheduler.commands == [
+        "read",
+        f"end \\YesMerge\\wsl-{DISTRIBUTION}",
+        f"delete \\YesMerge\\wsl-{DISTRIBUTION}",
+        KEEPER_END,
+    ]
+    assert (
+        capsys.readouterr().out.splitlines()[-1]
+        == f"removed {tmp_path / 'scheduled-tasks' / f'wsl-{DISTRIBUTION}.xml'}"
+    )
+
+
+@pytest.mark.usefixtures("wsl")
+def test_install_in_wsl_stops_when_no_variable_names_the_distribution(  # noqa: PLR0913 -- pytest gives each fixture as its own parameter
+    project: Path, scheduler: FakeTaskScheduler, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("WSL_DISTRO_NAME")
+    assert main(["service", "install", str(project)]) == 1
+    assert capsys.readouterr().err == "yesmerge: the variable WSL_DISTRO_NAME does not name this WSL2 distribution\n"
+    assert scheduler.commands == []
+    assert not task_scheduler.definition_folder().exists()
+    assert list(systemd.definition_folder().iterdir()) == []
+
+
+@pytest.mark.usefixtures("wsl", "scheduler")
+def test_the_installed_files_in_wsl_hold_the_task_xml_of_the_keeper(tmp_path: Path, project: Path) -> None:
+    main(["service", "install", str(project)])
+    for unit in SYSTEMD_UNITS:
+        (tmp_path / "systemd-user" / unit).unlink()
+    assert service.installed_files() == [tmp_path / "scheduled-tasks" / f"wsl-{DISTRIBUTION}.xml"]
+
+
+@pytest.mark.usefixtures("wsl")
+def test_a_failed_end_of_the_keeper_leaves_its_task_xml_for_a_second_removal(
+    tmp_path: Path, project: Path, scheduler: FakeTaskScheduler
+) -> None:
+    main(["service", "install", str(project)])
+    scheduler.end_fails = True
+    assert main(["service", "uninstall"]) == 1
+    assert service.installed_files() == [tmp_path / "scheduled-tasks" / f"wsl-{DISTRIBUTION}.xml"]
+    scheduler.end_fails = False
+    assert main(["service", "uninstall"]) == 0
+    assert service.installed_files() == []

@@ -7,13 +7,14 @@ from pathlib import Path
 import pytest
 from conftest import registered
 from test_service import GUI_DOMAIN, FakeLaunchctl
+from test_task_scheduler import DISTRIBUTION, KEEPER_END, FakeTaskScheduler
 
 from yesmerge.cli import main, plugin_check, service, standards, uninstall
 from yesmerge.cli.runner_lock import runner_lock
 from yesmerge.config import paths
 from yesmerge.models import YesMergeError
 from yesmerge.names import PLUGIN_ID
-from yesmerge.origins import agent_clis, claude, launchd
+from yesmerge.origins import agent_clis, claude, launchd, task_scheduler
 from yesmerge.store.connection import open_database
 from yesmerge.store.projects import add_project
 
@@ -155,6 +156,27 @@ def test_a_stamp_of_a_timer_without_its_unit_is_listed_and_removed(
     assert main(["uninstall", "--yes"]) == 0
     assert f"removed: {stamps / 'stamp-yesmerge-backup.timer'}" in capsys.readouterr().out
     assert list(stamps.iterdir()) == [stamps / "stamp-own.timer"]
+
+
+@pytest.mark.usefixtures("machine")
+def test_in_wsl_the_command_removes_a_keeper_task_without_its_jobs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(service, "current_platform", lambda: "wsl")
+    monkeypatch.setenv("WSL_DISTRO_NAME", DISTRIBUTION)
+    scheduler = FakeTaskScheduler()
+    keeper = f"wsl-{DISTRIBUTION}"
+    scheduler.states, scheduler.results = {keeper: "Running"}, {keeper: 0}
+    monkeypatch.setattr(task_scheduler, "run", scheduler.run)
+    task_file = task_scheduler.definition_folder() / f"{keeper}.xml"
+    task_file.parent.mkdir()
+    task_file.touch()
+    assert main(["uninstall"]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == f"would remove: {task_file}"
+    assert main(["uninstall", "--yes"]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == f"removed {task_file}"
+    assert scheduler.commands == ["read", f"end \\YesMerge\\{keeper}", f"delete \\YesMerge\\{keeper}", KEEPER_END]
+    assert not task_file.exists()
 
 
 def test_an_abbreviation_of_yes_is_no_option(capsys: pytest.CaptureFixture[str]) -> None:

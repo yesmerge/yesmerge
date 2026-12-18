@@ -434,11 +434,15 @@ Failure path: when `systemctl --user` or `schtasks` fails, `service install` rai
 with the program's error, as a failed `launchctl bootstrap` does today. Two runs at once: the
 existing move lock of `service install` serializes them on every platform.
 
-**WSL2 when no terminal is open.** WSL2 may stop the distribution when no Windows process holds it,
-and the jobs would then stop with it. The WSL2 test day checks whether a runner pass runs two
-pass intervals after the last terminal closed. When no pass runs, the worker of that task files a
-task that keeps the distribution up. A step of the runner pass cannot do that job, because the pass
-runs inside the distribution that stops.
+**WSL2 when no terminal is open.** WSL2 stops the distribution seconds after the last call of
+`wsl.exe` into it ends, and the jobs stop with it. The WSL2 test day of #2894 saw no runner pass
+after the last terminal closed. A step of the runner pass cannot keep the distribution up, because
+the pass runs inside the distribution that stops. So in WSL2 `service install` also registers the
+task `\YesMerge\wsl-<the distribution>` through the programs of Windows that WSL2 runs, as #3145
+built it. The task runs `conhost.exe --headless wsl.exe --distribution <the distribution> --exec sleep
+infinity`, at each logon and on a time trigger every 300 seconds, with the rule "do not start a new
+instance". `service uninstall` deletes the task and ends its `wsl.exe` by its command line, because
+`schtasks /End` ends only the console host.
 
 #### 3.6 Banner, reveal and editor
 

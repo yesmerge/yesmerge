@@ -107,7 +107,7 @@ def _removals(purge: bool) -> list[_Removal]:
     gone is left out, so a second run starts again and skips what the first run removed."""
     home = standards.HOME
     config_folder = claude_config_folder(home)
-    job_files = _scheduled_job_files()
+    job_files = [str(path) for path in service.installed_files()]
     removals = [
         _Removal(job_files, lambda: service.uninstall(None)),
         _timer_stamps_removal(),
@@ -126,13 +126,6 @@ def _removals(purge: bool) -> list[_Removal]:
             *_path_removals([STATE_FOLDER]),
         ]
     return [removal for removal in removals if removal.lines]
-
-
-def _scheduled_job_files() -> list[str]:
-    """Each definition file of a scheduled job of YesMerge that exists in the scheduler's folder."""
-    jobs = service.scheduler()
-    folder = jobs.definition_folder()
-    return [str(path) for job in service.JOBS for path in jobs.definition_files(job.name, folder) if path.exists()]
 
 
 def _timer_stamps_removal() -> _Removal:

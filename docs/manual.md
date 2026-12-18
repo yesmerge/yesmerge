@@ -757,6 +757,15 @@ unloads the job of the same label and waits until launchd drops the label.
 `yesmerge service uninstall` unloads every job and removes their files. With `--folder <folder>`,
 either command writes or removes the files in that folder and loads or unloads nothing.
 
+In WSL2, WSL stops the distribution seconds after the last `wsl.exe` call into it ends, and the jobs
+of systemd stop with it. So in WSL2 `service install` also registers the task
+`\YesMerge\wsl-<the distribution>` in the Task Scheduler of Windows, and starts it at once. The task
+runs `wsl.exe --distribution <the distribution> --exec sleep infinity` in a console without a window.
+It starts at each sign-in of your Windows user, and again within 300 seconds after its process ends,
+such as after `wsl --shutdown`. As on native Windows, the task runs only while you are signed in to
+Windows. `service uninstall` deletes the task and ends its `wsl.exe`, so that WSL can stop the
+distribution again. `--folder` leaves the task out.
+
 ## The dashboard
 
 `yesmerge dashboard serve [--port <n>]` serves the dashboard on 127.0.0.1, on port 8010 by default,
