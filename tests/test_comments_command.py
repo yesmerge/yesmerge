@@ -8,6 +8,8 @@ import pytest
 from conftest import FakeGithub, RegisteredCheckout
 
 from yesmerge.cli import main
+from yesmerge.config import private_text
+from yesmerge.config.private_text import public_text
 from yesmerge.models.github import Comment, DiffComment, PullRequestReview
 from yesmerge.origins import github
 
@@ -62,6 +64,23 @@ def test_the_comments_of_the_human_s_login_carry_the_mark_of_the_human(
     assert "the human's words: only the comments of acme-owner, marked 'the human'\n" in output
     assert "Comment on #41 by acme-owner (OWNER, the human) at 2026-12-11 09:01 UTC:" in output
     assert "Comment on #41 by acme-agents (OWNER) at 2026-12-11 09:02 UTC:" in output
+
+
+@pytest.mark.usefixtures("repository")
+def test_each_alias_prints_the_private_name_that_a_public_write_replaced(
+    fake_github: FakeGithub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    private_text.NAMES_FILE.write_text("hushproject\n", encoding="utf-8")
+    fake_github.issues[41] = (public_text("hushproject failed"), public_text("**Why:** hushproject stops."))
+    fake_github.conversation[41] = [comment(public_text("Read ~/dev/hushproject."), 1)]
+    assert "hushproject" not in str((fake_github.issues[41], fake_github.conversation[41]))
+
+    assert main(["comments", "41"]) == 0
+
+    output = capsys.readouterr().out
+    assert "by acme (OWNER): hushproject failed\n" in output
+    assert "**Why:** hushproject stops." in output
+    assert "> Read ~/dev/hushproject." in output
 
 
 @pytest.mark.usefixtures("repository")

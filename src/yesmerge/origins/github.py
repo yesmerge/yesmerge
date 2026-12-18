@@ -1084,7 +1084,7 @@ def _run_write(command: list[str], timeout: float) -> str:
 
 def _public_texts(write: GithubWrite, texts: Sequence[str], timeout: float) -> list[str]:
     """`texts` as `write` posts them. In a public repository, each private name and the home folder get
-    the mask of `public_text`, and the write logs the labels of the masked terms. A text that holds a
+    the alias of `public_text`, and the write logs the labels of the masked terms. A text that holds a
     secret of `found_secrets` raises `SecretRefusedError` there. The read of the repository runs only
     when a text holds such a term or a secret, so a clean text costs no call to GitHub."""
     terms = machine_terms()

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from conftest import GUARD_RULES, KnownGit
 
+from yesmerge.config import private_text
 from yesmerge.domain.guard import judge_call, judge_command, shell
 from yesmerge.domain.guard.paths import UNRESOLVABLE, folder_after, resolve
 from yesmerge.domain.guard.shell import simple_commands, spell_out, split_commands, strip_prefixes
@@ -679,6 +680,8 @@ class TestPublicText:
         verdict = judge_command("gh issue comment 3 --body 'the Secret-Shop run failed'", context)
         assert (verdict.rule, "name 2 of the names file" in verdict.reason) == ("public-text", True)
         assert "secret-shop" not in verdict.model_dump_json().casefold()
+        alias = private_text.public_text("secret-shop")
+        assert f"Write {alias} in place of name 2 of the names file, then post the text." in verdict.model_dump_json()
 
     @pytest.mark.parametrize(
         "command",

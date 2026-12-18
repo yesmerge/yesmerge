@@ -177,13 +177,14 @@ def test_replace_edits_each_held_text_and_logs_its_original_lines_without_the_se
     fake_github: FakeGithub, capsys: pytest.CaptureFixture[str]
 ) -> None:
     home = Path.home().as_posix()
+    home_parent = Path.home().parent.as_posix().replace("/", "-")
     fake_github.texts = [*_texts(), _posted(HOME_PLACE, f"{home} with ghp_{TOKEN_TAIL}\nA last line", title="Clean")]
 
     output, lines = _printed(capsys, DUE_SINCE, "--replace")
 
     assert fake_github.edits == [
         (HOME_PLACE, "Read ~/dev/app.py", None),
-        (NAME_PLACE, None, "A first line\nSee <private> in <private>"),
+        (NAME_PLACE, None, f"A first line\nSee {private_text.public_text(PRIVATE_NAME)} in {home_parent}-{{user}}"),
         (TOKEN_PLACE, None, "gh: HTTP 401 for {secret}"),
         (HOME_PLACE, None, "~ with {secret}\nA last line"),
     ]

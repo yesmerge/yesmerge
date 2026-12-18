@@ -1,12 +1,15 @@
-"""The private names, the home folder and their masks, in `yesmerge.config.private_text`."""
+"""The private names, the home folder, their masks and their aliases, in `yesmerge.config.private_text`."""
 
 import json
+import os
+import sys
 from pathlib import Path
 
 import pytest
 
 from yesmerge.config import private_text
 from yesmerge.config.private_text import (
+    ALIAS_KEY_FILE_NAME,
     LeakTerm,
     found_labels,
     found_secrets,
@@ -15,18 +18,23 @@ from yesmerge.config.private_text import (
     machine_terms,
     masked,
     public_text,
+    with_private_names,
     without_secrets,
 )
+from yesmerge.models import YesMergeError
 
 PRIVATE_NAME = "Hushproject"
+#: The key of the aliases in the tests that name an alias, and the alias of `PRIVATE_NAME` under it.
+ALIAS_KEY = "0b" * 32
+NAME_ALIAS = "{private-357652d5}"
 TERMS = [LeakTerm("name 1", PRIVATE_NAME), LeakTerm("name 2", "Straße"), *home_terms(Path("/Users/alex"))]
 
 
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("src/HUSHPROJECT/app.py", "src/<private>/app.py"),
-        ("src/STRASSE/app.py", "<private>"),
+        ("src/HUSHPROJECT/app.py", "src/{private}/app.py"),
+        ("src/STRASSE/app.py", "{private}"),
         ("src/app.py", "src/app.py"),
     ],
 )
@@ -37,30 +45,101 @@ def test_the_mask_hides_each_form_of_a_name_that_the_leak_check_finds(text: str,
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("Read <home>/dev/HUSHPROJECT/app.py", "Read ~/dev/<private>/app.py"),
+        ("Read <home>/dev/HUSHPROJECT/app.py", f"Read ~/dev/{NAME_ALIAS}/app.py"),
         (
             "Read <home>/.claude/projects/<home name>-dev-app/1.jsonl",
-            "Read ~/.claude/projects/<private>-dev-app/1.jsonl",
+            "Read ~/.claude/projects/<home parent>-{user}-dev-app/1.jsonl",
         ),
-        ("Read STRASSE/app.py", "<private>"),
+        ("Read STRASSE/app.py", "{private}"),
         ("Read ~/dev/app.py", "Read ~/dev/app.py"),
     ],
     ids=["home-and-name", "folder-name-of-claude-code", "only-case-folding", "clean"],
 )
-def test_a_public_text_shows_the_home_folder_as_a_tilde_and_masks_each_other_term(text: str, expected: str) -> None:
+def test_a_public_text_shows_the_home_folder_as_a_tilde_and_each_name_as_its_alias(text: str, expected: str) -> None:
     """`<home>` and `<home name>` stand for the test process's home folder and its form in the folder
-    names of Claude Code."""
+    names of Claude Code, and `<home parent>` for that form of the folder above."""
     private_text.NAMES_FILE.write_text(f"{PRIVATE_NAME}\nStraße\n", encoding="utf-8")
+    key_file().write_text(ALIAS_KEY, encoding="utf-8")
     home = Path.home().as_posix()
     text = text.replace("<home name>", home.replace("/", "-")).replace("<home>", home.upper())
 
-    assert public_text(text) == expected
+    assert public_text(text) == expected.replace("<home parent>", Path.home().parent.as_posix().replace("/", "-"))
+
+
+def key_file() -> Path:
+    """The key file of the test's names file."""
+    return private_text.NAMES_FILE.with_name(ALIAS_KEY_FILE_NAME)
+
+
+def test_a_public_text_reads_back_after_the_lines_of_the_names_file_change() -> None:
+    private_text.NAMES_FILE.write_text("gone-public\nhushproject\nwidget-co\n", encoding="utf-8")
+    posted = public_text("gone-public, hushproject and widget-co failed")
+    assert not any(name in posted for name in ("gone-public", "hushproject", "widget-co"))
+
+    private_text.NAMES_FILE.write_text("widget-co\nnew-name\nhushproject\n", encoding="utf-8")
+
+    removed, _, rest = with_private_names(posted).partition(", ")
+    assert rest == "hushproject and widget-co failed"
+    assert private_text.NAME_ALIAS_PATTERN.fullmatch(removed)
+
+
+def test_a_name_inside_another_name_the_home_folder_or_an_alias_leaves_them_whole() -> None:
+    """The name `private` stands in the text of every alias."""
+    home_owner = Path.home().name
+    private_text.NAMES_FILE.write_text(f"widget\nwidget-co\nprivate\n{home_owner}\n", encoding="utf-8")
+    text = f"{home_owner}: widget-co, widget and private"
+
+    posted = public_text(f"~ {Path.home().as_posix()} {text}")
+
+    assert posted.startswith("~ ~ {private-")
+    assert len(set(private_text.NAME_ALIAS_PATTERN.findall(posted))) == 4
+    assert with_private_names(posted) == f"~ ~ {text}"
+
+
+def test_the_key_file_is_written_once_and_only_the_owner_reads_it() -> None:
+    private_text.NAMES_FILE.write_text(f"{PRIVATE_NAME}\n", encoding="utf-8")
+    assert public_text(f"clean {Path.home().as_posix()}") == "clean ~"
+    assert not key_file().exists()
+
+    posted = public_text(PRIVATE_NAME)
+
+    assert public_text(PRIVATE_NAME.upper()) == posted
+    assert sys.platform == "win32" or key_file().stat().st_mode & 0o777 == 0o600
+    assert {path.name for path in key_file().parent.glob("private-names*")} == {"private-names.txt", key_file().name}
+
+
+def test_a_process_that_loses_the_race_for_the_key_file_takes_the_key_of_the_winner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    private_text.NAMES_FILE.write_text(f"{PRIVATE_NAME}\n", encoding="utf-8")
+    link = os.link
+
+    def link_after_the_winner(draft: Path, target: Path) -> None:
+        target.write_text(ALIAS_KEY, encoding="utf-8")
+        link(draft, target)
+
+    monkeypatch.setattr(os, "link", link_after_the_winner)
+
+    assert public_text(PRIVATE_NAME) == NAME_ALIAS
+
+
+@pytest.mark.parametrize("key", ["", "0b0b", "no hex digits"])
+def test_a_damaged_key_file_stops_the_public_text(key: str) -> None:
+    private_text.NAMES_FILE.write_text(f"{PRIVATE_NAME}\n", encoding="utf-8")
+    key_file().write_text(key, encoding="utf-8")
+
+    with pytest.raises(YesMergeError, match="does not hold 64 hex digits"):
+        public_text(PRIVATE_NAME)
+    assert public_text("clean") == "clean"
 
 
 def test_the_terms_of_the_machine_are_the_names_of_the_names_file_and_the_home_folder() -> None:
     private_text.NAMES_FILE.write_text(f"# The private projects.\n\n{PRIVATE_NAME}\n", encoding="utf-8")
 
-    assert machine_terms() == [LeakTerm("name 3 of the names file", PRIVATE_NAME), *home_terms(Path.home())]
+    assert machine_terms() == [
+        LeakTerm("name 3 of the names file", PRIVATE_NAME),
+        *home_terms(Path.home()),
+    ]
 
 
 def test_the_labels_of_the_found_terms_come_once_each_in_the_order_of_the_texts() -> None:

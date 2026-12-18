@@ -3,11 +3,13 @@ and collaborators only. It prints the title and the body of such an author, and 
 the reviews of such authors. `gh` prints the comments and the reviews of every author, and on a public
 repository any stranger can comment, so the guard sends a session's `gh` reads of comments and
 reviews to this command. A comment of the human's own GitHub login, `human_github_login` of the
-machine config, carries the mark `the human`: only such a comment is the human's words."""
+machine config, carries the mark `the human`: only such a comment is the human's words. The command
+prints each private name in place of its alias, as `config.private_text` says."""
 
 from yesmerge import workers
 from yesmerge.cli.note import project_database
 from yesmerge.config import load_machine_config
+from yesmerge.config.private_text import with_private_names
 from yesmerge.models.github import HUMAN_MARK, Comment, DiffComment, Issue, IssueReference, PullRequestReview, writer
 from yesmerge.origins import github
 
@@ -30,14 +32,11 @@ def show(number: int, repo: str | None) -> int:
         if found.pull_request
         else [*github.conversation_comments(repo, number, timeout)]
     )
-    print(
-        "\n\n".join(
-            (
-                _heading(IssueReference(repo=repo, number=number), found, human_login),
-                *(workers.quoted_comment(number, comment, human_login) for comment in comments),
-            )
-        )
+    texts = (
+        _heading(IssueReference(repo=repo, number=number), found, human_login),
+        *(workers.quoted_comment(number, comment, human_login) for comment in comments),
     )
+    print(with_private_names("\n\n".join(texts)))
     return 0
 
 

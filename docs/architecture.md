@@ -38,9 +38,11 @@ standard, a skill or a prompt gives to `--label`.
 - `src/yesmerge/config/`: the reader of the machine config, `~/.config/yesmerge/config.toml`, which
   only the human edits. `private_text.py` reads the private names of the maintainer's names file
   and the home folder. The leak check refuses them in a commit, and each write of
-  `src/yesmerge/origins/github.py` to a public repository masks them in its text. That write
-  posts nothing when its text holds a secret of `private_text.py`, such as a token, or the value
-  of a token, a webhook or the URL of the ntfy topic of the machine's own files. The guard's
+  `src/yesmerge/origins/github.py` to a public repository writes an alias in place of each, such as
+  `{private-3f9a1c2e}` for a name. `yesmerge comments` puts the names back. The key of the aliases
+  is `private-names.key` beside the names file. A write to a public repository posts nothing when
+  its text holds a secret of `private_text.py`, such as a token, or the value of a token, a webhook
+  or the URL of the ntfy topic of the machine's own files. The guard's
   rule `public-text` warns on an agent's `gh` call that posts them to a public repository. The
   rule refuses the call when its text for a public repository holds such a secret or such a value.
   The health source `public-texts` finds them and a secret a day after the post, in a text that

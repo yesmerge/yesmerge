@@ -134,7 +134,7 @@ def tree_files(tree: Path) -> list[Path]:
 
 def leak_report(tree: Path, message: str, terms: Sequence[LeakTerm]) -> list[str]:
     """One line per place of `tree` or of the commit message that holds a term. A line names the
-    place, with `<private>` in place of each term in a path, and the term's label, never the term itself,
+    place, with `{private}` in place of each term in a path, and the term's label, never the term itself,
     so that the report leaks nothing."""
     report = [f"the commit message holds {term.label}" for term in found_terms(message, terms)]
     for path in tree_files(tree):

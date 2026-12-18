@@ -9,7 +9,11 @@ private names. The home folder counts also in the form of the folder names of Cl
 `-Users-alex`.
 
 The leak check of `scripts/leak_check.py` and the export of `scripts/export.py` refuse such text in a
-commit. The GitHub origin masks such text in each text that it writes to a public repository. The
+commit. The GitHub origin rewrites such text in each text that it writes to a public repository. It
+writes `~` in place of the home folder, and an alias in place of each private name, such as
+`{private-3f9a1c2e}`. The alias is a hash of the name under the key of the alias key file, which
+stands beside the names file. So a name keeps its alias when the lines of the names file change, and a
+reader without the key cannot test a guessed name. `yesmerge comments` puts the names back. The
 guard's rule `public-text` warns on an agent's `gh` call that posts such text to a public repository.
 The health source `public-texts` scans the texts of a public repository once a day for such text.
 
@@ -18,25 +22,45 @@ A secret, such as a token, gets no mask before a post: the GitHub origin and the
 or the value of one of this machine's own secrets. Only the daily scan, which finds a text after its
 post, writes `SECRET_MASK` in place of a secret."""
 
+import contextlib
+import hashlib
+import hmac
+import os
 import re
+import secrets
+import tempfile
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from yesmerge.config import CLAUDE_TOKEN_VARIABLE, load_machine_config
 from yesmerge.config.agents_account import AGENTS_TOKEN_VARIABLE
 from yesmerge.config.files import dotenv_values
+from yesmerge.models import YesMergeError
 from yesmerge.models.notices import NTFY_TOPIC_VARIABLE, SLACK_CHANNEL_VARIABLES
 
 #: The file of the private names, one per line. A line that starts with `#` is a comment.
 NAMES_FILE = Path.home() / ".config" / "yesmerge" / "private-names.txt"
 #: The first character of a comment line, and the empty first character of a blank line.
 COMMENT_OR_BLANK = ("#", "")
-#: The text that stands in place of a private name.
-MASK = "<private>"
+#: The name of the file with the key of the aliases, in the folder of the names file. The first use of
+#: an alias writes the file. A new key gives each name a new alias, and an old alias then stays unread.
+ALIAS_KEY_FILE_NAME = "private-names.key"
+ALIAS_KEY_BYTES = 32
+#: The number of hex digits of an alias.
+ALIAS_DIGITS = 8
+#: The text that stands in place of a private name in the report of a leak, and in place of a whole
+#: text that holds a term that only case folding finds.
+MASK = "{private}"
+#: Each alias of a private name in a public text, in the form that `_name_alias` writes. The braces stay
+#: visible on a page of GitHub, which hides `<private>` as an HTML tag and can read `[private]` as a link.
+NAME_ALIAS_PATTERN = re.compile(rf"{{private-[0-9a-f]{{{ALIAS_DIGITS}}}}}")
 #: The text that stands in a public text in place of the home folder, so that each path below the
 #: home folder still names its place.
 HOME_MASK = "~"
+#: The text that stands in a public text in place of the last folder of the home folder, in the form of
+#: the folder names of Claude Code, such as `-Users-{user}` for `-Users-alex`.
+HOME_OWNER_ALIAS = "{user}"
 #: The text that the daily scan writes in place of a secret. The braces keep it visible, because a page
 #: of GitHub hides a word in angle brackets as an HTML tag.
 SECRET_MASK = "{secret}"
@@ -44,10 +68,12 @@ SECRET_MASK = "{secret}"
 
 @dataclass(frozen=True)
 class LeakTerm:
-    """A text that the repository must not publish, and how a report names it."""
+    """A text that the repository must not publish, how a report names it, and the text that stands in
+    its place in a public text."""
 
     label: str
     text: str
+    alias: str = MASK
 
 
 def private_names(names_file: Path) -> list[LeakTerm]:
@@ -62,13 +88,50 @@ def private_names(names_file: Path) -> list[LeakTerm]:
 
 def home_terms(home: Path) -> list[LeakTerm]:
     """The home folder, and the home folder in the form of the folder names of Claude Code."""
-    home_text = home.as_posix()
-    return [LeakTerm("the home folder", home_text), LeakTerm("the home folder", home_text.replace("/", "-"))]
+    owner_alias = (home.parent / HOME_OWNER_ALIAS).as_posix()
+    return [
+        LeakTerm("the home folder", home.as_posix(), HOME_MASK),
+        LeakTerm("the home folder", home.as_posix().replace("/", "-"), owner_alias.replace("/", "-")),
+    ]
 
 
 def machine_terms() -> list[LeakTerm]:
-    """The names of `NAMES_FILE` and the home folder of this machine."""
+    """The names of `NAMES_FILE` and the home folder of this machine. A name has no alias of its own
+    before `with_name_aliases`, so that a text without a name needs no key."""
     return [*private_names(NAMES_FILE), *home_terms(Path.home())]
+
+
+def with_name_aliases(terms: Sequence[LeakTerm]) -> list[LeakTerm]:
+    """`terms`, each private name with its own alias under the key of the alias key file. Without a
+    name in `terms`, the key file is neither read nor written."""
+    return [replace(term, alias=_name_alias(term.text)) if term.alias == MASK else term for term in terms]
+
+
+def _name_alias(name: str) -> str:
+    """The alias of `name`, the same for each case of its letters."""
+    key = _alias_key(NAMES_FILE.with_name(ALIAS_KEY_FILE_NAME))
+    digest = hmac.new(key, name.casefold().encode(), hashlib.sha256).hexdigest()
+    return f"{{private-{digest[:ALIAS_DIGITS]}}}"
+
+
+def _alias_key(key_file: Path) -> bytes:
+    """The key of `key_file`, which the first call writes. The key reaches its path by a hard link of a
+    complete file, which fails when another process was first, so that every process reads one key."""
+    if not key_file.exists():
+        with tempfile.TemporaryDirectory(dir=key_file.parent) as folder:
+            draft = Path(folder) / key_file.name
+            draft.touch(mode=0o600)
+            draft.write_text(secrets.token_hex(ALIAS_KEY_BYTES), encoding="utf-8")
+            # Another process can write the key first, and the read below then takes that key.
+            with contextlib.suppress(FileExistsError):
+                os.link(draft, key_file)
+    text = key_file.read_text(encoding="utf-8").strip()
+    if re.fullmatch(rf"[0-9a-f]{{{2 * ALIAS_KEY_BYTES}}}", text) is None:
+        raise YesMergeError(
+            f"{key_file} does not hold {2 * ALIAS_KEY_BYTES} hex digits, so no alias of a private name can be "
+            "computed. Restore the file, or delete it to get a new key, which gives each name a new alias"
+        )
+    return bytes.fromhex(text)
 
 
 def found_terms(text: str, terms: Sequence[LeakTerm]) -> list[LeakTerm]:
@@ -83,18 +146,36 @@ def found_labels(texts: Sequence[str], terms: Sequence[LeakTerm]) -> tuple[str, 
 
 
 def masked(text: str, terms: Sequence[LeakTerm]) -> str:
-    """`text` with `MASK` in place of each term, so that a report can name the place of a leak. A term
-    that only case folding finds, such as `STRASSE` for `Straße`, masks the whole text."""
-    for term in terms:
-        text = re.sub(re.escape(term.text), MASK, text, flags=re.IGNORECASE)
-    return MASK if found_terms(text, terms) else text
+    """`text` with `MASK` in place of each term, so that a report can name the place of a leak."""
+    return _with_aliases(text, [replace(term, alias=MASK) for term in terms])
 
 
 def public_text(text: str) -> str:
-    """`text` with `HOME_MASK` in place of the home folder, and with the mask of `masked` in place of
-    each other term of `machine_terms`."""
-    home = re.sub(re.escape(Path.home().as_posix()), HOME_MASK, text, flags=re.IGNORECASE)
-    return masked(home, machine_terms())
+    """`text` with the alias of each term of `machine_terms` in place of the term."""
+    return _with_aliases(text, with_name_aliases(found_terms(text, machine_terms())))
+
+
+def with_private_names(text: str) -> str:
+    """`text` with each private name in place of its alias. An alias of no name of `NAMES_FILE` stays,
+    such as the alias of a name that the human removed from the file."""
+    if NAME_ALIAS_PATTERN.search(text) is None:
+        return text
+    names = {name.alias: name.text for name in with_name_aliases(private_names(NAMES_FILE))}
+    return NAME_ALIAS_PATTERN.sub(lambda alias: names.get(alias.group(), alias.group()), text)
+
+
+def _with_aliases(text: str, terms: Sequence[LeakTerm]) -> str:
+    """`text` with the alias of each term in place of the term, in any case. One pass replaces every
+    term, so that no term is replaced inside an alias, such as the name `ada` in `{private-ada01c2e}`.
+    Of two terms at one place, the longer one counts. A term that only case folding finds, such as
+    `STRASSE` for `Straße`, gives `MASK` in place of the whole text."""
+    if not terms:
+        return text
+    longest_first = sorted(terms, key=lambda term: len(term.text), reverse=True)
+    pattern = re.compile("|".join(f"({re.escape(term.text)})" for term in longest_first), re.IGNORECASE)
+    if found_terms(pattern.sub("\n", text), terms):
+        return MASK
+    return pattern.sub(lambda match: longest_first[(match.lastindex or 0) - 1].alias, text)
 
 
 @dataclass(frozen=True)

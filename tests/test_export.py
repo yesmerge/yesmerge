@@ -241,7 +241,7 @@ def test_each_later_commit_of_main_becomes_one_public_commit_with_its_title(
     [
         ("src/names.py", f"# Built for {PRIVATE_NAME}.\n", "Name the project", "src/names.py:1 holds name 3 of"),
         ("src/home.py", f"HOME = '{HOME}/dev'\n", "Name the home", "src/home.py:1 holds the home folder"),
-        (f"src/{PRIVATE_NAME}.py", "", "Add a module", "the path src/<private>.py holds name 3 of"),
+        (f"src/{PRIVATE_NAME}.py", "", "Add a module", "the path src/{private}.py holds name 3 of"),
         ("src/app.py", "print(1)\n", f"Fix {PRIVATE_NAME}", "the commit message holds name 3 of"),
     ],
 )

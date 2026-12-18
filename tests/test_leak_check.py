@@ -44,7 +44,7 @@ def write(repository: Path, path: str, text: str) -> str:
         ("src/names.py", f"# Built for {PRIVATE_NAME}.\n", "src/names.py:1 holds name 3 of the names file"),
         ("src/home.py", f"HOME = '{HOME}/dev'\n", "src/home.py:1 holds the home folder"),
         ("src/folder.md", f"See ~/.claude/projects/{HOME_FOLDER_NAME}-dev.\n", "src/folder.md:1 holds the home"),
-        (f"src/{PRIVATE_NAME.upper()}.py", "", "the path src/<private>.py holds name 3 of the names file"),
+        (f"src/{PRIVATE_NAME.upper()}.py", "", "the path src/{private}.py holds name 3 of the names file"),
     ],
 )
 def test_the_check_refuses_a_file_that_holds_private_text_without_naming_the_text(  # noqa: PLR0913 -- one case object would hide the fields of each case from the test's id

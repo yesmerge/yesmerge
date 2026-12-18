@@ -16,7 +16,7 @@ The check looks for the private names of the names file, by default
 `yesmerge.config.private_text` says what the names file holds.
 
 The report names each place and the label of each term, never the term itself, so that the report
-leaks nothing. A private name in a path stands as `<private>` in the report."""
+leaks nothing. A private name in a path stands as `{private}` in the report."""
 
 import argparse
 import sys

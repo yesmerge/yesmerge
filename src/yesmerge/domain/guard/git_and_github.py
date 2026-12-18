@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from itertools import pairwise
 from pathlib import Path
 
-from yesmerge.config.private_text import HOME_MASK, MASK, found_labels, found_secrets, machine_terms
+from yesmerge.config.private_text import found_labels, found_secrets, found_terms, machine_terms, with_name_aliases
 from yesmerge.domain.guard.paths import resolve
 from yesmerge.domain.guard.shell import SimpleCommand, heredoc_bodies
 from yesmerge.domain.guard.verdicts import GitFacts, GuardContext, RuleText, Verdict, refuse, warn
@@ -292,15 +292,17 @@ def _public_text_stop(post: _TextPost, heredocs: list[str]) -> Verdict | None:
     texts = [*heredocs, *post.texts]
     if kinds := found_secrets(texts):
         return refuse(PUBLIC_TEXT_RULE, _secret_text(kinds))
-    if not (labels := found_labels(texts, machine_terms())):
+    terms = machine_terms()
+    if not (labels := found_labels(texts, terms)):
         return None
+    found = dict.fromkeys(term for text in texts for term in found_terms(text, terms))
+    aliases = [f"{term.alias} in place of {term.label}" for term in with_name_aliases([*found])]
     return warn(
         PUBLIC_TEXT_RULE,
         RuleText(
             fact=f"The call posts to a public repository a text that holds {', '.join(labels)}.",
             consequence=_EDIT_HISTORY.format(exposure="Every reader of GitHub then reads the term"),
-            route=f"Write {HOME_MASK} in place of the home folder and {MASK} in place of each private "
-            "name, then post the text.",
+            route=f"Write {', '.join(aliases)}, then post the text.",
         ),
     )
 

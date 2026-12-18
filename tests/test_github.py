@@ -1597,6 +1597,15 @@ def _leaking_text() -> str:
     return f"Read {Path.home().as_posix()}/dev/{PRIVATE_NAME.upper()}/app.py"
 
 
+def _name_alias() -> str:
+    """The alias of the private name under the key of the test's machine."""
+    return next(
+        term.alias
+        for term in private_text.with_name_aliases(private_text.machine_terms())
+        if term.text == PRIVATE_NAME.lower()
+    )
+
+
 def _fake_repository(monkeypatch: pytest.MonkeyPatch, private: bool, answer: str) -> FakeRepository:  # noqa: FBT001
     """Install the fake runner, and write the private name into the test's names file."""
     private_text.NAMES_FILE.write_text(f"# The private projects.\n{PRIVATE_NAME.lower()}\n", encoding="utf-8")
@@ -1643,7 +1652,7 @@ def test_a_write_to_a_public_repository_masks_the_home_folder_and_each_private_n
     read, posted = fake.commands
     assert read == VISIBILITY_READ
     texts = [option.partition("=")[2] for option in posted if option.startswith(("title=", "body="))]
-    assert texts and set(texts) == {"Read ~/dev/<private>/app.py"}
+    assert texts and set(texts) == {f"Read ~/dev/{_name_alias()}/app.py"}
     labels = ["name 2 of the names file", "the home folder"]
     assert _logged_lines(MASKED_GITHUB_TEXTS_LOG) == [
         {
@@ -1691,7 +1700,7 @@ def test_a_masked_write_whose_log_cannot_be_written_prints_the_failure_and_posts
 
     github.add_comment("acme/widget", 7, _leaking_text(), CALL_TIMEOUT)
 
-    assert "body=Read ~/dev/<private>/app.py" in fake.commands[-1]
+    assert f"body=Read ~/dev/{_name_alias()}/app.py" in fake.commands[-1]
     assert "the log of masked GitHub texts could not be written: [Errno 28]" in capsys.readouterr().err
 
 
