@@ -205,6 +205,16 @@ def respond(claude_home: Path, text: str, at: datetime) -> None:
     write_transcript(claude_home, "worker-1", [response_line(f"msg-{at}", "claude-opus-5-5", at, TokenCounts(), text)])
 
 
+@pytest.mark.usefixtures("database")
+def test_a_launch_marks_its_worker_archived_where_the_cli_writes_the_transcript(
+    tmp_path: Path, claude_home: Path
+) -> None:
+    assert launch("backlog/1") == 0
+    project_folder = re.sub("[^A-Za-z0-9]", "-", str(tmp_path / "worktrees" / "backlog" / "1"))
+    mark = claude_home / "projects" / project_folder / "00000001-session" / "archived.json"
+    assert json.loads(mark.read_text(encoding="utf-8"))["archived"] is True
+
+
 def test_a_backlog_issue_launches_with_stage_a_in_its_worktree_and_binds_its_lease(  # noqa: PLR0913
     tmp_path: Path,
     fake_claude: FakeClaude,

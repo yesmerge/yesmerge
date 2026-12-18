@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from yesmerge.cli.finished_workers import finished_worker_sessions
+from yesmerge.cli.worker_sessions import finished_worker_sessions
 from yesmerge.cli.worktree_cleanup import clean_up_closed_branch
 from yesmerge.domain.wedge import at_rest
 from yesmerge.models import ClaudeSession, YesMergeError

@@ -34,6 +34,7 @@ from yesmerge.cli.sessions import rest_began_at_turn_end
 from yesmerge.cli.usage import pacing_now
 from yesmerge.cli.work import find_or_create_worktree
 from yesmerge.cli.work_items import work_item_of_branch
+from yesmerge.cli.worker_sessions import archive_new_worker
 from yesmerge.cli.worker_start import WorkerStart, worker_start
 from yesmerge.config import MachineConfig, load_machine_config
 from yesmerge.domain.approvals import covering_kinds
@@ -226,6 +227,7 @@ def start(run: Launch, prompt: str | None) -> str:
         short_id = claude.start_background(worker, run.timeout)
     print(f"{run.branch}: started worker {short_id}{resuming}")
     session_id = _bind(run, lease, short_id)
+    archive_new_worker(session_id, worktree)
     settle_launch_note(run.connection, run.project.id, run.branch)
     print(f"{run.branch}: lease {lease.id} is bound to session {session_id}")
     return f"launched worker {short_id} in lease {lease.id}"

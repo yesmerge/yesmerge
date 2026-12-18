@@ -1727,15 +1727,18 @@ worktree of ended work that stays more than one day after its work ended goes to
 log once, at level ERROR, with the reason it stays. `yesmerge complete` and `yesmerge resolve` still
 clean up at once. Every other close of a work item leaves the worktree to the next sweep.
 
-Last, the sweep marks the session of each finished worker archived, so that the sidebar of the Claude
-desktop app no longer lists it. A finished worker is a session whose every lease the runner started,
-on a work item that closed, and whose process no longer runs. The mark is the file `archived.json`
-that the Claude app reads, in a folder named by the session id beside each copy of the transcript.
-The sweep leaves out a session that the human opened or renamed in the Claude app, which the app
-marks by the file `custom-title.json` in that folder. The sweep also leaves out a session with a mark
-beside any copy of its transcript, so a session that the human unarchived stays in the sidebar. A
-later message of the human in the session also brings it back. The transcript stays as it was, and
-`claude --resume` still resumes the session.
+Last, the sweep marks the session of each worker archived, so that the sidebar of the Claude desktop
+app does not list it, also while the worker runs or waits for the human. The runner marks a new
+worker at its launch, so the sweep marks only a worker that the launch missed. The human finds the
+workers that wait on the dashboard and with `/needs-you`. A worker is here a session whose every
+lease the runner started. The mark is the file `archived.json` that the Claude app reads, in a
+folder named by the session id beside each copy of the transcript. The sweep leaves out a session
+that the human opened or renamed in the Claude app, which the app marks by the file
+`custom-title.json` in that folder. The sweep also leaves out a session that the human unarchived,
+whose mark says so. The mark carries a time ten years ahead, because the app ends a mark that is
+older than the last change of the transcript. When the human opens the session in the app, the app
+replaces the mark, and the session shows in the sidebar from then on. The transcript stays as it
+was, and `claude --resume` still resumes the session.
 
 ## Deliveries
 

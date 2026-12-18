@@ -169,6 +169,11 @@ class TranscriptScan:
         """As the function `transcript_files`, from the scan."""
         return _least_recently_changed_first(self._files_of_session.get(session_id, ()))
 
+    def transcript_in(self, folder: Path, session_id: str) -> Path:
+        """Where the CLI writes the transcript of a session that works in `folder`, also before the
+        session wrote a record."""
+        return _project_folder(folder, self._projects_root) / f"{session_id}{_TRANSCRIPT_SUFFIX}"
+
     def response_texts(self, session_id: str) -> list[ResponseText]:
         """As the function `response_texts`, from the scan."""
         return parse_response_texts(self._conversation_of(session_id))
@@ -288,7 +293,12 @@ def readable_tail(  # noqa: PLR0913 -- one model of `window` and `agent_id` woul
 def memory_folder(checkout: Path, projects_root: Path = TRANSCRIPTS) -> Path:
     """The folder of the Claude Code auto-memory of the sessions that work in `checkout` or in a
     worktree of `checkout`."""
-    return projects_root / _NOT_A_LETTER_OR_DIGIT.sub("-", str(checkout)) / "memory"
+    return _project_folder(checkout, projects_root) / "memory"
+
+
+def _project_folder(folder: Path, projects_root: Path) -> Path:
+    """The project folder in which the CLI keeps the files of the sessions that work in `folder`."""
+    return projects_root / _NOT_A_LETTER_OR_DIGIT.sub("-", str(folder))
 
 
 def every_transcript(projects_root: Path = TRANSCRIPTS) -> list[Path]:

@@ -8,9 +8,11 @@ import json
 import os
 import tempfile
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
+
+from pydantic import BaseModel, ValidationError
 
 from yesmerge.models import YesMergeError
 from yesmerge.origins.command import run, run_allowing_exits, run_or_leave_running
@@ -48,9 +50,12 @@ _EXPLORER_EXITS = (0, 1)
 #: The file that says whether a session is archived, in a folder named by the session id beside each
 #: copy of the session's transcript. The Claude Agent SDK in the Claude app 19.39161.1 writes the file
 #: in its function `setSessionArchived`. The app's sidebar leaves out a terminal session whose mark
-#: says archived at a time no earlier than the last change of the transcript. A later message of the
-#: human in the session ends the mark.
+#: says archived at a time no earlier than the last change of the transcript.
 _ARCHIVE_MARK = "archived.json"
+#: How far ahead of now YesMerge dates a mark, so that the mark also holds while the session goes on
+#: to write its transcript. Once the human opens the session in the app, the app 19.39161.1 replaces
+#: the mark, and it ignores a mark with a time in the future on a session that it already holds.
+_MARK_LASTS = timedelta(days=3650)
 #: The mode with which the SDK makes the folder of the mark. The mark itself has the mode 0600.
 _MARK_FOLDER_MODE = 0o700
 #: The writer that the SDK names in the mark it writes.
@@ -59,6 +64,12 @@ _MARK_WRITER = "sdk"
 #: human opens the session in the app or renames it there. On 2026-12-18, 209 of 747 finished workers
 #: had the file, and the transcripts of exactly those 209 held turns of the entrypoint `claude-desktop`.
 _TITLE_FILE = "custom-title.json"
+
+
+class _Mark(BaseModel):
+    """The field of an archive mark that says whether the session is archived."""
+
+    archived: bool
 
 
 def resume_url(session_id: str) -> str:
@@ -114,9 +125,20 @@ def open_in_editor(path: Path, editor_command: Sequence[str], timeout: float) ->
     run((*editor_command, str(path)), timeout)
 
 
-def has_archive_mark(transcript: Path) -> bool:
-    """Whether the session of `transcript` has an archive mark beside the transcript, archived or not."""
-    return _archive_mark(transcript).exists()
+def archive_state(transcript: Path) -> bool | None:
+    """Whether the mark beside `transcript` says that its session is archived, or None without a mark.
+    The app writes a mark that says not archived when the human unarchives the session. A mark in
+    another form counts as not archived, so that the caller leaves the session as it is. A failed
+    read raises `YesMergeError`."""
+    mark = _archive_mark(transcript)
+    try:
+        return _Mark.model_validate_json(mark.read_bytes()).archived
+    except FileNotFoundError:
+        return None
+    except ValidationError:
+        return False
+    except OSError as error:
+        raise YesMergeError(f"the archive mark {mark} could not be read: {error}") from error
 
 
 def opened_in_app(transcript: Path) -> bool:
@@ -126,15 +148,15 @@ def opened_in_app(transcript: Path) -> bool:
 
 
 def mark_archived(transcript: Path, at: datetime) -> bool:
-    """Write beside `transcript` the mark that its session was archived at `at`, as the SDK writes the
-    mark. A mark that exists stays as it is, also a mark of the human's unarchive. The mark goes into
+    """Write beside `transcript` a mark that its session is archived until `_MARK_LASTS` after `at`, in
+    the form in which the SDK writes a mark. A mark that exists stays as it is, also a mark of the human's unarchive. The mark goes into
     place by a hard link, which the system refuses when a mark exists. So a mark that another program
     writes at the same moment is never overwritten. Returns whether the mark was written. A failed
     write raises `YesMergeError`."""
     mark = _archive_mark(transcript)
-    text = json.dumps({"archived": True, "at": at.isoformat(), "by": _MARK_WRITER})
+    text = json.dumps({"archived": True, "at": (at + _MARK_LASTS).isoformat(), "by": _MARK_WRITER})
     try:
-        mark.parent.mkdir(mode=_MARK_FOLDER_MODE, exist_ok=True)
+        mark.parent.mkdir(mode=_MARK_FOLDER_MODE, parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=mark.parent, delete=False) as draft:
             draft.write(text)
         try:
