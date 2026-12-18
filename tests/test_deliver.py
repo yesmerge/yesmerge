@@ -13,10 +13,12 @@ import os
 import shutil
 import sqlite3
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, NamedTuple, NoReturn
 
 import pytest
@@ -1102,7 +1104,10 @@ def test_deliver_leaves_the_pr_to_another_session_in_a_turn_on_its_branch(  # no
         fake_claude.end_the_turn("worker-7")
 
     if holder == "rests during the wait":
-        monkeypatch.setattr("yesmerge.cli.deliver.time.sleep", rest_during_the_wait)
+        # Replace only the `time` of the deliver module, so that a sleep elsewhere in the process, such
+        # as the poll of `subprocess.Popen.wait`, stays real and is no wait of the command.
+        clock = SimpleNamespace(monotonic=time.monotonic, sleep=rest_during_the_wait)
+        monkeypatch.setattr(deliver_command, "time", clock)
     else:
         monkeypatch.setattr(deliver_command, "HOLDER_REST_WAIT_SECONDS", 0.0)
     monkeypatch.setenv(CALLER_SESSION_VARIABLE, "worker-7" if holder == "this session" else "approving-session")
