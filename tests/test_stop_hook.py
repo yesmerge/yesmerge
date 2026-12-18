@@ -7,7 +7,7 @@ import json
 import os
 import shutil
 from collections.abc import Callable, Iterable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
@@ -407,6 +407,49 @@ def test_an_approval_stop_sends_its_notice_once(  # noqa: PLR0913 -- four fixtur
     assert hook.status == 0
     assert fake_desktop.banners == fake_slack.lines == [APPROVAL]
     assert [line["verdict"] for line in hook.turn_ends] == ["allow", "allow"]
+    assert hook.failures == []
+
+
+def add_a_yes_on_pr_5(head_sha: str, *, then_a_hold: bool = False) -> None:
+    """The human's yes on PR 5 of a new work item of `feature` at the commit `head_sha`, and a later
+    hold when `then_a_hold` is true."""
+    said = datetime.now(UTC)
+    with open_database() as connection:
+        (item_id,) = connection.execute(
+            "INSERT INTO work_items (project_id, branch, pr_number, started_at) VALUES (1, 'feature', 5, ?) RETURNING id",
+            (utc_text(said),),
+        ).fetchone()
+        decisions = [("yes", head_sha), ("hold", None)] if then_a_hold else [("yes", head_sha)]
+        for offset, (decision, head) in enumerate(decisions):
+            at = utc_text(said + timedelta(seconds=offset))
+            row = {"work_item_id": item_id, "decision": decision, "said_at": at, "words": decision}
+            insert(connection, "approvals", row | {"said_in_session": "human", "head_sha": head, "recorded_at": at})
+
+
+@pytest.mark.parametrize(
+    ("at_the_head", "then_a_hold", "refused_before", "refused"),
+    [(True, False, False, True), (False, False, False, False), (True, True, False, False), (True, False, True, False)],
+    ids=["yes-at-the-head", "yes-at-an-older-commit", "a-hold-after-the-yes", "after-a-refusal"],
+)
+def test_an_approval_stop_on_a_pr_with_a_yes_at_the_sessions_commit_is_refused_and_sends_no_notice(  # noqa: PLR0913 -- three fixtures and the four values of a case, which a model of the case would only rename
+    run_hook: RunHook,
+    checkout: Path,
+    fake_desktop: FakeDesktop,
+    at_the_head: bool,
+    then_a_hold: bool,
+    refused_before: bool,
+    refused: bool,
+) -> None:
+    """The yes arrived while the session wrote its approval request, so the refusal sends the
+    session to the delivery. A yes at an older commit may not cover a later commit, and a later hold
+    stops the PR, so both turns end and send the notice."""
+    add_a_yes_on_pr_5(git(checkout, "rev-parse", "HEAD") if at_the_head else "0" * 40, then_a_hold=then_a_hold)
+    hook = run_hook(last_assistant_message=f"{BRIEF}GATE: approval #5", stop_hook_active=refused_before)
+    assert hook.status == (2 if refused else 0)
+    assert ("`yesmerge gate check` on the PR" in hook.err) is refused
+    expected_verdict = "block" if refused else ("would-block" if refused_before else "allow")
+    assert [line["verdict"] for line in hook.turn_ends] == [expected_verdict]
+    assert fake_desktop.banners == ([] if refused else [APPROVAL])
     assert hook.failures == []
 
 

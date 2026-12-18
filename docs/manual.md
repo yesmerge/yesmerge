@@ -554,6 +554,10 @@ Code then hands the refusal to the model.
   `would-block` when a rule below would refuse it, and as `allow` otherwise.
 - A message that is only `GATE: approval #<pr>` or only `GATE: decision` is refused in every mode,
   because the human would get nothing to read.
+- A turn at `GATE: approval #<pr>` is refused in every mode when the PR's newest approval row is
+  the human's yes at the commit of the session's folder. Such a yes arrived while the session wrote
+  its approval request, and the refusal sends the session to the delivery of the PR. The refused
+  turn sends no notice.
 - In blocking mode, a turn without a turn-end line is refused, and so is a `GATE: waiting` turn
   with no job under the session's process. A job is what the wedge rule counts as one, with the project's
   `[runner] job_command_markers`. Advisory mode logs both as `would-block` and lets the turn end.

@@ -14,6 +14,7 @@ from yesmerge.domain.turn_end import (
     STALLED_WAIT_REASON,
     STDIN_READER_REASON,
     TURN_END_TABLE,
+    YES_ARRIVED_REASON,
     StopVerdict,
     TurnEndLine,
     approval_pr,
@@ -194,7 +195,15 @@ def test_the_verdict_on_a_turn_end(  # noqa: PLR0913
     message: str, mode: Literal["advisory", "blocking"], stalled_wait: bool, expected: StopVerdict
 ) -> None:
     assert (
-        stop_verdict(message, mode, stalled_wait=stalled_wait, stdin_reader=False, dead_link=False, refused_once=False)
+        stop_verdict(
+            message,
+            mode,
+            stalled_wait=stalled_wait,
+            stdin_reader=False,
+            dead_link=False,
+            yes_arrived=False,
+            refused_once=False,
+        )
         == expected
     )
 
@@ -219,7 +228,13 @@ def test_a_stdin_reader_refuses_a_waiting_turn(  # noqa: PLR0913 -- one model of
 ) -> None:
     assert (
         stop_verdict(
-            WAITING, mode, stalled_wait=stalled_wait, stdin_reader=True, dead_link=dead_link, refused_once=refused_once
+            WAITING,
+            mode,
+            stalled_wait=stalled_wait,
+            stdin_reader=True,
+            dead_link=dead_link,
+            yes_arrived=False,
+            refused_once=refused_once,
         )
         == expected
     )
@@ -239,7 +254,9 @@ def test_a_dead_link_refuses_a_turn_end_that_is_otherwise_allowed(
     message: str, mode: Literal["advisory", "blocking"], expected: StopVerdict
 ) -> None:
     assert (
-        stop_verdict(message, mode, stalled_wait=False, stdin_reader=False, dead_link=True, refused_once=False)
+        stop_verdict(
+            message, mode, stalled_wait=False, stdin_reader=False, dead_link=True, yes_arrived=False, refused_once=False
+        )
         == expected
     )
 
@@ -260,7 +277,41 @@ def test_a_turn_end_that_went_on_after_a_refusal_is_not_refused_again(  # noqa: 
 ) -> None:
     assert (
         stop_verdict(
-            message, "blocking", stalled_wait=stalled_wait, stdin_reader=False, dead_link=dead_link, refused_once=True
+            message,
+            "blocking",
+            stalled_wait=stalled_wait,
+            stdin_reader=False,
+            dead_link=dead_link,
+            yes_arrived=False,
+            refused_once=True,
+        )
+        == expected
+    )
+
+
+@pytest.mark.parametrize(
+    ("message", "mode", "refused_once", "expected"),
+    [
+        (f"The brief.\n\n{APPROVAL}", "advisory", False, verdict("block", APPROVAL, YES_ARRIVED_REASON)),
+        (f"The brief.\n\n{APPROVAL}", "blocking", False, verdict("block", APPROVAL, YES_ARRIVED_REASON)),
+        (f"The brief.\n\n{APPROVAL}", "blocking", True, verdict("would-block", APPROVAL, YES_ARRIVED_REASON)),
+        (APPROVAL, "blocking", False, verdict("block", APPROVAL, BARE_STOP_REASON)),
+        ("The brief.\n\nGATE: decision", "blocking", False, verdict("allow", "GATE: decision")),
+    ],
+    ids=["advisory-mode", "blocking-mode", "after-a-refusal", "a-bare-stop-comes-first", "no-approval-line"],
+)
+def test_a_yes_that_arrived_refuses_the_approval_stop_in_both_modes(  # noqa: PLR0913 -- one model of the case would hide the values that each case sets
+    message: str, mode: Literal["advisory", "blocking"], refused_once: bool, expected: StopVerdict
+) -> None:
+    assert (
+        stop_verdict(
+            message,
+            mode,
+            stalled_wait=False,
+            stdin_reader=False,
+            dead_link=False,
+            yes_arrived=True,
+            refused_once=refused_once,
         )
         == expected
     )

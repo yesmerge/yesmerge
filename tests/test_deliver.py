@@ -1056,6 +1056,7 @@ STARTING = "feature is held by a runner claim that no session has taken yet, who
         ("starting", STARTING),
         ("late", IN_A_TURN),
         ("at rest", None),
+        ("rests during the wait", None),
         ("this session", None),
         ("gone", None),
     ],
@@ -1064,6 +1065,7 @@ STARTING = "feature is held by a runner claim that no session has taken yet, who
         "a-worker-that-starts",
         "a-late-worker-in-a-turn",
         "a-worker-at-rest",
+        "a-worker-that-rests-during-the-wait",
         "the-caller-s-own",
         "a-gone-session",
     ],
@@ -1076,8 +1078,9 @@ def test_deliver_leaves_the_pr_to_another_session_in_a_turn_on_its_branch(  # no
     case: tuple[str, str | None],
 ) -> None:
     """The runner holds the lease of `feature`, the branch of #7. Its worker is in a turn, starts,
-    appeared in the session list only after its launch stopped waiting for it, rests, runs
-    `yesmerge deliver` itself, or is gone from the session list."""
+    appeared in the session list only after its launch stopped waiting for it, rests, ends its turn
+    during the wait of the command, runs `yesmerge deliver` itself, or is gone from the session list.
+    A worker in a turn that does not rest passes the wait, which the test cuts to one read."""
     holder, refusal = case
     starting = holder == "starting"
     session = None if holder in ("starting", "late") else "worker-7"
@@ -1088,12 +1091,23 @@ def test_deliver_leaves_the_pr_to_another_session_in_a_turn_on_its_branch(  # no
         (checkout,) = database.execute("SELECT primary_checkout FROM projects").fetchone()
         worktree = Path(checkout).parent / "feature-worktree"
         git(Path(checkout), "worktree", "add", "--quiet", "-b", "feature", str(worktree), "origin/feature")
-    if holder in ("in a turn", "late", "at rest", "this session"):
+    if holder in ("in a turn", "late", "at rest", "rests during the wait", "this session"):
         fake_claude.list_session("worker-7", "background", os.getpid(), "work0007", ("feature", worktree.resolve()))
     if holder == "at rest":
         fake_claude.end_the_turn("worker-7")
+    waits: list[float] = []
+
+    def rest_during_the_wait(seconds: float) -> None:
+        waits.append(seconds)
+        fake_claude.end_the_turn("worker-7")
+
+    if holder == "rests during the wait":
+        monkeypatch.setattr("yesmerge.cli.deliver.time.sleep", rest_during_the_wait)
+    else:
+        monkeypatch.setattr(deliver_command, "HOLDER_REST_WAIT_SECONDS", 0.0)
     monkeypatch.setenv(CALLER_SESSION_VARIABLE, "worker-7" if holder == "this session" else "approving-session")
     code, _, err = deliver(capsys, 7)
+    assert len(waits) == (1 if holder == "rests during the wait" else 0)
     if refusal is None:
         assert (code, err) == (0, "")
         return

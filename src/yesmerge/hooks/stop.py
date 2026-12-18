@@ -1,10 +1,11 @@
 """`yesmerge hook stop`, the Stop hook. It judges the turn-end line and the links of the last
 message, refuses the end with exit 2 once per turn, and logs the turn end. A turn that waits for
 the human's yes or decision sends the stop notice, once per stop. A `GATE: waiting` turn whose Bash
-call waits on its standard input is refused, and its log line names each such process. A turn that
-ends at `GATE: done` ends the session's open lease. The run of the plugin's hook exits 0 at once
-while the session's user settings file holds the `Stop` entry, as `yesmerge.domain.session_hooks`
-says.
+call waits on its standard input is refused, and its log line names each such process. A
+`GATE: approval #<pr>` turn whose PR already holds the human's yes at the session's commit is
+refused, so that the session delivers the PR. A turn that ends at `GATE: done` ends the session's
+open lease. The run of the plugin's hook exits 0 at once while the session's user settings file
+holds the `Stop` entry, as `yesmerge.domain.session_hooks` says.
 
 Only the verdict decides the exit status. A later step that fails goes to the hook log."""
 
@@ -19,6 +20,7 @@ from pydantic import BaseModel, JsonValue, ValidationError
 
 from yesmerge.config import load_machine_config
 from yesmerge.domain import turn_end
+from yesmerge.domain.approvals import standing_yes
 from yesmerge.domain.leases import GATE_DONE
 from yesmerge.domain.message_links import DeadLink, dead_links
 from yesmerge.domain.session_hooks import user_entry_runs
@@ -31,10 +33,11 @@ from yesmerge.models.notices import Notice, NoticeClass, NoticeLink
 from yesmerge.notices import send_notice
 from yesmerge.origins import claude, git, processes, transcripts
 from yesmerge.project import ProjectConfig, load_project_config
+from yesmerge.store.approvals import approvals_of
 from yesmerge.store.connection import open_database
 from yesmerge.store.logs import append_log_line
 from yesmerge.store.projects import project_at_checkout
-from yesmerge.store.work import newest_lease_of_session, newest_work_item_of_session
+from yesmerge.store.work import find_work_item_of_pr, newest_lease_of_session, newest_work_item_of_session
 
 _HOOK = "stop"
 #: The log of every turn end, `stop-<year>-<month>.jsonl`.
@@ -43,7 +46,8 @@ STOP_LOG = "stop"
 MODE_VARIABLE = "YESMERGE_STOP_HOOK_MODE"
 #: The hook entry gives the hook 12 seconds. A turn that sends the notice reads git twice, waits for
 #: the banner at most `desktop.BANNER_TIMEOUT_SECONDS` and posts the Slack line: 1 + 1 + 2 + 5, which
-#: leaves 3 seconds for the start of the process and the database reads.
+#: leaves 3 seconds for the start of the process and the database reads. A PR whose newest approval
+#: row is a yes costs a third git read, which leaves 2 seconds.
 _READ_TIMEOUT_SECONDS = 1.0
 #: How long `claude agents --json` gets at a waiting turn. The CLI answers in 0.1 seconds at rest and
 #: took over a second under load. A waiting turn sends no notice. It reads git twice, the session list
@@ -72,6 +76,10 @@ _REFUSALS = {
     "ends. Read each process with `ps -o command= -p <pid>`, and end it with `kill <pid>`. Then run the command again "
     "with its input from a file or a heredoc, such as `cat > body.md <<'EOF'`, and end the turn with the turn-end "
     "line that fits.",
+    turn_end.YES_ARRIVED_REASON: "The turn declares {turn_end_line}, but the human's yes on the PR is already "
+    "recorded at the commit of this session's folder. The yes arrived after this session last read the PR. Run "
+    "`yesmerge gate check` on the PR, and deliver it as stage G of the cycle standard says. When the yes does not "
+    "cover the PR, end the turn again with {turn_end_line}.",
     turn_end.DEAD_LINK_REASON: "The last message holds links that lead nowhere in the Claude app, which opens a link "
     "to a file from the primary checkout. Write each link below again, then end the turn again with {turn_end_line}.",
 }
@@ -180,6 +188,7 @@ def stop(*, plugin: bool) -> int:
         stalled_wait=_stalled_wait(turn, site, session),
         stdin_reader=bool(stdin_readers),
         dead_link=bool(found),
+        yes_arrived=_yes_at_the_head(turn, site),
         refused_once=refused_once,
     )
     _record(turn, verdict, mode, site, branch, stdin_readers)
@@ -236,6 +245,24 @@ def _site(checkout: Path) -> _Site | None:
     with open_database() as connection:
         project = project_at_checkout(connection, checkout)
     return None if project is None else _Site(project, load_project_config(checkout))
+
+
+def _yes_at_the_head(turn: _StopInput, site: _Site | None) -> bool:
+    """Whether the PR of a `GATE: approval #<pr>` turn already holds the human's yes: the newest
+    approval row of the PR's work item is a yes at the commit of the session's folder. Such a yes
+    arrived after the session last read the PR, such as while the session wrote its approval
+    request. False for another turn, without a site, and when a read fails, which goes to the hook
+    log."""
+    line = turn_end.turn_end_line(turn.last_assistant_message)
+    pr = None if line is None else turn_end.approval_pr(line)
+    if pr is None or site is None:
+        return False
+    with logged_failure(_HOOK):
+        with open_database() as connection:
+            item = find_work_item_of_pr(connection, site.project.id, pr)
+            yes = None if item is None else standing_yes(approvals_of(connection, item.id))
+        return yes is not None and yes.head_sha == git.head_commit(turn.cwd, _READ_TIMEOUT_SECONDS)
+    return False
 
 
 def _waiting_session(turn: _StopInput) -> _SessionProcesses | None:

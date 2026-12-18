@@ -36,6 +36,7 @@ STDIN_READER_REASON = "waiting on a Bash call that reads its standard input"
 BARE_STOP_REASON = "a stop for the human declared with no brief"
 NO_TURN_END_LINE_REASON = "the turn has no turn-end line"
 DEAD_LINK_REASON = "the message holds a link that leads nowhere in the Claude app"
+YES_ARRIVED_REASON = "the PR already holds the human's yes at the session's commit"
 
 type StopMode = Literal["advisory", "blocking", "off"]
 #: `would-block` is a refusal that the hook only logs, in advisory mode or on a turn end that went
@@ -104,25 +105,30 @@ def asks_for_a_brief(line: str | None) -> TypeGuard[str]:
     return line is not None and (line == DECISION_TURN_END_LINE or approval_pr(line) is not None)
 
 
-def stop_verdict(  # noqa: PLR0913 -- one model of the four flags would serve only this one call
+def stop_verdict(  # noqa: PLR0913 -- one model of the five flags would serve only this one call
     message: str,
     mode: Literal["advisory", "blocking"],
     *,
     stalled_wait: bool,
     stdin_reader: bool,
     dead_link: bool,
+    yes_arrived: bool,
     refused_once: bool,
 ) -> StopVerdict:
     """The verdict on a turn that ends with `message`. A turn-end line that asks for a brief and is the
-    whole message is refused in both modes. `stalled_wait` says that a `GATE: waiting` turn has no
-    job under the session's process. `stdin_reader` says that a Bash call of a `GATE: waiting` turn
-    waits on its standard input, so that the call never ends. `dead_link` says that the message
-    holds a link that leads nowhere in the Claude app. The verdict judges a stdin reader before a
-    stalled wait, whose refusal would hide the hung call, and a dead link last. `refused_once` says that
-    the turn went on after a refusal, so the verdict refuses nothing again."""
+    whole message is refused in both modes. `yes_arrived` says that the PR of a `GATE: approval #<pr>`
+    line already holds the human's yes at the session's commit, which is refused in both modes too,
+    because the refusal carries the PR to its delivery. `stalled_wait` says that a `GATE: waiting`
+    turn has no job under the session's process. `stdin_reader` says that a Bash call of a
+    `GATE: waiting` turn waits on its standard input, so that the call never ends. `dead_link` says
+    that the message holds a link that leads nowhere in the Claude app. The verdict judges a stdin
+    reader before a stalled wait, whose refusal would hide the hung call, and a dead link last.
+    `refused_once` says that the turn went on after a refusal, so the verdict refuses nothing again."""
     line = turn_end_line(message)
     if asks_for_a_brief(line) and len(_non_blank_lines(message)) == 1:
         return _refusal(line, BARE_STOP_REASON, logged_only=refused_once)
+    if yes_arrived and line is not None and approval_pr(line) is not None:
+        return _refusal(line, YES_ARRIVED_REASON, logged_only=refused_once)
     if line is None:
         reason = NO_TURN_END_LINE_REASON
     elif stdin_reader:

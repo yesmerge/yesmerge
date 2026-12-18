@@ -1,7 +1,7 @@
 """`yesmerge deliver <pr>`: the delivery sequence, run in the primary checkout of the project whose
 repository holds the current folder. The command leaves the PR to another session in a turn that
-holds the PR's branch. It opens or resumes the PR's delivery row, so that only one delivery of the
-project is open at a time. It runs the gate and the merge-result rerun, reads the approval again
+holds the PR's branch, after a short wait for that session to come to rest. It opens or resumes
+the PR's delivery row, so that only one delivery of the project is open at a time. It runs the gate and the merge-result rerun, reads the approval again
 right before the merge call, merges, files the sub-issues of each short manifest that the PR adds,
 closes the issue of a `backlog/<n>` branch, then runs the `[deliver]` deploy, migrate and verify
 commands. A rerun resumes at the row's step. Each step prints its local time as it ends.
@@ -11,6 +11,7 @@ delivery posts one comment on that delivery's PR."""
 
 import os
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -63,7 +64,7 @@ from yesmerge.models.deliveries import (
 )
 from yesmerge.models.gate import CheckOutcome
 from yesmerge.models.github import PullRequest
-from yesmerge.models.work import WorkItem
+from yesmerge.models.work import BranchLease, WorkItem
 from yesmerge.origins import claude, command, git, github, processes
 from yesmerge.project import (
     DeliverCommand,
@@ -87,6 +88,14 @@ from yesmerge.store.migrate import schema_version
 from yesmerge.store.work import open_lease_of_branch
 
 _CLOCK = "%H:%M:%S"
+#: How long the command waits for another session in a turn on the PR's branch to come to rest. The
+#: wait covers two workers. The first worker's Stop hook read the approval rows before
+#: `yesmerge approve` recorded the human's yes, and the hook's run lasts at most 12 seconds. The
+#: second worker's Stop hook refused its approval request for another reason, such as a dead link,
+#: and the worker writes the request again. The rest of the 60 seconds is for that rewrite.
+HOLDER_REST_WAIT_SECONDS = 60.0
+#: How often the wait reads the holder again.
+_HOLDER_POLL_SECONDS = 5.0
 
 
 class _VerifyOutput(FrozenModel):
@@ -127,24 +136,40 @@ def run_the_installed_release() -> NoReturn:
 
 def _refuse_a_working_holder(connection: Connection, item: WorkItem, job_markers: Sequence[str]) -> None:
     """Refuse the delivery while another session in a turn holds the PR's branch, or while the worker
-    of a runner's claim starts, so that the PR has one deliverer. A holder at rest, such as a worker
-    that ended its turn at the approval request, leaves the delivery to this session. `job_markers`
-    are the project's job command markers."""
+    of a runner's claim starts, so that the PR has one deliverer. A holder in a turn first gets
+    `HOLDER_REST_WAIT_SECONDS` to come to rest, such as a worker that ends its turn at its approval
+    request while the human's yes is recorded. A holder at rest leaves the delivery to this session.
+    `job_markers` are the project's job command markers."""
+    deadline = time.monotonic() + HOLDER_REST_WAIT_SECONDS
+    while (working := _working_holder(connection, item, job_markers)) is not None:
+        held, in_a_turn = working
+        if not in_a_turn or time.monotonic() >= deadline:
+            state = "which is in a turn on the branch" if in_a_turn else "whose worker starts"
+            raise YesMergeError(f"{item.branch} is held by {held.held_by}, {state}; leave the delivery to that session")
+        _say(f"{item.branch} is held by {held.held_by}, which is in a turn; waiting for it to come to rest")
+        time.sleep(_HOLDER_POLL_SECONDS)
+
+
+def _working_holder(
+    connection: Connection, item: WorkItem, job_markers: Sequence[str]
+) -> tuple[BranchLease, bool] | None:
+    """The open lease of the PR's branch while another session in a turn holds it, or while the worker
+    of a runner's claim starts, with whether a session in a turn holds it. None when no other live
+    session holds the branch, or when its holder is at rest."""
     held = open_lease_of_branch(connection, item.project_id, item.branch)
     if held is None or held.session_id == os.environ.get(CALLER_SESSION_VARIABLE):
-        return
+        return None
     machine = load_machine_config()
     timeout = machine.call_timeout_seconds
     sessions = claude.session_list(timeout)
     held = bind_a_late_worker(connection, held, sessions, machine)
     running = claude.running_session_ids(sessions)
     if stale_lease_reason(held, running, datetime.now(UTC), machine.lease_bind_timeout()) is not None:
-        return
+        return None
     holder = next((session for session in sessions if session.session_id == held.session_id), None)
     if holder is not None and at_rest(holder, processes.process_table(timeout), job_markers):
-        return
-    state = "whose worker starts" if holder is None else "which is in a turn on the branch"
-    raise YesMergeError(f"{item.branch} is held by {held.held_by}, {state}; leave the delivery to that session")
+        return None
+    return held, holder is not None
 
 
 def _opened(connection: Connection, project: Project, item: WorkItem, pull: PullRequest, timeout: float) -> Delivery:  # noqa: PLR0913
