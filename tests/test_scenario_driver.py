@@ -1,13 +1,15 @@
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 import scenario_driver
@@ -501,8 +503,9 @@ def test_the_session_takes_the_token_of_worker_env(tmp_path: Path, monkeypatch: 
 
 #: A stand-in for `claude` 2.1.352: the theme screen, then the trust question of a folder that configures
 #: plugins, then the input box that `FAKE_INPUT_BOX` gives. The line of the selected option "No, exit"
-#: is the one that `FAKE_EXIT_LINE` gives. After Down, it redraws only the selection marker, with the
-#: bytes that 2.1.352 wrote on Linux. It exits when Enter comes while "No, exit" is selected. It writes each typed line
+#: is the one that `FAKE_EXIT_LINE` gives. With `FAKE_LOST_DOWN` set, it ignores the first Down, as
+#: native Windows did on 2026-12-18. After every other Down, it redraws only the selection marker of
+#: `FAKE_EXIT_LINE`, with the bytes that 2.1.352 wrote on Linux. It exits when Enter comes while "No, exit" is selected. It writes each typed line
 #: into its transcript, and answers it with a turn-end line, until `/exit`. With `FAKE_CLAUDE=--mute` it shows nothing and waits.
 FAKE_CLAUDE = """\
 import json, os, sys, time, tty
@@ -529,11 +532,15 @@ line()
 print("\\x1b[1mQuick safety check\\x1b[0m\\n⚠ This folder configures plugins", flush=True)
 print(os.environ["FAKE_EXIT_LINE"] + "\\n   Yes, I trust this folder\\n\\nenter to confirm · esc to cancel", flush=True)
 trusted = False
+lost_down = bool(os.environ.get("FAKE_LOST_DOWN"))
+marker = "❯" if "❯" in os.environ["FAKE_EXIT_LINE"] else ">"
 while True:
     pressed = keys()
-    if "\\x1b[B" in pressed:
+    if "\\x1b[B" in pressed and lost_down:
+        lost_down = False
+    elif "\\x1b[B" in pressed:
         trusted = True
-        print("\\x1b(B\\x0f\\r \\r❯\\r\\r\\n\\r\\n\\r", flush=True)
+        print("\\x1b(B\\x0f\\r \\r" + marker + "\\r\\r\\n\\r\\n\\r", flush=True)
     if "\\n" in pressed:
         break
 if not trusted:
@@ -588,18 +595,68 @@ def test_answer_types_into_a_session_and_reads_its_turn_end_line(
     assert scenario_driver.trust(fake_claude, deadline)
     assert scenario_driver.answer(fake_claude, "yes, approve PR #12 and deliver it", deadline)
     assert (
-        capsys.readouterr().out
-        == 'typed "yes, approve PR #12 and deliver it": the session ended its turn with GATE: done\n'
+        capsys.readouterr().out.splitlines()[-1]
+        == 'typed "yes, approve PR #12 and deliver it": the session ended its turn with GATE: done'
     )
 
 
 @only_on_posix
-@pytest.mark.parametrize("exit_line", EXIT_LINES)
-def test_trust_selects_yes_with_each_selection_marker(
-    fake_claude: Path, monkeypatch: pytest.MonkeyPatch, exit_line: str
+@pytest.mark.parametrize("case", [(line, lost) for line in EXIT_LINES for lost in ("", "1")])
+def test_trust_selects_yes_with_each_selection_marker_also_after_a_lost_down(
+    fake_claude: Path, monkeypatch: pytest.MonkeyPatch, case: tuple[str, str]
 ) -> None:
+    """`case` holds the line of the selected "No, exit" and the value of `FAKE_LOST_DOWN`."""
+    exit_line, lost_down = case
     monkeypatch.setenv("FAKE_EXIT_LINE", exit_line)
+    monkeypatch.setenv("FAKE_LOST_DOWN", lost_down)
+    monkeypatch.setattr(scenario_driver, "REDRAW_SECONDS", 0.5)
     assert scenario_driver.trust(fake_claude, time.monotonic() + 20)
+
+
+def test_select_yes_presses_down_until_the_selection_moves_then_enter(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The first Down gets no redraw. Each window lasts `REDRAW_SECONDS` and one tick, so that the last
+    look of the window can confirm a marker that it shows."""
+    session = object.__new__(scenario_driver.Session)
+    session.pty = cast("scenario_driver.Pty", SimpleNamespace(alive=lambda: True))
+    keys: list[str] = []
+    windows: list[float] = []
+    moves = iter((False, True))
+
+    def selection_moved(until: float) -> bool:
+        windows.append(until - time.monotonic())
+        return next(moves)
+
+    monkeypatch.setattr(session, "press", keys.append)
+    monkeypatch.setattr(session, "selection_moved", selection_moved)
+    session.select_yes(time.monotonic() + 60)
+    assert keys == [scenario_driver.DOWN_KEY, scenario_driver.DOWN_KEY, "\r"]
+    window = scenario_driver.REDRAW_SECONDS + scenario_driver.TICK_SECONDS
+    assert all(window - 1 < seconds <= window for seconds in windows)
+    assert re.fullmatch(
+        r"trust: the selection moved \d+\.\d s after the first of 2 Down keys\n", capsys.readouterr().out
+    )
+
+
+@pytest.mark.parametrize(
+    ("reads", "moved"),
+    [
+        (("❯", "❯no,exit"), False),
+        (("\x0f❯", "\x0f❯"), True),
+        (("", ">", ">"), True),
+    ],
+)
+def test_selection_moved_takes_a_marker_only_when_the_screen_stays(
+    monkeypatch: pytest.MonkeyPatch, reads: tuple[str, ...], moved: bool
+) -> None:
+    """A redraw of the selected "No, exit" in two reads, a redraw of the marker alone, and a marker
+    after an empty look. Each case ends before its reads run out."""
+    session = object.__new__(scenario_driver.Session)
+    screens = iter(reads)
+    monkeypatch.setattr(session, "screen", lambda: next(screens))
+    monkeypatch.setattr(scenario_driver, "TICK_SECONDS", 0)
+    assert session.selection_moved(time.monotonic() + 60) is moved
 
 
 @only_on_posix

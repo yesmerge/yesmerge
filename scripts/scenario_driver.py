@@ -92,12 +92,17 @@ INPUT_BOX = ("forshortcuts", "shift+tabtocycle")
 #: first-run screens, such as the theme, the trust question and a permission question, whose
 #: selected option is the yes.
 ENTER_SCREENS = ("entertocontinue", "entertoconfirm", "trustthisfolder", "doyoutrustthefiles", "doyouwantto")
+#: The selection markers of a question: "❯" on macOS and Linux, and ">" in the ConPTY of native Windows.
+SELECTION_MARKERS = ("❯", ">")
 #: The trust question that selects "No, exit" first, with each selection marker, and the key that
 #: moves the selection to "Yes, I trust this folder". Claude Code 2.1.352 on macOS selects "No, exit"
-#: first for every folder. It marks the selected option with "❯", and with ">" in the ConPTY of native
-#: Windows. On Linux, it redraws only the selection marker after the key. So the driver presses Enter
-#: after the key without a look at the screen.
-EXIT_SELECTED, DOWN_KEY = ("❯no,exit", ">no,exit"), "\x1b[B"
+#: first for every folder. On Linux, it redraws only the selection marker after the key.
+EXIT_SELECTED, DOWN_KEY = tuple(f"{marker}no,exit" for marker in SELECTION_MARKERS), "\x1b[B"
+#: How long after Down the redraw of the selection marker may first show. The driver looks one tick
+#: longer, so that the screen can stay the same for one tick. On native Windows, one run in two of
+#: 2026-12-18 lost a Down that came right after the question showed, so the driver presses Down again
+#: when no redraw shows in this time.
+REDRAW_SECONDS = 3.0
 #: The block of G4's issue that holds the image in base64.
 LOGO_BLOCK = re.compile(r"```text\n(.*?)\n```", re.DOTALL)
 #: One record of the JSON of `gh`, before the checks read it.
@@ -296,10 +301,39 @@ class Session:
                 return True
             screen = self.screen()
             if any(question in screen for question in EXIT_SELECTED):
-                self.press(DOWN_KEY)
-                self.press("\r")
+                self.select_yes(deadline)
             elif any(words in screen for words in ENTER_SCREENS):
                 self.press("\r")
+            time.sleep(TICK_SECONDS)
+        return False
+
+    def select_yes(self, deadline: float) -> None:
+        """Press Down at the trust question until the session moves the selection off "No, exit",
+        then press Enter. Without a move, Enter would answer No. Print the time from the first Down,
+        so that a test day measures the delay of the redraw."""
+        started, downs = time.monotonic(), 0
+        while time.monotonic() < deadline and self.pty.alive():
+            self.press(DOWN_KEY)
+            downs += 1
+            if self.selection_moved(min(deadline, time.monotonic() + REDRAW_SECONDS + TICK_SECONDS)):
+                print(
+                    f"trust: the selection moved {time.monotonic() - started:.1f} s after the first of {downs} Down keys"
+                )
+                self.press("\r")
+                return
+
+    def selection_moved(self, until: float) -> bool:
+        """Whether the session redraws a selection marker, and no selected "No, exit", since the last
+        key and before `until`. The screen must stay the same for one tick, because a redraw of the
+        selected "No, exit" can show its marker in one read and its words in the next."""
+        previous = None
+        while time.monotonic() < until:
+            screen = self.screen()
+            if any(question in screen for question in EXIT_SELECTED):
+                return False
+            if screen == previous and any(marker in screen for marker in SELECTION_MARKERS):
+                return True
+            previous = screen
             time.sleep(TICK_SECONDS)
         return False
 
