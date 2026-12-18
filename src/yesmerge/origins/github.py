@@ -497,12 +497,23 @@ def issue(repo: str, number: int, timeout: float) -> Issue:
         return _read(["gh", "api", f"repos/{repo}/issues/{number}"], parse_issue, timeout)
 
 
+def named_item(repo: str, number: int, timeout: float) -> Issue | None:
+    """Issue or PR `number`, or None when GitHub holds nothing under `number`."""
+    try:
+        return issue(repo, number, timeout)
+    except IssueGoneError:
+        return None
+
+
 def named_item_state(repo: str, number: int, timeout: float) -> NamedItemState:
     """Whether issue or PR `number` is open, how it closed, or that GitHub holds nothing under `number`."""
-    try:
-        return issue(repo, number, timeout).closing or "open"
-    except IssueGoneError:
-        return "not on GitHub"
+    return state_of_named_item(named_item(repo, number, timeout))
+
+
+def state_of_named_item(item: Issue | None) -> NamedItemState:
+    """Whether the item that `named_item` read is open, how it closed, or that GitHub holds nothing
+    under its number."""
+    return "not on GitHub" if item is None else item.closing or "open"
 
 
 def create_issue(repo: str, new: NewIssue, timeout: float) -> FiledIssue:

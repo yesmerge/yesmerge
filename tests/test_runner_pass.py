@@ -55,6 +55,7 @@ from yesmerge.cli.service import (
 )
 from yesmerge.domain.backlog import HOLD_LABEL, URGENT_LABEL, ItemText, item_body
 from yesmerge.domain.clock import next_local_day_start
+from yesmerge.domain.direction import DIRECTION_LABEL
 from yesmerge.domain.display import local_time
 from yesmerge.domain.runner import DAILY_CAP_REACHED
 from yesmerge.models import ProcessRow, YesMergeError
@@ -869,6 +870,41 @@ def test_a_pr_whose_worker_waits_is_resumed_once_and_then_held_to_the_relaunch_c
     (line,) = passed(capsys)
     assert line.startswith("hotfix: skipped: relaunched 1 of 3 times today, next after ")
     assert scene.leases()[-1] == ("hotfix", "00000001-session", "runner", "session-gone")
+
+
+@pytest.mark.parametrize("labels", [(), (DIRECTION_LABEL,)], ids=["a-backlog-issue", "a-direction-issue"])
+def test_a_branch_whose_after_wait_ended_after_its_last_relaunch_starts_at_the_next_pass(
+    scene: Scene, capsys: pytest.CaptureFixture[str], labels: tuple[str, ...]
+) -> None:
+    """The runner's worker of PR #9 of issue #50, which carries `labels`, waits until issue #7 of the
+    After line of #50 closes.
+    While #7 is open, the pass after a relaunch holds the branch to the hour window. The first pass
+    after #7 closes starts the branch, and the pass after that start holds the branch again. Each
+    relaunch's worker exits past the bind timeout, and #7 closes between the two relaunches."""
+    branch = "backlog/50"
+    scene.github.add(9, branch, "OPEN", labels=["tier:auto"])
+    scene.file_issue(50, *labels, after=(7,))
+    scene.github.issues[7] = ("Issue 7", "")
+    scene.github.labels[7] = []
+    scene.work_item(branch)
+    scene.lease(branch, "worker-9", "runner", ended=True)
+    scene.respond("worker-9", "Waiting.\nGATE: waiting for #7 to close")
+    assert passed(capsys) == [f"{branch}: launched worker 00000001 in lease 2"]
+    past_the_bind = datetime.now(UTC) - timedelta(minutes=config.MachineConfig().lease_bind_timeout_minutes)
+
+    def gone_since(lease_id: int, started: datetime) -> None:
+        scene.claude.sessions.clear()
+        scene.database.execute("UPDATE leases SET started_at = ? WHERE id = ?", (utc_text(started), lease_id))
+
+    gone_since(2, past_the_bind - timedelta(minutes=3))
+    (line,) = passed(capsys)
+    assert line.startswith(f"{branch}: skipped: relaunched 1 of 3 times today, next after ")
+    scene.github.closed[7] = "completed"
+    scene.github.closed_at[7] = past_the_bind - timedelta(minutes=2)
+    assert passed(capsys) == [f"{branch}: launched worker 00000002 in lease 3"]
+    gone_since(3, past_the_bind - timedelta(minutes=1))
+    (line,) = passed(capsys)
+    assert line.startswith(f"{branch}: skipped: relaunched 2 of 3 times today, next after ")
 
 
 @pytest.mark.parametrize(

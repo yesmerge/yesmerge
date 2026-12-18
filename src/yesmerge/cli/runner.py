@@ -55,6 +55,7 @@ from yesmerge.domain.leases import (
 from yesmerge.domain.model_roles import EFFORT_OF_ROLE, WORKER_ROLE
 from yesmerge.domain.runner import (
     RELAUNCHES_PER_DAY,
+    after_wait_end,
     machine_refusal,
     relaunch_limit,
 )
@@ -130,8 +131,8 @@ class Launch:
     model: str
     #: The board of the pass. A launch alone reads the board when a holder's turn-end line needs it.
     board: BoardFacts | None = None
-    #: True for `yesmerge runner launch` and the dashboard's Start now, which pass the hour window
-    #: of the relaunch cap.
+    #: True for `yesmerge runner launch` and the dashboard's Start now, whose new input passes the
+    #: hour window of the relaunch cap.
     by_hand: bool = False
     #: The error log of the pass, which logs one line for every failure of the pass that cannot reach
     #: GitHub. A launch by hand logs into an error log of its own.
@@ -164,6 +165,9 @@ class _BranchStart:
     urgent: bool = False
     issue: int | None = None
     pull: int | None = None
+    #: When the After wait of the backlog issue ended, as `after_wait_end` reads it. None for an issue
+    #: without an After line, while an item of the line is open, and for a branch that is no backlog branch.
+    after_wait_ended_at: datetime | None = None
 
 
 def launch(branch: str, prompt: str | None) -> int:
@@ -257,7 +261,7 @@ def _claim_or_refuse(run: Launch, begin: _BranchStart, worktree: Path | None) ->
     end = None if held is None else _end_of_the_holder(run, held, seen.sessions, seen.table)
     _refuse_an_interactive_session_in_the_worktree(run, worktree, seen, leases)
     if leases:
-        _refuse_over_the_relaunch_cap(run, leases)
+        _refuse_over_the_relaunch_cap(run, leases, begin.after_wait_ended_at)
     _refuse_until_a_sign_in_passes(run)
     _refuse_a_busy_machine(run, seen)
     _refuse_by_the_pacing_rule(run)
@@ -415,14 +419,21 @@ def _backlog_start(run: Launch, number: int, open_pr_number: int | None) -> _Bra
     issue = github.issue(run.project.repo, number, run.timeout)
     if issue.state != "open" or issue.pull_request:
         return None
+    after = {item: github.named_item(run.project.repo, item, run.timeout) for item in parse_body(issue.body).after}
+    ended_at = after_wait_end(after.values())
     if DIRECTION_LABEL in issue.labels:
         prompt = workers.direction_issue_prompt(number, issue, run.branch)
-        return _BranchStart("backlog issue", prompt, issue=number, pull=open_pr_number)
-    named: dict[int, NamedItemState] = {
-        item: github.named_item_state(run.project.repo, item, run.timeout) for item in parse_body(issue.body).after
-    }
+        return _BranchStart("backlog issue", prompt, issue=number, pull=open_pr_number, after_wait_ended_at=ended_at)
+    named: dict[int, NamedItemState] = {item: github.state_of_named_item(read) for item, read in after.items()}
     prompt = workers.backlog_issue_prompt(number, issue, run.branch, named)
-    return _BranchStart("backlog issue", prompt, urgent=URGENT_LABEL in issue.labels, issue=number, pull=open_pr_number)
+    return _BranchStart(
+        "backlog issue",
+        prompt,
+        urgent=URGENT_LABEL in issue.labels,
+        issue=number,
+        pull=open_pr_number,
+        after_wait_ended_at=ended_at,
+    )
 
 
 def _end_of_the_holder(  # noqa: PLR0913
@@ -464,10 +475,11 @@ def _refuse_over_the_daily_cap(run: Launch) -> None:
     raise YesMergeError(f"{run.branch}: {reason}")
 
 
-def _refuse_over_the_relaunch_cap(run: Launch, leases: Sequence[Lease]) -> None:
-    """Refuse a relaunch by the pass within an hour of the last. Refuse the fourth
-    relaunch of the local day too, and write a throttled note that names the next local midnight."""
-    limit = relaunch_limit(leases, run.now, run.by_hand)
+def _refuse_over_the_relaunch_cap(run: Launch, leases: Sequence[Lease], after_wait_ended_at: datetime | None) -> None:
+    """Refuse a relaunch by the pass within an hour of the last, unless the After wait of the branch's
+    issue ended at `after_wait_ended_at`, after that relaunch started. Refuse the fourth relaunch of the
+    local day too, and write a throttled note that names the next local midnight."""
+    limit = relaunch_limit(leases, run.now, run.now if run.by_hand else after_wait_ended_at)
     if limit is None:
         return
     reason = (

@@ -4,7 +4,7 @@ a pass, and the tier labels that a pass replaces. A count reads the lease rows o
 first. The takeover rule is in `yesmerge.domain.leases`, and the waits and the order of the backlog issues are in
 `yesmerge.domain.backlog`."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
 from typing import Literal, TypeGuard
 
@@ -15,11 +15,11 @@ from yesmerge.domain.clock import local_day_start, next_local_day_start
 from yesmerge.domain.direction import CLOUDFLARE_BLOCK, LOGIN_COMMAND
 from yesmerge.domain.turn_end import DECISION_TURN_END_LINE, DONE_TURN_END_LINE, HOLD_TURN_END_LINE
 from yesmerge.models import FrozenModel, MemoryPressure, PhysicalMemory
-from yesmerge.models.github import TIER_LABEL_PREFIX, OpenItem
+from yesmerge.models.github import TIER_LABEL_PREFIX, Issue, OpenItem
 from yesmerge.models.work import Lease
 
 #: The relaunch cap allows a relaunch at most once an hour and three times a local day.
-#: A launch by hand passes the hour window, since it acts on the human's new input.
+#: A launch after new input passes the hour window, as `relaunch_limit` says.
 RELAUNCH_INTERVAL = timedelta(hours=1)
 RELAUNCHES_PER_DAY = 3
 #: The start of the reason of the throttled note that `[tiers] auto_daily_cap` writes.
@@ -113,19 +113,30 @@ def failed_on_its_sign_in(api_error: str | None, text: str) -> bool:
     return api_error == AUTHENTICATION_FAILED and CLOUDFLARE_BLOCK not in text
 
 
-def relaunch_limit(leases: Sequence[Lease], now: datetime, by_hand: bool) -> RelaunchLimit | None:
-    """The limit that refuses a relaunch of the work item now, or None. A launch `by_hand` meets only
-    the day window."""
+def relaunch_limit(leases: Sequence[Lease], now: datetime, new_input_at: datetime | None) -> RelaunchLimit | None:
+    """The limit that refuses a relaunch of the work item now, or None. A launch meets only the day
+    window when new input came at `new_input_at`, after the newest relaunch started. The human's launch
+    by hand is new input at `now`, and so is the end of the After wait of the branch's issue, at
+    `after_wait_end`. GitHub gives a close time in whole seconds, so new input in the second in which
+    the relaunch started counts as after it."""
     today = relaunches_today(leases, now)
     if len(today) >= RELAUNCHES_PER_DAY:
         return RelaunchLimit(window="day", relaunches_today=len(today), next_at=next_local_day_start(now))
-    if by_hand:
-        return None
     within_the_hour = [start for start in _relaunch_starts(leases) if start > now - RELAUNCH_INTERVAL]
-    if within_the_hour:
+    if within_the_hour and (new_input_at is None or new_input_at < within_the_hour[-1].replace(microsecond=0)):
         next_at = within_the_hour[-1] + RELAUNCH_INTERVAL
         return RelaunchLimit(window="hour", relaunches_today=len(today), next_at=next_at)
     return None
+
+
+def after_wait_end(items: Iterable[Issue | None]) -> datetime | None:
+    """When the After wait of a backlog issue ended: when the last of `items`, the items of its After
+    line, closed. None while an item is open, and when no item closed. An item is None when GitHub
+    holds nothing under its number, which gives no time."""
+    closed = [item for item in items if item is not None]
+    if any(item.closed_at is None for item in closed):
+        return None
+    return max((item.closed_at for item in closed if item.closed_at is not None), default=None)
 
 
 def relaunches_today(leases: Sequence[Lease], now: datetime) -> list[datetime]:

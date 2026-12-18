@@ -1480,6 +1480,11 @@ class FakeGithub:
             if self._closing(number) is None
         ]
 
+    def named_item(self, repo: str, number: int, timeout: float) -> Issue | None:
+        if number not in self.issues and number not in self.pull_requests:
+            return None
+        return self.issue(repo, number, timeout)
+
     def named_item_state(self, repo: str, number: int, timeout: float) -> NamedItemState:
         if number not in self.issues and number not in self.pull_requests:
             return "not on GitHub"
@@ -1675,6 +1680,7 @@ FAKED_GITHUB_FUNCTIONS = (
     "label_list",
     "open_items",
     "sub_issues",
+    "named_item",
     "named_item_state",
     "mergeability",
     "files",

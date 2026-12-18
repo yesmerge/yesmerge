@@ -3,6 +3,7 @@ machine's refusal and the tier labels that a pass replaces. The takeover rule's 
 `test_lease_rules.py`, and the tests of the backlog line and the backlog waits are in `test_backlog.py`."""
 
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 import pytest
 
@@ -11,6 +12,7 @@ from yesmerge.domain.runner import (
     MachineReading,
     MachineRefusal,
     RelaunchLimit,
+    after_wait_end,
     failed_on_its_sign_in,
     idle_stop_reason,
     machine_refusal,
@@ -20,12 +22,14 @@ from yesmerge.domain.runner import (
     tier_labels_to_replace,
 )
 from yesmerge.models import MemoryPressure, PhysicalMemory
-from yesmerge.models.github import OpenItem
+from yesmerge.models.github import Issue, OpenItem
 from yesmerge.models.work import AcquiredBy, Lease
 
 #: 10:30 in Jerusalem.
 NOW = datetime(2026, 9, 26, 7, 30, tzinfo=UTC)
 GIGABYTE = 1024**3
+#: Half a second in hours, which starts a lease half a second into its second.
+HALF_A_SECOND_IN_HOURS = 0.5 / 3600
 
 
 def lease(  # noqa: PLR0913
@@ -107,27 +111,34 @@ def test_a_pass_stops_a_stalled_worker_unless_its_last_turn_end_line_is_a_decisi
 
 @pytest.mark.usefixtures("jerusalem_time")
 @pytest.mark.parametrize(
-    ("starts", "by_hand", "expected"),
+    ("starts", "new_input_minutes_ago", "expected"),
     [
-        ([], False, None),
-        ([("runner", 20)], False, None),
-        ([("runner", 20), ("runner", 5)], False, None),
+        ([], None, None),
+        ([("runner", 20)], None, None),
+        ([("runner", 20), ("runner", 5)], None, None),
         (
             [("human", 20), ("runner", 1)],
-            False,
+            None,
             RelaunchLimit(window="hour", relaunches_today=1, next_at=NOW + timedelta(minutes=30)),
         ),
-        ([("human", 20), ("runner", 1)], True, None),
-        ([("runner", 20), ("resume", 1)], False, None),
-        ([("runner", 20), ("runner", 12), ("runner", 9), ("runner", 5)], False, None),
+        ([("human", 20), ("runner", 1)], 0, None),
+        ([("human", 20), ("runner", 1)], 10, None),
+        ([("human", 20), ("runner", 1 - HALF_A_SECOND_IN_HOURS)], 30, None),
+        (
+            [("human", 20), ("runner", 1)],
+            40,
+            RelaunchLimit(window="hour", relaunches_today=1, next_at=NOW + timedelta(minutes=30)),
+        ),
+        ([("runner", 20), ("resume", 1)], None, None),
+        ([("runner", 20), ("runner", 12), ("runner", 9), ("runner", 5)], None, None),
         (
             [("runner", 20), ("runner", 9), ("runner", 6), ("runner", 3)],
-            False,
+            None,
             RelaunchLimit(window="day", relaunches_today=3, next_at=datetime(2026, 9, 26, 21, 0, tzinfo=UTC)),
         ),
         (
             [("runner", 20), ("runner", 9), ("runner", 6), ("runner", 3)],
-            True,
+            0,
             RelaunchLimit(window="day", relaunches_today=3, next_at=datetime(2026, 9, 26, 21, 0, tzinfo=UTC)),
         ),
     ],
@@ -137,19 +148,56 @@ def test_a_pass_stops_a_stalled_worker_unless_its_last_turn_end_line_is_a_decisi
         "a-relaunch-hours-ago",
         "a-relaunch-within-the-hour",
         "a-launch-by-hand-within-the-hour",
+        "an-after-wait-that-ended-after-the-relaunch",
+        "an-after-wait-that-ended-in-the-second-of-the-relaunch",
+        "an-after-wait-that-ended-before-the-relaunch",
         "an-old-wedge-resume",
         "two-relaunches-today-one-yesterday",
         "three-relaunches-today",
-        "a-launch-by-hand-after-three-relaunches-today",
+        "new-input-after-three-relaunches-today",
     ],
 )
 def test_a_relaunch_by_the_pass_waits_an_hour_and_any_relaunch_stops_at_three_a_local_day(
-    starts: list[tuple[AcquiredBy, float]], by_hand: bool, expected: RelaunchLimit | None
+    starts: list[tuple[AcquiredBy, float]], new_input_minutes_ago: int | None, expected: RelaunchLimit | None
 ) -> None:
     """Each lease starts half an hour after the given hours before now, 10:30 in Jerusalem. The first
-    lease started yesterday afternoon, and the relaunch 11.5 hours ago yesterday at 23:00."""
+    lease started yesterday afternoon, and the relaunch 11.5 hours ago yesterday at 23:00. New input,
+    such as a launch by hand at now, came the given minutes before now, or never."""
     leases = [lease(by, NOW - timedelta(hours=hours) + timedelta(minutes=30)) for by, hours in starts]
-    assert relaunch_limit(leases, NOW, by_hand) == expected
+    new_input_at = None if new_input_minutes_ago is None else NOW - timedelta(minutes=new_input_minutes_ago)
+    assert relaunch_limit(leases, NOW, new_input_at) == expected
+
+
+def named_item(closed_minutes_ago: int | None) -> Issue:
+    """An item of an After line, open when `closed_minutes_ago` is None."""
+    closed_at = None if closed_minutes_ago is None else NOW - timedelta(minutes=closed_minutes_ago)
+    return Issue(
+        title="Item",
+        body="",
+        created_at=NOW - timedelta(days=1),
+        labels=(),
+        state="open" if closed_at is None else "closed",
+        pull_request=False,
+        closing=None if closed_at is None else "closed as completed",
+        closed_at=closed_at,
+        author="acme",
+        author_role="OWNER",
+    )
+
+
+@pytest.mark.parametrize(
+    ("closed_minutes_ago", "expected_minutes_ago"),
+    [([], None), ([None], None), ([30, None], None), ([30, 10], 10), ([30, "gone"], 30), (["gone"], None)],
+    ids=["no-item", "an-open-item", "one-item-still-open", "every-item-closed", "a-number-gone", "only-a-gone-number"],
+)
+def test_an_after_wait_ends_when_the_last_item_closes(
+    closed_minutes_ago: list[int | Literal["gone"] | None], expected_minutes_ago: int | None
+) -> None:
+    """Each item closed the given minutes before now, is open at None, or is a number that GitHub
+    holds nothing under at `gone`."""
+    items = [None if minutes == "gone" else named_item(minutes) for minutes in closed_minutes_ago]
+    expected = None if expected_minutes_ago is None else NOW - timedelta(minutes=expected_minutes_ago)
+    assert after_wait_end(items) == expected
 
 
 def reading(  # noqa: PLR0913
