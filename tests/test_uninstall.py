@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from conftest import registered
-from test_service import FakeLaunchctl
+from test_service import GUI_DOMAIN, FakeLaunchctl
 
 from yesmerge.cli import main, plugin_check, service, standards, uninstall
 from yesmerge.cli.runner_lock import runner_lock
@@ -89,6 +89,7 @@ def machine(home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fake
     launchctl = FakeLaunchctl()
     launchctl.loaded = {f"com.yesmerge.{job.name}" for job in service.JOBS}
     monkeypatch.setattr(launchd, "run", launchctl.run)
+    monkeypatch.setattr(launchd, "gui_domain", lambda: GUI_DOMAIN)
     config_folder = tmp_path / "config-folder"
     config_folder.mkdir()
     monkeypatch.setattr(uninstall, "MACHINE_CONFIG_FOLDER", config_folder)
