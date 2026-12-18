@@ -1,8 +1,8 @@
 """`yesmerge standards install`: the standards and the skills of this release, written below the home
 folder, and the links of the skills for Codex and for the Antigravity CLI when the PATH finds their
 CLI. While a registered project does not enable the Claude Code plugin, or does not load it, the
-install also writes the old Claude Code parts. In WSL2 the old parts also hold the `Stop` and the
-`SessionEnd` entry. Once every registered project loads the plugin, the install removes them. Last
+install also writes the old Claude Code parts. In WSL2 the old parts also hold the `SessionStart`, the
+`Stop` and the `SessionEnd` entry. Once every registered project loads the plugin, the install removes them. Last
 comes the check of each registered project's instruction files.
 `yesmerge doctor` prints the warnings of this module about the installed files and the links.
 `yesmerge standards link`: the markdown link of each named place of the standards, the skills and
@@ -137,7 +137,7 @@ def install(home: Path | None) -> int:
     Codex and for the Antigravity CLI when the PATH finds their CLI. While `old_parts_reasons` names a
     reason, print each reason, and write the old Claude Code parts: the links of the skills for Claude
     Code, the hook's script, the output styles, the hook's `MessageDisplay` entry and the guard's
-    entry, and in WSL2 the `Stop` and the `SessionEnd` entry. Otherwise remove the old parts. Before
+    entry, and in WSL2 the `SessionStart`, the `Stop` and the `SessionEnd` entry. Otherwise remove the old parts. Before
     anything is written, refuse a path of a link that exists and is not a link into the installed
     folder. A user settings file that is not JSON settings is refused before anything is written. Last, print the warnings of the check of each registered
     project's instruction files, and `yesmerge doctor` as the next step."""
@@ -221,7 +221,7 @@ def warnings(keep_old_parts: bool) -> list[str]:
     one line for each link of a skill that an install would write and that does not point at its
     installed folder. With `keep_old_parts`, the old Claude Code parts count among the installed files
     and the links, and one more line says when the user settings file lacks the hook's
-    `MessageDisplay` entry. In WSL2, one more line names each missing `Stop` or `SessionEnd` entry."""
+    `MessageDisplay` entry. In WSL2, one more line names each missing `SessionStart`, `Stop` or `SessionEnd` entry."""
     old_files = _hook(HOME) | _output_styles(HOME) if keep_old_parts else {}
     found: list[str] = []
     for path, content in (_standards(HOME) | skill_files(HOME) | old_files).items():
@@ -386,7 +386,7 @@ def installed_folder(home: Path) -> Path:
 def remove_old_parts(home: Path) -> None:
     """Remove each link of the skills folder of Claude Code that points into the installed skills
     folder, the hook's script, the output styles, each hook's `MessageDisplay` entry, the guard's
-    entry and the `Stop` and the `SessionEnd` entry, and print one line per removed thing. The user
+    entry and the `SessionStart`, the `Stop` and the `SessionEnd` entry, and print one line per removed thing. The user
     settings file is read right before its write, as `_add_message_display_entry` reads it."""
     for path in _old_part_paths(home):
         path.unlink()

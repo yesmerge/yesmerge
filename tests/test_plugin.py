@@ -47,7 +47,7 @@ def test_the_guard_hook_runs_on_the_matcher_of_windows_and_the_timeout_of_the_gu
 
 def test_each_hook_command_starts_at_the_plugin_root_and_holds_no_other_variable() -> None:
     commands = [hook["command"] for entries in HOOKS.values() for entry in entries for hook in entry["hooks"]]
-    assert sorted(HOOKS) == ["MessageDisplay", "PreToolUse", "SessionEnd", "Stop"]
+    assert sorted(HOOKS) == ["MessageDisplay", "PreToolUse", "SessionEnd", "SessionStart", "Stop"]
     assert all(command.startswith(COMMAND_START) for command in commands)
     assert [re.findall(r"\$", command) for command in commands] == [["$"]] * len(commands)
 
@@ -86,7 +86,9 @@ def test_the_launcher_runs_the_installed_program_when_path_finds_none(tmp_path: 
     assert (launched.returncode, launched.stdout) == (0, "installed hook session-end\n")
 
 
-@pytest.mark.parametrize(("hook", "status"), [("guard", 2), ("stop", 1), ("session-end", 1), ("message-display", 1)])
+@pytest.mark.parametrize(
+    ("hook", "status"), [("guard", 2), ("stop", 1), ("session-start", 1), ("session-end", 1), ("message-display", 1)]
+)
 def test_without_the_program_the_guard_refuses_and_every_other_hook_fails(
     tmp_path: Path, hook: str, status: int
 ) -> None:

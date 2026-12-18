@@ -67,6 +67,7 @@ from yesmerge.domain.vendors import REUSE_VENDOR
 from yesmerge.hooks import guard as guard_hook
 from yesmerge.hooks import message_display as message_display_hook
 from yesmerge.hooks import session_end as session_end_hook
+from yesmerge.hooks import session_start as session_start_hook
 from yesmerge.hooks import stop as stop_hook
 from yesmerge.models import YesMergeError, validation_problems
 from yesmerge.models.challenges import NO_ENTRY, ChosenEntry, FileSignal, PullRequestSignal
@@ -492,6 +493,11 @@ def add_hook_actions(hook_parser: argparse.ArgumentParser) -> None:
     session_end_parser = actions.add_parser("session-end", help="end the lease of the session that ends")
     _add_session_hook_plugin_flag(session_end_parser, "SessionEnd")
     set_run(session_end_parser, lambda arguments: session_end_hook.session_end(plugin=arguments.plugin))
+    session_start_parser = actions.add_parser(
+        "session-start", help="give a Claude session the agents' GitHub token and its git settings"
+    )
+    _add_session_hook_plugin_flag(session_start_parser, "SessionStart")
+    set_run(session_start_parser, lambda arguments: session_start_hook.session_start(plugin=arguments.plugin))
     guard_parser = actions.add_parser(
         "guard", help="judge one tool call, log the verdict, and exit 2 to refuse the call or 0 to let it run"
     )

@@ -71,9 +71,9 @@ Take these steps on macOS. Each sign-in opens a browser, so you take the sign-in
    because the account reaches no repository before it accepts. Create a classic token of that
    account with the scopes `repo` and `workflow`. Write the token into
    `~/.config/yesmerge/worker.env` as the line `GH_TOKEN=<the token>`. Each worker, reviewer run and
-   challenger, and each write of YesMerge to GitHub, such as a comment of the runner, then posts and
-   pushes under that account. A Claude session that you open still posts with its own `gh` calls and
-   pushes under your gh sign-in. Only its `yesmerge` commands write under the agents' account.
+   challenger, each Claude session that you open in a project with the plugin, and each write of
+   YesMerge to GitHub, such as a comment of the runner, then posts and pushes under that account. Your
+   own `gh` and `git` in a terminal stay signed in as you.
 
 Claude Code can also take the steps for you, and fit each step to your machine. Paste this prompt
 into a Claude Code session:
@@ -145,12 +145,13 @@ install keeps the old parts, it writes them:
   install keeps the link and writes the file that the link points at.
 - The guard's `PreToolUse` entry in `~/.claude/settings.json`, which the paragraph on the guard's
   entry below describes.
-- In WSL2 only, one `Stop` entry and one `SessionEnd` entry in `~/.claude/settings.json`, for a WSL2
-  session of the Desktop app. The `Stop` entry runs `~/.local/bin/yesmerge hook stop`, and the
-  `SessionEnd` entry runs `~/.local/bin/yesmerge hook session-end`, each by the tool's absolute path.
-  On every other platform a session runs the plugin's `Stop` and `SessionEnd` hooks, or the hooks of
-  its project's own settings file. The install adds an entry that the file lacks, and leaves the
-  file as it is when both entries are there.
+- In WSL2 only, one `SessionStart` entry, one `Stop` entry and one `SessionEnd` entry in
+  `~/.claude/settings.json`, for a WSL2 session of the Desktop app. The entries run
+  `~/.local/bin/yesmerge hook session-start`, `~/.local/bin/yesmerge hook stop` and
+  `~/.local/bin/yesmerge hook session-end`, each by the tool's absolute path. On every other platform
+  a session runs the plugin's `SessionStart`, `Stop` and `SessionEnd` hooks, or the hooks of its
+  project's own settings file. The install adds an entry that the file lacks, and leaves the file as
+  it is when all three entries are there.
 - The output style `~/.claude/output-styles/plain-writing.md` holds the writing standard.
 - The output style `~/.claude/output-styles/yesmerge-standards.md` holds the three standards.
 - The output style `~/.claude/output-styles/yesmerge-reader.md` holds the writing standard and the
@@ -177,7 +178,7 @@ of the release. It prints a warning for each link of a skill that the install wo
 does not point at the installed skill folder, such as a link of `codex` after you installed `codex`.
 While the install keeps the old Claude Code parts, the doctor checks them too, and warns when
 `~/.claude/settings.json` lacks that `MessageDisplay` entry. In WSL2 the doctor also warns for each
-missing `Stop` or `SessionEnd` entry. The doctor names each
+missing `SessionStart`, `Stop` or `SessionEnd` entry. The doctor names each
 reviewer CLI that the PATH does not find, `codex` or `agy`. Such a missing CLI fails nothing in the
 doctor, because round 1 then skips the run of that vendor.
 
@@ -502,12 +503,16 @@ such as its `AGENTS.md`, its `CLAUDE.md` and the file that `[review] coding_stan
 
 ## The hooks
 
-The plugin `yesmerge@yesmerge` runs four hooks in each session of a project that enables it, each
+The plugin `yesmerge@yesmerge` runs five hooks in each session of a project that enables it, each
 through its launcher `plugin/hooks/yesmerge-hook`. The launcher runs the `yesmerge` that `PATH` finds,
 else `~/.local/bin/yesmerge`, so a session started without `~/.local/bin` on `PATH` runs the hooks
 too. The `PreToolUse` hook runs the guard, as *The guard* says. The `Stop` hook runs
 `yesmerge hook stop --plugin`, which ends the session's lease when the turn's last message ends with the line
-`GATE: done`, and judges the turn-end line as the next paragraph says. The `SessionEnd` hook runs
+`GATE: done`, and judges the turn-end line as the next paragraph says. The `SessionStart` hook runs
+`yesmerge hook session-start --plugin`, which appends `GH_TOKEN` of the worker environment file and its git
+settings to the file that Claude Code names in `CLAUDE_ENV_FILE`, so that the session posts and pushes
+under the agents' own account, as install step 8 says. It writes nothing without that token, and
+nothing in a session that already runs with that token and its git settings, such as a worker. The `SessionEnd` hook runs
 `yesmerge hook session-end --plugin`, which ends the lease of the session that ends. The `MessageDisplay` hook
 runs `yesmerge hook message-display --plugin`, which puts the local time on a line of its own above
 each message that the human sees in an interactive session. It stamps no reply of `claude -p` or of an
@@ -534,13 +539,13 @@ variable.
   twice on one call would spend a confirmation on its first run and refuse the repeat on its second.
 - While the file holds the `MessageDisplay` entry, the plugin's `message-display` hook prints
   nothing, so each message shows one time.
-- While the file holds the `Stop` or the `SessionEnd` entry and `~/.local/bin/yesmerge` exists, the
-  plugin's hook of that event exits 0 at once. A WSL2 terminal session loads the plugin and the user
+- While the file holds the `SessionStart`, the `Stop` or the `SessionEnd` entry and
+  `~/.local/bin/yesmerge` exists, the plugin's hook of that event exits 0 at once. A WSL2 terminal session loads the plugin and the user
   settings file both, and Claude Code runs the two hooks of one event at the same time. Two
   `session-end` runs would race to end one lease, and two `stop` runs would refuse one turn end
   twice.
 
-`yesmerge hook session-end` exits 0. A hook step that fails appends the error to the month's
+`yesmerge hook session-start` and `yesmerge hook session-end` exit 0. A hook step that fails appends the error to the month's
 `hooks-<year>-<month>.jsonl` in the `logs` folder beside the database,
 `~/.local/state/yesmerge/logs/` for the real one.
 

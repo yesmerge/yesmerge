@@ -1,6 +1,7 @@
 #!/bin/sh
 # The launcher of each hook of the plugin `yesmerge`. `hooks.json` runs it with the hook's name and
-# its arguments: `guard --plugin`, `stop --plugin`, `session-end --plugin` or `message-display --plugin`.
+# its arguments: `guard --plugin`, `stop --plugin`, `session-start --plugin`, `session-end --plugin` or
+# `message-display --plugin`.
 #
 # The launcher looks for the `yesmerge` program that `PATH` finds, or else `~/.local/bin/yesmerge`.
 # A session that the Dock starts has a short `PATH`, so the second place keeps the install of

@@ -1,8 +1,9 @@
-"""The `Stop` and `SessionEnd` entries of the user settings file, which a WSL2 session of the Desktop
-app needs, because it loads no plugin. `yesmerge standards install` writes them on the platform `wsl`.
-A WSL2 terminal session loads the plugin too, so the plugin's `Stop` and `SessionEnd` hooks step aside
-while the session's user settings file holds the entry of their event. Claude Code runs the hooks of
-one event at the same time, so two runs of `session-end` would race to end one lease."""
+"""The `SessionStart`, `Stop` and `SessionEnd` entries of the user settings file, which a WSL2 session
+of the Desktop app needs, because it loads no plugin. `yesmerge standards install` writes them on the
+platform `wsl`. A WSL2 terminal session loads the plugin too, so the plugin's hook of each of these
+events steps aside while the session's user settings file holds the entry of its event. Claude Code
+runs the hooks of one event at the same time, so two runs of `session-end` would race to end one
+lease."""
 
 from typing import Literal
 
@@ -12,10 +13,14 @@ from yesmerge.config.paths import USER_SETTINGS
 from yesmerge.domain.guard.state import TOOL_COMMAND
 from yesmerge.models import YesMergeError
 
-SessionHookEvent = Literal["Stop", "SessionEnd"]
+SessionHookEvent = Literal["SessionStart", "Stop", "SessionEnd"]
 #: The action of `yesmerge hook` that each entry runs, and the entry's timeout in seconds, as the
 #: plugin's `hooks.json` gives them.
-SESSION_HOOKS: dict[SessionHookEvent, tuple[str, int]] = {"Stop": ("stop", 12), "SessionEnd": ("session-end", 10)}
+SESSION_HOOKS: dict[SessionHookEvent, tuple[str, int]] = {
+    "SessionStart": ("session-start", 10),
+    "Stop": ("stop", 12),
+    "SessionEnd": ("session-end", 10),
+}
 
 
 def entry_command(event: SessionHookEvent) -> str:

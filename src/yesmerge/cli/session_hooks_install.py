@@ -1,4 +1,4 @@
-"""The `Stop` and `SessionEnd` entries in the user settings file: their write, which
+"""The `SessionStart`, `Stop` and `SessionEnd` entries in the user settings file: their write, which
 `yesmerge standards install` runs on the platform `wsl`, their removal with the old Claude Code parts,
 and the doctor's warning about a missing entry. `yesmerge.domain.session_hooks` says why WSL2 needs
 them."""

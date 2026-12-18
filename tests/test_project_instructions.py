@@ -407,13 +407,17 @@ def test_install_in_wsl_writes_the_old_parts_while_the_registered_project_loads_
     install(home)
     assert "old Claude Code parts kept: a WSL2 session of the Desktop app loads no plugin" in capsys.readouterr().out
     kept = old_parts(home)
-    assert kept["events"] == ["MessageDisplay", "PreToolUse", "SessionEnd", "Stop"]
+    assert kept["events"] == ["MessageDisplay", "PreToolUse", "SessionEnd", "SessionStart", "Stop"]
     assert kept["hook script"] is True
     assert kept["output styles"] == ["plain-writing.md", "yesmerge-reader.md", "yesmerge-standards.md"]
 
 
+#: The events of the session entries that the install writes in WSL2, in the order of the install.
+SESSION_EVENTS = ("SessionStart", "Stop", "SessionEnd")
+
+
 @only_on_posix
-def test_the_stop_and_session_end_entries_of_wsl_are_written_once_checked_and_removed(  # noqa: PLR0913 -- the fixtures
+def test_the_session_entries_of_wsl_are_written_once_checked_and_removed(  # noqa: PLR0913 -- the fixtures
     tmp_path: Path,
     registered_checkout: RegisteredCheckout,
     monkeypatch: pytest.MonkeyPatch,
@@ -429,21 +433,16 @@ def test_the_stop_and_session_end_entries_of_wsl_are_written_once_checked_and_re
     capsys.readouterr()
     install(home)
     printed = capsys.readouterr().out
-    assert f"the Stop entry is present in {settings_path}" in printed
-    assert f"the SessionEnd entry is present in {settings_path}" in printed
-    assert [len(json.loads(settings_path.read_text())["hooks"][event]) for event in ("Stop", "SessionEnd")] == [1, 1]
-    assert standards.old_parts(home)[-2:] == [
-        f"the Stop entry of {settings_path}",
-        f"the SessionEnd entry of {settings_path}",
-    ]
+    assert all(f"the {event} entry is present in {settings_path}" in printed for event in SESSION_EVENTS)
+    assert [len(json.loads(settings_path.read_text())["hooks"][event]) for event in SESSION_EVENTS] == [1, 1, 1]
+    assert standards.old_parts(home)[-3:] == [f"the {event} entry of {settings_path}" for event in SESSION_EVENTS]
     standards.remove_old_parts(home)
     printed = capsys.readouterr().out
-    assert f"removed the Stop entry from {settings_path}" in printed
-    assert f"removed the SessionEnd entry from {settings_path}" in printed
+    assert all(f"removed the {event} entry from {settings_path}" in printed for event in SESSION_EVENTS)
     assert old_parts(home)["events"] == []
     assert session_hooks_install.warnings(settings_path) == [
         f"warning: {settings_path} lacks the {event} entry of YesMerge; `yesmerge standards install` adds it"
-        for event in ("Stop", "SessionEnd")
+        for event in SESSION_EVENTS
     ]
     settings_path.write_text('{"hooks": ')
     [line] = session_hooks_install.warnings(settings_path)

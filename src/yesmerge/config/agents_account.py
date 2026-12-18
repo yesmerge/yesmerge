@@ -2,9 +2,10 @@
 `[usage] worker_environment_file`. Each worker and each headless run, such as a reviewer run, gets the
 token with the other variables of the file, and the git settings of `with_agents_git`. Each write of
 the GitHub origin and the push of the git origin run with `agents_environment`, also in the human's
-own Claude session and in the runner's pass. The session's own `gh` and `git push` calls still run
-under the human's gh sign-in and SSH key. Without the token, every agent posts under gh's own sign-in
-and pushes with git's own credentials."""
+own Claude session and in the runner's pass. A Claude session that the human opens gets the token and
+the git settings from the plugin's SessionStart hook, `yesmerge.hooks.session_start`, so its own `gh`
+and `git push` calls run as the agents too. Without the token, every agent posts under gh's own
+sign-in and pushes with git's own credentials."""
 
 import os
 from collections.abc import Mapping

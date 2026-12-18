@@ -339,7 +339,7 @@ Commands of the runner and the jobs:
 - `yesmerge takeover`: stops the holder of a branch and takes its lease.
 - `yesmerge usage`: `usage sample` takes a usage sample, `show` and `allowance` print the samples and the
   week's allowance, and `attribute` stores the tokens of each work item.
-- `yesmerge hook`: `guard`, `stop`, `session-end` and `message-display` are the Claude Code hooks.
+- `yesmerge hook`: `guard`, `stop`, `session-start`, `session-end` and `message-display` are the Claude Code hooks.
 - `yesmerge health`: `contract-tests` runs the tests of the outside systems that YesMerge reads, such as GitHub, and
   `agent-cli-upgrades` and `agent-cli-sign-ins` upgrade the agent CLIs, such as Codex, and run one
   headless prompt on each.
