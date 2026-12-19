@@ -596,7 +596,7 @@ def test_the_confidence_words_stand_alike_for_the_worker_and_the_challenger(path
 def test_the_rule_on_a_key_that_needs_the_humans_yes_names_the_quote_window_of_the_code() -> None:
     """The cycle standard tells the agent when no message of the human passes the quote check."""
     text = " ".join((_SOURCE / "standards" / "cycle-standards.md").read_text(encoding="utf-8").split())
-    assert f"When the human typed no such message in the last {QUOTE_HOURS} hours, ask for a yes" in text
+    assert f"When the human typed no such message in the last {QUOTE_HOURS} hours, stop" in text
 
 
 def _escape_line_table_rows(header: str) -> list[tuple[str, str]]:
