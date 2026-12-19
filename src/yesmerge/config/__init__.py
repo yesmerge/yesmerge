@@ -1,4 +1,5 @@
-"""The machine config, `~/.config/yesmerge/config.toml`, which only the human edits."""
+"""The machine config, `~/.config/yesmerge/config.toml`, which the human edits and `yesmerge config set`
+changes."""
 
 from datetime import timedelta
 from pathlib import Path

@@ -23,6 +23,7 @@ dependencies = [
     "psutil>=7.2,<8",
     "pydantic>=2.12,<3",
     "pyyaml>=6.0,<7",
+    "tomlkit>=0.13,<1",
     "uvicorn>=0.54,<1",
 ]
 

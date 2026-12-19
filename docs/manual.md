@@ -487,8 +487,34 @@ plugin `yesmerge@yesmerge`, holds no hook, and sets the plugin's output style
 `yesmerge:yesmerge-standards`. So a Claude Code session starts with the three standards and needs no
 import from outside the project. The tool reads `yesmerge.toml` only from the
 project's primary checkout. The machine's own settings live in `~/.config/yesmerge/config.toml`,
-which only the human edits. The list price of each model lives in
+which you edit, and which an agent changes only with `yesmerge config set`, as *A change of the
+machine config* below says. The list price of each model lives in
 `src/yesmerge/domain/model_prices.py`, so a price change is a release of YesMerge.
+
+### A change of the machine config
+
+`yesmerge config set <key> <value>` changes one key of `~/.config/yesmerge/config.toml`, such as
+`yesmerge config set usage.weeks_kept 8`. The key is a dotted TOML key, with quotes around a part
+such as `acme/widget`: `yesmerge config set 'health.issue_repos."acme/widget"' acme/reports`. The
+value is a TOML value, such as `4`, `true` or `'["code", "-n"]'`. Any other text is a string.
+
+The command checks the changed file before it replaces the old one, so a refused key or value leaves
+the file as it was. Every comment and every other line stays. The file from before the newest change
+is `config.toml.backup` in the same folder. After the change, the command sends you a notice of the
+class Watch with the old value, the new value and the path of the backup. A change stands also when
+its notice fails.
+
+An agent sets a key without your yes, except the keys that decide whose word counts as yours, what
+waits for your yes or how strict the guard is:
+
+- `guard_mode`
+- `human_github_login` and `human_github_login_since`
+- `tiers.human`, with each switch and each own item below it
+- `usage.worker_environment_file`, the file whose writes the guard refuses
+
+Inside a Claude session, the command changes one of these keys only with
+`--quote "<your whole message>"`, which it checks as `yesmerge approve` checks a quote. In your own
+terminal, the command asks for no quote.
 
 ## Who approves what
 
@@ -541,7 +567,8 @@ binary_files = "auto"
 - `yesmerge doctor --project .` prints a warning while item 6 or item 7 is at `auto`, because no PR
   then waits for you on a destructive operation or on a secret.
 - A PR that changes `[tiers.human]` or `[tiers] approve_every_pr` of `yesmerge.toml` waits for your
-  yes, under item 8. Only you edit the machine's file.
+  yes, under item 8. An agent changes `[tiers.human]` of the machine's file only with your yes, as
+  *A change of the machine config* says.
 
 ### Own items
 
@@ -754,6 +781,7 @@ The production rules of `[guard.production]` judge a command by its effect:
   `production.database`. The rule `guard-state` refuses the deletion of a folder of
   `[guard.state] paths` or of YesMerge's own state. It also refuses a write of the database folder,
   of the installed tool, of the machine config and of the file of `[usage] worker_environment_file`.
+  An agent changes a key of the machine config with `yesmerge config set`.
   The rule `machine-config-folder` warns on a write or a deletion of any other file of
   `~/.config/yesmerge`, such as `notices.env`.
 - The guard warns on a command that writes production, from any checkout. Such a command runs
@@ -1341,6 +1369,7 @@ gets a new key:
 | a state of the supervisor step | `supervisor:<state>:<branch>` | the branch leaves the state and returns, as *The supervisor step* says |
 | a health source that fails to read | `health:source:<source>` | the source reads again, then fails |
 | an urgent log line | `health:urgent:<row>` | the signature's row closes, and the signature returns in a new row |
+| a change of the machine config | `machine-config:<time>` | the command changes the file again |
 | gh signed out | `runner:gh-signed-out` | a pass logs no failure of GitHub, then a later pass finds gh signed out |
 
 The hash is the first 12 hex characters of the SHA-256 of the turn's last message.
@@ -1378,7 +1407,7 @@ first line of the notice, cut at 200 characters. Slack and the banner get the wh
 | Urgent | 5 | main channel, `SLACK_YESMERGE_WEBHOOK_URL` | a CRITICAL log line of the health step, the runner's missing heartbeat, a signed-out gh |
 | Needs you | 4 | main channel, `SLACK_YESMERGE_WEBHOOK_URL` | a PR that waits for the yes, a decision, a capped branch, and the supervisor states "wedged at a stop for the human", "stuck delivery" and "observation issue closed, delivery open" |
 | Good news | 3 | main channel, `SLACK_YESMERGE_WEBHOOK_URL` | none of YesMerge yet |
-| Watch | 2 | main channel, `SLACK_YESMERGE_WEBHOOK_URL` | a failed launch, a failed health source, a failing reviewer vendor, and every other supervisor state that sends a notice |
+| Watch | 2 | main channel, `SLACK_YESMERGE_WEBHOOK_URL` | a failed launch, a failed health source, a failing reviewer vendor, a change of the machine config by `yesmerge config set`, and every other supervisor state that sends a notice |
 | Report | 3 | reports channel, `SLACK_YESMERGE_REPORTS_WEBHOOK_URL` | each `yesmerge attention notify` with a key and without `--class`, such as the notice of the weekly vendor check |
 
 The human picks the channel of each variable when the human creates its webhook, such as
