@@ -1012,10 +1012,11 @@ age old.
   session, and names the address of the task's PR or issue. When the app does not open, the command
   exits 1 and names the `claude --resume` command.
 
-The skill `/yesmerge:needs-me` answers the same tasks from a Claude session. Ask "what needs me" in a
+The skill `/yesmerge:needs-me` shows the same tasks in a Claude session. Ask "what needs me" in a
 session of a project that enables the plugin, also from your phone when the session has Remote
-Control. The session lists the tasks of every registered project by project and plan, and records
-your answer to a task, such as your yes on a PR of another project.
+Control. The session lists the tasks of every registered project by project and plan. Pick a task,
+and the skill opens the task's own session on the computer, in which you answer. Say that a step of
+yours is done, and the skill closes its issue.
 
 The last turn-end line of a work item comes from the transcript of the session of its newest lease
 that has a session. The command refuses a sub-issue whose branch carries two PRs, a cycle of After
