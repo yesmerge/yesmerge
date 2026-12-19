@@ -81,7 +81,7 @@ None: your yes on the issue accepted each recommended answer.
 | S4 | The task id is `<repository>#<number>` for a row with an issue or a PR, and `<repository>:<branch>` for every other row. |
 | S5 | The JSON lists each problem with its project: a board read that failed, a PR body that the whole ask could not read, and a Remote Control link that could not be read. The command still exits 0. |
 | S6 | `yesmerge inbox` without flags prints what it prints today. |
-| S7 | `yesmerge inbox open <task>` takes either form of the task id, and stops a live worker of the task's session first. A worker in a turn stops only with `--interrupt`. |
+| S7 | `yesmerge inbox open <task>` takes either form of the task id, and opens the session that the dashboard's route opens. After a recorded answer that no worker has read, that is the session in which the human answered, and not the session id of the JSON. The command stops a live worker of the session first. A worker in a turn stops only with `--interrupt`. |
 | S8 | On macOS, `yesmerge inbox open` opens `claude://resume?session=<id>`, the dashboard's link. On every other platform, it prints `claude --resume <id>`. A task without a session gets a refusal with the task's status address. |
 | S9 | The dashboard's route `/api/session/open` keeps its answers: 404, 409, 502 and the `claude://resume` link. It stops the worker with the code of S7. |
 | S10 | `yesmerge answer` takes `<owner>/<repo>#<number>` of another registered project. It finds the quote in the checkouts of the current project and of that project, as `yesmerge approve` does. |
@@ -167,8 +167,8 @@ two runs at once write the same entries one after another. It prints its lines o
 409, and `YesMergeError` in place of the 502. The server maps each error to its old answer.
 
 The command reads the board of the project that the task id names, and finds the task among its rows
-by either form of the id. It takes the session that the dashboard opens for the row, stops the live
-worker, and then:
+by either form of the id. It takes the session of `session_to_open` of `cli/session_open.py`, which the
+dashboard's route calls too, stops the live worker, and then:
 
 - on macOS: runs `open_in_app(session_id)`, which opens the link of `resume_url` with `open`, and
   prints one line that names the session
