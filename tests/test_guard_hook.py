@@ -1643,7 +1643,7 @@ def test_a_failed_read_of_the_visibility_counts_as_public(
     """The rule `public-text` then warns on a post whose repository GitHub did not answer for."""
     calls: list[tuple[list[str], Path | None]] = []
 
-    def fake_run(command: list[str], _timeout: float, *, folder: Path | None = None) -> str:
+    def fake_run(command: list[str], _timeout: float, *, folder: Path | None = None, **_options: object) -> str:
         calls.append((command, folder))
         if isinstance(answer, YesMergeError):
             raise answer
@@ -1661,7 +1661,7 @@ def test_the_hook_reads_the_visibility_of_the_repository_of_a_post_that_holds_a_
 ) -> None:
     asked: list[list[str]] = []
 
-    def fake_run(command: list[str], _timeout: float, *, folder: Path | None = None) -> str:
+    def fake_run(command: list[str], _timeout: float, *, folder: Path | None = None, **_options: object) -> str:
         asked.append([*command, str(folder)])
         return private
 
@@ -1677,7 +1677,9 @@ def test_the_hook_refuses_a_post_of_a_secret_to_a_public_repository(
 ) -> None:
     """The hook prints the kind of the secret, never its value."""
 
-    def public_repository(_command: list[str], _timeout: float, *, folder: Path | None = None) -> str:
+    def public_repository(
+        _command: list[str], _timeout: float, *, folder: Path | None = None, **_options: object
+    ) -> str:
         del folder
         return "false"
 
@@ -1690,3 +1692,21 @@ def test_the_hook_refuses_a_post_of_a_secret_to_a_public_repository(
         True,
         False,
     )
+
+
+def test_the_read_of_a_repositorys_visibility_runs_under_the_humans_sign_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, register_app: Callable[[str], Path]
+) -> None:
+    """The App of a session reaches only the repositories of its owner, so the read drops it."""
+    monkeypatch.setenv("GH_CONFIG_DIR", str(register_app("acme")))
+    environments: list[dict[str, str] | None] = []
+
+    def gh(command: list[str], timeout: float, *, environment: dict[str, str] | None = None, **_options: object) -> str:
+        environments.append(environment)
+        return "true"
+
+    monkeypatch.setattr("yesmerge.hooks.guard.run", gh)
+    assert repository_is_private("other/tool", tmp_path)
+    (environment,) = environments
+    assert environment is not None
+    assert "GH_CONFIG_DIR" not in environment

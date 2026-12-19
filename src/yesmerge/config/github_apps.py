@@ -11,10 +11,17 @@ ignores the case of a login. The files are:
 - `lock`: the lock of the renewal and of the store of an App, which `origins.github_app_token` takes
 
 A token lives `TOKEN_LIFE`, so the time of change of `gh/hosts.yml` gives the end of its token. Each
-file is written beside its place and renamed onto it, so that a `gh` call never reads half a file."""
+file is written beside its place and renamed onto it, so that a `gh` call never reads half a file.
+
+The environment of the agents for an owner with an App names the App's `gh` folder by
+`GH_FOLDER_VARIABLE`, and holds the git settings of `_AGENTS_GIT_SETTINGS`. gh reads the token from the
+folder at each call, and git gets it from gh's credential helper, so a session of any age uses the
+token of the last renewal. For an owner without an App, `without_app` takes both away again, and gh
+and git sign in as the human."""
 
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -34,6 +41,23 @@ _GH_CONFIG_TEXT = 'version: "1"\n'
 _APP_TOKEN_LINE = re.compile(r"^\s+oauth_token: ghs_\S+$", re.MULTILINE)
 PRIVATE_FOLDER_MODE = 0o700
 PRIVATE_FILE_MODE = 0o600
+#: The variable by which gh finds its settings folder, and so its sign-in.
+GH_FOLDER_VARIABLE = "GH_CONFIG_DIR"
+#: The variables of a token that gh reads before its settings folder. An environment of an App holds
+#: neither, and the worker environment file's `GH_TOKEN`, the token of the earlier agents' account, has
+#: no effect.
+GH_TOKEN_VARIABLES = ("GH_TOKEN", "GITHUB_TOKEN")
+#: The git settings, by the variables `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>` and
+#: `GIT_CONFIG_VALUE_<n>`, that push to github.com over HTTPS with the token of gh's folder. The SSH
+#: addresses of github.com become HTTPS addresses, because an SSH push signs in with the human's own
+#: key. The empty helper clears every credential helper of the human's own git config, such as the
+#: keychain's, and gh's helper then answers alone.
+_AGENTS_GIT_SETTINGS = (
+    ("url.https://github.com/.insteadOf", "git@github.com:"),
+    ("url.https://github.com/.insteadOf", "ssh://git@github.com/"),
+    ("credential.https://github.com.helper", ""),
+    ("credential.https://github.com.helper", "!gh auth git-credential"),
+)
 
 
 class RegisteredApp(FrozenModel):
@@ -115,6 +139,41 @@ def registered_apps() -> dict[str, RegisteredApp]:
     """Each App of this machine, by its owner's login in lower case."""
     found = {path.parent.name: AppFolder(path.parent).app() for path in apps_folder().glob(f"*/{_APP_FILE}")}
     return {owner: app for owner, app in sorted(found.items()) if app is not None}
+
+
+def app_variables(gh_folder: Path) -> dict[str, str]:
+    """The variables that give a gh or git call the App whose `gh` settings folder is `gh_folder`: the
+    folder, and the git settings of `_git_settings`."""
+    return {GH_FOLDER_VARIABLE: str(gh_folder), **_git_settings()}
+
+
+def app_environment(environment: Mapping[str, str], gh_folder: Path) -> dict[str, str]:
+    """`environment` with the variables of `app_variables` over it, and without `GH_TOKEN_VARIABLES`,
+    which gh would read before the folder."""
+    kept = {name: value for name, value in environment.items() if name not in GH_TOKEN_VARIABLES}
+    return kept | app_variables(gh_folder)
+
+
+def without_app(environment: Mapping[str, str]) -> dict[str, str]:
+    """`environment` without the variables of `app_variables`: its `GH_FOLDER_VARIABLE` when that names a
+    folder below `apps_folder`, and each git variable whose value is the one of `_git_settings`. A
+    session can hold the settings without `GIT_CONFIG_COUNT`, as a worker of 2026-12-19 did, so each
+    variable goes on its own. gh then reads its default folder, and git uses the human's own
+    credentials."""
+    settings = _git_settings()
+    kept = {name: value for name, value in environment.items() if settings.get(name) != value}
+    folder = kept.get(GH_FOLDER_VARIABLE)
+    if folder is not None and Path(folder).is_relative_to(apps_folder()):
+        del kept[GH_FOLDER_VARIABLE]
+    return kept
+
+
+def _git_settings() -> dict[str, str]:
+    """The variables of the git settings of `_AGENTS_GIT_SETTINGS`, numbered from 0."""
+    settings = {"GIT_CONFIG_COUNT": str(len(_AGENTS_GIT_SETTINGS))}
+    for index, (key, value) in enumerate(_AGENTS_GIT_SETTINGS):
+        settings |= {f"GIT_CONFIG_KEY_{index}": key, f"GIT_CONFIG_VALUE_{index}": value}
+    return settings
 
 
 def write_private(path: Path, data: bytes) -> None:

@@ -86,7 +86,7 @@ class FakeThreads:
 
     def __init__(self) -> None:
         self.threads: list[ReviewThread] = []
-        self.resolved: list[str] = []
+        self.resolved: list[tuple[str, str]] = []
         self.failing = False
 
     def review_threads(self, repo: str, number: int, timeout: float) -> list[ReviewThread]:
@@ -94,8 +94,8 @@ class FakeThreads:
             raise YesMergeError("`gh api graphql` exited 1: HTTP 502")
         return self.threads
 
-    def resolve_review_thread(self, thread_id: str, timeout: float) -> None:
-        self.resolved.append(thread_id)
+    def resolve_review_thread(self, repo: str, thread_id: str, timeout: float) -> None:
+        self.resolved.append((repo, thread_id))
 
 
 @pytest.fixture(autouse=True)
@@ -210,7 +210,7 @@ def test_a_record_resolves_each_open_thread_of_its_findings_that_holds_a_reply(
         ]
     ]
     assert record(tmp_path, payload(findings=findings)) == 0
-    assert threads.resolved == ["replied"]
+    assert threads.resolved == [("acme/widget", "replied")]
     assert "resolved 1 review threads that hold a reply" in capsys.readouterr().out.splitlines()
 
 

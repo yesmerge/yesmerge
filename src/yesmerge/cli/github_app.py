@@ -3,11 +3,11 @@ GitHub, and stores it in the App's folder of `config.github_apps`. A failed chec
 
 from pathlib import Path
 
-from pydantic import SecretBytes
+from pydantic import SecretBytes, SecretStr
 
 from yesmerge.config import load_machine_config
 from yesmerge.config.github_apps import RegisteredApp, app_folder
-from yesmerge.models import YesMergeError
+from yesmerge.models import FrozenModel, YesMergeError
 from yesmerge.origins import github_app
 from yesmerge.origins.github_app import GITHUB_ADDED_PERMISSIONS, TOKEN_PERMISSIONS, AppKey, Installation
 from yesmerge.origins.github_app_token import AppSecrets, store_app
@@ -24,8 +24,32 @@ def add(owner: str, app_id: int, key: Path) -> int:
     credentials = AppKey(app_id=app_id, key=key)
     slug = github_app.app_slug(credentials, timeout)
     installation = _installation_of(credentials, owner, timeout)
+    reach = checked_reach(credentials, installation.id, timeout)
+    app = RegisteredApp(app_id=app_id, installation_id=installation.id, slug=slug)
+    store_app(owner, app, AppSecrets(key=SecretBytes(key.read_bytes()), token=reach.token))
+    noun = "repository" if len(reach.repositories) == 1 else "repositories"
+    print(f"{app.bot_login} can write to {len(reach.repositories)} {noun}: {', '.join(reach.repositories)}")
+    unused = sorted(set(installation.permissions) - set(TOKEN_PERMISSIONS | GITHUB_ADDED_PERMISSIONS))
+    if unused:
+        print(f"no token of the agents gets these permissions of the App: {', '.join(unused)}")
+    if not key.resolve().is_relative_to(app_folder(owner).path.resolve()):
+        print(f"delete the downloaded key: {key}")
+    return 0
+
+
+class AppReach(FrozenModel):
+    """A new token of an installation, and the full names of the repositories that it reaches."""
+
+    token: SecretStr
+    repositories: list[str]
+
+
+def checked_reach(credentials: AppKey, installation_id: int, timeout: float) -> AppReach:
+    """A new token of the installation, after a check that GitHub gave it exactly `TOKEN_PERMISSIONS`,
+    and the repositories that it reaches. A missing permission raises `YesMergeError`, which names the
+    permissions to give."""
     try:
-        token = github_app.new_token(credentials, installation.id, timeout)
+        token = github_app.new_token(credentials, installation_id, timeout)
     except RetryLaterError:
         raise
     except YesMergeError as error:
@@ -33,17 +57,7 @@ def add(owner: str, app_id: int, key: Path) -> int:
     expected = TOKEN_PERMISSIONS | GITHUB_ADDED_PERMISSIONS
     if token.permissions != expected:
         raise YesMergeError(f"GitHub gave a token for {_listed(token.permissions)}, not for {_listed(expected)}")
-    repositories = github_app.installation_repositories(token.token, timeout)
-    app = RegisteredApp(app_id=app_id, installation_id=installation.id, slug=slug)
-    store_app(owner, app, AppSecrets(key=SecretBytes(key.read_bytes()), token=token.token))
-    noun = "repository" if len(repositories) == 1 else "repositories"
-    print(f"{app.bot_login} can write to {len(repositories)} {noun}: {', '.join(repositories)}")
-    unused = sorted(set(installation.permissions) - set(expected))
-    if unused:
-        print(f"no token of the agents gets these permissions of the App: {', '.join(unused)}")
-    if not key.resolve().is_relative_to(app_folder(owner).path.resolve()):
-        print(f"delete the downloaded key: {key}")
-    return 0
+    return AppReach(token=token.token, repositories=github_app.installation_repositories(token.token, timeout))
 
 
 def _installation_of(credentials: AppKey, owner: str, timeout: float) -> Installation:

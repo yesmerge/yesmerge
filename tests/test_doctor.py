@@ -2,17 +2,20 @@ import json
 import re
 import sqlite3
 import sys
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from pathlib import Path
 
 import pytest
-from conftest import GH_VERSION_CALL, LATEST_VERSION, FakePlugin, path_without
+from conftest import APP_TOKEN, GH_VERSION_CALL, LATEST_VERSION, FakePlugin, path_without
+from pydantic import SecretStr
 
 from yesmerge.cli import doctor, main, session_hooks_install, standards
 from yesmerge.cli.doctor import REQUIRED_PROGRAMS, REVIEWER_PROGRAMS, platform_problem, windows_drive_problem
+from yesmerge.cli.github_app import AppReach
 from yesmerge.models import YesMergeError
 from yesmerge.names import PLUGIN_ID
 from yesmerge.origins import agent_clis, github, systemd
+from yesmerge.origins.github_app import AppKey
 from yesmerge.platform import Platform, current_platform
 from yesmerge.store import connection as database_connection
 from yesmerge.store.connection import open_database
@@ -401,7 +404,7 @@ def test_doctor_fails_on_an_old_gh_without_its_sign_in_check(  # noqa: PLR0913 -
 ) -> None:
     calls: list[Sequence[str]] = []
 
-    def old_gh(command: Sequence[str], timeout: float) -> str:
+    def old_gh(command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
         calls.append(command)
         return version_output
 
@@ -417,7 +420,7 @@ def test_doctor_fails_on_an_old_gh_without_its_sign_in_check(  # noqa: PLR0913 -
 def test_doctor_reports_a_gh_without_a_sign_in_and_exits_one(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def signed_out(command: Sequence[str], timeout: float) -> str:
+    def signed_out(command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
         if list(command) == GH_VERSION_CALL:
             return "gh version 2.94.0 (2026-06-10)"
         raise YesMergeError(f"`gh auth status` exited 1: {SIGNED_OUT}")
@@ -480,117 +483,111 @@ def test_doctor_checks_the_claude_token_of_the_worker_environment_file(  # noqa:
 
 @pytest.mark.usefixtures("programs_found", "connection")
 @pytest.mark.parametrize(
-    ("content", "user_answer", "exit_status", "line"),
+    ("reach", "exit_status", "line"),
     [
+        (["acme/widget", "acme/other"], 0, "GitHub App of acme/widget: acme-yesmerge[bot]"),
         (
-            "",
+            ["acme/other"],
+            1,
+            "GitHub App of acme/widget: acme-yesmerge[bot], which does not reach acme/widget; choose the repository "
+            "on the page of the App's installation",
+        ),
+        (
+            YesMergeError("GitHub refused POST /app/installations/7/access_tokens with 422: no workflows"),
+            1,
+            "GitHub App of acme/widget: acme-yesmerge[bot], which got no token: GitHub refused POST "
+            "/app/installations/7/access_tokens with 422: no workflows",
+        ),
+        (
             None,
             0,
-            "warning: the worker environment file {path} holds no GH_TOKEN; the agents post to GitHub under your "
-            "own gh sign-in, so GitHub cannot tell their words from yours",
-        ),
-        (
-            "GH_TOKEN=ghp_agents\n",
-            "yesmerge-agents",
-            0,
-            "agents' GitHub account: yesmerge-agents, by the GH_TOKEN of {path}",
-        ),
-        (
-            "GH_TOKEN=ghp_agents\n",
-            YesMergeError("`gh api user` exited 1: Bad credentials (HTTP 401)"),
-            1,
-            "agents' GitHub account: GitHub refuses the GH_TOKEN of {path}: `gh api user` exited 1: Bad credentials (HTTP 401)",
+            "warning: this machine has no GitHub App of acme, so the agents write to acme/widget under your gh "
+            "sign-in; register one, as the section A GitHub App for the agents of docs/manual.md says",
         ),
     ],
-    ids=["no-token", "token", "refused-token"],
+    ids=["reached", "not-reached", "refused", "no-app"],
 )
-def test_doctor_prints_the_login_of_the_agents_token(  # noqa: PLR0913 -- pytest passes each fixture and each parametrized value as a parameter of its own
-    tmp_path: Path,
+def test_doctor_checks_the_github_app_of_each_registered_project(  # noqa: PLR0913 -- pytest passes each fixture and each parametrized value as a parameter of its own
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    content: str,
-    user_answer: str | YesMergeError | None,
+    register_app: Callable[[str], Path],
+    reach: list[str] | YesMergeError | None,
     exit_status: int,
     line: str,
 ) -> None:
-    """Only a token that GitHub refuses fails, because without a token the agents still post under gh's
-    own sign-in."""
-    path = tmp_path / "worker.env"
-    path.write_text(f"CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-x\n{content}", encoding="utf-8")
-    user_calls: list[str | None] = []
+    """The check of `yesmerge github-app add` runs against a fake of GitHub in its own tests, so this
+    test fakes its answer. Without `human_github_login`, a missing App fails nothing."""
+    if reach is not None:
+        register_app("Acme")
 
-    def gh(command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
-        if list(command) == GH_VERSION_CALL:
-            return "gh version 2.96.0 (2026-07-02)"
-        if list(command[:3]) != ["gh", "api", "user"]:
-            return ""
-        user_calls.append(None if environment is None else environment["GH_TOKEN"])
-        if isinstance(user_answer, YesMergeError):
-            raise user_answer
-        return user_answer or ""
+    def checked_reach(credentials: AppKey, installation_id: int, timeout: float) -> AppReach:
+        assert (credentials.key.name, installation_id) == ("1.pem", 7)
+        if isinstance(reach, YesMergeError):
+            raise reach
+        return AppReach(token=SecretStr(APP_TOKEN), repositories=reach or [])
 
-    monkeypatch.setattr(github, "run", gh)
+    monkeypatch.setattr(doctor, "checked_reach", checked_reach)
     assert main(["doctor"]) == exit_status
     output = capsys.readouterr().out
-    assert line.format(path=path) in output.splitlines()
-    assert user_calls == ([] if user_answer is None else ["ghp_agents"])
+    assert line in output.splitlines()
+    assert APP_TOKEN not in output
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+def test_doctor_asks_for_the_removal_of_a_gh_token_of_the_worker_environment_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The token no longer reaches any process, so its line warns and fails nothing."""
+    path = tmp_path / "worker.env"
+    path.write_text("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-x\nGH_TOKEN=ghp_agents\n", encoding="utf-8")
+    assert main(["doctor"]) == 0
+    output = capsys.readouterr().out
+    line = (
+        f"warning: the line GH_TOKEN= of the worker environment file {path} has no effect any more, because the "
+        "agents write to GitHub as a GitHub App; remove the line"
+    )
+    assert line in output.splitlines()
     assert "ghp_agents" not in output
 
 
 @pytest.mark.parametrize(
-    ("human_login", "agents_login", "failed", "line"),
+    ("human_login", "without_app", "failed", "line"),
     [
         (
             None,
-            "acme-agents",
+            ["acme/widget"],
             False,
             "warning: the machine config names no human_github_login, so no GitHub comment counts as your words; "
             'add the line human_github_login = "<your GitHub login>" at the top of the file',
         ),
-        ("acme", "acme-agents", False, "human_github_login: acme, whose comments alone count as your words"),
+        ("acme", [], False, "human_github_login: acme, whose comments alone count as your words"),
         (
             "acme",
-            None,
+            ["acme/widget", "other/tool"],
             True,
-            "human_github_login: acme, but the agents have no token of their own and post under your gh sign-in, so "
-            "every agent's comment would count as your words. Give the agents a token of another account, or remove "
+            "human_github_login: acme, but the agents write to acme/widget, other/tool under your gh sign-in, so every "
+            "agent's comment there would count as your words. Register a GitHub App of each owner, or remove "
             "human_github_login.",
         ),
-        (
-            "Acme-Agents",
-            "acme-agents",
-            True,
-            "human_github_login: Acme-Agents is the agents' GitHub account too, so every agent's comment would count "
-            "as your words. Name your own login, or give the agents a token of another account.",
-        ),
     ],
-    ids=["no-login", "own-login", "own-login-without-agents-token", "agents-login"],
+    ids=["no-login", "own-login", "own-login-with-projects-without-an-app"],
 )
-def test_the_doctor_fails_only_a_human_login_that_is_the_agents_login(  # noqa: PLR0913 -- pytest passes each fixture and each parametrized value as a parameter of its own
-    human_login: str | None, agents_login: str | None, failed: bool, line: str, capsys: pytest.CaptureFixture[str]
+def test_the_doctor_fails_a_human_login_only_beside_a_project_without_an_app(  # noqa: PLR0913 -- pytest passes each fixture and each parametrized value as a parameter of its own
+    human_login: str | None, without_app: list[str], failed: bool, line: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert doctor.human_login_failed(human_login, agents_login) is failed
+    assert doctor.human_login_failed(human_login, without_app) is failed
     assert capsys.readouterr().out == f"{line}\n"
 
 
 @pytest.mark.usefixtures("programs_found", "connection")
-def test_doctor_exits_1_when_the_human_login_is_the_login_of_the_agents_token(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_doctor_exits_1_when_the_human_login_is_set_and_a_project_has_no_app(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    path = tmp_path / "worker.env"
-    path.write_text("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-x\nGH_TOKEN=ghp_agents\n", encoding="utf-8")
-    (tmp_path / "config.toml").write_text(
-        f"human_github_login = \"acme-agents\"\n[usage]\nworker_environment_file = '{path}'\n", encoding="utf-8"
-    )
-
-    def gh(command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
-        if list(command) == GH_VERSION_CALL:
-            return "gh version 2.96.0 (2026-07-02)"
-        return "acme-agents" if list(command[:3]) == ["gh", "api", "user"] else ""
-
-    monkeypatch.setattr(github, "run", gh)
+    (tmp_path / "config.toml").write_text('human_github_login = "acme"\n', encoding="utf-8")
     assert main(["doctor"]) == 1
-    assert "human_github_login: acme-agents is the agents' GitHub account too" in capsys.readouterr().out
+    assert (
+        "human_github_login: acme, but the agents write to acme/widget under your gh sign-in" in capsys.readouterr().out
+    )
 
 
 def link_warnings(output: str) -> list[str]:

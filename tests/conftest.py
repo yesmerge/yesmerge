@@ -23,6 +23,7 @@ from uuid import uuid4
 
 import pytest
 from clean_environment import read_local_zone
+from pydantic import SecretBytes, SecretStr
 from sample_rows import PARENT_ROWS, RANKED_LIST_PARENT_ROWS, insert
 
 from yesmerge import addons
@@ -32,6 +33,7 @@ from yesmerge.cli.lease import SESSION_MARKER_VARIABLE
 from yesmerge.cli.test_slots import SLOT_FILE_NAME, SLOTS_FOLDER_NAME
 from yesmerge.config import MachineConfig
 from yesmerge.config.files import load_toml_model
+from yesmerge.config.github_apps import RegisteredApp, app_folder
 from yesmerge.domain.guard import GUARD_MATCHER
 from yesmerge.domain.guard.entry import guard_entry_command
 from yesmerge.domain.guard.verdicts import GuardContext
@@ -98,6 +100,7 @@ from yesmerge.origins import (
 from yesmerge.origins import connection as network
 from yesmerge.origins.command import CommandTimedOutError
 from yesmerge.origins.command import run as run_command
+from yesmerge.origins.github_app_token import AppSecrets, store_app
 from yesmerge.project import ProjectConfig
 from yesmerge.prompts import shared_file
 from yesmerge.store.connection import database_path, open_database, take_lock
@@ -276,6 +279,23 @@ def path_without(*missing: str) -> Callable[[str, Mapping[str, str]], bool]:
     return on_the_path
 
 
+#: The token of each App that `register_app` stores, in the format of a token of an installation.
+APP_TOKEN = f"ghs_{'0' * 36}"
+
+
+@pytest.fixture
+def register_app() -> Callable[[str], Path]:
+    """A function that stores an App of an owner on the test's machine, with a token that needs no
+    renewal, and gives the App's `gh` folder. Its bot is `<owner>-yesmerge[bot]`."""
+
+    def register(owner: str) -> Path:
+        app = RegisteredApp(app_id=1, installation_id=7, slug=f"{owner.lower()}-yesmerge")
+        store_app(owner, app, AppSecrets(key=SecretBytes(b"the key"), token=SecretStr(APP_TOKEN)))
+        return app_folder(owner).gh
+
+    return register
+
+
 #: The call that prints the version of gh.
 GH_VERSION_CALL = ["gh", "--version"]
 #: The first line of `gh --version` of a gh that YesMerge works with.
@@ -288,7 +308,7 @@ def gh_signed_in(monkeypatch: pytest.MonkeyPatch) -> list[Sequence[str]]:
     human's own gh. Returns the commands that the checks ran."""
     calls: list[Sequence[str]] = []
 
-    def signed_in(command: Sequence[str], timeout: float) -> str:
+    def signed_in(command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
         calls.append(command)
         return SUPPORTED_GH_VERSION_LINE if list(command) == GH_VERSION_CALL else ""
 

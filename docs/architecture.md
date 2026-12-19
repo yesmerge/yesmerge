@@ -55,6 +55,13 @@ standard, a skill or a prompt gives to `--label`.
   for the App, its installations and a token. The token lives one hour.
   `src/yesmerge/origins/github_app_token.py` renews it when less than 15 minutes of its life are
   left, asks GitHub once for two renewals at once, and keeps a live token when GitHub gives no answer.
+  It gives the environment of an owner: `GH_CONFIG_DIR` of the App's `gh` folder and the git settings
+  that push with its token, or, without an App of the owner, the environment without both. Each write
+  of `src/yesmerge/origins/github.py` and each push of `src/yesmerge/origins/git.py` runs in the
+  environment of the repository's owner, and each read runs under gh's own sign-in. A worker and a
+  headless run get the App of their project's owner from `src/yesmerge/cli/worker_start.py`, and a
+  session that the human opens gets it from the SessionStart hook. The runner pass renews each token
+  among its machine steps.
 - `src/yesmerge/workers/`: the settings files of the agent runs, and the code that fills the prompt
   of a worker.
 - `src/yesmerge/standards/`, `plugin/skills/` and `src/yesmerge/prompts/`: the instructions

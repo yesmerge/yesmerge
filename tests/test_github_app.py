@@ -23,7 +23,13 @@ from yesmerge.config.github_apps import RegisteredApp, apps_folder
 from yesmerge.domain.runner import PASS_INTERVAL
 from yesmerge.models import YesMergeError
 from yesmerge.origins import github_app
-from yesmerge.origins.github_app_token import RENEWAL_THRESHOLD, AppSecrets, renewed_gh_folder, store_app
+from yesmerge.origins.github_app_token import (
+    RENEWAL_THRESHOLD,
+    AppSecrets,
+    renew_every_app,
+    renewed_gh_folder,
+    store_app,
+)
 from yesmerge.store.logs import log_folder
 
 APP_ID = 123456
@@ -380,6 +386,29 @@ def test_an_owner_without_an_app_has_no_gh_folder(fake_app_github: FakeAppGithub
         None,
         {OWNER: RegisteredApp(app_id=APP_ID, installation_id=7, slug=SLUG)},
     )
+
+
+def test_the_pass_renews_every_app_and_names_each_failure_after_the_last(
+    fake_app_github: FakeAppGithub, key_pair: tuple[Path, Path]
+) -> None:
+    """The App of `msoikis` renews although the App of `aaa`, the first in order, has lost its key."""
+    _stored(key_pair[0], timedelta(hours=2))
+    broken = RegisteredApp(app_id=9, installation_id=8, slug="aaa-yesmerge")
+    store_app("aaa", broken, AppSecrets(key=SecretBytes(b"key"), token=SecretStr(STORED_TOKEN)))
+    github_apps.app_folder("aaa").key(9).unlink()
+    expired = (datetime.now(UTC) - timedelta(hours=2)).timestamp()
+    os.utime(github_apps.app_folder("aaa").hosts, (expired, expired))
+    with pytest.raises(YesMergeError, match=r"^the GitHub App of aaa got no token: .*9\.pem is no file") as raised:
+        renew_every_app(TIMEOUT)
+    assert len(fake_app_github.issued) == 1
+    assert STORED_TOKEN not in str(raised.value)
+
+
+def test_the_pass_prints_the_end_of_each_token(fake_app_github: FakeAppGithub, key_pair: tuple[Path, Path]) -> None:
+    _stored(key_pair[0], timedelta(minutes=30))
+    end = (datetime.now(UTC) + timedelta(minutes=30)).astimezone().strftime("%H:%M")
+    assert renew_every_app(TIMEOUT) == f"{SLUG}[bot]: token until {end}"
+    assert fake_app_github.issued == []
 
 
 def test_the_renewal_threshold_is_three_runner_passes() -> None:

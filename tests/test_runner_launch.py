@@ -255,16 +255,31 @@ def test_a_backlog_issue_launches_with_stage_a_in_its_worktree_and_binds_its_lea
 
 
 @pytest.mark.usefixtures("database")
-def test_a_worker_gets_the_agents_github_token_with_the_git_settings_that_push_with_it(
-    tmp_path: Path, fake_claude: FakeClaude
+@pytest.mark.parametrize("owner", ["acme", "other"], ids=["owner-with-an-app", "owner-without-an-app"])
+def test_a_worker_gets_the_app_of_its_projects_owner_and_no_gh_token(  # noqa: PLR0913 -- the fixtures and the case
+    tmp_path: Path,
+    fake_claude: FakeClaude,
+    monkeypatch: pytest.MonkeyPatch,
+    register_app: Callable[[str], Path],
+    owner: str,
 ) -> None:
+    """The clone's `origin` is a local folder, so the test names the owner. A token variable of the worker
+    environment file, of the project's `[runner] environment_file` in any case of its letters, which
+    native Windows does not tell apart, and of the launching process, such as a session of the earlier
+    agents' account, has no effect."""
+    gh_folder = register_app("acme")
+    monkeypatch.setattr("yesmerge.cli.worker_start.origin_owner", lambda _folder, _timeout: owner)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    monkeypatch.setenv("GH_TOKEN", "ghp_the-humans-session-token")
     (tmp_path / "worker.env").write_text(f"WORKER_MODEL={MODEL}\nGH_TOKEN=ghp_the-agents-token\n")
+    (tmp_path / "project.env").write_text("GITHUB_TOKEN=ghp_a-token-of-the-project\ngh_token=ghp_another\n")
     assert launch("backlog/1") == 0
     (start,) = fake_claude.started
     variables = start.settings["env"]
-    assert variables["GH_TOKEN"] == "ghp_the-agents-token"
-    assert variables["GIT_CONFIG_COUNT"] == "4"
-    assert variables["GIT_CONFIG_VALUE_3"] == "!gh auth git-credential"
+    assert not {"GH_TOKEN", "GITHUB_TOKEN"} & {name.upper() for name in variables}
+    assert start.environment is not None
+    assert "GH_TOKEN" not in start.environment
+    assert (variables.get("GH_CONFIG_DIR") == str(gh_folder)) is (owner == "acme")
+    assert (variables.get("GIT_CONFIG_VALUE_3") == "!gh auth git-credential") is (owner == "acme")
 
 
 @pytest.mark.parametrize("labels", [["tier:human", "bug"], ["bug"], ["tier:auto", "tier:human"]])

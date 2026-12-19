@@ -47,10 +47,9 @@ class UsageSettings(ConfigTable):
     #: the project's `[runner] environment_file` override the variables of this file. The file holds
     #: the long-lived sign-in token, `CLAUDE_CODE_OAUTH_TOKEN`. Among the agent CLIs, only the Claude
     #: CLI gets the token: a run of another vendor's CLI, such as a Codex reviewer run, does not. The
-    #: `[setup]` steps of a worker and the command of `[runner] worker_model` still get the token. The
-    #: file can also hold `GH_TOKEN`, the token of the agents' own GitHub account, under which every
-    #: agent run posts to GitHub and pushes, as `yesmerge.config.agents_account` says. A missing file
-    #: refuses each launch, and fails the sampler.
+    #: `[setup]` steps of a worker and the command of `[runner] worker_model` still get the token. A
+    #: `GH_TOKEN` of the file has no effect: the agents write to GitHub as the App of
+    #: `yesmerge.config.github_apps`. A missing file refuses each launch, and fails the sampler.
     worker_environment_file: ExpandedPath = Field(default_factory=lambda: MACHINE_CONFIG_PATH.parent / "worker.env")
     #: The current week and the previous weeks that the usage tables keep and the picker offers.
     weeks_kept: Annotated[int, Field(gt=0)] = 5
@@ -150,7 +149,7 @@ class MachineConfig(ConfigTable):
     #: within the 30 minutes that the `direction-check` skill gives the command.
     design_run_timeout_minutes: PositiveNumber = 20.0
     #: The human's own GitHub login, such as `alice`. Only the comments of this login count as the
-    #: human's words, because the agents' account has a trusted role too. None counts no comment.
+    #: human's words, because the bot of each GitHub App of the agents is trusted too. None counts no comment.
     human_github_login: Text | None = None
     usage: UsageSettings = Field(default_factory=UsageSettings)
     supervisor: SupervisorSettings = SupervisorSettings()

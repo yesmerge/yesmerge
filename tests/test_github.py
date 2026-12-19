@@ -2,6 +2,7 @@
 and from msoikis/devcycle for the CI runs, the mergeability retries, the calls that reach `gh`, and the contract tests against GitHub."""
 
 import json
+import os
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime
@@ -14,7 +15,7 @@ from conftest import CALL_TIMEOUT, github_sample
 from pydantic import TypeAdapter, ValidationError
 
 from yesmerge.config import github_apps, private_text
-from yesmerge.config.github_apps import RegisteredApp
+from yesmerge.config.github_apps import GH_FOLDER_VARIABLE, RegisteredApp
 from yesmerge.models import YesMergeError
 from yesmerge.models.github import (
     BACKLOG_LABEL,
@@ -544,10 +545,10 @@ def test_a_resolved_thread_reads_its_answer_and_a_thread_github_still_shows_open
 
     monkeypatch.setattr(github, "run", answered)
     if error is None:
-        github.resolve_review_thread("PRRT_1", CALL_TIMEOUT)
+        github.resolve_review_thread("acme/widget", "PRRT_1", CALL_TIMEOUT)
     else:
         with pytest.raises(YesMergeError, match=error):
-            github.resolve_review_thread("PRRT_1", CALL_TIMEOUT)
+            github.resolve_review_thread("acme/widget", "PRRT_1", CALL_TIMEOUT)
     assert len(commands) == 1
     assert commands[0][-2:] == ["-f", "thread=PRRT_1"]
 
@@ -864,34 +865,59 @@ def test_each_write_calls_gh_api_once_with_its_method_route_and_fields(
 
 
 @pytest.mark.parametrize(
-    ("call", "answer", "by_the_agents"),
+    ("call", "answer", "by_the_app"),
     [
         (lambda: github.add_comment("acme/widget", 7, "text", CALL_TIMEOUT), "https://github.com/acme/widget/7", True),
         (
             lambda: github.create_label(
-                "acme/widget", Label(name="hold", color="000000", description="x"), CALL_TIMEOUT
+                "Acme/widget", Label(name="hold", color="000000", description="x"), CALL_TIMEOUT
             ),
             "",
             True,
         ),
+        (
+            lambda: github.add_comment("other/widget", 7, "text", CALL_TIMEOUT),
+            "https://github.com/other/widget/7",
+            False,
+        ),
         (lambda: github.diff("acme/widget", 7, CALL_TIMEOUT), "diff --git a/x b/x", False),
     ],
-    ids=["comment", "label", "read"],
+    ids=["comment", "label-in-another-spelling", "comment-of-an-owner-without-an-app", "read"],
 )
-def test_only_a_write_runs_under_the_agents_token_of_the_worker_environment_file(  # noqa: PLR0913 -- the fixtures and the case
-    tmp_path: Path, fake_gh: Callable[[str], FakeGh], call: Callable[[], object], answer: str, by_the_agents: bool
+def test_only_a_write_to_a_repository_of_an_owner_with_an_app_runs_as_the_app(  # noqa: PLR0913 -- the fixtures and the case
+    monkeypatch: pytest.MonkeyPatch,
+    fake_gh: Callable[[str], FakeGh],
+    register_app: Callable[[str], Path],
+    call: Callable[[], object],
+    answer: str,
+    by_the_app: bool,
 ) -> None:
-    (tmp_path / "worker.env").write_text("GH_TOKEN=ghp_the-agents-token\n", encoding="utf-8")
+    """A read, and a write to a repository of another owner, run under gh's own sign-in, also in a
+    session that holds the App of `acme`, because that App reaches only the repositories of `acme`."""
+    gh_folder = register_app("acme")
+    monkeypatch.setenv("GH_TOKEN", "the-earlier-agents-token")
+    monkeypatch.setenv(GH_FOLDER_VARIABLE, str(gh_folder))
     fake = fake_gh(answer)
     call()
     (environment,) = fake.environments
-    assert (environment is not None and environment["GH_TOKEN"] == "ghp_the-agents-token") is by_the_agents
+    assert environment is not None
+    assert (environment.get(GH_FOLDER_VARIABLE) == str(gh_folder)) is by_the_app
+    assert ("GH_TOKEN" not in environment) is by_the_app
+    assert ("GIT_CONFIG_COUNT" in environment) is by_the_app
 
 
-def test_a_write_without_the_agents_token_runs_in_this_process_environment(fake_gh: Callable[[str], FakeGh]) -> None:
+def test_a_write_of_an_owner_whose_app_got_no_token_raises_and_posts_nothing(
+    fake_gh: Callable[[str], FakeGh], register_app: Callable[[str], Path]
+) -> None:
+    """No write of an owner with an App falls back to gh's own sign-in."""
+    gh_folder = register_app("acme")
+    expired = time.time() - 2 * 3600
+    os.utime(gh_folder / "hosts.yml", (expired, expired))
+    (gh_folder.parent / "1.pem").unlink()
     fake = fake_gh("https://github.com/acme/widget/7")
-    github.add_comment("acme/widget", 7, "text", CALL_TIMEOUT)
-    assert fake.environments == [None]
+    with pytest.raises(YesMergeError, match="the GitHub App of acme got no token"):
+        github.add_comment("acme/widget", 7, "text", CALL_TIMEOUT)
+    assert fake.commands == []
 
 
 def test_a_posted_comment_returns_its_id_and_the_text_that_github_holds(fake_gh: Callable[[str], FakeGh]) -> None:

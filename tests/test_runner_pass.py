@@ -373,6 +373,27 @@ def test_a_pass_of_the_runner_job_reports_an_unloaded_dashboard_and_a_backup_wit
     assert runner_errors() == [(None, unloaded, "ERROR"), (None, late, "ERROR")]
 
 
+@pytest.mark.usefixtures("scene")
+def test_a_pass_renews_each_github_app_and_logs_a_failed_renewal(
+    capsys: pytest.CaptureFixture[str], register_app: Callable[[str], Path]
+) -> None:
+    """The first pass finds the token of the App alive. Before the second pass, the token has expired
+    and the App's key is gone, so the renewal fails."""
+    gh_folder = register_app("acme")
+    lines = [match[1] for line in printed(capsys) if (match := PASS_LINE.match(line))]
+    [renewed] = [line for line in lines if line.startswith("the GitHub Apps: ")]
+    assert re.fullmatch(r"the GitHub Apps: acme-yesmerge\[bot\]: token until \d\d:\d\d", renewed)
+    assert runner_errors() == []
+    expired = time.time() - 2 * 3600
+    os.utime(gh_folder / "hosts.yml", (expired, expired))
+    (gh_folder.parent / "1.pem").unlink()
+    lines = [match[1] for line in printed(capsys) if (match := PASS_LINE.match(line))]
+    [failed] = [line for line in lines if line.startswith("the GitHub Apps: ")]
+    assert failed.startswith("the GitHub Apps: failed: the GitHub App of acme got no token: ")
+    [(project, error, level)] = runner_errors()
+    assert (project, error.split(":")[0], level) == (None, "the GitHub Apps failed", "ERROR")
+
+
 def test_a_pass_runs_the_start_check_of_each_agent_cli_and_logs_each_failure_at_error(
     scene: Scene, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

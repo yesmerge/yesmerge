@@ -1,5 +1,5 @@
 {
-  "description": "The guard of each tool call, the check of each turn end, the agents' GitHub account of each session, the end of a session's lease, and the time stamp of each message.",
+  "description": "The guard of each tool call, the check of each turn end, the agents' GitHub App of each session, the end of a session's lease, and the time stamp of each message.",
   "hooks": {
     "PreToolUse": [
       {

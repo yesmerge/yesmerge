@@ -737,10 +737,29 @@ def test_the_tree_of_a_worktree_changes_with_a_file_and_leaves_the_index_as_it_i
     assert git(folder, "status", "--porcelain") == "?? new.txt"
 
 
-def test_a_push_runs_under_the_agents_token_of_the_worker_environment_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("remote", "by_the_app"),
+    [
+        ("git@github.com:Acme/widget.git", True),
+        ("https://github.com/other/widget.git", False),
+        (None, False),
+        ("/tmp/a-local-remote.git", False),
+    ],
+    ids=["owner-with-an-app", "owner-without-an-app", "no-origin", "local-remote"],
+)
+def test_a_push_runs_as_the_app_of_the_owner_of_the_origin_remote(  # noqa: PLR0913 -- the fixtures and the case
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    register_app: Callable[[str], Path],
+    remote: str | None,
+    by_the_app: bool,
 ) -> None:
-    (tmp_path / "worker.env").write_text("GH_TOKEN=ghp_the-agents-token\n", encoding="utf-8")
+    gh_folder = register_app("acme")
+    folder = tmp_path / "widget"
+    folder.mkdir()
+    git(folder, "init", "--quiet")
+    if remote is not None:
+        git(folder, "remote", "add", "origin", remote)
     environments: list[Mapping[str, str] | None] = []
 
     def recorded(command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
@@ -748,8 +767,8 @@ def test_a_push_runs_under_the_agents_token_of_the_worker_environment_file(
         return ""
 
     monkeypatch.setattr(origin_git, "run", recorded)
-    origin_git.push(tmp_path, "backlog/1", CALL_TIMEOUT)
+    origin_git.push(folder, "backlog/1", CALL_TIMEOUT)
     (environment,) = environments
     assert environment is not None
-    assert environment["GH_TOKEN"] == "ghp_the-agents-token"
-    assert environment["GIT_CONFIG_KEY_0"] == "url.https://github.com/.insteadOf"
+    assert (environment.get("GH_CONFIG_DIR") == str(gh_folder)) is by_the_app
+    assert (environment.get("GIT_CONFIG_KEY_0") == "url.https://github.com/.insteadOf") is by_the_app

@@ -1,6 +1,6 @@
 """`yesmerge doctor`: the platform, systemd on WSL2, Git for Windows on Windows, the tool's version,
 its database, the prices it lacks, the programs it calls, the version and the sign-in of gh, the
-worker environment file with its Claude token and the login of its agents' GitHub token, the human's
+worker environment file with its Claude token, the GitHub App of each registered project, the human's
 own GitHub login of the machine config, the agent
 CLIs of the reviewers that round 1 can go without, the installed files and the links of the skills
 that are missing or differ from the package, the guard's entry in the user settings file, and each
@@ -15,9 +15,10 @@ from pathlib import Path
 from yesmerge import config, tool_version
 from yesmerge.cli import guard_install, plugin_check, project_instructions, standards
 from yesmerge.cli.addons import UsableAddons, usable_addons
+from yesmerge.cli.github_app import checked_reach
 from yesmerge.config import CLAUDE_TOKEN_VARIABLE
-from yesmerge.config.agents_account import AGENTS_TOKEN_VARIABLE
 from yesmerge.config.files import dotenv_values
+from yesmerge.config.github_apps import GH_TOKEN_VARIABLES, RegisteredApp, app_folder, registered_apps
 from yesmerge.domain.human_list import EffectiveItem, EffectiveList, built_in_item, effective_list
 from yesmerge.domain.model_prices import MODEL_PRICES
 from yesmerge.domain.vendors import VENDORS
@@ -25,6 +26,7 @@ from yesmerge.models import YesMergeError
 from yesmerge.models.notices import NTFY_TOPIC_VARIABLE, SLACK_CHANNEL_VARIABLES
 from yesmerge.notices import missing_notice_variables, notice_files
 from yesmerge.origins import git, github, systemd
+from yesmerge.origins.github_app import AppKey
 from yesmerge.platform import current_platform, program_on_path, project_shell
 from yesmerge.project import project_config_path, strict_project_config
 from yesmerge.store.connection import (
@@ -35,6 +37,7 @@ from yesmerge.store.connection import (
     open_read_only,
 )
 from yesmerge.store.migrate import latest_version, schema_version
+from yesmerge.store.projects import list_projects
 from yesmerge.store.work import usage_models
 
 REQUIRED_PROGRAMS = ("git", "gh", "claude", "uv")
@@ -86,12 +89,12 @@ def doctor() -> int:
     Windows, the database cannot be read or `YESMERGE_DB` names no file, the machine config is refused, a program is
     missing from the PATH, the database lies on a drive of Windows under WSL2, gh is older than
     `github.OLDEST_GH_VERSION`, prints no version or is not signed in to GitHub, the worker
-    environment file cannot be read, GitHub refuses the agents' token of that file, or the agents'
-    comments would carry the login of `human_github_login`, as `human_login_failed` says. A missing
-    agent CLI of a reviewer that round 1 can go without, such as `agy`, prints its line and fails
-    nothing, and so do a worker environment file without the Claude token, a machine config without
-    `human_github_login`, with or without the agents' token, an add-on that failed to load, and a
-    fresh install without a database."""
+    environment file cannot be read, the GitHub App of a registered project fails its check, as
+    `_github_apps_failed` says, or the agents' comments would carry the login of `human_github_login`,
+    as `human_login_failed` says. A missing agent CLI of a reviewer that round 1 can go without, such
+    as `agy`, prints its line and fails nothing, and so do a worker environment file without the Claude
+    token or with a GitHub token, a machine config without `human_github_login`, with or without an
+    App, an add-on that failed to load, and a fresh install without a database."""
     print(f"platform: {current_platform()}")
     print(f"yesmerge {tool_version()}")
     problem = platform_problem()
@@ -153,10 +156,10 @@ def _is_fresh_install() -> bool:
 
 def _machine_checks_failed() -> bool:
     """Load the machine config, then check gh, the worker environment file that the config names and
-    the agents' GitHub token of the file, and print whether the plugin is in the plugin cache. Return
-    whether the config is refused or a check failed. The plugin line fails nothing, because no
+    the GitHub App of each registered project, and print whether the plugin is in the plugin cache.
+    Return whether the config is refused or a check failed. The plugin line fails nothing, because no
     project needs the plugin before it enables it. A gh that fails its own check skips the check of
-    the token."""
+    the Apps."""
     try:
         machine = config.load_machine_config()
     except YesMergeError as error:
@@ -169,7 +172,7 @@ def _machine_checks_failed() -> bool:
         return True
     if failed or program_on_path("gh") is None:
         return failed
-    return _agents_account_failed(machine)
+    return _github_apps_failed(machine)
 
 
 def _github_failed(timeout: float) -> bool:
@@ -214,7 +217,9 @@ def _github_sign_in_failed(timeout: float) -> bool:
 def _worker_environment_failed(path: Path) -> bool:
     """Print whether the worker environment file at `path` holds the Claude token, and return whether
     the file cannot be read, which refuses each launch of a worker. A file without the token prints a
-    warning and fails nothing, because the `[runner] environment_file` of a project can hold it."""
+    warning and fails nothing, because the `[runner] environment_file` of a project can hold it. A
+    GitHub token of the file, such as the earlier agents' `GH_TOKEN`, prints a warning that asks for the
+    removal of its line."""
     try:
         variables = dotenv_values(path)
     except OSError as error:
@@ -228,34 +233,73 @@ def _worker_environment_failed(path: Path) -> bool:
             f"write there the token that `claude setup-token` prints, unless each project's "
             f"[runner] environment_file holds it"
         )
+    for name in GH_TOKEN_VARIABLES:
+        if name in variables:
+            print(
+                f"warning: the line {name}= of the worker environment file {path} has no effect any more, "
+                "because the agents write to GitHub as a GitHub App; remove the line"
+            )
     return False
 
 
-def _agents_account_failed(machine: config.MachineConfig) -> bool:
-    """Print the login of the agents' GitHub token of the machine's worker environment file, then the
-    line of `human_login_failed`. Return whether GitHub refuses the token, which fails every write of
-    the agents, or `human_login_failed` fails. A file without the token prints a warning, and fails
-    only through `human_login_failed`, because the agents then post under gh's own sign-in."""
-    path = machine.usage.worker_environment_file
+def _github_apps_failed(machine: config.MachineConfig) -> bool:
+    """Print the GitHub App of the owner of each registered project, then the line of
+    `human_login_failed`. Return whether an App fails its check, as `_app_failed` says, or
+    `human_login_failed` fails. A project whose owner has no App prints a warning, and fails only
+    through `human_login_failed`."""
+    apps = registered_apps()
+    without_app: list[str] = []
+    failed = False
+    for repo in _registered_repositories():
+        owner = repo.partition("/")[0]
+        app = apps.get(owner.lower())
+        if app is None:
+            without_app.append(repo)
+            print(
+                f"warning: this machine has no GitHub App of {owner}, so the agents write to {repo} under your "
+                "gh sign-in; register one, as the section A GitHub App for the agents of docs/manual.md says"
+            )
+        else:
+            failed = _app_failed(repo, app, machine.call_timeout_seconds) or failed
+    return human_login_failed(machine.human_github_login, without_app) or failed
+
+
+def _app_failed(repo: str, app: RegisteredApp, timeout: float) -> bool:
+    """Print the bot of the App of the owner of `repo`, and return whether GitHub gives the App no token
+    for exactly the permissions of a token, or the App does not reach `repo`."""
+    owner = repo.partition("/")[0]
+    credentials = AppKey(app_id=app.app_id, key=app_folder(owner).key(app.app_id))
     try:
-        login = github.agents_login(machine.call_timeout_seconds)
+        reach = checked_reach(credentials, app.installation_id, timeout)
     except YesMergeError as error:
-        print(f"agents' GitHub account: GitHub refuses the {AGENTS_TOKEN_VARIABLE} of {path}: {error}")
+        print(f"GitHub App of {repo}: {app.bot_login}, which got no token: {error}")
         return True
-    if login is None:
+    if repo.lower() not in {name.lower() for name in reach.repositories}:
         print(
-            f"warning: the worker environment file {path} holds no {AGENTS_TOKEN_VARIABLE}; the agents post to "
-            f"GitHub under your own gh sign-in, so GitHub cannot tell their words from yours"
+            f"GitHub App of {repo}: {app.bot_login}, which does not reach {repo}; choose the repository on the "
+            "page of the App's installation"
         )
-    else:
-        print(f"agents' GitHub account: {login}, by the {AGENTS_TOKEN_VARIABLE} of {path}")
-    return human_login_failed(machine.human_github_login, login)
+        return True
+    print(f"GitHub App of {repo}: {app.bot_login}")
+    return False
 
 
-def human_login_failed(human_login: str | None, agents_login: str | None) -> bool:
+def _registered_repositories() -> list[str]:
+    """The repository of each registered project. A fresh install and a database that cannot be read
+    give none, because the line of the database already names the failure."""
+    if _is_fresh_install():
+        return []
+    try:
+        with open_read_only() as connection:
+            return [project.repo for project in list_projects(connection)]
+    except YesMergeError, DatabaseError:
+        return []
+
+
+def human_login_failed(human_login: str | None, without_app: list[str]) -> bool:
     """Print the human's own GitHub login of the machine config, and return whether the agents' comments
-    would carry that login and so count as the human's words. They do when `agents_login` is that login,
-    and when the machine holds no agents' token, so that the agents post under gh's own sign-in. A
+    would carry that login and so count as the human's words. They do in each repository of
+    `without_app`, whose owner has no App, because the agents write there under gh's own sign-in. A
     config without the login prints a warning and fails nothing, because no comment then counts as the
     human's words."""
     if human_login is None:
@@ -264,17 +308,11 @@ def human_login_failed(human_login: str | None, agents_login: str | None) -> boo
             'add the line human_github_login = "<your GitHub login>" at the top of the file'
         )
         return False
-    if agents_login is None:
+    if without_app:
         print(
-            f"human_github_login: {human_login}, but the agents have no token of their own and post under your gh "
-            "sign-in, so every agent's comment would count as your words. Give the agents a token of another "
-            "account, or remove human_github_login."
-        )
-        return True
-    if human_login.casefold() == agents_login.casefold():
-        print(
-            f"human_github_login: {human_login} is the agents' GitHub account too, so every agent's comment "
-            "would count as your words. Name your own login, or give the agents a token of another account."
+            f"human_github_login: {human_login}, but the agents write to {', '.join(without_app)} under your gh "
+            "sign-in, so every agent's comment there would count as your words. Register a GitHub App of each "
+            "owner, or remove human_github_login."
         )
         return True
     print(f"human_github_login: {human_login}, whose comments alone count as your words")

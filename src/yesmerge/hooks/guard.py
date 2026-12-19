@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import BaseModel, PrivateAttr, TypeAdapter, ValidationError
 
 from yesmerge.config import MachineConfig, load_machine_config
+from yesmerge.config.github_apps import without_app
 from yesmerge.domain.guard import (
     COMMAND_TOOLS,
     FREE_HOLDER_STATES,
@@ -443,11 +444,14 @@ def _verdict(call: ToolCall, machine: MachineConfig, *, consume: bool) -> tuple[
 
 def repository_is_private(repository: str, folder: Path) -> bool:
     """Whether GitHub names `repository` private, read by `gh` in `folder`, where `{owner}/{repo}`
-    names the repository of the folder's checkout. A failed read counts as a public repository, so
-    that the rule `public-text` still warns or refuses. Unlike `repository_is_private` of the GitHub origin, the
-    read runs once, inside the time of the hook, and in the folder of the call."""
+    names the repository of the folder's checkout. The read runs under gh's own sign-in, as each read
+    of the GitHub origin does, because the App of a session reaches only the repositories of its owner.
+    A failed read counts as a public repository, so that the rule `public-text` still warns or refuses.
+    Unlike `repository_is_private` of the GitHub origin, the read runs once, inside the time of the
+    hook, and in the folder of the call."""
+    command = ["gh", "api", f"repos/{repository}", "--jq", ".private"]
     try:
-        answer = run(["gh", "api", f"repos/{repository}", "--jq", ".private"], GITHUB_TIMEOUT_SECONDS, folder=folder)
+        answer = run(command, GITHUB_TIMEOUT_SECONDS, folder=folder, environment=without_app(os.environ))
         return TypeAdapter(bool).validate_json(answer)
     except YesMergeError, ValidationError:
         return False

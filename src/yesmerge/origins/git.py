@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
-from yesmerge.config.agents_account import agents_environment
+from yesmerge.config.github_apps import without_app
 from yesmerge.models import YesMergeError
 from yesmerge.models.checkout import CheckoutState
 from yesmerge.origins.command import answer_or_none, run, run_unstripped, unreadable
@@ -22,6 +22,8 @@ from yesmerge.origins.command import answer_or_none, run, run_unstripped, unread
 _GITHUB_REMOTE = re.compile(r"github\.com[:/](?P<owner>[^/]+)/(?P<name>[^/]+?)(?:\.git)?/?$")
 #: The folder of a repository, or the file of a linked worktree that points at it.
 _GIT_ENTRY = ".git"
+#: The exit status of `git remote get-url` for a remote that the repository lacks.
+_NO_SUCH_REMOTE = 2
 _WORKTREE_LINE = "worktree "
 _BRANCH_REF = "refs/heads/"
 #: The exit status of a git command that git stops with a fatal error, such as a folder that git
@@ -77,6 +79,16 @@ def origin_repository(folder: Path, timeout: float) -> str:
     if match is None:
         raise YesMergeError(f"the origin remote of {folder} is not a GitHub repository: {url}")
     return f"{match['owner']}/{match['name']}"
+
+
+def origin_owner(folder: Path, timeout: float) -> str | None:
+    """The owner on GitHub of the `origin` remote of the repository that holds `folder`, or None when
+    no repository holds `folder`, the repository has no `origin` remote, or the remote is no repository
+    on GitHub, such as a local folder."""
+    command = ["git", "-C", str(folder), "remote", "get-url", "origin"]
+    url = answer_or_none(command, timeout, none_on=(_NO_SUCH_REMOTE, _GIT_FATAL))
+    match = None if url is None else _GITHUB_REMOTE.search(url)
+    return None if match is None else match["owner"]
 
 
 def current_branch(folder: Path, timeout: float) -> str | None:
@@ -254,9 +266,14 @@ def unmerged_files(folder: Path, timeout: float) -> list[str]:
 
 def push(folder: Path, branch: str, timeout: float) -> None:
     """Push the `HEAD` of the worktree at `folder` to `branch` of the `origin` remote, without force,
-    under the agents' own GitHub account when the machine holds its token."""
+    in the environment of `owner_environment` for the remote's owner on GitHub. A remote that is no
+    repository on GitHub gets this process's environment without every App."""
+    from yesmerge.origins.github_app_token import owner_environment  # noqa: PLC0415 -- the guard loads no App request
+
     command = ["git", "-C", str(folder), "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}"]
-    run(command, timeout, environment=agents_environment())
+    owner = origin_owner(folder, timeout)
+    environment = without_app(os.environ) if owner is None else owner_environment(owner, timeout)
+    run(command, timeout, environment=environment)
 
 
 def init_repository(folder: Path, branch: str, timeout: float) -> None:

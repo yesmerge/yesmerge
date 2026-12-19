@@ -34,8 +34,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from yesmerge.config import CLAUDE_TOKEN_VARIABLE, load_machine_config
-from yesmerge.config.agents_account import AGENTS_TOKEN_VARIABLE
 from yesmerge.config.files import dotenv_values
+from yesmerge.config.github_apps import GH_TOKEN_VARIABLES
 from yesmerge.models import YesMergeError
 from yesmerge.models.notices import NTFY_TOPIC_VARIABLE, SLACK_CHANNEL_VARIABLES
 
@@ -222,8 +222,9 @@ SECRET_KINDS = (
 
 
 #: The variables of the machine config's `[usage] worker_environment_file` whose values are secrets:
-#: the sign-in token of Claude Code and the token of the agents' own GitHub account.
-WORKER_SECRET_VARIABLES = (CLAUDE_TOKEN_VARIABLE, AGENTS_TOKEN_VARIABLE)
+#: the sign-in token of Claude Code, and a GitHub token that the file still holds, such as the token
+#: of the earlier agents' account, which no process gets any more.
+WORKER_SECRET_VARIABLES = (CLAUDE_TOKEN_VARIABLE, *GH_TOKEN_VARIABLES)
 #: The variables of the machine config's `[notices] environment_file`: the webhook of each Slack
 #: channel and the URL of the ntfy topic.
 NOTICE_SECRET_VARIABLES = (*dict.fromkeys(SLACK_CHANNEL_VARIABLES.values()), NTFY_TOPIC_VARIABLE)

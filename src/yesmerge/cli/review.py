@@ -683,7 +683,7 @@ def _resolve_replied_threads(repo: str, recorded: ReviewRecord, timeout: float) 
         if not thread.resolved and thread.first_comment_id in finding_ids and thread.trusted_comment_count > 1
     ]
     for thread in replied:
-        github.resolve_review_thread(thread.id, timeout)
+        github.resolve_review_thread(repo, thread.id, timeout)
     return len(replied)
 
 

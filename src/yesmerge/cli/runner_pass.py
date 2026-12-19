@@ -3,8 +3,8 @@ holds the current folder. A pass holds the runner's lock and runs the connection
 `yesmerge.origins.connection`. While the check answers offline, the pass prints one line and holds
 the machine's launch block of `offline` open. It then runs only the tailer, the job
 check, the footprint log and the cache prune, and writes the heartbeat. Online, the pass sweeps the leases,
-reads the Codex limits and the Gemini limits, stores the tokens of the transcripts
-that grew, reports each scheduled job of YesMerge that does not run, logs the physical footprint of
+renews the token of each GitHub App of `yesmerge.config.github_apps`, reads the Codex limits and the
+Gemini limits, stores the tokens of the transcripts that grew, reports each scheduled job of YesMerge that does not run, logs the physical footprint of
 each worker in a turn, removes the cached GitHub copies that no reader reads any more, runs the
 start check of each agent CLI of `yesmerge.origins.agent_clis`, reads the
 board with every GitHub fact read
@@ -99,6 +99,7 @@ from yesmerge.notices import send_notice
 from yesmerge.origins import agent_clis, claude, github, transcripts
 from yesmerge.origins import connection as network
 from yesmerge.origins.agent_clis import AGENT_CLIS, CLAUDE_CLI
+from yesmerge.origins.github_app_token import renew_every_app
 from yesmerge.project import RunnerSection, format_duration, load_project_config
 from yesmerge.services.github_cache import BACKLOG_ISSUES, KINDS_READ_AT_ANY_AGE
 from yesmerge.store.connection import Connection, DatabaseError, open_database
@@ -318,6 +319,7 @@ def _run_the_machine_steps(scope: _Scope) -> None:
         ("the footprint log", lambda: log_worker_footprints(connection, timeout, now), False),
         ("the cache prune", lambda: _prune_the_cache(connection, now), False),
         ("the start check", _check_the_agent_cli_starts, True),
+        ("the GitHub Apps", lambda: renew_every_app(timeout), True),
     ]
     for name, step, needs_the_internet in steps:
         if scope.online or not needs_the_internet:

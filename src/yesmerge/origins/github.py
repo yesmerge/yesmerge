@@ -1,9 +1,10 @@
 """The GitHub origin: a repository's pull requests, branches, issues, labels, PR comments, PR
 reviews and the comparison of two commits, read through `gh`, and the writes the tool makes there:
 the merge of an expected head, a new, edited or deleted label, the labels and the comments of a PR
-or an issue, a new issue, its body and its close. Each write runs under the agents' own GitHub
-account when the machine holds its token, as `yesmerge.config.agents_account` says, and waits for its
-turn, as `yesmerge.store.github_write_pace` says.
+or an issue, a new issue, its body and its close. Each write runs under the GitHub App of the
+repository's owner when this machine registered one, as `yesmerge.config.github_apps` says, and else
+under gh's own sign-in. Each write waits for its turn, as `yesmerge.store.github_write_pace` says.
+Each read runs under gh's own sign-in, as `human_environment` says.
 
 Each read makes one `gh` call, which fetches every page, and hands the output to a pure `parse_`
 function or to the validation of a model, whose fields name GitHub's keys. A read that GitHub
@@ -25,6 +26,7 @@ Such a write whose text holds a secret, such as a token, raises `SecretRefusedEr
 nothing."""
 
 import json
+import os
 import re
 import time
 from collections.abc import Callable, Generator, Sequence
@@ -38,8 +40,7 @@ from urllib.parse import quote
 
 from pydantic import BaseModel, TypeAdapter
 
-from yesmerge.config.agents_account import agents_environment
-from yesmerge.config.github_apps import registered_apps
+from yesmerge.config.github_apps import registered_apps, without_app
 from yesmerge.config.private_text import found_labels, found_secrets, machine_terms, public_text
 from yesmerge.models import YesMergeError
 from yesmerge.models.github import (
@@ -81,6 +82,7 @@ from yesmerge.models.github import (
     SubIssueCount,
 )
 from yesmerge.origins.command import run, unreadable
+from yesmerge.origins.github_app_token import owner_environment
 from yesmerge.store.dropped_github_items import GithubRead, log_dropped_items
 from yesmerge.store.github_write_pace import paced_write
 from yesmerge.store.masked_github_texts import GithubWrite, log_masked_text
@@ -276,22 +278,14 @@ _SIGN_IN_CHECK = ["gh", "auth", "status", "--hostname", "github.com", "--active"
 
 def sign_in_failure(timeout: float) -> str | None:
     """Why `gh auth status` finds no working sign-in of the active account of github.com, such as a
-    missing or an expired one, or None while that account is signed in. The call runs once, because
-    a retry cannot repair a sign-in."""
+    missing or an expired one, or None while that account is signed in. The check runs in the
+    environment of the reads, `human_environment`. The call runs once, because a retry cannot repair a
+    sign-in."""
     try:
-        run(_SIGN_IN_CHECK, timeout)
+        run(_SIGN_IN_CHECK, timeout, environment=human_environment())
     except YesMergeError as error:
         return str(error)
     return None
-
-
-def agents_login(timeout: float) -> str | None:
-    """The login of the agents' own GitHub account, or None when the machine holds no token of it. A
-    token that GitHub refuses raises."""
-    environment = agents_environment()
-    if environment is None:
-        return None
-    return _TEXT.validate_python(run(["gh", "api", "user", "--jq", ".login"], timeout, environment=environment))
 
 
 #: A version of gh: its major, minor and patch numbers.
@@ -438,10 +432,12 @@ def review_threads(repo: str, number: int, timeout: float) -> list[ReviewThread]
     )
 
 
-def resolve_review_thread(thread_id: str, timeout: float) -> None:
-    """Mark the review thread resolved. A thread that GitHub still shows unresolved raises."""
+def resolve_review_thread(repo: str, thread_id: str, timeout: float) -> None:
+    """Mark the review thread `thread_id` of the repository `repo` resolved. The thread's id alone
+    names no repository, so the write learns the owner of its App from `repo`. A thread that GitHub
+    still shows unresolved raises."""
     command = ["gh", "api", "graphql", "-f", f"query={_RESOLVE_REVIEW_THREAD_MUTATION}", "-f", f"thread={thread_id}"]
-    _write(command, parse_resolved_thread, timeout)
+    _write(repo, command, parse_resolved_thread, timeout)
 
 
 def branches(repo: str, names: Sequence[str], timeout: float) -> dict[str, Branch]:
@@ -523,7 +519,7 @@ def edit_posted_text(repo: str, text: PostedText, timeout: float) -> None:
     )
     fields: list[_Field] = [(name, value) for (name, _), value in zip(parts, values, strict=True)]
     method = "PUT" if REVIEW_MARK in text.place else "PATCH"
-    _write(_rest_write(method, text.route, fields), str, timeout)
+    _write(repo, _rest_write(method, text.route, fields), str, timeout)
 
 
 def label_list(repo: str, label: str, state: IssueState, timeout: float) -> LabelList:  # noqa: PLR0913
@@ -597,7 +593,7 @@ def create_issue(repo: str, new: NewIssue, timeout: float) -> FiledIssue:
     )
     fields = [("title", title), ("body", body), *(("labels[]", label) for label in new.labels)]
     command = [*_rest_write("POST", f"repos/{repo}/issues", fields), *_FILED_ISSUE]
-    filed = _write(command, FiledIssue.model_validate_json, timeout)
+    filed = _write(repo, command, FiledIssue.model_validate_json, timeout)
     if new.parent is not None:
         make_sub_issue(repo, filed.number, new.parent, timeout)
     return filed
@@ -608,23 +604,23 @@ def make_sub_issue(repo: str, number: int, parent: int, timeout: float) -> None:
     parent, and `gh issue create --parent` refuses a label that the repository lacks, which the REST
     call creates."""
     try:
-        _run_write(["gh", "issue", "edit", str(number), "--repo", repo, "--parent", str(parent)], timeout)
+        _run_write(repo, ["gh", "issue", "edit", str(number), "--repo", repo, "--parent", str(parent)], timeout)
     except YesMergeError as error:
         raise YesMergeError(f"filed #{number}, but did not make it a sub-issue of #{parent}: {error}") from error
 
 
 def edit_issue_body(repo: str, number: int, body: str, timeout: float) -> None:  # noqa: PLR0913
     (body,) = _public_texts(GithubWrite(repo=repo, write="edit_issue_body", target=number), [body], timeout)
-    _write(_rest_write("PATCH", f"repos/{repo}/issues/{number}", [("body", body)]), str, timeout)
+    _write(repo, _rest_write("PATCH", f"repos/{repo}/issues/{number}", [("body", body)]), str, timeout)
 
 
 def close_issue(repo: str, number: int, reason: IssueCloseReason, timeout: float) -> None:  # noqa: PLR0913
     fields = [("state", "closed"), ("state_reason", reason)]
-    _write(_rest_write("PATCH", f"repos/{repo}/issues/{number}", fields), str, timeout)
+    _write(repo, _rest_write("PATCH", f"repos/{repo}/issues/{number}", fields), str, timeout)
 
 
 def reopen_issue(repo: str, number: int, timeout: float) -> None:
-    _write(_rest_write("PATCH", f"repos/{repo}/issues/{number}", [("state", "open")]), str, timeout)
+    _write(repo, _rest_write("PATCH", f"repos/{repo}/issues/{number}", [("state", "open")]), str, timeout)
 
 
 def closing_pull_request(repo: str, number: int, timeout: float) -> int | None:
@@ -694,14 +690,14 @@ def parse_pull_request_reviews(output: str) -> TrustedRead[list[PullRequestRevie
 
 def add_comment(repo: str, number: int, body: str, timeout: float) -> str:  # noqa: PLR0913
     """Add a comment to the conversation of PR or issue `number`, and return the comment's URL."""
-    return _write([*_comment_post(repo, number, body, timeout), *_URL_ONLY], str, timeout)
+    return _write(repo, [*_comment_post(repo, number, body, timeout), *_URL_ONLY], str, timeout)
 
 
 def add_comment_as_posted(repo: str, number: int, body: str, timeout: float) -> PostedComment:  # noqa: PLR0913 -- one IssueReference for repo and number would differ from add_comment
     """Add a comment to the conversation of PR or issue `number`, and return the comment's id and the
     text that GitHub holds, which the mask of `_public_texts` can differ from `body`."""
     command = [*_comment_post(repo, number, body, timeout), *_POSTED_COMMENT]
-    return _write(command, PostedComment.model_validate_json, timeout)
+    return _write(repo, command, PostedComment.model_validate_json, timeout)
 
 
 def _comment_post(repo: str, number: int, body: str, timeout: float) -> list[str]:  # noqa: PLR0913 -- one IssueReference for repo and number would differ from both posts
@@ -714,12 +710,12 @@ def _comment_post(repo: str, number: int, body: str, timeout: float) -> list[str
 def edit_comment(repo: str, comment_id: int, body: str, timeout: float) -> None:  # noqa: PLR0913
     """Replace the body of a comment of a PR's conversation."""
     (body,) = _public_texts(GithubWrite(repo=repo, write="edit_comment", target=comment_id), [body], timeout)
-    _write(_rest_write("PATCH", f"repos/{repo}/issues/comments/{comment_id}", [("body", body)]), str, timeout)
+    _write(repo, _rest_write("PATCH", f"repos/{repo}/issues/comments/{comment_id}", [("body", body)]), str, timeout)
 
 
 def delete_comment(repo: str, comment_id: int, timeout: float) -> None:
     """Delete a comment of a PR's conversation."""
-    _write(_rest_write("DELETE", f"repos/{repo}/issues/comments/{comment_id}"), str, timeout)
+    _write(repo, _rest_write("DELETE", f"repos/{repo}/issues/comments/{comment_id}"), str, timeout)
 
 
 def add_line_comment(repo: str, number: int, comment: LineComment, timeout: float) -> str:  # noqa: PLR0913
@@ -730,14 +726,14 @@ def add_line_comment(repo: str, number: int, comment: LineComment, timeout: floa
     fields += [("body", body), ("line", comment.line)]
     command = _rest_write("POST", f"repos/{repo}/pulls/{number}/comments", fields)
     with _reclassified(_LINE_REFUSED, LineRefusedError):
-        return _write([*command, *_URL_ONLY], str, timeout)
+        return _write(repo, [*command, *_URL_ONLY], str, timeout)
 
 
 def merge(repo: str, number: int, expected_head: str, timeout: float) -> str:  # noqa: PLR0913
     """Merge PR `number` with a merge commit and return the commit's id. GitHub refuses the merge,
     and the call raises, when the PR's head is no longer `expected_head`."""
     fields = [("sha", expected_head), ("merge_method", "merge")]
-    return _write(_rest_write("PUT", f"repos/{repo}/pulls/{number}/merge", fields), parse_merge_commit, timeout)
+    return _write(repo, _rest_write("PUT", f"repos/{repo}/pulls/{number}/merge", fields), parse_merge_commit, timeout)
 
 
 def labels(repo: str, timeout: float) -> list[Label]:
@@ -749,25 +745,25 @@ def create_label(repo: str, label: Label, timeout: float) -> None:
     `label`. Two runs of `yesmerge project add` on one repository, such as two runners of one workflow
     run, can both find the label missing, and the second create then passes too."""
     options = ["--repo", repo, "--color", label.color, "--description", label.description, "--force"]
-    _run_write(["gh", "label", "create", label.name, *options], timeout)
+    _run_write(repo, ["gh", "label", "create", label.name, *options], timeout)
 
 
 def edit_label(repo: str, name: str, label: Label, timeout: float) -> None:  # noqa: PLR0913
     """Give the label `name` the name, the color and the description of `label`. A rename moves the
     label on every issue and PR, open and closed."""
     options = ["--repo", repo, "--name", label.name, "--color", label.color, "--description", label.description]
-    _run_write(["gh", "label", "edit", name, *options], timeout)
+    _run_write(repo, ["gh", "label", "edit", name, *options], timeout)
 
 
 def add_label(repo: str, number: int, label: str, timeout: float) -> None:  # noqa: PLR0913
     """Add one label to PR or issue `number` and leave its other labels as they are."""
-    _write(_rest_write("POST", f"repos/{repo}/issues/{number}/labels", [("labels[]", label)]), str, timeout)
+    _write(repo, _rest_write("POST", f"repos/{repo}/issues/{number}/labels", [("labels[]", label)]), str, timeout)
 
 
 def remove_label(repo: str, number: int, label: str, timeout: float) -> None:  # noqa: PLR0913
     """Remove one label from PR or issue `number`. GitHub refuses a label the PR or issue does not carry.
     The route quotes the label, so a label with a space, `/`, `#` or `?` names that label."""
-    _write(_rest_write("DELETE", f"repos/{repo}/issues/{number}/labels/{quote(label, safe='')}"), str, timeout)
+    _write(repo, _rest_write("DELETE", f"repos/{repo}/issues/{number}/labels/{quote(label, safe='')}"), str, timeout)
 
 
 def parse_open_pull_requests(output: str) -> TrustedRead[OpenPullRequests]:
@@ -1131,21 +1127,37 @@ def _reclassified(status: re.Pattern[str], error_type: type[YesMergeError]) -> G
 
 def _read[Answer](command: list[str], parse: Callable[[str], Answer], timeout: float) -> Answer:
     """What `parse` reads from the output of `command`, which changes nothing on GitHub and so runs
-    again after a server failure of GitHub or a refused sign-in."""
-    return _parsed(command, parse, read_through_transient_failures(lambda: run(command, timeout), time.sleep))
+    again after a server failure of GitHub or a refused sign-in. The read runs under gh's own sign-in,
+    as `human_environment` says."""
+    environment = human_environment()
+    return _parsed(
+        command,
+        parse,
+        read_through_transient_failures(lambda: run(command, timeout, environment=environment), time.sleep),
+    )
 
 
-def _write[Answer](command: list[str], parse: Callable[[str], Answer], timeout: float) -> Answer:
-    """What `parse` reads from the output of `command`, which writes to GitHub and so runs once.
-    GitHub may have made the write before a server failure, and a second run would make it twice."""
-    return _parsed(command, parse, _run_write(command, timeout))
+def human_environment() -> dict[str, str]:
+    """The environment of a read of a repository: this process's environment without every App of
+    `config.github_apps`, so that gh reads the human's sign-in, which reaches the repositories of every
+    owner. An App reaches only the repositories of its own owner."""
+    return without_app(os.environ)
 
 
-def _run_write(command: list[str], timeout: float) -> str:
-    """The output of `command`, which writes to GitHub, run in the environment of `agents_environment`
-    at the pace of `paced_write`. The `timeout` limits the command alone, not the wait for its turn."""
+def _write[Answer](repo: str, command: list[str], parse: Callable[[str], Answer], timeout: float) -> Answer:  # noqa: PLR0913 -- one object of the repository and the command would change each caller for one word
+    """What `parse` reads from the output of `command`, which writes to the repository `repo` on GitHub
+    and so runs once. GitHub may have made the write before a server failure, and a second run would
+    make it twice."""
+    return _parsed(command, parse, _run_write(repo, command, timeout))
+
+
+def _run_write(repo: str, command: list[str], timeout: float) -> str:
+    """The output of `command`, which writes to the repository `repo` on GitHub, run in the
+    environment of `owner_environment` for the repository's owner, at the pace of `paced_write`. The
+    `timeout` limits the command and the renewal of the token alone, not the wait for its turn."""
+    environment = owner_environment(repo.partition("/")[0], timeout)
     with paced_write():
-        return run(command, timeout, environment=agents_environment())
+        return run(command, timeout, environment=environment)
 
 
 def _public_texts(write: GithubWrite, texts: Sequence[str], timeout: float) -> list[str]:

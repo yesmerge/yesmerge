@@ -16,7 +16,11 @@ from yesmerge.config.github_apps import (
     TOKEN_LIFE,
     AppFolder,
     RegisteredApp,
+    app_environment,
     app_folder,
+    app_variables,
+    registered_apps,
+    without_app,
     write_private,
 )
 from yesmerge.models import FrozenModel, YesMergeError
@@ -63,6 +67,43 @@ def renewed_gh_folder(owner: str, timeout: float) -> Path | None:
         if app is not None and folder.token_end() - datetime.now(UTC) < RENEWAL_THRESHOLD:
             _renew(owner, app, timeout)
     return folder.gh
+
+
+def owner_environment(owner: str, timeout: float) -> dict[str, str]:
+    """The environment of a gh or git call that writes to a repository of `owner`: this process's
+    environment with the App of `owner` after `renewed_gh_folder`, or without every App when this
+    machine registered no App of `owner`. A failed renewal raises, so that no write of an owner with
+    an App falls back to the human's sign-in."""
+    gh_folder = renewed_gh_folder(owner, timeout)
+    if gh_folder is None:
+        return without_app(os.environ)
+    return app_environment(os.environ, gh_folder)
+
+
+def owner_variables(owner: str, timeout: float) -> dict[str, str]:
+    """The variables of `app_variables` that give a worker or a headless run of a project of `owner` the
+    App of `owner`, after `renewed_gh_folder`, or none when this machine registered no App of `owner`."""
+    gh_folder = renewed_gh_folder(owner, timeout)
+    return {} if gh_folder is None else app_variables(gh_folder)
+
+
+def renew_every_app(timeout: float) -> str:
+    """Renew the token of each App of this machine, as `renewed_gh_folder` says, and return one line per
+    App with the end of its token. A failed App leaves the renewal of the others as it is, and after the
+    last App, one `YesMergeError` names each failure."""
+    lines: list[str] = []
+    failures: list[str] = []
+    for owner, app in registered_apps().items():
+        try:
+            renewed_gh_folder(owner, timeout)
+        except YesMergeError as error:
+            failures.append(str(error))
+            continue
+        token_end = app_folder(owner).token_end().astimezone().strftime("%H:%M")
+        lines.append(f"{app.bot_login}: token until {token_end}")
+    if failures:
+        raise YesMergeError("; ".join(failures))
+    return "\n".join(lines)
 
 
 def store_app(owner: str, app: RegisteredApp, secrets: AppSecrets) -> None:

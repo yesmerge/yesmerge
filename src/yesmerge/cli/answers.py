@@ -1,7 +1,8 @@
-"""`yesmerge answer <number> --quote`: give a worker the human's answer to its decision brief. The
-agents' account posts every comment of a session, so a comment alone cannot prove the human's words.
-The command checks the quote against the transcripts as `yesmerge approve` checks it, posts the
-human's whole message on the worker's issue or PR, and records the comment in `human_answers`.
+"""`yesmerge answer <number> --quote`: give a worker the human's answer to its decision brief. An
+agent posts each comment of a session, as a GitHub App or under the human's sign-in, so a comment
+alone cannot prove the human's words. The command checks the quote against the transcripts as
+`yesmerge approve` checks it, posts the human's whole message on the worker's issue or PR, and records
+the comment in `human_answers`.
 `yesmerge comments` and the prompt of a resumed worker mark such a comment as the human's words."""
 
 from collections.abc import Iterable

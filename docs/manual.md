@@ -65,15 +65,9 @@ Take these steps on macOS. Each sign-in opens a browser, so you take the sign-in
 6. Check every step with `yesmerge doctor`, which names each part that is missing.
 7. Optional: install `codex` or `agy`, and sign in. Then run `yesmerge standards install` again, so
    that the install links the skills for the new CLI.
-8. Optional: give the agents a GitHub account of their own, so that GitHub tells the words of the
-   runs below from yours. Create a second GitHub account, and invite it to the repository of each
-   project with write access. Sign in to GitHub as the second account, and accept each invitation,
-   because the account reaches no repository before it accepts. Create a classic token of that
-   account with the scopes `repo` and `workflow`. Write the token into
-   `~/.config/yesmerge/worker.env` as the line `GH_TOKEN=<the token>`. Each worker, reviewer run and
-   challenger, each Claude session that you open in a project with the plugin, and each write of
-   YesMerge to GitHub, such as a comment of the runner, then posts and pushes under that account. Your
-   own `gh` and `git` in a terminal stay signed in as you. Then write the line
+8. Optional: register a GitHub App for the agents, as the section *A GitHub App for the agents*
+   says, once for each user or organization that owns the repositories of your projects. GitHub then
+   tells the words of the runs below from yours. Once each owner has an App, write the line
    `human_github_login = "<your GitHub login>"` at the top of `~/.config/yesmerge/config.toml`. Only
    the comments of that login count as your words for the agents, and `yesmerge comments` marks each
    of them `the human`. Without the line, only the answers of `yesmerge answer` count as your words.
@@ -89,8 +83,7 @@ into a Claude Code session:
 A GitHub App is a program that is registered on GitHub and writes under a bot name of its own, such
 as `msoikis-yesmerge[bot]`. Register one private App for each user or organization that owns the
 repositories of your projects, because GitHub lets only the account that owns a private App install
-it. YesMerge checks and stores the App, and renews its token, which lives one hour. Install step 8
-stays the route of the agents' writes until the agents write as the App.
+it. YesMerge checks and stores the App, and renews its token, which lives one hour.
 
 Take these steps for each owner, with the owner's login in place of `<owner>`:
 
@@ -130,6 +123,22 @@ as it reads those of a collaborator. GitHub gives a bot the role `CONTRIBUTOR` o
 leaves out the texts of every other bot of these roles. A second machine reads the bot's texts only
 after `add` there, with the same App ID and a key of its own from step 2. YesMerge refuses a text for
 a public repository that holds a token of the App, as it refuses every other GitHub token.
+
+Each worker, reviewer run and challenger of a project of `<owner>`, each Claude session that you open
+in a repository of `<owner>` with the plugin, and each write of YesMerge to a repository of `<owner>`,
+such as a comment of the runner, then posts and pushes as the App. The agents' `gh` calls in such a
+session can write only to the repositories of `<owner>`: GitHub refuses a write to a repository of
+another owner, because the App reaches only the repositories of its own owner. YesMerge's own reads,
+and its writes to a repository of an owner without an App, run under your own gh sign-in. Your own
+`gh` and `git` in a terminal stay signed in as you. A line `GH_TOKEN=` in
+`~/.config/yesmerge/worker.env`, the token of an earlier agents' account, has no effect, and
+`yesmerge doctor` asks you to remove it.
+
+The runner renews the token in each pass, and so does each write of YesMerge and the start of each
+worker and session. The `gh` and `git` calls of a session read the token of the last renewal at each
+call, so a session that runs longer than an hour keeps working. When no runner pass and no write of
+YesMerge runs for an hour, the token ends, and the session's `gh` calls fail with `HTTP 401` until the
+next renewal.
 
 YesMerge signs each request of the App with the program `openssl`. macOS ships it. On Windows,
 YesMerge takes the openssl of Git for Windows. On Linux, install the package `openssl` first, or
@@ -261,13 +270,14 @@ gh of 2.94.0 or newer, the doctor runs `gh auth status`, and exits 1 when gh is 
 GitHub. The doctor reads the file of `[usage] worker_environment_file`, and exits 1 when the file
 cannot be read, such as a missing file. A file without `CLAUDE_CODE_OAUTH_TOKEN` gets a warning and
 fails nothing, because the `[runner] environment_file` of each project can hold the token. With a
-usable gh, the doctor prints the login of the file's `GH_TOKEN`, the agents' own GitHub account, and
-exits 1 when GitHub refuses that token. A file without `GH_TOKEN` gets a warning and fails nothing,
-because the agents then post under your own gh sign-in. The doctor then prints `human_github_login`
-of the machine config. The doctor exits 1 when `human_github_login` names the agents' account, and
-when `human_github_login` is set while the file holds no `GH_TOKEN`, because the agents' comments
-then carry your login. A machine config without `human_github_login` gets a warning and fails
-nothing. The doctor never prints a token.
+usable gh, the doctor prints the bot of the GitHub App of each registered project's owner. It exits
+1 when GitHub gives the App no token for exactly the permissions of the section *A GitHub App for the
+agents*, or when the App does not reach the project's repository. A project whose owner has no App
+gets a warning, because the agents then write to it under your own gh sign-in. A line `GH_TOKEN=` in
+the file gets a warning that asks for its removal. The doctor then prints `human_github_login` of the
+machine config, and exits 1 when `human_github_login` is set while the owner of a registered project
+has no App, because the agents' comments there carry your login. A machine config without
+`human_github_login` gets a warning and fails nothing. The doctor never prints a token.
 
 ## Uninstall
 
@@ -588,10 +598,14 @@ else `~/.local/bin/yesmerge`, so a session started without `~/.local/bin` on `PA
 too. The `PreToolUse` hook runs the guard, as *The guard* says. The `Stop` hook runs
 `yesmerge hook stop --plugin`, which ends the session's lease when the turn's last message ends with the line
 `GATE: done` and the hook allows the end, and judges the turn-end line as the next paragraph says. The `SessionStart` hook runs
-`yesmerge hook session-start --plugin`, which appends `GH_TOKEN` of the worker environment file and its git
-settings to the file that Claude Code names in `CLAUDE_ENV_FILE`, so that the session posts and pushes
-under the agents' own account, as install step 8 says. It writes nothing without that token, and
-nothing in a session that already runs with that token and its git settings, such as a worker. The `SessionEnd` hook runs
+`yesmerge hook session-start --plugin`. In a repository whose owner has a GitHub App on this machine, the hook
+appends `GH_CONFIG_DIR` of the App's `gh` settings folder and the git settings that push with its token to the
+file that Claude Code names in `CLAUDE_ENV_FILE`, with an `unset` of a `GH_TOKEN` that the session holds. So the
+session posts and pushes as the App, as the section *A GitHub App for the agents* says. The hook then renews the
+token. It writes nothing in a repository of an owner without an App, and nothing in a session that already runs
+with the App, such as a worker. When Claude Code names no such file, or the hook cannot write it, the hook
+prints one line into the session's context: the session's `gh` calls then sign in as you, and the agent posts
+only through `yesmerge` commands. The `SessionEnd` hook runs
 `yesmerge hook session-end --plugin`, which ends the lease of the session that ends. The `MessageDisplay` hook
 runs `yesmerge hook message-display --plugin`, which puts the local time on a line of its own above
 each message that the human sees in an interactive session. It stamps no reply of `claude -p` or of an
@@ -1198,7 +1212,7 @@ every default.
 | `scoped_ceiling` | 90 | no launch of a Fable model at or above this Fable percentage |
 | `stale_sample_minutes` | 60 | the pacing rule limits no launch when the newest sample is older, or when no sample exists |
 | `limits_turn_model` | `claude-haiku-5-5` | the model of the one turn of `claude -p` whose `rate_limit_event` line gives the Claude limits |
-| `worker_environment_file` | `~/.config/yesmerge/worker.env` | the file of `KEY=value` lines that the runner adds to the environment of every project's workers and headless runs, such as a reviewer run, and of the sampler's turn, and whose `CLAUDE_CODE_OAUTH_TOKEN` signs in the Claude CLI; no process of another vendor's agent CLI, such as a Codex reviewer run or the usage call of `agy`, gets `CLAUDE_CODE_OAUTH_TOKEN`; the variables of the project's `[runner] environment_file` override the variables of this file; its `GH_TOKEN` is the token of the agents' own GitHub account, under which each agent run and each write of YesMerge to GitHub posts and pushes; a missing file refuses each launch |
+| `worker_environment_file` | `~/.config/yesmerge/worker.env` | the file of `KEY=value` lines that the runner adds to the environment of every project's workers and headless runs, such as a reviewer run, and of the sampler's turn, and whose `CLAUDE_CODE_OAUTH_TOKEN` signs in the Claude CLI; no process of another vendor's agent CLI, such as a Codex reviewer run or the usage call of `agy`, gets `CLAUDE_CODE_OAUTH_TOKEN`; the variables of the project's `[runner] environment_file` override the variables of this file; its `GH_TOKEN` and `GITHUB_TOKEN` have no effect, because the agents write to GitHub as the App of the section *A GitHub App for the agents*; a missing file refuses each launch |
 | `weeks_kept` | 5 | the current week and the previous weeks that the usage tables keep and the week picker offers |
 
 ## Notices
@@ -1960,7 +1974,7 @@ words are several messages, the refusal lists the time of each, and `--said-at <
 `yesmerge answer <number> --quote <words> [--said-at <time>]` gives a worker your answer to its
 decision brief. The command checks the quote as `yesmerge approve` checks it, posts your whole message
 on issue or PR `<number>` of the current folder's project, and records the comment in the table
-`human_answers`. The agents' account posts the comment, so only the recorded row proves that the
+`human_answers`. An agent posts the comment, so only the recorded row proves that the
 comment holds your words. `yesmerge comments` and the prompt of a resumed worker mark such a comment
 `the human, checked by yesmerge answer`, while its text stays as the command posted it.
 

@@ -115,7 +115,7 @@ def test_the_compared_files_read_each_changed_file_and_a_cut_list_is_refused(
     sample = json.loads(github_sample("compare"))
     sample["files"] = (sample["files"] * github.COMPARE_FILE_LIMIT)[:count]
 
-    def answered(command: list[str], timeout: float) -> str:
+    def answered(command: list[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
         assert command[-1] == "repos/acme/widget/compare/base...head"
         return json.dumps(sample)
 
