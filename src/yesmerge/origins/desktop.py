@@ -78,6 +78,13 @@ def resume_url(session_id: str) -> str:
     return f"claude://resume?session={quote(session_id, safe='')}"
 
 
+def open_in_app(session_id: str, timeout: float) -> None:
+    """Open the session in the Claude desktop app on macOS, at the address of `resume_url`. The CLI's own
+    `claude --desktop --resume` refuses without a terminal, such as in a command of a Claude session, and
+    without a sign-in of the CLI. A Mac without the app raises `YesMergeError`."""
+    run(("open", resume_url(session_id)), timeout)
+
+
 def has_banner() -> bool:
     """Whether the platform shows a banner. A scheduled job on Linux or WSL2 can run before any
     desktop session exists, so a banner there would fail at each pass."""

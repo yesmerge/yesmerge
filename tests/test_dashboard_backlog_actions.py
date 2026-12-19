@@ -27,6 +27,7 @@ from dashboard_pages import (
 from fastapi.testclient import TestClient
 from widget_board import (
     REPO,
+    a_stop_ends_the_process,
     backlog_issue,
     hold_by_a_live_worker,
     open_lease,
@@ -375,16 +376,6 @@ OPEN_T2 = {"repository": REPO, "branch": "widget/T2"}
 
 
 T2_ADDRESS = "claude://resume?session=session-new"
-
-
-def a_stop_ends_the_process(fake_claude: FakeClaude) -> None:
-    """`claude stop` lists the stopped session without a process, as the CLI does."""
-
-    def exit_the_process(short_id: str) -> None:
-        stopped = next(session for session in fake_claude.sessions if session["id"] == short_id)
-        stopped |= {"pid": None, "status": None}
-
-    fake_claude.on_stop = exit_the_process
 
 
 @pytest.mark.parametrize(

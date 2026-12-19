@@ -29,6 +29,7 @@ from yesmerge.cli.backlog import drop_issue, finish_step, hold_issue
 from yesmerge.cli.board_facts import last_turn, newer_answer, newest_session
 from yesmerge.cli.dashboard import HOST
 from yesmerge.cli.runner import launch_in
+from yesmerge.cli.session_open import WorkerInATurnError, stop_the_live_worker
 from yesmerge.config import load_machine_config
 from yesmerge.dashboard.board import (
     ProjectBoard,
@@ -75,13 +76,11 @@ from yesmerge.domain.glossary import glossary
 from yesmerge.domain.guard.state import DASHBOARD_APPROVE_ROUTE
 from yesmerge.domain.kinds import backlog_branch
 from yesmerge.domain.review_tiles import CATEGORY_CHOICES, EVERY_CATEGORY, CategoryChoice
-from yesmerge.domain.turn_end import last_turn_end_line
-from yesmerge.domain.wedge import activity_at_open
 from yesmerge.models import MAX_DAILY_CAP, FrozenModel, Project, YesMergeError
 from yesmerge.models.approvals import Decision, HumanWords, IssueApproval, NewIssueDecision
 from yesmerge.models.github import BacklogIssue, issue_url, pull_url
 from yesmerge.models.tier_changes import Tier
-from yesmerge.origins import claude, desktop, processes, transcripts
+from yesmerge.origins import desktop, transcripts
 from yesmerge.project import load_project_config
 from yesmerge.services.github_cache import BACKLOG_ISSUES, LIVE, GithubCache, Observed, cached, put_copy
 from yesmerge.store.approvals import add_issue_decisions
@@ -953,23 +952,15 @@ def _log_of(tail: Sequence[transcripts.TailLine]) -> _WorkerLog:
 
 
 def _stop_the_live_worker(project: Project, session_id: str, asked: _SessionToOpen) -> bool:
-    """Stop the live background worker of the session, wait until its process has exited, and say
-    whether a worker was stopped. A worker that works answers 409 with `INTERRUPT_QUESTION` unless
-    the human confirmed the stop. A read or a stop that fails answers 502 with the failure."""
-    timeout = load_machine_config().call_timeout_seconds
-    markers = load_project_config(project.primary_checkout).runner.job_command_markers
+    """Stop the live worker as `stop_the_live_worker` does. A worker that works answers 409 with
+    `INTERRUPT_QUESTION` unless the human confirmed the stop. A read or a stop that fails answers 502
+    with the failure."""
     try:
-        listed = next((one for one in claude.session_list(timeout) if one.session_id == session_id), None)
-        turn_end_line = last_turn_end_line(transcripts.response_texts(session_id))
-        doing = activity_at_open(listed, processes.process_table(timeout), markers, turn_end_line)
-        if listed is None or doing is None:
-            return False
-        if doing == "working" and not asked.interrupt:
-            raise HTTPException(409, detail=INTERRUPT_QUESTION.format(branch=asked.branch))
-        claude.stop_and_wait(listed, timeout)
+        return stop_the_live_worker(project, session_id, interrupt=asked.interrupt)
+    except WorkerInATurnError as error:
+        raise HTTPException(409, detail=INTERRUPT_QUESTION.format(branch=asked.branch)) from error
     except YesMergeError as error:
         raise HTTPException(502, detail=str(error)) from error
-    return True
 
 
 def _existing_project_path(path: Path) -> Path:

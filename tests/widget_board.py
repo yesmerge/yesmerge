@@ -136,6 +136,16 @@ def hold_by_a_live_worker(fake_claude: FakeClaude, session: str, status: str) ->
     fake_claude.sessions[-1] |= {"status": status, "waitingFor": "permission prompt"}
 
 
+def a_stop_ends_the_process(fake_claude: FakeClaude) -> None:
+    """`claude stop` lists the stopped session without a process, as the CLI does."""
+
+    def exit_the_process(short_id: str) -> None:
+        stopped = next(session for session in fake_claude.sessions if session["id"] == short_id)
+        stopped |= {"pid": None, "status": None}
+
+    fake_claude.on_stop = exit_the_process
+
+
 def backlog_issue(  # noqa: PLR0913
     number: int, labels: tuple[str, ...], days_ago: int, recurrences: str = "", after: tuple[int, ...] = ()
 ) -> BacklogIssue:

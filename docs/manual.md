@@ -959,8 +959,9 @@ stay.
 ## The board and the inbox
 
 Both commands act on the project whose repository holds the current folder, except
-`yesmerge inbox --all --json`. They read the database, the session list, the process table and the
-transcripts, and read GitHub through copies at most the board's maximum age old.
+`yesmerge inbox --all --json` and `yesmerge inbox open`. They read the database, the session list,
+the process table and the transcripts, and read GitHub through copies at most the board's maximum
+age old.
 
 - `yesmerge board` prints the board of each parent issue's plan that has an unmerged sub-issue,
   then the open PRs on no plan, and each other branch on no plan whose worker stopped at
@@ -1001,6 +1002,15 @@ transcripts, and read GitHub through copies at most the board's maximum age old.
   file and a read of the session list or the process table that failed, with its project. A failed read of one task leaves that part of the task
   empty, and keeps the task. The command still exits 0. The command refuses `--all` without
   `--json`.
+- `yesmerge inbox open <task>` opens the session of one task of any registered project. `<task>` is
+  the task id that `yesmerge inbox --json` prints. The command opens the session that the dashboard
+  opens for the row: the worker's session, or the session in which you answered the worker's last ask.
+  On macOS, the command opens the session in the Claude app. On every other platform, it prints
+  `claude --resume <id>`, which you run in a terminal. Before that, the command stops a live background
+  worker of the session, because the app cannot resume a session whose worker lives. It stops a worker
+  in the middle of a turn or of a job only with `--interrupt`. The command refuses a task without a
+  session, and names the address of the task's PR or issue. When the app does not open, the command
+  exits 1 and names the `claude --resume` command.
 
 The last turn-end line of a work item comes from the transcript of the session of its newest lease
 that has a session. The command refuses a sub-issue whose branch carries two PRs, a cycle of After

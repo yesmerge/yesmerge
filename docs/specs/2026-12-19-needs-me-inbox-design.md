@@ -44,7 +44,7 @@ flowchart LR
   J --> S[skill needs-me]
   S -->|records the answer| C[yesmerge approve, answer, backlog done]
   S --> O[yesmerge inbox open]
-  O -->|stops the worker, then| A[claude --desktop --resume]
+  O -->|stops the worker, then| A[the session in the Claude app]
   J -.->|designed after the test| Y[yesmerge inbox sync]
 ```
 
@@ -82,7 +82,7 @@ None: your yes on the issue accepted each recommended answer.
 | S5 | The JSON lists each problem with its project: a board read that failed, a PR body that the whole ask could not read, and a Remote Control link that could not be read. The command still exits 0. |
 | S6 | `yesmerge inbox` without flags prints what it prints today. |
 | S7 | `yesmerge inbox open <task>` takes either form of the task id, and stops a live worker of the task's session first. A worker in a turn stops only with `--interrupt`. |
-| S8 | On macOS, `yesmerge inbox open` runs `claude --desktop --resume <id>`. On every other platform, it prints `claude --resume <id>`. A task without a session gets a refusal with the task's status address. |
+| S8 | On macOS, `yesmerge inbox open` opens `claude://resume?session=<id>`, the dashboard's link. On every other platform, it prints `claude --resume <id>`. A task without a session gets a refusal with the task's status address. |
 | S9 | The dashboard's route `/api/session/open` keeps its answers: 404, 409, 502 and the `claude://resume` link. It stops the worker with the code of S7. |
 | S10 | `yesmerge answer` takes `<owner>/<repo>#<number>` of another registered project. It finds the quote in the checkouts of the current project and of that project, as `yesmerge approve` does. |
 | S10a | The runner's takeover reads a stop `GATE: decision` or `GATE: approval #<pr>` as answered once `yesmerge answer` recorded an answer on the branch's issue or PR whose quoted message the human said after the turn end. The runner then takes over its resting worker at that stop, as at a rest that is no human stop. An answer to an earlier stop answers no later stop, and `GATE: hold` stays in force until the human lifts the hold. |
@@ -105,7 +105,7 @@ None: your yes on the issue accepted each recommended answer.
 | `inbox` of `src/yesmerge/cli/board.py` | keeps | S6 |
 | `src/yesmerge/cli/inbox.py` | adds | the flags and `open`, so that `cli/board.py` keeps the board and the old inbox |
 | `_stop_the_live_worker` of `server.py` | moves into `src/yesmerge/cli/session_open.py`, without the HTTP answers | S7 and S9 share it |
-| `resume_url` of `src/yesmerge/origins/desktop.py` | keeps for the dashboard; adds `open_in_app` | S8 runs the documented command |
+| `resume_url` of `src/yesmerge/origins/desktop.py` | keeps for the dashboard; adds `open_in_app` | S8. The documented `claude --desktop --resume` refuses without a terminal, such as in a session that runs the skill, and without a sign-in of the CLI |
 | `answer` of `src/yesmerge/cli/answers.py` | takes a number of another registered project | S10; today it finds the quote only in the target project's checkouts |
 | `finish_step` of `src/yesmerge/cli/backlog.py` | reuses in `yesmerge backlog done` | S11; only the dashboard calls it today |
 | `is_human_stop` of `src/yesmerge/domain/board.py`, as `_end_of_the_holder` of `src/yesmerge/cli/runner.py` calls it | reads a recorded answer at a decision or an approval stop, by the `said_at` of the answer | S10a; today a launch after `yesmerge answer` is refused while the worker rests at `GATE: decision` |
@@ -166,16 +166,17 @@ two runs at once write the same entries one after another. It prints its lines o
 `cli/session_open.py` holds `stop_the_live_worker`. It raises `WorkerInATurnError` in place of the
 409, and `YesMergeError` in place of the 502. The server maps each error to its old answer.
 
-The command finds the task among the rows of `every_project_board()` by either form of its id, stops
-the live worker, and then:
+The command reads the board of the project that the task id names, and finds the task among its rows
+by either form of the id. It takes the session that the dashboard opens for the row, stops the live
+worker, and then:
 
-- on macOS: runs `open_in_app(session_id)`, which runs `claude --desktop --resume <id>`, and prints
-  one line that names the session
+- on macOS: runs `open_in_app(session_id)`, which opens the link of `resume_url` with `open`, and
+  prints one line that names the session
 - on another platform: prints `claude --resume <id>`
 
 The command prints its lines only when the human or the skill calls it.
 
-Failure path: a failed `claude --desktop` prints its error and the `claude --resume` line, and exits 1.
+Failure path: a failed `open` prints its error and the `claude --resume` line, and exits 1.
 Two opens at once: the second finds no live worker and opens the same session. The app shows that
 session once.
 
