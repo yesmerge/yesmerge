@@ -19,6 +19,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path, PurePosixPath
+from typing import get_args
 
 import pytest
 
@@ -38,6 +39,7 @@ from yesmerge.domain.instruction_text import described_parts as described_part_t
 from yesmerge.domain.instruction_text import sentences as instruction_sentences
 from yesmerge.domain.places import process_documents
 from yesmerge.domain.protected_paths import UNPROTECTED_NAMES
+from yesmerge.models.board import AskWords
 from yesmerge.models.escapes import CAUSES, OTHER_CAUSE, REVIEW_CLASSES, STAGE_LETTERS
 from yesmerge.project.templates import TEMPLATE_TARGETS
 from yesmerge.prompts import SHARED_FOLDER
@@ -85,6 +87,12 @@ ESCAPE_LINE_SKILL = _SOURCE / "skills" / "escape-line" / "SKILL.md"
 CAUSE_TABLE_HEADER = "| Cause | Stage | The question |"
 # The header row of the skill's table that gives the review classes of `REVIEW_CLASSES` in their order.
 REVIEW_CLASS_TABLE_HEADER = "| Review class | The question |"
+# The skill whose table says what a session does on the human's answer to each ask of a waiting task.
+NEEDS_ME_SKILL = _SOURCE / "skills" / "needs-me" / "SKILL.md"
+# The header row of that table.
+ASK_TABLE_HEADER = "| The ask | The human's answer | What you do |"
+# The status labels of the waiting rows without an ask, which the skill's table names beside the asks.
+LABELS_WITHOUT_AN_ASK = {"Look", "Your step"}
 # The header row and the separator row stand before the first row of a markdown table.
 TABLE_HEAD_LINES = 2
 # A stage letter stands as a word of its own in the Stage column, such as "B" or "or C when". The row of
@@ -592,30 +600,37 @@ def test_the_confidence_words_stand_alike_for_the_worker_and_the_challenger(path
     assert CONFIDENCE_WORDS in " ".join(path.read_text(encoding="utf-8").split())
 
 
-def _escape_line_table_rows(header: str) -> list[tuple[str, str]]:
-    """The first two cells of each row of the escape-line skill's table under `header`, the first
-    cell without its backticks."""
-    lines = ESCAPE_LINE_SKILL.read_text(encoding="utf-8").splitlines()
+def _table_rows(skill: Path, header: str) -> list[tuple[str, str]]:
+    """The first two cells of each row of the skill's table under `header`."""
+    lines = [line.strip() for line in skill.read_text(encoding="utf-8").splitlines()]
     start = lines.index(header) + TABLE_HEAD_LINES
     rows: list[tuple[str, str]] = []
     for line in lines[start:]:
         if not line.startswith("|"):
             break
         name, second = (cell.strip() for cell in line.strip("|").split("|")[:2])
-        rows.append((name.strip("`"), second))
+        rows.append((name, second))
     return rows
 
 
 def test_the_review_class_table_of_the_escape_line_skill_holds_the_review_classes_of_the_code() -> None:
-    assert tuple(name for name, _ in _escape_line_table_rows(REVIEW_CLASS_TABLE_HEADER)) == REVIEW_CLASSES
+    rows = _table_rows(ESCAPE_LINE_SKILL, REVIEW_CLASS_TABLE_HEADER)
+    assert tuple(name.strip("`") for name, _ in rows) == REVIEW_CLASSES
 
 
 def test_the_cause_table_of_the_escape_line_skill_holds_the_causes_and_the_stage_letters_of_the_code() -> None:
-    rows = _escape_line_table_rows(CAUSE_TABLE_HEADER)
+    rows = [(cause.strip("`"), stage) for cause, stage in _table_rows(ESCAPE_LINE_SKILL, CAUSE_TABLE_HEADER)]
     assert tuple(cause for cause, _ in rows) == CAUSES
     stage_words = {cause: _STAGE_LETTER_WORD.findall(stage) for cause, stage in rows}
     assert {cause: words for cause, words in stage_words.items() if not words} == {OTHER_CAUSE: []}
     assert {cause: words for cause, words in stage_words.items() if not set(words) <= set(STAGE_LETTERS)} == {}
+
+
+def test_the_ask_table_of_the_needs_me_skill_holds_each_ask_of_the_code() -> None:
+    asks = {
+        name for cell, _ in _table_rows(NEEDS_ME_SKILL, ASK_TABLE_HEADER) for name in re.findall(r"`([^`]+)`", cell)
+    }
+    assert asks == {*get_args(AskWords), *LABELS_WITHOUT_AN_ASK}
 
 
 _SYNTHETIC_DOCUMENT = _REPOSITORY / "synthetic.md"
