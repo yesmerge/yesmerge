@@ -93,8 +93,8 @@ def inbox_json(*, every_project: bool) -> int:
 def open_task(task: str, *, interrupt: bool) -> int:
     """`yesmerge inbox open`: stop the live worker of the task's session, then open the session in the
     Claude desktop app on macOS, and print the command that resumes it on every other platform. The
-    session is the task's own session, also after the human answered the task in another session. The skill
-    `needs-me` records such an answer in its own session, and opens the task's session with this command."""
+    session is the task's own session, also after the human answered the task in another session, such as
+    the session in which the skill `needs-me` listed the tasks."""
     repo = _REPOSITORY_END.split(task, maxsplit=1)[0]
     with open_database() as connection:
         project = project_of_repo(connection, repo)

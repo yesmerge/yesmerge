@@ -11,7 +11,7 @@
 | T1 | S1 to S6; section 3.1, *The list of Needs you*, and section 3.2, *`yesmerge inbox --all --json`* | `every_project_board`; the JSON of `yesmerge inbox --all --json`, with its task ids | `board_page`, `project_rows`, `with_page_reads`, `TaskRow` |
 | T2 | S7 to S9; section 3.3, *`yesmerge inbox open <task>`* | `yesmerge inbox open <task>`; `stop_the_live_worker` | the task ids and the rows of T1 |
 | T3 | S10, S10a, S11 | `yesmerge answer <owner>/<repo>#<number>`; the takeover after an answer; `yesmerge backlog done <issue>` | `finish_step`, the quote check of `yesmerge approve`, `is_human_stop` |
-| T4 | S12, S13, S16; section 3.4, *The skill `needs-me`*, and section 3.7, *The documents and the old skill* | the plugin skill `needs-me` | the JSON of T1, the command of T2, the commands of T3 |
+| T4 | S12, S13, S16; section 3.4, *The skill `needs-me`*, and section 3.7, *The documents and the old skill* | the plugin skill `needs-me` | the JSON of T1, the command of T2, `yesmerge backlog done` of T3 |
 | T5 | S14; section 3.5, *The test of Remote Control* | the report; the functions that turn Remote Control on and off, when a route works | none |
 | T6 | S15; section 3.6, *The sync's own design spec* | the design spec and the plan of `yesmerge inbox sync` | the JSON of T1, the skill of T4, the report and the functions of T5 |
 

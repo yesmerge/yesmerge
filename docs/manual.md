@@ -1035,6 +1035,12 @@ age old.
   session, and names the address of the task's PR or issue. When the app does not open, the command
   exits 1 and names the `claude --resume` command.
 
+The skill `/yesmerge:needs-me` shows the same tasks in a Claude session. Ask "what needs me" in a
+session of a project that enables the plugin, also from your phone when the session has Remote
+Control. The session lists the tasks of every registered project by project and plan. Pick a task,
+and the skill opens the task's own session on the computer, in which you answer. Say that a step of
+yours is done, and the skill closes its issue.
+
 The last turn-end line of a work item comes from the transcript of the session of its newest lease
 that has a session. The command refuses a sub-issue whose branch carries two PRs, a cycle of After
 lines, a worktree list it cannot read, and a folder of no registered project.
@@ -1918,8 +1924,8 @@ clean up at once. Every other close of a work item leaves the worktree to the ne
 Last, the sweep marks the session of each worker archived, so that the sidebar of the Claude desktop
 app does not list it, also while the worker runs or waits for the human. The runner marks a new
 worker at its launch, so the sweep marks only a worker that the launch missed. The human finds the
-workers that wait on the dashboard and with `/needs-you`. A worker is here a session whose every
-lease the runner started. The mark is the file `archived.json` that the Claude app reads, in a
+workers that wait on the dashboard and with `/yesmerge:needs-me`. A worker is here a session whose
+every lease the runner started. The mark is the file `archived.json` that the Claude app reads, in a
 folder named by the session id beside each copy of the transcript. The sweep leaves out a session
 that the human opened or renamed in the Claude app, which the app marks by the file
 `custom-title.json` in that folder. The sweep also leaves out a session that the human unarchived,
