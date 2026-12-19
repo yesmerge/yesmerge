@@ -4,6 +4,7 @@ file, so that no hook and no job ever reads an invalid file. It keeps the file f
 as a backup, and sends the human a notice afterwards."""
 
 import shutil
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -19,14 +20,13 @@ from yesmerge.config.machine_edit import (
     value_text,
 )
 from yesmerge.domain.approvals import Quote
+from yesmerge.models import YesMergeError
 from yesmerge.models.notices import Notice, NoticeClass
 from yesmerge.notices import send_notice
-from yesmerge.store.connection import database_path, open_database
+from yesmerge.store.connection import open_database
 from yesmerge.store.projects import find_notice_project
 from yesmerge.store.slot_locks import held_lock
 
-#: The lock file beside the database that each change of the machine config holds.
-_LOCK_FILE_NAME = "machine-config.lock"
 _LOCK_WAIT_SECONDS = 0.1
 
 
@@ -36,7 +36,7 @@ def set_value(key: str, value: str, quote: Quote | None) -> int:
     or message leaves the file as it was."""
     parts = key_parts(key)
     path = config.MACHINE_CONFIG_PATH.resolve()
-    with held_lock([database_path().parent / _LOCK_FILE_NAME], _LOCK_WAIT_SECONDS):
+    with held_lock([path.with_name(f"{path.name}.lock")], _LOCK_WAIT_SECONDS):
         old_text = path.read_text(encoding="utf-8") if path.exists() else ""
         before = config.load_machine_config(path)
         new_text = text_with_value(old_text, parts, toml_value(value))
@@ -70,11 +70,14 @@ def _replace(path: Path, text: str) -> Path | None:
 
 def _notify(line: str, machine: config.MachineConfig) -> bool:
     """Send the notice of the change through the project that gets the notices of the whole machine.
-    Return False when a send failed, or when no project is registered."""
-    with open_database() as connection:
-        project = find_notice_project(connection, machine.supervisor.home_repository)
-        if project is None:
-            return False
-        key = f"machine-config:{datetime.now(UTC).isoformat()}"
-        notice = Notice(item_key=key, text=line, notice_class=NoticeClass.WATCH)
-        return send_notice(connection, project, notice, machine.call_timeout_seconds)
+    Return False when a send failed, when no project is registered, or when the settings of that project
+    cannot be read."""
+    key = f"machine-config:{datetime.now(UTC).isoformat()}"
+    notice = Notice(item_key=key, text=line, notice_class=NoticeClass.WATCH)
+    try:
+        with open_database() as connection:
+            project = find_notice_project(connection, machine.supervisor.home_repository)
+            return project is not None and send_notice(connection, project, notice, machine.call_timeout_seconds)
+    except (YesMergeError, OSError) as error:
+        print(f"the notice failed: {error}", file=sys.stderr)
+        return False

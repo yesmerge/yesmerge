@@ -2,6 +2,7 @@
 was, the backup, the human's message that a guarded key needs, and the notice. A fake stands in for the
 banner and for Slack."""
 
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ from yesmerge import config
 from yesmerge.cli import main
 from yesmerge.cli.lease import SESSION_MARKER_VARIABLE
 from yesmerge.config import MachineConfig, load_machine_config
-from yesmerge.config.machine_edit import changed_guarded_keys, key_parts
+from yesmerge.config.machine_edit import changed_guarded_keys, key_parts, text_with_value, toml_value, value_text
 from yesmerge.models import YesMergeError
 
 BEFORE = """\
@@ -83,6 +84,17 @@ def test_a_failed_notice_keeps_the_change(
     assert main(["config", "set", "history_days", "14"]) == 0
     assert load_machine_config(machine_file).history_days == 14
     assert "the change stands, and its notice did not reach every channel" in capsys.readouterr().out
+
+
+def test_a_broken_project_file_keeps_the_change(
+    machine_file: Path, registered_checkout: RegisteredCheckout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (registered_checkout.folder / "yesmerge.toml").write_text("[tiers")
+    assert main(["config", "set", "history_days", "14"]) == 0
+    assert load_machine_config(machine_file).history_days == 14
+    output = capsys.readouterr()
+    assert "the notice failed" in output.err
+    assert "the change stands" in output.out
 
 
 def test_a_machine_without_a_file_and_without_a_project_gets_the_file() -> None:
@@ -157,6 +169,38 @@ def test_an_agent_changes_a_guarded_key_only_with_a_message_of_the_human(  # noq
     human.says("Yes, set it.")
     assert main(["config", "set", key, value, "--quote", "Yes, set it."]) == 0
     assert changed_guarded_keys(MachineConfig(), load_machine_config(machine_file))
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [("4", 4), ("true", True), ('"4"', "4"), ("[1, 2]", [1, 2]), ("advisory", "advisory"), ("4\nx = 5", "4\nx = 5")],
+)
+def test_a_text_that_is_no_toml_value_is_a_string(text: str, value: object) -> None:
+    assert toml_value(text) == value
+
+
+@pytest.mark.parametrize(
+    ("text", "changed"),
+    [
+        ("", "[a.b]\nc = 1\n"),
+        ("[a.b]\nc = 2 # why\n", "[a.b]\nc = 1 # why\n"),
+        ("[a]\nd = 2\n", "[a]\nd = 2\n\n[a.b]\nc = 1\n"),
+    ],
+)
+def test_a_value_lands_in_its_table(text: str, changed: str) -> None:
+    assert tomllib.loads(text_with_value(text, ("a", "b", "c"), toml_value("1"))) == tomllib.loads(changed)
+
+
+@pytest.mark.parametrize(
+    ("key", "spelled"), [("a.b", '"x"'), ("a.c", "not set"), ("d.e", "not set"), ("a.b.c", "not set")]
+)
+def test_the_notice_spells_a_value_as_the_file_does(key: str, spelled: str) -> None:
+    assert value_text('[a]\nb = "x"  # why\n', key_parts(key)) == spelled
+
+
+def test_a_key_that_no_rule_guards_is_no_guarded_change() -> None:
+    assert changed_guarded_keys(MachineConfig(), MachineConfig(history_days=14)) == []
+    assert changed_guarded_keys(MachineConfig(), MachineConfig(guard_mode="advisory")) == ["guard_mode"]
 
 
 def test_a_key_of_no_single_path_is_refused() -> None:
