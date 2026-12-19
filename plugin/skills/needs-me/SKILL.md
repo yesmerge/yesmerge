@@ -35,8 +35,9 @@ Take these steps for each task that the human answers.
    or its `whole_ask` changed since you showed the list, tell the human so, and record nothing.
 2. Read the ask of the task from `row.asks[0].item.ask`. When `row.asks` is empty, the ask is
    `row.status.label`.
-3. Go to step 4 at a yes on a PR and at a finished step. At every other answer, check these two
-   cases first, in their order. In either case, a launch cannot bring the answer to the worker.
+3. Go to step 4 when the table there gives `yesmerge approve` or `yesmerge backlog done` for the
+   answer. At every other answer, check these two cases first, in their order. In either case, a
+   launch cannot bring the answer to the worker.
    - **A live session**: When `interactive_session` is set, that session carries the task. When its
      `calling` is true, the session is your own, so tell the human that this session carries the
      task, and act on the answer here. Otherwise give the human the session's `remote_control_url`,
@@ -66,10 +67,11 @@ human can carry on the task.
 
 1. Run `yesmerge inbox open <task>`.
 2. When the command refuses because the worker is in the middle of a turn or of a job, ask the
-   human before you add `--interrupt`. The flag ends the turn and the job.
-3. Tell the human that the session is open in the Claude app of the computer that runs YesMerge.
-   When the command printed a `claude --resume` command instead, ask the human to run that command
-   in a terminal of that computer.
+   human before you add `--interrupt`. The flag ends the turn and the job. Show the human every
+   other refusal.
+3. When the command opened the session, tell the human that the session is open in the Claude app of
+   the computer that runs YesMerge. When the command printed a `claude --resume` command instead,
+   ask the human to run that command in a terminal of that computer.
 
 ## Terms
 
