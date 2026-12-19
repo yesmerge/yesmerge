@@ -22,6 +22,7 @@ from yesmerge.models import YesMergeError
 from yesmerge.models.board import AskWords, BranchFacts, LastTurn, NeedsYouRow
 from yesmerge.models.tier_changes import TierState
 from yesmerge.origins import desktop
+from yesmerge.store.work import end_lease
 
 pytestmark = pytest.mark.usefixtures("claude_home", "own_process_table", "midday_time")
 
@@ -331,6 +332,21 @@ def test_open_takes_the_id_of_a_branch_and_stops_nothing_without_a_live_worker( 
     assert main(["inbox", "open", "acme/widget:widget/T4"]) == 0
     assert opened == [("open", "claude://resume?session=worker-4")]
     assert fake_claude.stopped == []
+
+
+def test_open_finds_the_session_of_a_closed_work_item_whose_issue_is_still_open(  # noqa: PLR0913 -- pytest gives each fixture as its own argument
+    fake_github: FakeGithub, board_database: sqlite3.Connection, claude_home: Path, opened: list[tuple[str, ...]]
+) -> None:
+    """The board reads no facts of the branch, and its row stays listed with the issue."""
+    lease = open_lease(board_database, "backlog/40", "worker-40", "runner", fake_github.now - timedelta(hours=1))
+    respond(claude_home, "worker-40", "Done.\n\nGATE: done", fake_github.now - timedelta(minutes=5))
+    end_lease(board_database, lease, "gate-done", fake_github.now)
+    board_database.execute(
+        "UPDATE work_items SET closed_at = ?, outcome = 'resolved' WHERE id = ?",
+        (fake_github.now.isoformat(), lease.work_item_id),
+    )
+    assert main(["inbox", "open", "acme/widget#40"]) == 0
+    assert opened == [("open", "claude://resume?session=worker-40")]
 
 
 @pytest.mark.usefixtures("board_database")

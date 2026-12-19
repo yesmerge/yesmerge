@@ -26,10 +26,10 @@ from yesmerge.addons import AddonPage, LoadedAddon, PageSlotContext, TaskRowKey
 from yesmerge.cli.addons import log_failure, usable_addons
 from yesmerge.cli.approvals import lift_hold_label, mirror_comment
 from yesmerge.cli.backlog import drop_issue, finish_step, hold_issue
-from yesmerge.cli.board_facts import last_turn, newer_answer, newest_session
+from yesmerge.cli.board_facts import newest_session
 from yesmerge.cli.dashboard import HOST
 from yesmerge.cli.runner import launch_in
-from yesmerge.cli.session_open import WorkerInATurnError, stop_the_live_worker
+from yesmerge.cli.session_open import WorkerInATurnError, session_to_open, stop_the_live_worker
 from yesmerge.config import load_machine_config
 from yesmerge.dashboard.board import (
     ProjectBoard,
@@ -632,7 +632,7 @@ class _Dashboard:
         stopped first, as the session list reads at this moment and not as the page last showed.
         A worker in a turn or on a job is stopped only with `interrupt`, and answers 409 without."""
         project = _project(payload.repository)
-        session = _session_to_open(project, payload.branch)
+        session = session_to_open(project, payload.branch)
         if session is None:
             raise HTTPException(404, detail=f"no session of {payload.branch} is on record")
         stopped = _stop_the_live_worker(project, session, payload)
@@ -932,18 +932,6 @@ def _newest_session(project: Project, branch: str) -> str | None:
     with open_database() as connection:
         items = work_items_of_branch(connection, project.id, branch)
         return newest_session(leases_of(connection, items[-1].id)) if items else None
-
-
-def _session_to_open(project: Project, branch: str) -> str | None:
-    """The session that `BranchFacts.session_to_open` names for the branch's newest work item: the
-    session of the item's newer answer, or else the session of `_newest_session`."""
-    with open_database() as connection:
-        items = work_items_of_branch(connection, project.id, branch)
-        if not items:
-            return None
-        leases = leases_of(connection, items[-1].id)
-        answer = newer_answer(connection, items[-1], leases, last_turn(leases))
-        return newest_session(leases) if answer is None else answer.said_in_session
 
 
 def _log_of(tail: Sequence[transcripts.TailLine]) -> _WorkerLog:

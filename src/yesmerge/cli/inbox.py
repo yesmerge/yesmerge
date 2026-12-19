@@ -17,7 +17,7 @@ from yesmerge.cli.board_facts import SeenProcesses
 from yesmerge.cli.gate import GateRun, new_run
 from yesmerge.cli.note import project_database
 from yesmerge.cli.runner import InteractiveSearch, interactive_session_in_the_worktree
-from yesmerge.cli.session_open import WorkerInATurnError, stop_the_live_worker
+from yesmerge.cli.session_open import WorkerInATurnError, session_to_open, stop_the_live_worker
 from yesmerge.config import load_machine_config
 from yesmerge.dashboard.board import ProjectBoard, every_project_board, project_board, with_page_reads
 from yesmerge.dashboard.tasks import Filters, TaskRow, board_page, project_rows, task_rows
@@ -104,7 +104,7 @@ def open_task(task: str, *, interrupt: bool) -> int:
     row = next((row for row in task_rows(board, datetime.now(UTC)) if task_id(row) == wanted), None)
     if row is None:
         raise YesMergeError(f"no task {wanted} is listed; `yesmerge inbox --all --json` lists the tasks with their ids")
-    session_id = _facts_of(board, row).session_to_open
+    session_id = session_to_open(project, row.branch)
     if session_id is None:
         page = f"; its page is {row.status_url}" if row.status_url else ""
         raise YesMergeError(f"{wanted} has no session to open{page}")
@@ -128,12 +128,6 @@ def _show_session(session_id: str, worker: str) -> None:
     except YesMergeError as error:
         raise YesMergeError(f"{error}; `{resume_command}` opens the session in a terminal") from error
     print(f"opened session {session_id} in the Claude app; {worker}")
-
-
-def _facts_of(board: ProjectBoard, row: TaskRow) -> BranchFacts:
-    """The facts of the row's branch, and empty facts for a branch that the board did not read."""
-    branches = board.facts.branches | board.facts.other_work_branches
-    return branches.get(row.branch, BranchFacts(branch=row.branch))
 
 
 def _current_board() -> ProjectBoard:
@@ -239,7 +233,8 @@ class _TaskReads:
         self._caller = os.environ.get(CALLER_SESSION_VARIABLE)
 
     def task(self, board: ProjectBoard, row: TaskRow) -> WaitingTask:
-        facts = _facts_of(board, row)
+        branches = board.facts.branches | board.facts.other_work_branches
+        facts = branches.get(row.branch, BranchFacts(branch=row.branch))
         return WaitingTask(
             task=task_id(row),
             row=row,

@@ -1,16 +1,31 @@
-"""The stop of a session's live background worker, before the human opens the session. The dashboard's
-route `/api/session/open` and `yesmerge inbox open` both call it."""
+"""Which session the human opens for a branch, and the stop of its live background worker before the
+open. The dashboard's route `/api/session/open` and `yesmerge inbox open` both call this module."""
 
+from yesmerge.cli.board_facts import last_turn, newer_answer, newest_session
 from yesmerge.config import load_machine_config
 from yesmerge.domain.turn_end import last_turn_end_line
 from yesmerge.domain.wedge import activity_at_open
 from yesmerge.models import Project, YesMergeError
 from yesmerge.origins import claude, processes, transcripts
 from yesmerge.project import load_project_config
+from yesmerge.store.connection import open_database
+from yesmerge.store.work import leases_of, work_items_of_branch
 
 
 class WorkerInATurnError(YesMergeError):
     """The worker works, and the human did not confirm the stop."""
+
+
+def session_to_open(project: Project, branch: str) -> str | None:
+    """The session that `BranchFacts.session_to_open` names for the branch's newest work item: the
+    session of the item's newer answer, or else the newest session of the item."""
+    with open_database() as connection:
+        items = work_items_of_branch(connection, project.id, branch)
+        if not items:
+            return None
+        leases = leases_of(connection, items[-1].id)
+        answer = newer_answer(connection, items[-1], leases, last_turn(leases))
+        return newest_session(leases) if answer is None else answer.said_in_session
 
 
 def stop_the_live_worker(project: Project, session_id: str, *, interrupt: bool) -> bool:
