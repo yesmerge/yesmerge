@@ -397,8 +397,9 @@ Commands that read, print or set up:
   `yesmerge inbox open <task>` opens the session of one task in the Claude app, or prints its
   `claude --resume` command. The command and the dashboard's server share
   `src/yesmerge/cli/session_open.py`, which finds the newest session of a branch and stops a session's
-  live worker. The skill `needs-me` reads the JSON, shows the tasks to the human in a session, and
-  opens the session of the task that the human picks.
+  live worker. The module also refuses the dashboard's open of a session while another interactive
+  session works in the branch's worktree. The skill `needs-me` reads the JSON, shows the tasks to the
+  human in a session, and opens the session of the task that the human picks.
 - `yesmerge awaiting` and `yesmerge deliveries`: print the delivery that blocks the next merge, and
   every delivery of the project.
 - `yesmerge history`, `yesmerge escapes`, `yesmerge confirmations` and `yesmerge sessions`: closed

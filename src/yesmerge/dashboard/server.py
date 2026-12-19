@@ -29,7 +29,13 @@ from yesmerge.cli.backlog import drop_issue, finish_step, hold_issue
 from yesmerge.cli.board_facts import last_turn, newer_answer, newest_session
 from yesmerge.cli.dashboard import HOST
 from yesmerge.cli.runner import launch_in
-from yesmerge.cli.session_open import WorkerInATurnError, newest_session_of_branch, stop_the_live_worker
+from yesmerge.cli.session_open import (
+    SecondSessionError,
+    WorkerInATurnError,
+    newest_session_of_branch,
+    refuse_a_second_session,
+    stop_the_live_worker,
+)
 from yesmerge.config import load_machine_config
 from yesmerge.dashboard.board import (
     ProjectBoard,
@@ -630,11 +636,14 @@ class _Dashboard:
         """Answer the address at which the Claude desktop app opens the branch's session. The app
         cannot resume a session while a background worker of the session lives, so a live worker is
         stopped first, as the session list reads at this moment and not as the page last showed.
-        A worker in a turn or on a job is stopped only with `interrupt`, and answers 409 without."""
+        A worker in a turn or on a job is stopped only with `interrupt`, and answers 409 without.
+        While another interactive session works in the branch's worktree, the route stops no worker
+        and answers 423, also with `interrupt`."""
         project = _project(payload.repository)
         session = _session_to_open(project, payload.branch)
         if session is None:
             raise HTTPException(404, detail=f"no session of {payload.branch} is on record")
+        _refuse_a_second_session(project, session, payload.branch)
         stopped = _stop_the_live_worker(project, session, payload)
         if stopped:
             self.boards.rebuild()
@@ -942,6 +951,18 @@ def _session_to_open(project: Project, branch: str) -> str | None:
 def _log_of(tail: Sequence[transcripts.TailLine]) -> _WorkerLog:
     """The lines of a readable tail, each with its local time to the second and its speaker."""
     return _WorkerLog(lines=tuple(f"{local_clock_seconds(line.at)}  {line.speaker:<6}  {line.text}" for line in tail))
+
+
+def _refuse_a_second_session(project: Project, session_id: str, branch: str) -> None:
+    """Refuse as `refuse_a_second_session` does. A live session beside `session_id` answers 423 with the
+    words that name it, because the page asks to confirm a stop on 409. A read that fails answers 502
+    with the failure."""
+    try:
+        refuse_a_second_session(project, branch, session_id)
+    except SecondSessionError as error:
+        raise HTTPException(status.HTTP_423_LOCKED, detail=str(error)) from error
+    except YesMergeError as error:
+        raise HTTPException(502, detail=str(error)) from error
 
 
 def _stop_the_live_worker(project: Project, session_id: str, asked: _SessionToOpen) -> bool:

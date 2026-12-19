@@ -472,6 +472,7 @@ tr.task-row.tree-hidden { display: none; }
   display: flex; gap: 12px; align-items: center; padding: 8px 14px; border-radius: 6px;
   background: var(--fg); color: var(--bg); font-size: 13px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
+#toast a { color: inherit; }
 /* The banner and the faded view while the page shows a stale view and a newer one builds. */
 #updating-banner {
   position: sticky; top: 0; z-index: 30; display: flex; gap: 10px; align-items: center;
