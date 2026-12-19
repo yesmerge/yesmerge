@@ -111,10 +111,12 @@ READ_WAIT_SECONDS = 2.0
 #: independently of the call before, so three empty answers in a row mean that no issue carries the
 #: label.
 LABEL_LIST_TRIES = 3
+#: The status of a server failure, as gh prints it.
+SERVER_FAILURE_STATUS = re.compile(r"\bHTTP (?:500|502|503|504)\b")
 #: A server failure as gh prints it: the status, or `unexpected end of JSON input` when GitHub
 #: answered a failure with a JSON body that ends early, which gh fails to parse before it prints the
 #: status, as for the read of one issue on 2026-11-03.
-_SERVER_FAILURE = re.compile(r"\bHTTP (500|502|503|504)\b|unexpected end of JSON input")
+_SERVER_FAILURE = re.compile(rf"{SERVER_FAILURE_STATUS.pattern}|unexpected end of JSON input")
 #: A refused sign-in as gh prints it. GitHub sometimes refuses a valid sign-in for a few seconds. On
 #: 2026-11-24 at 23:20 UTC, one read of the runner's pass got `Bad credentials (HTTP 401)`.
 #: The next read of the same pass passed a second later, with no new sign-in. A read asks
