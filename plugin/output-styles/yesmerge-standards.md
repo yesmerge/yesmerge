@@ -511,7 +511,8 @@ the yes on a PR covers the delivery.
           count the command as failed. Quote the message that holds the yes on the PR, or the yes on
           an issue that covers the PR. When the human typed no such message in the last 24 hours,
           stop with a decision brief and `GATE: decision`. Ask in the brief for a yes on the change
-          of the key. After the yes, quote the human's answer, and go on with the next command.
+          of the key. After the yes, run the refused command again with the human's answer in
+          `--quote`.
      2. When the change shows only at a later scheduled run, or only at an event without a
         schedule, such as the return of a failure, invoke the `production-check-issue` skill.
         Follow its section *At stage G*, and go on at step 6, write the completion note.
