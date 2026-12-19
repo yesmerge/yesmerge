@@ -58,8 +58,8 @@ from yesmerge.store.reviews import review_runs_of
 from yesmerge.store.tool_runs import RunPurpose
 from yesmerge.store.work import find_work_item_of_pr
 
-#: How many reviewer runs of a replay run at once, as in the study of
-#: `docs/history/investigations/2026-11-06-round-1-codex-reviewer.md`.
+#: How many reviewer runs of a replay run at once, as in the study of the dated report
+#: `2026-11-06-round-1-codex-reviewer.md` in the maintainer's private repository.
 PARALLEL_RUNS = 4
 #: The file of a PR's folder that holds its blind findings, which a judge reads.
 BLIND_FILE_NAME = "findings.json"

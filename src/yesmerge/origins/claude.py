@@ -78,8 +78,8 @@ NO_API_CONNECTION = re.compile(
 _STOP_POLL_SECONDS = 0.2
 #: Claude Code writes one file per running session in this folder, `<the process id>.json`. The file
 #: of a session that Remote Control reaches, such as a session of the Claude app, names the session's
-#: Remote Control id. Claude Code documents neither the folder nor the field, as
-#: `docs/history/investigations/2026-11-21-remote-control-link.md` found.
+#: Remote Control id. Claude Code documents neither the folder nor the field, as the
+#: dated report `2026-11-21-remote-control-link.md` in the maintainer's private repository found.
 SESSIONS_ROOT = Path.home() / ".claude" / "sessions"
 
 _SESSIONS = TypeAdapter(list[ClaudeSession])

@@ -20,9 +20,9 @@ from yesmerge.models.escapes import ListedEscape
 from yesmerge.models.process_counts import FindingFact, KeepAnswerFact
 from yesmerge.project import ProjectConfig
 
-#: The escape repairs that make a file hot. Section 2.7 of the report
-#: `docs/history/investigations/2026-11-14-review-improvement.md` measured the escapes of a PR that
-#: touches a file with this many earlier repairs.
+#: The escape repairs that make a file hot. Section 2.7 of the dated report
+#: `2026-11-14-review-improvement.md` in the maintainer's private repository measured the escapes of a
+#: PR that touches a file with this many earlier repairs.
 HOT_FILE_REPAIRS = 2
 #: The rows of one category in the table of the hot files, so that the table stays one screen long.
 HOT_FILES_PER_CATEGORY = 5

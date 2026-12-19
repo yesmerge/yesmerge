@@ -68,9 +68,6 @@ standard, a skill or a prompt gives to `--label`.
   of a worker.
 - `src/yesmerge/standards/`, `plugin/skills/` and `src/yesmerge/prompts/`: the instructions
   that *The instructions of a session* lists.
-- `addons/`: one folder per add-on, each a member of the uv workspace of the root `pyproject.toml`,
-  with its own `pyproject.toml`, `src/` folder, `tests/` folder and `README.md`. The core's checks run
-  in a copy without the folder too.
 - `plugin/`: the Claude Code plugin `yesmerge`, with its skills, its output styles, its hooks and
   the launcher `plugin/hooks/yesmerge-hook`, which finds the `yesmerge` program for each hook.
   `.claude-plugin/marketplace.json` makes this repository the marketplace `yesmerge`. The package's
