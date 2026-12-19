@@ -325,8 +325,7 @@ Invoke the `writing-design-specs` skill, and follow its section *B. The steps of
      Mark a command that only the human can run with `(human)`. Mark a command that is a
      destructive or irreversible operation with `(destructive)`, such as a `DROP TABLE`. Write a
      change of the machine config, `~/.config/yesmerge/config.toml`, as
-     `yesmerge config set <key> <value>`, without the mark `(human)`. When the command asks for the
-     human's message at stage G, add `--quote` with the whole message that holds the human's yes.
+     `yesmerge config set <key> <value>`, without the mark `(human)`.
 6. Record the evidence and the complexity:
    1. Push, then run `yesmerge evidence run <pr>` from the worktree. The command merges the default
       branch into your branch when the merge has no conflict, and pushes the merge. It then runs
@@ -507,6 +506,13 @@ the yes on a PR covers the delivery.
         the id of each production record in place of its contents. For a command marked `(human)`,
         post the human's words that say the command ran. When a command fails, run no later
         command, and stop with a decision brief and `GATE: decision`.
+        - **A key that needs the human's yes**: When `yesmerge config set` refuses to run without
+          `--quote`, run the command again with `--quote "<the human's whole message>"`, before you
+          count the command as failed. Quote the message that holds the yes on the PR, or the yes on
+          an issue that covers the PR. When the human typed no such message in the last 24 hours,
+          ask for a yes on the change of the key with a decision brief, and end the turn with
+          `GATE: decision`. After the yes, quote the human's answer, and go on with the next
+          command.
      2. When the change shows only at a later scheduled run, or only at an event without a
         schedule, such as the return of a failure, invoke the `production-check-issue` skill.
         Follow its section *At stage G*, and go on at step 6, write the completion note.
