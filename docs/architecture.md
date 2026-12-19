@@ -357,9 +357,10 @@ Commands a worker calls:
   when the log stayed unchanged for two heartbeats.
 - `yesmerge links`: `check` prints each markdown link of a message that leads nowhere in the Claude
   app, such as a file only on a branch or a path that starts with `~`.
-- `yesmerge claude-file`: `write` writes a skill, a command or a subagent below `.claude/` in the
-  worktree of a feature branch, for a worker whose own write Claude Code refuses. The rules of the
-  write live in `src/yesmerge/domain/claude_files.py`.
+- `yesmerge claude-file`: `write` writes `.pre-commit-config.yaml`, a file below `.github/`, or a
+  skill, a command or a subagent below `.claude/` in the worktree of a feature branch, for a worker
+  whose own write Claude Code refuses. The rules of the write live in
+  `src/yesmerge/domain/claude_files.py`.
 - `yesmerge note`: `put` writes a launch note, and `show` and `list` print the launch notes.
   `settle` and `clear` remove launch notes, and only the human runs `clear`.
 - `yesmerge attention`: `notify` sends the notice of an item that waits for the human.
@@ -395,7 +396,8 @@ Commands that read, print or set up:
   `yesmerge inbox open <task>` opens the session of one task in the Claude app, or prints its
   `claude --resume` command. The command and the dashboard's server share
   `src/yesmerge/cli/session_open.py`, which finds the newest session of a branch and stops a session's
-  live worker.
+  live worker. The skill `needs-me` reads the JSON, shows the tasks to the human in a session, and
+  opens the session of the task that the human picks.
 - `yesmerge awaiting` and `yesmerge deliveries`: print the delivery that blocks the next merge, and
   every delivery of the project.
 - `yesmerge history`, `yesmerge escapes`, `yesmerge confirmations` and `yesmerge sessions`: closed

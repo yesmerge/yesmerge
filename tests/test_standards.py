@@ -36,6 +36,7 @@ SKILL_NAMES = (
     "escape-line",
     "independent-review",
     "messages-to-the-human",
+    "needs-me",
     "production-check-issue",
     "writing-design-specs",
     "writing-instructions",
