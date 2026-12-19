@@ -389,8 +389,9 @@ uses it.
 #### 3.11 The release
 
 `_install` of `scripts/release.py` adds one `--with` for each requirement of `uv-receipt.toml` other
-than the core, with the repository, the ref and the subdirectory that uv recorded there. `PACKAGE`
-leaves out `addons/`. The command `release.py reinstall` brings a change of an add-on to the machine.
+than the core, with the repository, the ref and the subdirectory that uv recorded there. The install
+stops at a requirement that is not from git. `PACKAGE` leaves out `addons/`. The command
+`release.py reinstall` brings a change of an add-on to the machine.
 
 When an add-on fails to build, `uv tool install` fails before it changes the installed tool. A test
 on 2026-12-14 showed this with uv 0.9.30 and a `--with` package whose build raised. `_required`
