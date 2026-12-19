@@ -319,7 +319,8 @@ Commands a worker calls:
 - `yesmerge backlog`: `file` opens an issue, `after` names what the issue waits for, and
   `not-before` sets the time from which the runner can start the issue. `split` files a task block
   as sub-issues, `seen` records that the problem of the issue happened again, and `drop` closes
-  the issue as not planned.
+  the issue as not planned. `done` closes an issue of the human's step as completed, in any
+  registered project.
 - `yesmerge evidence`: `run` runs the checks of a PR and records them, `record stage_d` records
   stage D, and `show` prints the checks at a head. At a head that changes only comment lines, blank
   lines and docstrings of Python files since an earlier head with passed tests, `run` runs only
@@ -348,9 +349,10 @@ Commands a worker calls:
   issues for a delivery whose probes have not passed.
 - `yesmerge approve`, `yesmerge hold` and `yesmerge approval`: record the human's yes and hold.
   `approval show` prints whether a PR still has the human's yes.
-- `yesmerge answer`: posts the human's answer to a worker's decision brief, with the quote check of
-  `yesmerge approve`, and records the comment, which `yesmerge comments` then marks as the human's
-  words.
+- `yesmerge answer`: posts the human's answer to a worker's decision brief on an issue or a PR of
+  any registered project, with the quote check of `yesmerge approve`, and records the comment, which
+  `yesmerge comments` then marks as the human's words. A launch then takes over the worker that rests
+  at the answered stop.
 - `yesmerge comments`: prints an issue or a PR with its body and only the comments and the reviews
   of the repository's owner, members and collaborators. The guard sends a `gh` read of comments or
   reviews here. The GitHub origin keeps only the text of these authors, except in the titles of the

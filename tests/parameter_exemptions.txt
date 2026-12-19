@@ -60,7 +60,6 @@ src/yesmerge/cli/remote_default_branch.py: default_branch(section, checkout, tim
 src/yesmerge/cli/review.py: _post_findings(target, findings, run_file, run)
 src/yesmerge/cli/review.py: launch_prompt(request, project, pull_request, files, findings_file)
 src/yesmerge/cli/review.py: write_context(project, pull_request, context_file, timeout)
-src/yesmerge/cli/runner.py: _end_of_the_holder(run, held, sessions, table)
 src/yesmerge/cli/runner.py: _open_the_block_and_refuse(run, cause, reason, message)
 src/yesmerge/cli/runner.py: _refuse_an_interactive_session_in_the_worktree(run, worktree, seen, leases)
 src/yesmerge/cli/runner_pass.py: _worker_start(checkout, runner, timeout, dry_run)

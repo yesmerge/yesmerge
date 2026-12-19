@@ -103,7 +103,8 @@ class Holder(FrozenModel):
     lease: BranchLease
     idle: bool
     turn_end_line: str | None
-    #: Whether the last turn-end line is `GATE: decision`, `GATE: hold`, or an approval that its PR still wants.
+    #: Whether the last turn-end line is `GATE: decision`, `GATE: hold`, or an approval that its PR still wants,
+    #: and no recorded answer of the human answers it.
     human_stop: bool
     #: How long the holder has rested, as `rest_began_at_turn_end` of `yesmerge.cli.sessions` says.
     rested: timedelta

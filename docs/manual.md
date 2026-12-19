@@ -821,7 +821,10 @@ turn-end line is `GATE: decision`, `GATE: hold`, `GATE: done`, or `GATE: approva
 wants a yes, or that has no turn-end line. The pass stops the worker once 30 minutes have passed
 since the last record of its transcript and since the last progress of its job. The next launch of
 that branch resumes the stopped session. A launch takes over the runner's worker at rest at any other
-turn-end line, and at `GATE: done` before the 30 minutes pass.
+turn-end line, and at `GATE: done` before the 30 minutes pass. A launch also takes over the worker at
+rest at `GATE: decision` or `GATE: approval #<n>` once `yesmerge answer` recorded your answer on the
+branch's issue or PR, when you said the answered message after that turn end. Your answer to an earlier
+stop answers no later stop. No answer ends `GATE: hold`.
 After its launches, a pass runs the supervisor step, as *The supervisor step* says. A pass of this
 job writes the heartbeat that *The runner watchdog* reads. Each job runs in the project's primary
 checkout, with a PATH that finds `yesmerge`, `git`, `gh`, `claude` and `uv`. Each job writes its
@@ -2017,7 +2020,8 @@ words are several messages, the refusal lists the time of each, and `--said-at <
 `yesmerge answer <number> --quote <words> [--said-at <time>]` gives a worker your answer to its
 decision brief. The command checks the quote as `yesmerge approve` checks it, posts your whole message
 on issue or PR `<number>` of the current folder's project, and records the comment in the table
-`human_answers`. An agent posts the comment, so only the recorded row proves that the
+`human_answers`. `<number>` can also be `<owner>/<repo>#<number>` of another registered project. The
+quote check then finds your message in the checkouts of both projects. An agent posts the comment, so only the recorded row proves that the
 comment holds your words. `yesmerge comments` and the prompt of a resumed worker mark such a comment
 `the human, checked by yesmerge answer`, while its text stays as the command posted it.
 
@@ -2027,7 +2031,8 @@ A backlog item is a GitHub issue with the label `backlog` and a body of three fi
 `**Where:**` and `**Source:**`, each followed by its text. An optional fourth line after the Source
 line, `**After:** #125, #150`, names the issues and PRs of the same repository that the issue waits
 for. Each `yesmerge backlog` command acts on the repository of the project that holds the current
-folder. The commands write only GitHub issues, and read the issue live before they write.
+folder. `yesmerge backlog done` also takes an issue of another registered project. The commands
+write only GitHub issues, and read the issue live before they write.
 
 Each runner pass first gives the label `backlog` to each open issue that carries a tier label,
 removes the issue's tier labels, and prints one line for each such issue. A PR keeps its tier label.
@@ -2075,6 +2080,11 @@ means.
   with `Report: <detail>` when a detail is given. A second recurrence from the same source on the
   same local day writes nothing.
 - `yesmerge backlog drop <issue> --reason <r>` posts `Dropped: <reason>`, then closes the issue as not planned.
+- `yesmerge backlog done <issue>` closes an issue with the label `human-action` once your step is
+  done, as Mark my step done of the Tasks tab closes it: the issue as completed, the open work item
+  of its backlog branch, and its parent once every sub-issue closed. `<issue>` is a number of the
+  current folder's project, or `<owner>/<repo>#<number>` of another registered project. The command
+  refuses an issue without the label `human-action`, and closes nothing.
 
 `seen`, `drop` and `after` refuse the number of a PR. `file` and `after` refuse, before any write, an After line that names the issue itself, a number
 that is no issue or PR of the repository, or an item whose own After lines lead back to the issue.

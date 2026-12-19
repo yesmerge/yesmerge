@@ -26,11 +26,13 @@ from board_samples import (
 )
 
 from yesmerge.domain.board import (
+    answers_the_stop,
     board,
     issue_plan_board,
     launch_note_text,
     runs_as_a_worker,
 )
+from yesmerge.domain.turn_end import TurnEndLine
 from yesmerge.domain.wedge import STALL
 from yesmerge.models import ClaudeSession, ProcessRow, YesMergeError
 from yesmerge.models.board import BoardRow, BranchFacts
@@ -615,3 +617,26 @@ def test_the_board_shows_a_sub_issues_pr_in_its_parents_plan_and_not_on_no_plan(
     ]
     assert [row.task_id for row in result.unplanned] == ["#9"]
     assert [row.task_id for row in result.rows] == ["#51", "#52", "#9"]
+
+
+STOPPED_AT = datetime(2026, 12, 19, 10, 0).astimezone()
+
+
+@pytest.mark.parametrize(
+    ("line", "said_after", "answered"),
+    [
+        ("GATE: decision", timedelta(seconds=1), True),
+        ("GATE: approval #7", timedelta(seconds=1), True),
+        ("GATE: decision", timedelta(), False),
+        ("GATE: decision", None, False),
+        ("GATE: hold", timedelta(seconds=1), False),
+        ("GATE: done", timedelta(seconds=1), False),
+    ],
+    ids=["a-decision", "an-approval", "said-at-the-stop", "no-answer", "a-hold", "no-stop-for-the-human"],
+)
+def test_an_answer_said_after_a_decision_or_an_approval_stop_answers_it(
+    line: str, said_after: timedelta | None, answered: bool
+) -> None:
+    turn_end = TurnEndLine(line=line, text=f"The brief.\n{line}", at=STOPPED_AT, last_response=True)
+    said_at = None if said_after is None else STOPPED_AT + said_after
+    assert answers_the_stop(turn_end, said_at) is answered

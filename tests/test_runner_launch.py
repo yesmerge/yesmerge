@@ -776,6 +776,61 @@ def test_the_runner_takes_over_its_idle_worker_only_at_a_turn_end_line_that_is_n
     assert fake_claude.started[0].arguments == dispatch("backlog/1", "--resume", "worker-1", PROMPT)
 
 
+@pytest.mark.parametrize(
+    ("turn_end_line", "answered_after", "answered_on", "taken_over"),
+    [
+        ("GATE: decision", timedelta(minutes=1), 1, True),
+        ("GATE: decision", timedelta(minutes=1), 8, True),
+        ("GATE: approval #7", timedelta(minutes=1), 1, True),
+        ("GATE: decision", -timedelta(minutes=1), 1, False),
+        ("GATE: hold", timedelta(minutes=1), 1, False),
+    ],
+    ids=[
+        "an-answered-decision",
+        "an-answer-on-the-open-pr-that-no-work-item-records",
+        "an-answered-approval",
+        "an-answer-to-an-earlier-stop",
+        "a-hold",
+    ],
+)
+def test_the_runner_takes_over_its_idle_worker_at_a_stop_that_a_recorded_answer_answers(  # noqa: PLR0913 -- the fixtures and the case
+    fake_claude: FakeClaude,
+    fake_github: FakeGithub,
+    claude_home: Path,
+    database: sqlite3.Connection,
+    turn_end_line: str,
+    answered_after: timedelta,
+    answered_on: int,
+    taken_over: bool,
+) -> None:
+    """PR #7 of `feature-7` wants a yes at tier human. PR #8 of backlog/1 is open, and the work item of
+    backlog/1 records no PR. The worker of backlog/1 stopped five minutes ago, and `yesmerge answer`
+    recorded the human's answer on #`answered_on` `answered_after` the stop."""
+    fake_github.add(7, "feature-7", "OPEN")
+    fake_github.add(8, "backlog/1", "OPEN")
+    intake = Intake(tier="human", criterion="B list: significant changes in the UI")
+    add_work_item(database, NewWorkItem(project_id=1, branch="feature-7", intake=intake, at=datetime.now(UTC)))
+    hold_by_a_runner_worker(fake_claude, "idle")
+    stopped_at = datetime.now(UTC) - timedelta(minutes=5)
+    respond(claude_home, f"The brief.\n{turn_end_line}", stopped_at)
+    said_at = stopped_at + answered_after
+    answer = NewHumanAnswer(
+        project_id=1,
+        number=answered_on,
+        comment_id=11,
+        said_at=said_at,
+        words="Keep the flag.",
+        said_in_session="s-human",
+        body=answer_text(said_at, "Keep the flag."),
+        recorded_at=said_at,
+    )
+    add_answer(database, answer)
+    assert launch("backlog/1") == (0 if taken_over else 1)
+    ended = f"takeover by runner: idle at {turn_end_line}" if taken_over else None
+    assert leases(database)[0] == (1, "backlog/1", "worker-1", "runner", ended)
+    assert fake_claude.stopped == (["work0001"] if taken_over else [])
+
+
 @pytest.mark.parametrize("branch_kind", ["open PR", "backlog issue"])
 def test_a_resume_puts_the_comments_since_the_last_prompt_before_the_prompt(  # noqa: PLR0913 -- the fixtures and the case
     fake_claude: FakeClaude,

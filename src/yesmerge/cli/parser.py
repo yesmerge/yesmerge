@@ -1089,9 +1089,15 @@ def _approve(arguments: argparse.Namespace) -> int:
 
 
 def add_answer_command(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("number", type=_positive, help="the issue or the PR of the worker, in this project")
+    parser.add_argument(
+        "target",
+        type=_pull_reference,
+        metavar="number",
+        help="the issue or the PR of the worker: a number of this project, or <owner>/<repo>#<number> of another "
+        "registered project",
+    )
     _add_quote(parser, "the human's message that answers the worker, whole", required=True)
-    set_run(parser, lambda arguments: answers.answer(arguments.number, _quote(arguments)))
+    set_run(parser, lambda arguments: answers.answer(arguments.target, _quote(arguments)))
 
 
 def add_hold_command(parser: argparse.ArgumentParser) -> None:
@@ -1261,6 +1267,17 @@ def add_backlog_actions(backlog_parser: argparse.ArgumentParser) -> None:
     )
     split_parser.add_argument("--done-when", type=_line, required=True, help="the parent's Done-when line, in one line")
     set_run(split_parser, lambda arguments: backlog.split(_arguments_model(backlog.Split, arguments)))
+    done_parser = actions.add_parser(
+        "done",
+        help="close an issue with the label human-action once the human's step is done, with its open work item, "
+        "and its parent once every sub-issue closed",
+    )
+    done_parser.add_argument(
+        "issue",
+        type=_pull_reference,
+        help="the issue: a number of this project, or <owner>/<repo>#<number> of another registered project",
+    )
+    set_run(done_parser, lambda arguments: backlog.done(arguments.issue))
     not_before_parser = actions.add_parser(
         "not-before",
         help="write or replace the line of the local time before which the runner starts no worker on an issue",

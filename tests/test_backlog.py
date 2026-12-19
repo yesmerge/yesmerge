@@ -55,7 +55,7 @@ from yesmerge.models.plans import ShortPlan, ShortTask
 from yesmerge.models.work import Claim, Intake
 from yesmerge.origins import github
 from yesmerge.store.connection import open_database
-from yesmerge.store.projects import project_of_repo
+from yesmerge.store.projects import add_project, project_of_repo
 from yesmerge.store.work import claim, find_open_work_item, open_lease_of_branch, work_items_of_branch
 
 WHY = "a retry sleep\n\npages #ai-monitor"
@@ -810,6 +810,51 @@ def testdrop_closes_the_open_work_item_of_the_backlog_branch_as_resolved_and_lea
         (item,) = work_items_of_branch(connection, backlog_work_item, "backlog/4")
         assert item.outcome == "resolved"
         assert open_lease_of_branch(connection, backlog_work_item, "backlog/4") is None
+
+
+def test_done_closes_a_step_of_the_human_as_completed_with_the_open_work_item_of_its_branch(
+    fake_github: FakeGithub, capsys: pytest.CaptureFixture[str], backlog_work_item: int
+) -> None:
+    fake_github.labels[4] = ["human-action"]
+    assert main(["backlog", "done", "4"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "closed acme/widget#4: the human's step is done; ended lease 1 of backlog/4: complete; "
+        "closed the work item of backlog/4 as resolved",
+    ]
+    assert (fake_github.comments, fake_github.closed) == (
+        [(4, "Done: the human marked the step done with yesmerge backlog done.")],
+        {4: "completed"},
+    )
+    with open_database() as connection:
+        assert find_open_work_item(connection, backlog_work_item, "backlog/4") is None
+
+
+@pytest.mark.usefixtures("repository")
+def test_done_closes_a_step_of_another_registered_project(fake_github: FakeGithub, tmp_path: Path) -> None:
+    with open_database() as connection:
+        add_project(connection, "acme/gadget", tmp_path / "gadget")
+    fake_github.repositories[4] = "acme/gadget"
+    fake_github.labels[4] = ["human-action"]
+    assert main(["backlog", "done", "acme/gadget#4"]) == 0
+    assert fake_github.closed == {4: "completed"}
+
+
+@pytest.mark.usefixtures("repository")
+@pytest.mark.parametrize(
+    ("issue", "labels", "refusal"),
+    [
+        ("4", ["backlog"], "acme/widget#4 has no label human-action, so it is no step of the human"),
+        ("acme/nothing#4", ["human-action"], "no project is registered for acme/nothing"),
+    ],
+    ids=["no-label-human-action", "an-unregistered-repository"],
+)
+def test_done_refuses_and_closes_nothing(  # noqa: PLR0913 -- two fixtures and the three values of a case
+    fake_github: FakeGithub, capsys: pytest.CaptureFixture[str], issue: str, labels: list[str], refusal: str
+) -> None:
+    fake_github.labels[4] = labels
+    assert main(["backlog", "done", issue]) == 1
+    assert refusal in capsys.readouterr().err
+    assert (fake_github.comments, fake_github.closed) == ([], {})
 
 
 @pytest.mark.parametrize(

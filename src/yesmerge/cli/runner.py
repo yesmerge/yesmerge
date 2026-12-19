@@ -40,7 +40,7 @@ from yesmerge.cli.worker_start import WorkerStart, worker_start
 from yesmerge.config import MachineConfig, load_machine_config
 from yesmerge.domain.approvals import covering_kinds
 from yesmerge.domain.backlog import URGENT_LABEL, parse_body
-from yesmerge.domain.board import is_human_stop, wanting_a_yes
+from yesmerge.domain.board import answers_the_stop, is_human_stop, wanting_a_yes
 from yesmerge.domain.direction import DIRECTION_LABEL
 from yesmerge.domain.display import local_time
 from yesmerge.domain.kinds import backlog_issue
@@ -61,9 +61,9 @@ from yesmerge.domain.runner import (
     machine_refusal,
     relaunch_limit,
 )
-from yesmerge.domain.turn_end import approval_pr, standing_turn_end_line
+from yesmerge.domain.turn_end import TurnEndLine, approval_pr, standing_turn_end_line
 from yesmerge.domain.wedge import at_rest
-from yesmerge.models import ClaudeSession, ProcessRow, Project, YesMergeError
+from yesmerge.models import ClaudeSession, Project, YesMergeError
 from yesmerge.models.approvals import ApprovalResolution
 from yesmerge.models.board import BoardFacts
 from yesmerge.models.github import Comment, DiffComment, NamedItemState
@@ -78,6 +78,7 @@ from yesmerge.project import ProjectConfig, default_branch_of, load_project_conf
 from yesmerge.project.commands import run_step
 from yesmerge.store.connection import Connection, open_database
 from yesmerge.store.deliveries import open_deliveries_of_project
+from yesmerge.store.human_answers import newest_answer
 from yesmerge.store.launch_notes import find_launch_note, put_launch_note, settle_launch_note
 from yesmerge.store.projects import registered_project
 from yesmerge.store.runner_errors import log_runner_error
@@ -261,7 +262,7 @@ def _claim_or_refuse(run: Launch, begin: _BranchStart, worktree: Path | None) ->
         _refuse_a_running_delivery(run, item)
     seen = SeenProcesses.read(run.timeout)
     held = open_lease_of_branch(run.connection, run.project.id, run.branch)
-    end = None if held is None else _end_of_the_holder(run, held, seen.sessions, seen.table)
+    end = None if held is None else _end_of_the_holder(run, held, seen, begin.pull)
     _refuse_an_interactive_session_in_the_worktree(run, worktree, seen, leases)
     if leases:
         _refuse_over_the_relaunch_cap(run, leases, begin.after_wait_ended_at)
@@ -439,13 +440,16 @@ def _backlog_start(run: Launch, number: int, open_pr_number: int | None) -> _Bra
     )
 
 
-def _end_of_the_holder(  # noqa: PLR0913
-    run: Launch, held: BranchLease, sessions: Sequence[ClaudeSession], table: Sequence[ProcessRow]
+def _end_of_the_holder(  # noqa: PLR0913 -- one model of `seen` and `pull` would serve only this call
+    run: Launch, held: BranchLease, seen: SeenProcesses, pull: int | None
 ) -> LeaseEnd:
     """The end that the claim writes on the branch's open lease: `session-gone` or the end of a
     claim no session took, or the takeover of the runner's own idle worker. A runner's claim is
     first bound to the worker its launch stopped waiting for, so the takeover rule judges that
-    worker as any other holder. A holder that the takeover rule protects refuses the launch."""
+    worker as any other holder. A stop for the human that a recorded answer on the branch's issue or
+    on its open PR `pull` answers is no stop for the human. A holder that the takeover rule protects
+    refuses the launch."""
+    sessions = seen.sessions
     held = bind_a_late_worker(run.connection, held, sessions, run.machine)
     stale = stale_lease_reason(held, claude.running_session_ids(sessions), run.now, run.machine.lease_bind_timeout())
     if stale is not None:
@@ -460,12 +464,20 @@ def _end_of_the_holder(  # noqa: PLR0913
     wanting = run.wanting_a_yes if line is not None and approval_pr(line) is not None else frozenset[int]()
     holder = Holder(
         lease=held,
-        idle=at_rest(session, table, markers),
+        idle=at_rest(session, seen.table, markers),
         turn_end_line=line,
-        human_stop=is_human_stop(line, wanting),
+        human_stop=is_human_stop(line, wanting) and not (turn_end is not None and _answered(run, turn_end, pull)),
         rested=run.now - rest_began_at_turn_end(session, turn_end, held.started_at),
     )
     return takeover(holder)
+
+
+def _answered(run: Launch, turn_end: TurnEndLine, pull: int | None) -> bool:
+    """Whether the newest answer of `yesmerge answer` on the issue of the branch `backlog/<n>` or on
+    the branch's open PR `pull` answers the worker's stop `turn_end`, as `answers_the_stop` says."""
+    numbers = [number for number in (backlog_issue(run.branch), pull) if number is not None]
+    answer = newest_answer(run.connection, run.project.id, numbers) if numbers else None
+    return answers_the_stop(turn_end, None if answer is None else answer.said_at)
 
 
 def _refuse_over_the_daily_cap(run: Launch) -> None:

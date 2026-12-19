@@ -16,6 +16,7 @@ from yesmerge.domain.turn_end import (
     DONE_TURN_END_LINE,
     HOLD_TURN_END_LINE,
     WAITING_PREFIX,
+    TurnEndLine,
     approval_pr,
     waited_job,
 )
@@ -251,6 +252,15 @@ def is_human_stop(line: str | None, wanting: Set[int]) -> bool:
     """Whether the last turn-end line waits for the human: `GATE: decision`, `GATE: hold`, or
     `GATE: approval #<n>` while PR n is among the open PRs `wanting` a yes."""
     return line in _HUMAN_STOP_LINES or (line is not None and approval_pr(line) in wanting)
+
+
+def answers_the_stop(turn_end: TurnEndLine, said_at: datetime | None) -> bool:
+    """Whether an answer of `yesmerge answer` that the human said at `said_at` answers the stop
+    `turn_end`: a stop `GATE: decision` or `GATE: approval #<pr>` that the session wrote before
+    `said_at`. An answer to an earlier stop answers no later stop. No answer answers `GATE: hold`,
+    which stays until the human lifts the hold."""
+    asks_an_answer = turn_end.line == DECISION_TURN_END_LINE or approval_pr(turn_end.line) is not None
+    return asks_an_answer and said_at is not None and said_at > turn_end.at
 
 
 def wanting_a_yes(facts: BoardFacts) -> frozenset[int]:

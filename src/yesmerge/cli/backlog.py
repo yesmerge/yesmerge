@@ -2,8 +2,9 @@
 body of Why, Where and Source, with an optional `after` line of the items that the issue waits for
 and a From line of the pull request that the issue came from. Each command acts on the repository of
 the project that holds the current folder, and reads the issue live, because it writes back what it
-read. `yesmerge backlog file` files through `file_and_measure` of `yesmerge.cli.direction`, which
-measures the signals on the files of the new issue. The filing of `yesmerge deliver` files the
+read. `yesmerge backlog done` also takes an issue of another registered project. `yesmerge backlog
+file` files through `file_and_measure` of `yesmerge.cli.direction`, which measures the signals on
+the files of the new issue. The filing of `yesmerge deliver` files the
 parent and the sub-issues of each short manifest that a merged PR adds, and `yesmerge backlog split`
 files the task block of one document through the same code."""
 
@@ -48,11 +49,12 @@ from yesmerge.models.github import (
     IssueReference,
     ListedIssue,
     NewIssue,
+    PullReference,
 )
 from yesmerge.models.plans import ShortPlan
 from yesmerge.origins import git, github
 from yesmerge.store.connection import open_database
-from yesmerge.store.projects import find_project_of_repo
+from yesmerge.store.projects import find_project_of_repo, project_of_repo
 from yesmerge.store.work import close_work_item, find_open_work_item
 
 #: The fewest tasks of a task block that `yesmerge backlog split` files, because one task needs no split.
@@ -752,13 +754,30 @@ def _names_in(repo: str, issues: Sequence[IssueReference]) -> str:
 def finish_step(repo: str, timeout: float, number: int) -> str:
     """Close an issue of a step that only the human can do as completed, as `close_backlog_issue` does,
     once the human marked the step done on the dashboard."""
-    close = IssueClose(
+    return close_backlog_issue(repo, timeout, number, _step_done("on the dashboard"))
+
+
+def done(issue: PullReference) -> int:
+    """`yesmerge backlog done`: close the issue of a step that only the human can do, of the current
+    folder's project or of another registered project, as `finish_step` closes it. An issue without the
+    label `human-action` is refused, and nothing is closed."""
+    timeout = load_machine_config().call_timeout_seconds
+    with project_database() as (connection, current):
+        repo = current.repo if issue.repo is None else project_of_repo(connection, issue.repo).repo
+    if HUMAN_ACTION_LABEL not in _backlog_issue(repo, issue.number, timeout).labels:
+        raise YesMergeError(f"{repo}#{issue.number} has no label {HUMAN_ACTION_LABEL}, so it is no step of the human")
+    print(close_backlog_issue(repo, timeout, issue.number, _step_done("with yesmerge backlog done")))
+    return 0
+
+
+def _step_done(where: str) -> IssueClose:
+    """The close of the issue of a step that the human marked done `where`, such as on the dashboard."""
+    return IssueClose(
         reason="completed",
-        comment="Done: the human marked the step done on the dashboard.",
+        comment=f"Done: the human marked the step done {where}.",
         verb="closed",
         text="the human's step is done",
     )
-    return close_backlog_issue(repo, timeout, number, close)
 
 
 def hold_issue(repo: str, timeout: float, number: int) -> str:

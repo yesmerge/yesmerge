@@ -23,6 +23,13 @@ def human(claude_home: Path, registered_checkout: RegisteredCheckout) -> Human:
     return Human(claude_home, registered_checkout.folder)
 
 
+@pytest.fixture
+def widget(registered_checkout: RegisteredCheckout) -> Path:
+    """The checkout of the current folder's project, beside which the fixture `gadget` registers a second
+    project."""
+    return registered_checkout.folder
+
+
 def answers(connection: sqlite3.Connection) -> list[tuple[object, ...]]:
     return connection.execute("SELECT number, comment_id, words, said_in_session, body FROM human_answers").fetchall()
 
@@ -96,3 +103,29 @@ def test_a_quote_that_names_no_message_of_the_human_posts_and_records_nothing(  
     assert refusal in capsys.readouterr().err
     assert fake_github.comments == []
     assert answers(registered_checkout.connection) == []
+
+
+def test_an_answer_on_another_project_posts_there_and_takes_a_message_typed_in_its_checkout(  # noqa: PLR0913 -- pytest gives each fixture as one parameter
+    human: Human,
+    gadget: Path,
+    fake_github: FakeGithub,
+    registered_checkout: RegisteredCheckout,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake_github.repositories[5] = "acme/gadget"
+    said_at = human.says(ANSWER, folder=gadget)
+    assert main(["answer", "ACME/Gadget#5", "--quote", ANSWER]) == 0
+    posted = answer_text(said_at, ANSWER)
+    assert fake_github.comments == [(5, posted)]
+    assert "as your answer: comment 1 of acme/gadget#5" in capsys.readouterr().out
+    rows = registered_checkout.connection.execute("SELECT project_id, number, words FROM human_answers").fetchall()
+    assert rows == [(2, 5, ANSWER)]
+
+
+def test_an_answer_refuses_a_repository_that_no_project_registers(
+    human: Human, fake_github: FakeGithub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    human.says(ANSWER)
+    assert main(["answer", "acme/nothing#5", "--quote", ANSWER]) == 1
+    assert "no project is registered for acme/nothing" in capsys.readouterr().err
+    assert fake_github.comments == []
