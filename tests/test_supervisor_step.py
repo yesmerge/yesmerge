@@ -481,18 +481,103 @@ def test_a_pass_closes_as_resolved_the_open_item_of_a_dropped_issue_and_settles_
     assert supervisor_log() == [("backlog/47", "issue dropped, item open", "done", "INFO")]
 
 
+def test_a_pass_closes_as_dropped_the_unheld_item_of_a_gone_issue_which_starts_again_once_it_is_back(
+    scene: Scene, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The worker of issue #47 ended without a PR, and GitHub hides the issue and shows it again later.
+    backlog/47 carries a failed note."""
+    scene.github.unknown.add(47)
+    end_a_backlog_worker(scene, 47)
+    scene.note("backlog/47", "failed")
+    assert passed(capsys) == [
+        "the pass: no branch waits",
+        'supervisor: backlog/47 is "issue gone, item open": closed its work item as dropped and settled its note, '
+        "because GitHub holds no issue of the branch",
+    ]
+    assert scene.database.execute("SELECT outcome FROM work_items").fetchall() == [("dropped",)]
+    assert find_launch_note(scene.database, 1, "backlog/47") is None
+    assert supervisor_log() == [("backlog/47", "issue gone, item open", "done", "INFO")]
+    assert supervised(capsys) == []
+    assert runner_errors() == []
+    scene.github.unknown.clear()
+    scene.file_issue(47)
+    assert passed(capsys) == ["backlog/47: launched worker 00000001 in lease 2"]
+
+
+def test_a_pass_settles_the_failed_note_of_a_gone_issue_without_an_open_work_item(
+    scene: Scene, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """GitHub deleted issue #47 after a launch of its worker failed, and the work item closed."""
+    scene.github.unknown.add(47)
+    scene.add_closed_work_item("backlog/47", "dropped", closed_after_the_note=True)
+    scene.note("backlog/47", "failed")
+    assert supervised(capsys) == [
+        'supervisor: backlog/47 is "failed note, work ended": settled its failed note, because its work ended'
+    ]
+    assert find_launch_note(scene.database, 1, "backlog/47") is None
+    assert runner_errors() == []
+
+
+def lose_the_pr(scene: Scene, age: timedelta) -> None:
+    """GitHub no longer shows PR #90 of `feature/x`, and the only lease of its work item ended `age` ago."""
+    idle_feature(scene, age)
+    scene.database.execute("UPDATE work_items SET pr_number = 90")
+    scene.github.gone_pull_requests.add(90)
+
+
+def test_a_pass_sends_one_notice_for_the_idle_item_of_a_gone_pr_and_leaves_the_item_open(
+    scene: Scene, fake_desktop: FakeDesktop, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """GitHub then shows PR #90 again, so the next pass deletes the notice."""
+    lose_the_pr(scene, PAST_THE_DEADLINE)
+    state = "PR gone, item open"
+    assert supervised(capsys) == [f'supervisor: feature/x is "{state}": sent its notice']
+    assert supervised(capsys) == []
+    assert fake_desktop.banners == [
+        f'acme/widget: feature/x is "{state}". GitHub shows no PR #90. When the PR does not come back, close the work '
+        "item with yesmerge work close feature/x --outcome resolved."
+    ]
+    assert scene.database.execute("SELECT outcome FROM work_items").fetchall() == [(None,)]
+    assert supervisor_log() == [("feature/x", state, "notice sent", "INFO")]
+    assert runner_errors() == []
+    scene.github.gone_pull_requests.clear()
+    scene.github.add(90, "feature/x", "OPEN", labels=["tier:auto"])
+    supervised(capsys)
+    assert notice_keys(scene) == []
+
+
+def test_a_pass_files_the_observation_issue_of_an_overdue_delivery_whose_pr_is_gone(
+    scene: Scene, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """PR #91 of fix/a merged 25 hours ago, its work item closed, and GitHub no longer shows the PR."""
+    scene.add_closed_work_item("fix/a", "completed", closed_after_the_note=False)
+    scene.database.execute("UPDATE work_items SET pr_number = 91 WHERE branch = 'fix/a'")
+    scene.github.gone_pull_requests.add(91)
+    merged_at = utc_text(datetime.now(UTC) - timedelta(hours=25))
+    row = {"work_item_id": 1, "evaluated_head": "abc", "stage": 4, "merged_at": merged_at}
+    insert(scene.database, "deliveries", row | {"merge_sha": "fed"})
+    filed = supervised(capsys)
+    assert len(filed) == 1
+    assert filed[0].endswith(": Check the delivery of #91 in production")
+    (_, body) = next(iter(scene.github.issues.values()))
+    assert "GitHub shows no PR #91, so read in its merge commit what the change does." in body
+    assert runner_errors() == []
+
+
 def test_a_subject_whose_facts_cannot_be_read_is_printed_and_the_step_goes_on(
     scene: Scene, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """GitHub cannot give issue #47, and the worker of issue #48 ended without a PR."""
-    scene.github.unknown.add(47)
-    end_a_backlog_worker(scene, 47)
+    """GitHub answers the read of PR #90 of fix/x with HTTP 502, and the worker of issue #48 ended
+    without a PR."""
+    scene.lease("fix/x", "worker-x", "runner", ended=True)
+    scene.database.execute("UPDATE work_items SET pr_number = 90")
+    scene.github.failing_pull_requests.add(90)
     end_a_backlog_worker(scene, 48)
-    unread = "backlog/47: could not read its facts: `gh api repos/acme/widget/issues/47` exited 1: HTTP 404"
+    unread = "fix/x: could not read its facts: `gh pr view 90` exited 1: HTTP 502"
     assert passed(capsys) == [
         "the pass: no branch waits",
-        f"supervisor: {unread}",
         f'supervisor: backlog/48 is "ended without a PR": closed its work item as dropped, because {ENDED}',
+        f"supervisor: {unread}",
     ]
     assert runner_errors() == [("acme/widget", f"the supervisor: {unread}", "ERROR")]
 
@@ -726,7 +811,9 @@ def test_a_subject_past_its_state_s_deadline_gets_one_notice_that_names_the_comm
     assert supervisor_log() == [(case.branch, case.state, "notice sent", case.level)]
 
 
-@pytest.mark.parametrize("make", [idle_feature, throttle_backlog_50], ids=["idle-work", "throttled"])
+@pytest.mark.parametrize(
+    "make", [idle_feature, throttle_backlog_50, lose_the_pr], ids=["idle-work", "throttled", "gone-pr"]
+)
 def test_a_subject_before_its_state_s_deadline_gets_no_notice(  # noqa: PLR0913
     scene: Scene,
     fake_desktop: FakeDesktop,
@@ -788,18 +875,19 @@ def test_a_subject_that_leaves_its_state_loses_the_notice_and_a_return_sends_a_n
 def test_the_notice_of_a_branch_whose_facts_cannot_be_read_stays(
     scene: Scene, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """GitHub cannot give issue #47, whose worker ended without a PR. The notices of `backlog/47` and
-    of `gone`, a branch that is no subject, went out earlier."""
-    scene.github.unknown.add(47)
-    end_a_backlog_worker(scene, 47)
-    for key in ("supervisor:idle work:backlog/47", "supervisor:stalled PR:gone"):
+    """GitHub cannot give PR #90 of `feature/x`. The notices of `feature/x` and of `gone`, a branch that
+    is no subject, went out earlier."""
+    idle_feature(scene, PAST_THE_DEADLINE)
+    scene.database.execute("UPDATE work_items SET pr_number = 90")
+    scene.github.failing_pull_requests.add(90)
+    for key in ("supervisor:idle work:feature/x", "supervisor:stalled PR:gone"):
         insert(
             scene.database,
             "notice_clocks",
             {"project_id": 1, "item_key": key, "notified_at": utc_text(datetime.now(UTC))},
         )
     passed(capsys)
-    assert notice_keys(scene) == ["supervisor:idle work:backlog/47"]
+    assert notice_keys(scene) == ["supervisor:idle work:feature/x"]
 
 
 def test_a_deletion_of_the_notices_that_fails_is_printed(

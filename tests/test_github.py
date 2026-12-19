@@ -351,6 +351,16 @@ _LINE_COMMENT = LineComment(path="app/a.py", line=9, commit="c0ffee", body="text
         (lambda: github.issue("acme/widget", 878, CALL_TIMEOUT), "gh: Not Found (HTTP 404)", github.IssueGoneError),
         (lambda: github.issue("acme/widget", 878, CALL_TIMEOUT), "gh: Forbidden (HTTP 403)", YesMergeError),
         (
+            lambda: github.pull_request("acme/widget", 878, CALL_TIMEOUT),
+            "gh: Could not resolve to a PullRequest with the number of 878.",
+            github.PullRequestGoneError,
+        ),
+        (
+            lambda: github.pull_request("acme/widget", 878, CALL_TIMEOUT),
+            "gh: Could not resolve to a Repository with the name 'acme/widget'.",
+            YesMergeError,
+        ),
+        (
             lambda: github.add_line_comment("acme/widget", 7, _LINE_COMMENT, CALL_TIMEOUT),
             "gh: Validation Failed (HTTP 422)",
             github.LineRefusedError,
@@ -367,6 +377,8 @@ _LINE_COMMENT = LineComment(path="app/a.py", line=9, commit="c0ffee", body="text
         "issue-deleted",
         "issue-never-made",
         "issue-other-failure",
+        "pull-request-gone",
+        "pull-request-other-failure",
         "line-refused",
         "line-other-failure",
     ],
