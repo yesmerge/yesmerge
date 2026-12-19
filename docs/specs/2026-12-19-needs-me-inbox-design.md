@@ -15,7 +15,8 @@
 ### Proposal
 
 You see every task that waits for you, over all your projects, from any device that reaches a Claude
-session on the machine, and answer each task in its own session.
+session on the machine, and answer each task in its own session. That session opens on the computer, so
+a phone reaches it only when it has Remote Control.
 
 - You ask "what needs me" in a Claude session of a YesMerge project, also on the phone. It lists the
   tasks by project and plan, the most unblocking first, each with its ask in one sentence. The
@@ -88,7 +89,7 @@ None: your yes on the issue accepted each recommended answer.
 | S10a | The runner's takeover reads a stop `GATE: decision` or `GATE: approval #<pr>` as answered once `yesmerge answer` recorded an answer on the branch's issue or PR whose quoted message the human said after the turn end. The runner then takes over its resting worker at that stop, as at a rest that is no human stop. An answer to an earlier stop answers no later stop, and `GATE: hold` stays in force until the human lifts the hold. |
 | S11 | `yesmerge backlog done <issue>` closes an issue with the label `human-action` as the dashboard's Mark my step done does: the issue, its open work item, and its parent once every sub-issue closed. It refuses an issue without the label. |
 | S12 | The plugin skill `needs-me` lists the tasks of `yesmerge inbox --all --json` by project and plan, numbered, the group of the top task first. Plain words, such as "what needs me", load it. |
-| S13 | The skill opens the session of the task that the human picks, and the human answers there. A `Your step` task has no session, so the skill closes it with `yesmerge backlog done` once the human says that the step is done. |
+| S13 | The skill opens the session of the task that the human picks, and the human answers there. A `Your step` task has no session, so the skill closes it with `yesmerge backlog done` once the human says that the step is done. When an interactive session works in the task's worktree, the skill opens no second session, and sends the human to that session. |
 | S14 | A test under a scratch `CLAUDE_CONFIG_DIR` finds whether a session gets Remote Control on and off with nobody at the computer. The test also finds whether a program can file a session in a sidebar section of the desktop app. Its report goes under `docs/history/investigations/`. |
 | S15 | Task T6 writes the design spec and the plan of `yesmerge inbox sync` from the report of S14. The spec settles each point of section 3.6. |
 | S16 | `docs/manual.md` names `/yesmerge:needs-me` in place of `/needs-you`, and documents each new flag and command. The worker of task T4 removes the personal skill `~/.claude/skills/needs-you/` after the merge of the skill. |
@@ -194,6 +195,10 @@ sentence. The skill shows each problem of the JSON as one line.
 
 When the human picks a task, the skill runs `yesmerge inbox open <task>`, and the human answers in the
 opened session. That session knows the task, so it can also answer a question about the task.
+
+When the JSON names an interactive session of the task, the skill opens no second session. It gives the
+human the Remote Control link of that session, or names it. When that session is the skill's own
+session, the skill tells the human that this session carries the task.
 
 A `Your step` task has no session. Once the human says that the step is done, the skill runs
 `yesmerge backlog done <task>`.

@@ -19,7 +19,7 @@ description: >-
    keep their order.
 3. Number the tasks in one sequence through all the headings, so that the human can pick a task by
    its number. Write for each task:
-   - `row.title`, as a link to `row.status_url`
+   - `row.title`, as a link to `row.status_url` when the address is not empty
    - `row.status.label` and `row.status.detail`
    - the number of entries of `row.unblocks`, as the number of tasks that wait for this task
    - what the task asks of the human, in one sentence from `whole_ask`
@@ -29,11 +29,15 @@ description: >-
 
 ## Open the session of a task
 
-1. Run `yesmerge inbox open <task>`.
-2. When the command refuses because the worker is in the middle of a turn or of a job, ask the
+1. Read `interactive_session` of the task. When it is set, that session already works on the task, so
+   skip the steps below. When its `calling` is true, tell the human that this session carries the
+   task. Otherwise give the human its `remote_control_url`, or its `session_id` when the link is
+   null, and ask them to answer there.
+2. Run `yesmerge inbox open <task>`.
+3. When the command refuses because the worker is in the middle of a turn or of a job, ask the
    human before you add `--interrupt`. The flag ends the turn and the job. Show the human every
    other refusal.
-3. When the command opened the session, tell the human that the session is open in the Claude app of
+4. When the command opened the session, tell the human that the session is open in the Claude app of
    the computer that runs YesMerge. When the command printed a `claude --resume` command instead,
    ask the human to run that command in a terminal of that computer.
 
