@@ -116,9 +116,9 @@ def open_task(task: str, *, interrupt: bool) -> int:
     return 0
 
 
-def _show_session(session_id: str, worker: str) -> None:
+def _show_session(session_id: str, worker_note: str) -> None:
     """Open the session in the app on macOS, and print its resume command on every other platform. A
-    failed open names that command too."""
+    failed open names that command too. The line of macOS ends with `worker_note`."""
     resume_command = f"claude --resume {session_id}"
     if current_platform() != "macos":
         print(resume_command)
@@ -127,7 +127,7 @@ def _show_session(session_id: str, worker: str) -> None:
         desktop.open_in_app(session_id, load_machine_config().call_timeout_seconds)
     except YesMergeError as error:
         raise YesMergeError(f"{error}; `{resume_command}` opens the session in a terminal") from error
-    print(f"opened session {session_id} in the Claude app; {worker}")
+    print(f"opened session {session_id} in the Claude app; {worker_note}")
 
 
 def _current_board() -> ProjectBoard:
