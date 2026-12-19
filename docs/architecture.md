@@ -395,8 +395,9 @@ Commands that read, print or set up:
   `every_project_board`, both of `src/yesmerge/dashboard/board.py`. Then it calls `with_page_reads`
   of the same file, and `project_rows` and `board_page` of `src/yesmerge/dashboard/tasks.py`.
   `yesmerge inbox open <task>` opens the session of one task in the Claude app, or prints its
-  `claude --resume` command. The command and the dashboard's route `/api/session/open` stop the
-  session's live worker with `stop_the_live_worker` of `src/yesmerge/cli/session_open.py`.
+  `claude --resume` command. The command and the dashboard's server share
+  `src/yesmerge/cli/session_open.py`, which finds the newest session of a branch and stops a session's
+  live worker.
 - `yesmerge awaiting` and `yesmerge deliveries`: print the delivery that blocks the next merge, and
   every delivery of the project.
 - `yesmerge history`, `yesmerge escapes`, `yesmerge confirmations` and `yesmerge sessions`: closed

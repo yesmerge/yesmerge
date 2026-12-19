@@ -1003,8 +1003,8 @@ age old.
   empty, and keeps the task. The command still exits 0. The command refuses `--all` without
   `--json`.
 - `yesmerge inbox open <task>` opens the session of one task of any registered project. `<task>` is
-  the task id that `yesmerge inbox --json` prints. The command opens the session that the dashboard
-  opens for the row: the worker's session, or the session in which you answered the worker's last ask.
+  the task id that `yesmerge inbox --json` prints. The command opens the task's own session,
+  also after you answered the task in another session. The dashboard opens that other session then.
   On macOS, the command opens the session in the Claude app. On every other platform, it prints
   `claude --resume <id>`, which you run in a terminal. Before that, the command stops a live background
   worker of the session, because the app cannot resume a session whose worker lives. It stops a worker

@@ -26,10 +26,10 @@ from yesmerge.addons import AddonPage, LoadedAddon, PageSlotContext, TaskRowKey
 from yesmerge.cli.addons import log_failure, usable_addons
 from yesmerge.cli.approvals import lift_hold_label, mirror_comment
 from yesmerge.cli.backlog import drop_issue, finish_step, hold_issue
-from yesmerge.cli.board_facts import newest_session
+from yesmerge.cli.board_facts import last_turn, newer_answer, newest_session
 from yesmerge.cli.dashboard import HOST
 from yesmerge.cli.runner import launch_in
-from yesmerge.cli.session_open import WorkerInATurnError, session_to_open, stop_the_live_worker
+from yesmerge.cli.session_open import WorkerInATurnError, newest_session_of_branch, stop_the_live_worker
 from yesmerge.config import load_machine_config
 from yesmerge.dashboard.board import (
     ProjectBoard,
@@ -508,7 +508,7 @@ class _Dashboard:
     def worker_log(self, branch: str, repository: str) -> _WorkerLog:
         """The readable tail of the transcript of the session of the branch's newest lease that has one."""
         project = _project(repository)
-        session = _newest_session(project, branch)
+        session = newest_session_of_branch(project, branch)
         if session is None:
             return _WorkerLog(error=f"no session of {branch} is on record")
         try:
@@ -632,7 +632,7 @@ class _Dashboard:
         stopped first, as the session list reads at this moment and not as the page last showed.
         A worker in a turn or on a job is stopped only with `interrupt`, and answers 409 without."""
         project = _project(payload.repository)
-        session = session_to_open(project, payload.branch)
+        session = _session_to_open(project, payload.branch)
         if session is None:
             raise HTTPException(404, detail=f"no session of {payload.branch} is on record")
         stopped = _stop_the_live_worker(project, session, payload)
@@ -927,11 +927,16 @@ def _project(repository: str) -> Project:
     return found
 
 
-def _newest_session(project: Project, branch: str) -> str | None:
-    """The session of the newest lease whose session has a transcript, of the branch's newest work item."""
+def _session_to_open(project: Project, branch: str) -> str | None:
+    """The session that `BranchFacts.session_to_open` names for the branch's newest work item: the
+    session of the item's newer answer, or else the session of `newest_session_of_branch`."""
     with open_database() as connection:
         items = work_items_of_branch(connection, project.id, branch)
-        return newest_session(leases_of(connection, items[-1].id)) if items else None
+        if not items:
+            return None
+        leases = leases_of(connection, items[-1].id)
+        answer = newer_answer(connection, items[-1], leases, last_turn(leases))
+        return newest_session(leases) if answer is None else answer.said_in_session
 
 
 def _log_of(tail: Sequence[transcripts.TailLine]) -> _WorkerLog:

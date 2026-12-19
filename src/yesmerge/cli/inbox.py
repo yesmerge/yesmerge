@@ -17,7 +17,7 @@ from yesmerge.cli.board_facts import SeenProcesses
 from yesmerge.cli.gate import GateRun, new_run
 from yesmerge.cli.note import project_database
 from yesmerge.cli.runner import InteractiveSearch, interactive_session_in_the_worktree
-from yesmerge.cli.session_open import WorkerInATurnError, session_to_open, stop_the_live_worker
+from yesmerge.cli.session_open import WorkerInATurnError, newest_session_of_branch, stop_the_live_worker
 from yesmerge.config import load_machine_config
 from yesmerge.dashboard.board import ProjectBoard, every_project_board, project_board, with_page_reads
 from yesmerge.dashboard.tasks import Filters, TaskRow, board_page, project_rows, task_rows
@@ -93,7 +93,8 @@ def inbox_json(*, every_project: bool) -> int:
 def open_task(task: str, *, interrupt: bool) -> int:
     """`yesmerge inbox open`: stop the live worker of the task's session, then open the session in the
     Claude desktop app on macOS, and print the command that resumes it on every other platform. The
-    session is the one that the dashboard opens for the row."""
+    session is the task's own session, also after the human answered the task in another session. The skill
+    `needs-me` records such an answer in its own session, and opens the task's session with this command."""
     repo = _REPOSITORY_END.split(task, maxsplit=1)[0]
     with open_database() as connection:
         project = project_of_repo(connection, repo)
@@ -104,7 +105,7 @@ def open_task(task: str, *, interrupt: bool) -> int:
     row = next((row for row in task_rows(board, datetime.now(UTC)) if task_id(row) == wanted), None)
     if row is None:
         raise YesMergeError(f"no task {wanted} is listed; `yesmerge inbox --all --json` lists the tasks with their ids")
-    session_id = session_to_open(project, row.branch)
+    session_id = newest_session_of_branch(project, row.branch)
     if session_id is None:
         page = f"; its page is {row.status_url}" if row.status_url else ""
         raise YesMergeError(f"{wanted} has no session to open{page}")

@@ -28,6 +28,7 @@ from fastapi.testclient import TestClient
 from widget_board import (
     REPO,
     a_stop_ends_the_process,
+    answer_in_another_session,
     backlog_issue,
     hold_by_a_live_worker,
     open_lease,
@@ -40,11 +41,9 @@ from yesmerge.dashboard import server
 from yesmerge.dashboard.statuses import RUNNER_OFF
 from yesmerge.domain.backlog import HOLD_LABEL, HUMAN_ACTION_LABEL
 from yesmerge.models import ProcessRow, YesMergeError
-from yesmerge.models.answers import NewHumanAnswer
 from yesmerge.models.github import OpenPullRequests
 from yesmerge.origins import desktop, github, processes
 from yesmerge.store.approvals import newest_issue_row
-from yesmerge.store.human_answers import add_answer
 from yesmerge.store.projects import project_of_repo
 from yesmerge.store.work import end_lease, set_pr_number, work_items_of_branch
 
@@ -458,18 +457,7 @@ def test_an_answer_after_the_worker_s_last_turn_replaces_the_ask_and_opens_the_a
     replaces the worker's ask for the yes. An answer said before that turn changes nothing."""
     item = work_items_of_branch(board_database, 1, "widget/T2")[-1]
     set_pr_number(board_database, item, 2)
-    said_at = board_github.now - timedelta(hours=hours_ago)
-    answer = NewHumanAnswer(
-        project_id=1,
-        number=2,
-        comment_id=1,
-        said_at=said_at,
-        words="Leave the switches out.",
-        said_in_session="session-answer",
-        body="The human answered with this message:\n\n> Leave the switches out.",
-        recorded_at=said_at,
-    )
-    add_answer(board_database, answer)
+    answer_in_another_session(board_database, board_github.now - timedelta(hours=hours_ago))
     build_again(board_client, monkeypatch)
     assert status_detail(by_branch(board_rows(board_client))["widget/T2"]) == status
     opened = board_client.post("/api/session/open", json=OPEN_T2)

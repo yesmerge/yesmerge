@@ -9,7 +9,14 @@ from pathlib import Path
 
 import pytest
 from conftest import REMOTE_CONTROL_ID, SESSION_LINK, FakeClaude, FakeGithub, git, session_file_text
-from widget_board import PULL_REQUEST_BODY, a_stop_ends_the_process, hold_by_a_live_worker, open_lease, respond
+from widget_board import (
+    PULL_REQUEST_BODY,
+    a_stop_ends_the_process,
+    answer_in_another_session,
+    hold_by_a_live_worker,
+    open_lease,
+    respond,
+)
 
 from yesmerge.cli import inbox, main
 from yesmerge.cli.board_facts import SeenProcesses
@@ -23,7 +30,7 @@ from yesmerge.models.board import AskWords, BranchFacts, LastTurn, NeedsYouRow
 from yesmerge.models.tier_changes import TierState
 from yesmerge.models.work import Closing, LeaseEnd
 from yesmerge.origins import desktop
-from yesmerge.store.work import close_work_item, find_open_work_item
+from yesmerge.store.work import close_work_item, find_open_work_item, set_pr_number, work_items_of_branch
 
 pytestmark = pytest.mark.usefixtures("claude_home", "own_process_table", "midday_time")
 
@@ -351,6 +358,16 @@ def test_open_finds_the_session_of_a_closed_work_item_whose_issue_is_still_open(
     close_work_item(board_database, closing)
     assert main(["inbox", "open", "acme/widget#40"]) == 0
     assert opened == [("open", "claude://resume?session=worker-40")]
+
+
+def test_open_opens_the_task_s_own_session_after_an_answer_in_another_session(
+    fake_github: FakeGithub, board_database: sqlite3.Connection, opened: list[tuple[str, ...]]
+) -> None:
+    """The worker of T2 ended its last turn two hours ago, and the human answered PR #2 after that."""
+    set_pr_number(board_database, work_items_of_branch(board_database, 1, "widget/T2")[-1], 2)
+    answer_in_another_session(board_database, fake_github.now - timedelta(hours=1))
+    assert main(["inbox", "open", T2_TASK]) == 0
+    assert opened == [T2_OPEN]
 
 
 @pytest.mark.usefixtures("board_database")
