@@ -1,9 +1,8 @@
 # Observation after a scheduled run — design spec
 
-The page the human reads is `docs/proposals/2026-10-16-observation-session.html`. This spec calls
-that file "the page". An id such as R2 names a requirement of the page. Every term of this spec has
-the meaning that the *Terms* section of the page gives, and the section below adds the terms that
-only this spec uses.
+The page that the human read is not in this repository. This spec calls that file "the page". An id
+such as R2 names a requirement of the page. Every term of this spec has the meaning that the *Terms*
+section of the page gives, and the section below adds the terms that only this spec uses.
 
 ## Terms
 

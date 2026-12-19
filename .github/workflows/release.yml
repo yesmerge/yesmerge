@@ -3,8 +3,8 @@
 # against the tag, uploads both files to PyPI by trusted publishing, and creates the GitHub release
 # with the tag's section of CHANGELOG.md. PyPI trusts this workflow file and the environment `pypi`
 # of the public repository, so no token is stored. Each job runs only in the public repository, so a
-# tag of another repository, such as a deploy tag of the private repository of the maintainer,
-# publishes nothing.
+# tag of another repository, such as a fork, publishes nothing. A tag without its section in
+# CHANGELOG.md, such as a deploy tag of scripts/release.py, stops the job build and publishes nothing.
 name: Release
 
 on:

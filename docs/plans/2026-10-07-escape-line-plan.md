@@ -1,8 +1,8 @@
 # Plan — the escape line
 
-This plan carries out the design spec `docs/specs/2026-10-07-escape-line-design.md`. This plan calls
-that file "the spec". The page the human reads is `docs/proposals/2026-10-07-escape-line.html`. A
-section number in this plan names a section of the spec.
+This plan carries out the design spec of the escape line. This plan calls that file "the spec". The
+spec and the page that the human read are not in this repository. A section number in this plan names
+a section of the spec.
 
 Every term of this plan has the meaning that the list of terms of the spec gives.
 

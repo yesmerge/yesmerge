@@ -1,9 +1,8 @@
 # Plan — observation after a scheduled run
 
 This plan carries out the design spec `docs/specs/2026-10-18-observation-after-run-design.md`. This
-plan calls that file "the spec". The page the human reads is
-`docs/proposals/2026-10-16-observation-session.html`. A section number in this plan names a section
-of the spec.
+plan calls that file "the spec". The page that the human read is not in this repository. A section
+number in this plan names a section of the spec.
 
 Every term of this plan has the meaning that the *Terms* sections of the spec and of the page give.
 

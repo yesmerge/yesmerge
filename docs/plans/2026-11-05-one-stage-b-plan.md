@@ -2,8 +2,8 @@
 
 ## Design spec
 
-`docs/specs/2026-11-05-one-stage-b-design.md`. Section 5 of the design spec defines the terms of
-this plan.
+The design spec is not in this repository. Section 5 of the design spec defines the terms of this
+plan.
 
 ## Task table
 

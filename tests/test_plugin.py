@@ -30,6 +30,13 @@ def test_the_package_s_skills_are_the_plugin_s_skills() -> None:
     assert PACKAGE_SKILLS.resolve() == (PLUGIN / "skills").resolve()
 
 
+def test_the_plugin_names_no_version_so_that_each_commit_updates_it() -> None:
+    """Claude Code updates a plugin with a version only when the version changes, and a plugin without
+    one at each new commit of its marketplace. No step of a merge raises a version in the manifest."""
+    manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    assert "version" not in manifest
+
+
 def test_each_output_style_of_the_plugin_equals_the_text_of_the_standards() -> None:
     folder = PLUGIN / "output-styles"
     expected = {path.name: content for path, content in output_styles_in(folder).items()}

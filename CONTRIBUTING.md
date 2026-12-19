@@ -50,10 +50,8 @@ license. A PR with a commit that lacks the line waits until each commit has one.
 
 ## How a PR reaches the repository
 
-The maintainer builds YesMerge in a private working copy. An export copies each change of the
-working copy into this repository. When the maintainer accepts your PR, the maintainer applies the
-change in the working copy, and the export then brings the change here. GitHub shows your PR as
-closed, not as merged.
+The maintainer builds YesMerge in this repository. When the maintainer accepts your PR, the
+maintainer merges the PR here.
 
 ## Build and test
 
