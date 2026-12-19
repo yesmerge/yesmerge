@@ -140,6 +140,37 @@ def test_the_project_shell_on_windows_without_git_for_windows_raises(
         platform.project_shell()
 
 
+def test_openssl_on_windows_is_the_openssl_of_git_for_windows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    git = tmp_path / "Git" / "cmd" / "git.exe"
+    openssl = tmp_path / "Git" / "usr" / "bin" / "openssl.exe"
+    for program in (git, openssl):
+        program.parent.mkdir(parents=True, exist_ok=True)
+        program.touch()
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(platform, "program_on_path", lambda _name: str(git))  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    assert platform.openssl_program() == str(openssl)
+
+
+@pytest.mark.parametrize(
+    ("system", "error"),
+    [
+        ("win32", "YesMerge signs with the openssl of Git for Windows; install Git for Windows"),
+        ("linux", "YesMerge signs with the program openssl; install the package openssl"),
+    ],
+    ids=["windows", "linux"],
+)
+def test_a_machine_without_openssl_names_its_install(  # noqa: PLR0913 -- the fixtures and the values of the cases
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, system: str, error: str
+) -> None:
+    kernel_version = tmp_path / "version"
+    kernel_version.write_text(LINUX_KERNEL, encoding="utf-8")
+    monkeypatch.setattr(sys, "platform", system)
+    monkeypatch.setattr(platform, "KERNEL_VERSION_FILE", kernel_version)
+    monkeypatch.setattr(platform, "program_on_path", lambda _name: None)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    with pytest.raises(YesMergeError, match=error):
+        platform.openssl_program()
+
+
 @pytest.mark.parametrize(("system", "windows"), [("darwin", False), ("win32", True)], ids=["posix", "windows"])
 def test_the_temporary_root_is_tmp_on_posix_and_the_profile_s_temporary_folder_on_windows(  # noqa: PLR0913 -- the values of the cases
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, system: str, windows: bool

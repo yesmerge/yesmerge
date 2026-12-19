@@ -23,8 +23,9 @@ standard, a skill or a prompt gives to `--label`.
 - `src/yesmerge/models/`: the Pydantic models that the other packages share.
 - `src/yesmerge/platform.py`: the name of the platform that the tool runs on: `macos`, `linux`, `wsl`
   or `windows`. The module also holds the lookup of a program on the PATH, which leaves out the
-  current folder on Windows. It holds the shell that runs a project's steps on each platform, and
-  the folder of a headless run's temporary folders.
+  current folder on Windows. It holds the shell that runs a project's steps on each platform, the
+  folder of a headless run's temporary folders, and the program `openssl`, on Windows the one of Git
+  for Windows.
 - `src/yesmerge/origins/`: one module per outside system, such as git, GitHub, Claude Code or
   launchd. `launchd.py`, `systemd.py` and `task_scheduler.py` are the schedulers of the scheduled
   jobs, behind the interface `Scheduler` of `src/yesmerge/cli/service.py`.
@@ -46,7 +47,14 @@ standard, a skill or a prompt gives to `--label`.
   rule `public-text` warns on an agent's `gh` call that posts them to a public repository. The
   rule refuses the call when its text for a public repository holds such a secret or such a value.
   The health source `public-texts` finds them and a secret a day after the post, in a text that
-  passed both, and writes a mask in their place.
+  passed both, and writes a mask in their place. `github_apps.py` names the files of the GitHub App
+  of each owner of repositories, such as `msoikis`, in the folder
+  `~/.config/yesmerge/github-apps/<owner>/`: the App's ids, its private key, and gh's settings folder
+  `gh/` with the App's current token. The guard refuses a write of the folder.
+  `src/yesmerge/origins/github_app.py` signs each request of an App with `openssl`, and asks GitHub
+  for the App, its installations and a token. The token lives one hour.
+  `src/yesmerge/origins/github_app_token.py` renews it when less than 15 minutes of its life are
+  left, asks GitHub once for two renewals at once, and keeps a live token when GitHub gives no answer.
 - `src/yesmerge/workers/`: the settings files of the agent runs, and the code that fills the prompt
   of a worker.
 - `src/yesmerge/standards/`, `plugin/skills/` and `src/yesmerge/prompts/`: the instructions
@@ -218,6 +226,8 @@ removed from a program file of the CLI, and for each such file that failed its s
 each heartbeat of a long job whose log stayed unchanged for two heartbeats while the job still ran.
 `src/yesmerge/cli/heartbeat.py` writes it. The log `claude-files` holds one line for each file
 that `yesmerge claude-file write` wrote, at WARNING, so the health step counts the writes. The log
+`github-apps` holds one line at WARNING for each renewal of a GitHub App's token that kept the live
+token, because GitHub gave no answer. `src/yesmerge/origins/github_app_token.py` writes it. The log
 `dropped-github-items` holds one line at WARNING for each item, such as a comment or an issue of a
 list, that a read of `src/yesmerge/origins/github.py` dropped because its author has an untrusted
 role. The line names the read, the item's number or id, and the number of the PR or the issue whose
@@ -386,6 +396,8 @@ Commands that read, print or set up:
   this file.
 - `yesmerge version`, `yesmerge model` and `yesmerge doctor`: print the installed version, print
   the model of a role, and check the setup of YesMerge and of a project.
+- `yesmerge github-app`: `add` checks on GitHub a GitHub App that an owner of repositories installed,
+  and stores it in place of the owner's earlier App.
 - `yesmerge init`: writes `yesmerge.toml`, `.claude/settings.json`, `CLAUDE.md` and `AGENTS.md`
   into a new project.
 - `yesmerge project`: `add` installs the Claude Code plugin in a repository's primary checkout

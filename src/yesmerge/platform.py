@@ -1,5 +1,5 @@
 """The platform that the tool runs on: macOS, Linux, Linux inside WSL2, or Windows, the lookup of a
-program on the PATH there, and the shell that runs a project's steps there."""
+program on the PATH there, the shell that runs a project's steps there, and the `openssl` there."""
 
 import os
 import shutil
@@ -17,8 +17,9 @@ KERNEL_VERSION_FILE = Path("/proc/version")
 _WSL_KERNEL_WORD = "microsoft"
 #: The option of bash that runs its next argument as the command of a login shell.
 _LOGIN_COMMAND = "-lc"
-#: The bash of Git for Windows, under the folder of its install.
+#: The bash and the openssl of Git for Windows, under the folder of its install.
 _GIT_BASH = Path("bin", "bash.exe")
+_GIT_OPENSSL = Path("usr", "bin", "openssl.exe")
 #: The folder of the temporary folders of a headless run on POSIX, and below the home folder on Windows.
 _POSIX_TEMPORARY_ROOT = Path("/tmp")
 _WINDOWS_TEMPORARY_ROOT = Path("AppData", "Local", "Temp")
@@ -53,17 +54,37 @@ def program_on_path(program: str, path: str | None = None) -> str | None:
 def project_shell() -> list[str]:
     """The program and its option that run a project step, with the step's command as the next
     argument: a login `bash`. On Windows, the `bash` of the PATH can be the launcher of WSL2, so the
-    program is the bash of Git for Windows: `bin/bash.exe` of the nearest folder above the `git` of
-    the PATH, such as `C:\\Program Files\\Git` above `C:\\Program Files\\Git\\cmd\\git.exe`. Without Git
-    for Windows, raise `YesMergeError`."""
+    program is the bash of Git for Windows, `bin/bash.exe` below the folder of its install. Without
+    Git for Windows, raise `YesMergeError`."""
     if current_platform() != "windows":
         return ["bash", _LOGIN_COMMAND]
-    git = program_on_path("git")
-    folders = () if git is None else Path(git).parents
-    bash = next((folder / _GIT_BASH for folder in folders if (folder / _GIT_BASH).is_file()), None)
+    bash = _git_for_windows_file(_GIT_BASH)
     if bash is None:
         raise YesMergeError("the project steps run in Git Bash; install Git for Windows")
     return [str(bash), _LOGIN_COMMAND]
+
+
+def openssl_program() -> str:
+    """The path of the program `openssl`, which signs a request of a GitHub App. On Windows it is the
+    openssl of Git for Windows, `usr/bin/openssl.exe` below the folder of its install. On every other
+    platform it is the openssl of the PATH. Without it, raise `YesMergeError`, which names the install."""
+    if current_platform() == "windows":
+        found = _git_for_windows_file(_GIT_OPENSSL)
+        if found is None:
+            raise YesMergeError("YesMerge signs with the openssl of Git for Windows; install Git for Windows")
+        return str(found)
+    on_path = program_on_path("openssl")
+    if on_path is None:
+        raise YesMergeError("YesMerge signs with the program openssl; install the package openssl")
+    return on_path
+
+
+def _git_for_windows_file(relative: Path) -> Path | None:
+    """The file at `relative` below the nearest folder above the `git` of the PATH that holds it, such
+    as `C:\\Program Files\\Git\\bin\\bash.exe` above `C:\\Program Files\\Git\\cmd\\git.exe`, or None."""
+    git = program_on_path("git")
+    folders = () if git is None else Path(git).parents
+    return next((folder / relative for folder in folders if (folder / relative).is_file()), None)
 
 
 def temporary_root() -> Path:

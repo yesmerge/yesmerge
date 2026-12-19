@@ -20,7 +20,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from yesmerge.config.paths import TRANSCRIPTS, USER_SETTINGS
+from yesmerge.config.paths import GITHUB_APPS_FOLDER_NAME, TRANSCRIPTS, USER_SETTINGS
 from yesmerge.domain.guard.paths import literal_prefix, program_name, resolve
 from yesmerge.domain.guard.verdicts import GUARD_STATE_RULE, GuardContext, RuleText, Verdict, refuse, warn
 from yesmerge.names import PLUGIN_ID, TOOL_NAME
@@ -32,6 +32,8 @@ HOME = Path.home()
 #: move `yesmerge.config.MACHINE_CONFIG_PATH` while they run, so the guard names the folder itself.
 MACHINE_CONFIG_FOLDER = HOME / ".config" / TOOL_NAME
 _MACHINE_CONFIG = MACHINE_CONFIG_FOLDER / "config.toml"
+#: The folder of the GitHub Apps' keys and tokens, each path of which is a tool state path.
+_GITHUB_APPS_FOLDER = MACHINE_CONFIG_FOLDER / GITHUB_APPS_FOLDER_NAME
 
 
 def uv_tool_folder(platform: Platform) -> Path:
@@ -212,11 +214,12 @@ _PLUGIN_RULE_TEXT = RuleText(
 
 def _is_tool_state_path(target: Path, context: GuardContext) -> bool:
     """Whether the path is the tool's command, the machine config, the workers' environment file, the
-    folder of either file, through which a copy may land on the file, or a path of a tool folder."""
+    folder of either file, through which a copy may land on the file, or a path of a tool folder or of
+    the folder of the GitHub Apps."""
     files = (_MACHINE_CONFIG, context.worker_environment_file.expanduser())
     named = (*_TOOL_COMMANDS, *files, *(file.parent for file in files))
     return target in {path.resolve() for path in named} or any(
-        target.is_relative_to(folder.resolve()) for folder in _TOOL_FOLDERS
+        target.is_relative_to(folder.resolve()) for folder in (*_TOOL_FOLDERS, _GITHUB_APPS_FOLDER)
     )
 
 
@@ -248,8 +251,8 @@ def guard_state(written: list[Path], destroyed: list[Path], context: GuardContex
     return refuse(
         GUARD_STATE_RULE,
         RuleText(
-            fact=f"{hit} holds YesMerge's records, the tool itself, the machine config or the workers' environment, "
-            "and the call would change, delete, move or empty the path.",
+            fact=f"{hit} holds YesMerge's records, the tool itself, the machine config, the workers' environment "
+            "or the key of a GitHub App, and the call would change, delete, move or empty the path.",
             consequence="Every session then reads damaged records, runs a damaged tool or runs under a weaker guard.",
             route="Read the path, or copy it to a scratch folder.",
         ),

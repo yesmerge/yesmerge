@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import get_args
 
 from yesmerge import tool_version
-from yesmerge.cli import backup, board, deliveries, doctor, sessions, sql, terms
+from yesmerge.cli import backup, board, deliveries, doctor, github_app, sessions, sql, terms
 from yesmerge.cli.addons import add_addon_commands, command_names
 from yesmerge.cli.parser import (
     add_answer_command,
@@ -58,6 +58,19 @@ def main(argv: list[str] | None = None) -> int:
     except YesMergeError as error:
         print(f"yesmerge: {error}", file=sys.stderr)
         return 1
+
+
+def _add_github_app_actions(parser: argparse.ArgumentParser) -> None:
+    actions = parser.add_subparsers(dest="action", required=True)
+    add_parser = actions.add_parser(
+        "add", help="check a GitHub App of an owner on GitHub, and store it in place of the owner's earlier App"
+    )
+    add_parser.add_argument(
+        "--owner", required=True, type=nonblank_text, help="the user or the organization that installed the App"
+    )
+    add_parser.add_argument("--app-id", required=True, type=int, help="the App ID of the App's page on GitHub")
+    add_parser.add_argument("--key", required=True, type=Path, help="the private key file that GitHub gave")
+    set_run(add_parser, lambda arguments: github_app.add(arguments.owner, arguments.app_id, arguments.key))
 
 
 class _PrintVersion(argparse.Action):
@@ -175,6 +188,9 @@ def command_parser() -> argparse.ArgumentParser:
             help=f"copy the database into the backups folder beside it, keeping the newest {backup.KEPT_COPIES}",
         ),
         lambda _arguments: backup.backup(),
+    )
+    _add_github_app_actions(
+        commands.add_parser("github-app", help="the GitHub Apps of this machine, under whose names the agents write")
     )
     add_service_actions(
         commands.add_parser(

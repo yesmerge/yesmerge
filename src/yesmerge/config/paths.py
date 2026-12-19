@@ -15,3 +15,6 @@ USER_SETTINGS_BELOW_HOME = Path(".claude") / "settings.json"
 USER_SETTINGS = Path.home() / USER_SETTINGS_BELOW_HOME
 #: The folder of the Claude Code transcripts, one subfolder per folder that a session worked in.
 TRANSCRIPTS = Path.home() / ".claude" / "projects"
+#: The name of the folder, below the folder of the machine config, that holds the key and the token of each
+#: GitHub App that this machine registered.
+GITHUB_APPS_FOLDER_NAME = "github-apps"

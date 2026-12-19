@@ -84,6 +84,51 @@ into a Claude Code session:
 > Install YesMerge as the section *Install* of `docs/manual.md` of
 > https://github.com/yesmerge/yesmerge says, and run `yesmerge doctor` at the end.
 
+## A GitHub App for the agents
+
+A GitHub App is a program that is registered on GitHub and writes under a bot name of its own, such
+as `msoikis-yesmerge[bot]`. Register one private App for each user or organization that owns the
+repositories of your projects, because GitHub lets only the account that owns a private App install
+it. YesMerge checks and stores the App, and renews its token, which lives one hour. Install step 8
+stays the route of the agents' writes until the agents write as the App.
+
+Take these steps for each owner, with the owner's login in place of `<owner>`:
+
+1. Sign in to GitHub as the user, or as an owner of the organization. Open the link of the owner, and
+   press *Create GitHub App*:
+   - for a user:
+     `https://github.com/settings/apps/new?name=<owner>-yesmerge&url=https://github.com/yesmerge/yesmerge&public=false&webhook_active=false&contents=write&issues=write&pull_requests=write&workflows=write&actions=read&checks=read&statuses=read`
+   - for an organization:
+     `https://github.com/organizations/<owner>/settings/apps/new?name=<owner>-yesmerge&url=https://github.com/yesmerge/yesmerge&public=false&webhook_active=false&contents=write&issues=write&pull_requests=write&workflows=write&actions=read&checks=read&statuses=read`
+2. On the page of the App, note the App ID, and press *Generate a private key*. Your browser
+   downloads the key file.
+3. Press *Install App*, and choose the repositories of your projects.
+4. Run `yesmerge github-app add --owner <owner> --app-id <the App ID> --key <the downloaded file>`.
+
+The link gives the App these permissions, and no webhook:
+
+| Permission | Value | Used by |
+|---|---|---|
+| `contents` | write | a push, a merge |
+| `issues` | write | issues, labels, comments |
+| `pull_requests` | write | PRs, reviews, replies |
+| `workflows` | write | a push that changes `.github/workflows/` |
+| `actions`, `checks`, `statuses` | read | the CI facts of the gate |
+
+So the App can write code, issues, PRs and workflow files. It cannot change the settings of a
+repository, delete a repository or invite a person.
+
+`yesmerge github-app add` checks on GitHub that the App is installed on the account `<owner>`, in any
+spelling of the login, and that GitHub gives a token for exactly the permissions of the table. It then
+stores the App in `~/.config/yesmerge/github-apps/<owner>/`, and prints the bot's login and the
+repositories that the App reaches. A failed check stores nothing. A second `add` for the same owner
+replaces the App. When you gave the App another permission, `add` names it in one line, and no token
+of the agents gets it. Delete the downloaded key after `add`, as its last line says.
+
+YesMerge signs each request of the App with the program `openssl`. macOS ships it. On Windows,
+YesMerge takes the openssl of Git for Windows. On Linux, install the package `openssl` first, or
+`add` names it.
+
 ## Install a release
 
 `uv tool upgrade yesmerge` installs the newest release. `CHANGELOG.md` lists the changes of each
