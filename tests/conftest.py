@@ -198,6 +198,14 @@ def migrated_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture(autouse=True)
+def no_pause_between_github_writes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test waits between two writes to a fake GitHub, or holds the lock of the machine's real
+    writes. A test of the pause sets its own pause."""
+    monkeypatch.setattr("yesmerge.store.github_write_pace.WRITE_LOCK", tmp_path / "github-writes.lock")
+    monkeypatch.setattr("yesmerge.store.github_write_pace.WRITE_PAUSE_SECONDS", 0.0)
+
+
+@pytest.fixture(autouse=True)
 def copied_migrations(migrated_template: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Every database that a test opens empty gets a copy of the migrated template before the
     migrations run, which takes a tenth of the time of the migrations. A test of the migrations of an

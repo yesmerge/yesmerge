@@ -227,6 +227,12 @@ at WARNING for each text that `src/yesmerge/origins/github.py` masked before a w
 repository. A write that GitHub then refuses keeps its line. The line names the write, its issue, PR
 or comment, and the label of each masked term, never the term. `src/yesmerge/store/masked_github_texts.py` writes it.
 
+Pace of the GitHub writes: the writes of `src/yesmerge/origins/github.py` run one after another for
+all processes of one home folder, each at least one second after the one before it ended. `paced_write` of
+`src/yesmerge/store/github_write_pace.py` holds the lock file
+`~/.local/state/yesmerge/github-writes.lock` for each write, whatever database the process uses. A
+`gh` command that an agent runs itself does not wait.
+
 Slots: a slot caps how many jobs of one kind run at once on the machine, such as the sessions of a
 rule test. `src/yesmerge/store/slot_locks.py` holds those slots. The machine has one test slot for
 full runs of `[checks] tests`, the lock file `test-slots/tests.lock` beside the database file.

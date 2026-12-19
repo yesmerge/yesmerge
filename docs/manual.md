@@ -1989,5 +1989,6 @@ Node. On a machine without the program on the PATH, these tests skip, and the re
 still runs.
 
 A command run from a clone may read the real database file, as `yesmerge sql --readonly` does. A
-command run from a clone refuses to write the real database file or the files beside it. Set
-`YESMERGE_DB` to a file of its own for such a command.
+command run from a clone refuses to write the real database file or the files beside it. The one
+exception is the lock of the GitHub writes, `~/.local/state/yesmerge/github-writes.lock`, which
+every process shares. Set `YESMERGE_DB` to a file of its own for such a command.

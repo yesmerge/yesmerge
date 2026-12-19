@@ -2,7 +2,8 @@
 reviews and the comparison of two commits, read through `gh`, and the writes the tool makes there:
 the merge of an expected head, a new, edited or deleted label, the labels and the comments of a PR
 or an issue, a new issue, its body and its close. Each write runs under the agents' own GitHub
-account when the machine holds its token, as `yesmerge.config.agents_account` says.
+account when the machine holds its token, as `yesmerge.config.agents_account` says, and waits for its
+turn, as `yesmerge.store.github_write_pace` says.
 
 Each read makes one `gh` call, which fetches every page, and hands the output to a pure `parse_`
 function or to the validation of a model, whose fields name GitHub's keys. A read that GitHub
@@ -80,6 +81,7 @@ from yesmerge.models.github import (
 )
 from yesmerge.origins.command import run, unreadable
 from yesmerge.store.dropped_github_items import GithubRead, log_dropped_items
+from yesmerge.store.github_write_pace import paced_write
 from yesmerge.store.masked_github_texts import GithubWrite, log_masked_text
 
 #: The roles of an author, by GitHub's field `author_association`, whose comments, reviews, issues
@@ -1129,8 +1131,10 @@ def _write[Answer](command: list[str], parse: Callable[[str], Answer], timeout: 
 
 
 def _run_write(command: list[str], timeout: float) -> str:
-    """The output of `command`, which writes to GitHub, run in the environment of `agents_environment`."""
-    return run(command, timeout, environment=agents_environment())
+    """The output of `command`, which writes to GitHub, run in the environment of `agents_environment`
+    at the pace of `paced_write`. The `timeout` limits the command alone, not the wait for its turn."""
+    with paced_write():
+        return run(command, timeout, environment=agents_environment())
 
 
 def _public_texts(write: GithubWrite, texts: Sequence[str], timeout: float) -> list[str]:
