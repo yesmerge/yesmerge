@@ -1477,7 +1477,7 @@ rest.
 | issue gone, item open | the backlog issue is gone, the work item is open, and no PR and no session exist | close the work item as dropped and settle its note, so the issue rejoins the backlog line when GitHub shows the issue again |
 | idle interactive holder | an interactive session idles for 60 minutes or more on an open tier-auto PR | end the lease of the session |
 | long wait | a live session holds the branch, and its last turn ended at `GATE: waiting` 90 minutes or more ago, with no model response since | a notice at once that names the session and the waited job |
-| PR gone, item open | the PR is gone, the work item is open, and no session or an idle one holds it | a notice at the time that the row "idle work" gives, which names the command that closes the work item |
+| PR gone, item open | the PR is gone, the work item is open, and no session or an idle one holds it | a notice that names the command that closes the work item, at the time that the row "idle work" gives |
 | idle work | the work item is open, no PR is open or merged, and no session or an idle one holds it | a notice 24 hours after the rest began, else after the newest lease ended, or began while the lease is open, or after the work item started when the item has no lease |
 | throttled | a throttled note | a notice once the note is 24 hours old |
 | failed note, work ended | a failed note, and no open work item | settle the note |
