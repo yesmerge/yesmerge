@@ -191,7 +191,15 @@ class SecretKind:
 #: Each kind of secret that a text for a public repository must not hold. Each pattern needs the
 #: length of a real value, so that a text that names only the form, such as `ghp_…`, passes.
 SECRET_KINDS = (
-    SecretKind("a GitHub token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})")),
+    # The new format of an App's token, which GitHub gives since 2026-04-27, is `ghs_<app id>_` and three
+    # parts joined by dots.
+    SecretKind(
+        "a GitHub token",
+        re.compile(
+            r"\b(?:ghs_[0-9]+_[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})",
+            re.ASCII,
+        ),
+    ),
     SecretKind("an API key that starts with sk-", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")),
     SecretKind("a Slack token", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}")),
     SecretKind("a Slack webhook", re.compile(r"hooks\.slack\.com/services/T\w+/B\w+/[\w-]{8,}")),

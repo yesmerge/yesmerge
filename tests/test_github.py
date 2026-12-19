@@ -13,7 +13,8 @@ import pytest
 from conftest import CALL_TIMEOUT, github_sample
 from pydantic import TypeAdapter, ValidationError
 
-from yesmerge.config import private_text
+from yesmerge.config import github_apps, private_text
+from yesmerge.config.github_apps import RegisteredApp
 from yesmerge.models import YesMergeError
 from yesmerge.models.github import (
     BACKLOG_LABEL,
@@ -420,6 +421,62 @@ def test_a_review_thread_counts_only_the_replies_of_a_trusted_author(role: str, 
 
     threads = github.parse_review_threads(edited_sample("review_threads", give_the_reply_the_role))
     assert (threads.kept[0].trusted_comment_count, threads.dropped) == (count, [])
+
+
+#: The slug of the App that `register_app` stores for the owner `msoikis`.
+APP_SLUG = "msoikis-yesmerge"
+
+
+def register_app() -> None:
+    """Store the `app.json` of an App of `msoikis` with the slug `APP_SLUG`, as `yesmerge github-app add` does."""
+    folder = github_apps.app_folder("msoikis").path
+    folder.mkdir(parents=True)
+    app = RegisteredApp(app_id=123456, installation_id=7, slug=APP_SLUG)
+    (folder / "app.json").write_text(app.model_dump_json(), encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("role", "login", "trusted"),
+    [
+        ("NONE", f"{APP_SLUG}[bot]", True),
+        ("CONTRIBUTOR", "MSoikis-YesMerge[bot]", True),
+        ("NONE", "dependabot[bot]", False),
+        ("CONTRIBUTOR", APP_SLUG, False),
+        ("COLLABORATOR", "dependabot[bot]", True),
+    ],
+    ids=["registered-bot", "registered-bot-in-another-spelling", "other-bot", "person-with-the-slug", "trusted-role"],
+)
+def test_an_author_is_trusted_by_a_trusted_role_or_as_the_bot_of_a_registered_app(
+    role: str, login: str, trusted: bool
+) -> None:
+    register_app()
+    assert github.trusted_author(role, login) is trusted
+
+
+def test_a_machine_without_an_app_trusts_no_bot_by_its_login() -> None:
+    assert github.trusted_author("NONE", f"{APP_SLUG}[bot]") is False
+
+
+def test_the_texts_of_the_bot_of_a_registered_app_are_read_from_graphql_and_from_rest(
+    fake_gh: Callable[[str], FakeGh],
+) -> None:
+    register_app()
+
+    def make_the_reply_the_bots(pages: list[dict[str, Any]]) -> None:
+        thread = pages[0]["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"][0]
+        thread["authors"]["nodes"][1] = {
+            "author": {"__typename": "Bot", "login": APP_SLUG},
+            "authorAssociation": "NONE",
+        }
+
+    def make_the_first_comment_the_bots(pages: list[list[dict[str, Any]]]) -> None:
+        pages[0][0] |= {"author_association": "NONE", "user": {"login": f"{APP_SLUG}[bot]"}}
+
+    threads = github.parse_review_threads(edited_sample("review_threads", make_the_reply_the_bots))
+    fake_gh(edited_sample("comments", make_the_first_comment_the_bots))
+    read = github.conversation_comments("acme/widget", COMMENTED_PR, CALL_TIMEOUT)
+    assert threads.kept[0].trusted_comment_count == 2
+    assert [(comment.id, comment.author) for comment in read][0] == (5822091725, f"{APP_SLUG}[bot]")
 
 
 def test_the_reviews_read_every_page_and_keep_the_reviews_that_hold_a_text(fake_gh: Callable[[str], FakeGh]) -> None:

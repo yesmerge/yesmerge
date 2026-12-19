@@ -11,7 +11,7 @@ answers with a server failure or a refused sign-in runs up to `READ_TRIES` times
 `issues_with_label` lists a label up to `LABEL_LIST_TRIES` times while the list is empty or misses
 a page.
 `mergeability` asks up to `MERGEABILITY_TRIES` times, and `compare` reads the one page that lists
-the files. A trusted author is one whose role `TRUSTED_AUTHOR_ROLES` holds. A list of comments,
+the files. A trusted author is one whom `trusted_author` trusts. A list of comments,
 reviews, issues or PRs leaves out each item of another author, except `sub_issues` and `open_items`.
 These two, and the read of one issue or PR, give `STRANGER_TEXT` as another author's title, and as
 the body where the read gives one.
@@ -39,6 +39,7 @@ from urllib.parse import quote
 from pydantic import BaseModel, TypeAdapter
 
 from yesmerge.config.agents_account import agents_environment
+from yesmerge.config.github_apps import registered_apps
 from yesmerge.config.private_text import found_labels, found_secrets, machine_terms, public_text
 from yesmerge.models import YesMergeError
 from yesmerge.models.github import (
@@ -89,7 +90,7 @@ from yesmerge.store.masked_github_texts import GithubWrite, log_masked_text
 #: collaborators. An agent acts on the text that it reads, and on a public repository any stranger
 #: can open an issue or a PR and comment.
 TRUSTED_AUTHOR_ROLES = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
-#: The title and the body of an issue or a PR whose author has no role of `TRUSTED_AUTHOR_ROLES`.
+#: The title and the body of an issue or a PR whose author `trusted_author` does not trust.
 STRANGER_TEXT = "(left out: the author is not the repository's owner, a member or a collaborator)"
 #: The state of a review that its reviewer has not submitted yet. Only the reviewer sees such a
 #: review, and it has no time of submission.
@@ -184,7 +185,7 @@ query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {{
         nodes {{
           id isResolved
           comments(first: 1) {{ nodes {{ body databaseId author {{ __typename login }} authorAssociation }} }}
-          authors: comments(first: {_PAGE_SIZE}) {{ nodes {{ authorAssociation }} }}
+          authors: comments(first: {_PAGE_SIZE}) {{ nodes {{ author {{ __typename login }} authorAssociation }} }}
         }}
       }}
     }}
@@ -819,15 +820,25 @@ def _review_thread(node: _Object, first: _Object | None) -> ReviewThread:
         first_comment_id=None if first is None else first["databaseId"],
         first_comment_author=None if first is None else _graphql_login(first),
         first_comment_author_role=None if first is None else first["authorAssociation"],
-        trusted_comment_count=sum(
-            author["authorAssociation"] in TRUSTED_AUTHOR_ROLES for author in node["authors"]["nodes"]
-        ),
+        trusted_comment_count=sum(_graphql_trusted(author) for author in node["authors"]["nodes"]),
     )
 
 
+def trusted_author(role: str, login: str) -> bool:
+    """Whether YesMerge reads the texts of the author with the role `role` and the login `login`, in the
+    REST spelling with the suffix `[bot]`. It trusts a role of `TRUSTED_AUTHOR_ROLES`, and the bot of
+    each App that this machine registered. GitHub gives a bot the role `CONTRIBUTOR` or `NONE`, and
+    allows no `[` in the login of a person, so no person can take the login of a bot."""
+    if role in TRUSTED_AUTHOR_ROLES:
+        return True
+    if not login.endswith(_BOT_SUFFIX):
+        return False
+    return login.lower() in {app.bot_login.lower() for app in registered_apps().values()}
+
+
 def _graphql_trusted(node: _Object) -> bool:
-    """Whether the author of a GraphQL node has a role of `TRUSTED_AUTHOR_ROLES`."""
-    return node["authorAssociation"] in TRUSTED_AUTHOR_ROLES
+    """Whether `trusted_author` trusts the author of a GraphQL node."""
+    return trusted_author(node["authorAssociation"], _graphql_login(node))
 
 
 def _dropped_node(node: _Object, item_id: int) -> DroppedItem:
@@ -900,7 +911,7 @@ def parse_sub_issues(output: str) -> list[ListedIssue]:
 
 
 def _listed_issue(issue: _Object) -> ListedIssue:
-    title, body = _trusted_text(issue, issue["author_association"])
+    title, body = _trusted_text(issue, _trusted(issue))
     return ListedIssue(
         number=issue["number"],
         title=title,
@@ -917,11 +928,11 @@ def _listed_issue(issue: _Object) -> ListedIssue:
     )
 
 
-def _trusted_text(item: _Object, role: str) -> tuple[str, str]:
-    """The title and the body of an issue or a PR, or `STRANGER_TEXT` as both when the author's role is
-    outside `TRUSTED_AUTHOR_ROLES`. The role comes apart from `item`, because the REST answer names it
-    `author_association` and the GraphQL answer `authorAssociation`."""
-    if role not in TRUSTED_AUTHOR_ROLES:
+def _trusted_text(item: _Object, trusted: bool) -> tuple[str, str]:
+    """The title and the body of an issue or a PR, or `STRANGER_TEXT` as both when `trusted` is false.
+    The caller decides `trusted`, because the REST answer and the GraphQL answer give the author's role
+    and login under different keys."""
+    if not trusted:
         return STRANGER_TEXT, STRANGER_TEXT
     return item["title"], item["body"] or ""
 
@@ -940,7 +951,7 @@ def parse_issue(output: str) -> Issue:
     """Only a PR carries the `pull_request` field. The issue or PR of a stranger reads with
     `STRANGER_TEXT` as its title and its body."""
     fields = json.loads(output)
-    title, body = _trusted_text(fields, fields["author_association"])
+    title, body = _trusted_text(fields, _trusted(fields))
     return Issue(
         title=title,
         body=body,
@@ -978,13 +989,13 @@ def parse_open_items(output: str) -> list[OpenItem]:
     return [
         OpenItem(
             number=item["number"],
-            title=_trusted_text(item, item["author_association"])[0],
+            title=_trusted_text(item, _trusted(item))[0],
             labels=_names(item["labels"]),
             pull_request="pull_request" in item,
             sub_issues=_sub_issues(item),
             author=item["user"]["login"],
             author_role=item["author_association"],
-            trusted=item["author_association"] in TRUSTED_AUTHOR_ROLES,
+            trusted=_trusted(item),
         )
         for item in _items(output)
     ]
@@ -1041,7 +1052,7 @@ def parse_pull_request(output: str) -> PullRequest:
     """The answer to `_PULL_REQUEST_QUERY`, with `STRANGER_TEXT` as a stranger's title and body."""
     (repository,) = _repositories(output)
     node = repository["pullRequest"]
-    title, body = _trusted_text(node, node["authorAssociation"])
+    title, body = _trusted_text(node, _graphql_trusted(node))
     fields = {"title": title, "body": body, "labels": _label_page(node), "author": _graphql_login(node)}
     return PullRequest.model_validate(node | fields)
 
@@ -1206,7 +1217,7 @@ def parse_pages[Model: BaseModel](model: type[Model], output: str) -> list[Model
 
 def parse_trusted_pages[Model: BaseModel](model: type[Model], output: str) -> TrustedRead[list[Model]]:
     """Every comment of every page of a REST list, as `model` validates it from GitHub's keys, kept when
-    its author has a role of `TRUSTED_AUTHOR_ROLES`."""
+    `trusted_author` trusts its author."""
     items = _items(output)
     return TrustedRead(
         kept=[model.model_validate(item) for item in items if _trusted(item)],
@@ -1215,8 +1226,8 @@ def parse_trusted_pages[Model: BaseModel](model: type[Model], output: str) -> Tr
 
 
 def _trusted(item: _Object) -> bool:
-    """Whether the author of an item of a REST list has a role of `TRUSTED_AUTHOR_ROLES`."""
-    return item["author_association"] in TRUSTED_AUTHOR_ROLES
+    """Whether `trusted_author` trusts the author of an item of a REST answer."""
+    return trusted_author(item["author_association"], item["user"]["login"])
 
 
 def _dropped(item: _Object, item_id: int) -> DroppedItem:

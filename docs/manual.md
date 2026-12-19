@@ -125,6 +125,12 @@ repositories that the App reaches. A failed check stores nothing. A second `add`
 replaces the App. When you gave the App another permission, `add` names it in one line, and no token
 of the agents gets it. Delete the downloaded key after `add`, as its last line says.
 
+YesMerge reads the comments, reviews, issues and PRs of the bot of each App that this machine stored,
+as it reads those of a collaborator. GitHub gives a bot the role `CONTRIBUTOR` or `NONE`, so YesMerge
+leaves out the texts of every other bot of these roles. A second machine reads the bot's texts only
+after `add` there, with the same App ID and a key of its own from step 2. YesMerge refuses a text for
+a public repository that holds a token of the App, as it refuses every other GitHub token.
+
 YesMerge signs each request of the App with the program `openssl`. macOS ships it. On Windows,
 YesMerge takes the openssl of Git for Windows. On Linux, install the package `openssl` first, or
 `add` names it.

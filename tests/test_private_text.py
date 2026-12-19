@@ -150,6 +150,8 @@ def test_the_labels_of_the_found_terms_come_once_each_in_the_order_of_the_texts(
 #: The tail of a made-up token, built at run time, so that no secret scan of a push reads this file
 #: as a real token.
 TOKEN_TAIL = "a1B2" * 9
+#: A made-up token of an App in GitHub's new format: the App ID, then three parts joined by dots.
+APP_TOKEN = f"ghs_123456_{TOKEN_TAIL[:12]}-x.{TOKEN_TAIL}_y.{TOKEN_TAIL[:20]}"
 
 
 @pytest.mark.parametrize(
@@ -157,6 +159,7 @@ TOKEN_TAIL = "a1B2" * 9
     [
         (f"gh: HTTP 401 for ghp_{TOKEN_TAIL}", ("a GitHub token",)),
         (f"token github_pat_{TOKEN_TAIL}", ("a GitHub token",)),
+        (f"oauth_token: {APP_TOKEN}", ("a GitHub token",)),
         (f"key sk-ant-oat01-{TOKEN_TAIL}", ("an API key that starts with sk-",)),
         (f"xoxb-{TOKEN_TAIL}", ("a Slack token",)),
         (f"https://hooks.slack.com/services/T0AB/B0CD/{TOKEN_TAIL}", ("a Slack webhook",)),
@@ -170,6 +173,7 @@ TOKEN_TAIL = "a1B2" * 9
         (f"> authorization: Bearer {TOKEN_TAIL}", ("the value of an Authorization header",)),
         (f"headers={{'Authorization': 'token {TOKEN_TAIL}'}}", ("the value of an Authorization header",)),
         ("A GitHub token starts with ghp_, and an Anthropic key with sk-ant-.", ()),
+        ("An App token reads ghs_<app id>_<part>.<part>.<part>, as in ghs_123456_….", ()),
         ("Send the header Authorization: Bearer $GH_TOKEN, as `gh` does.", ()),
         ("Post to hooks.slack.com/services/... with the webhook of the channel.", ()),
         ("A key file starts with -----BEGIN OPENSSH PRIVATE KEY-----.", ()),
@@ -178,6 +182,7 @@ TOKEN_TAIL = "a1B2" * 9
     ids=[
         "github-classic",
         "github-fine-grained",
+        "github-app-new-format",
         "anthropic",
         "slack-token",
         "slack-webhook",
@@ -188,6 +193,7 @@ TOKEN_TAIL = "a1B2" * 9
         "authorization-header",
         "authorization-in-a-dictionary",
         "only-the-prefixes",
+        "github-app-new-format-alone",
         "header-with-a-variable",
         "webhook-without-a-value",
         "private-key-header-alone",
@@ -254,7 +260,7 @@ def test_the_mask_of_a_secret_hides_its_whole_value_and_keeps_the_text_around_it
     (tmp_path / "worker.env").write_text(f"CLAUDE_CODE_OAUTH_TOKEN=oat01-{TOKEN_TAIL}\n", encoding="utf-8")
     key = f"-----BEGIN PRIVATE KEY-----\n{TOKEN_TAIL * 2}\n{TOKEN_TAIL}\n-----END PRIVATE KEY-----"
 
-    text = without_secrets(f"a ghp_{TOKEN_TAIL} b OAT01-{TOKEN_TAIL} c {key} d")
+    text = without_secrets(f"a ghp_{TOKEN_TAIL} b OAT01-{TOKEN_TAIL} c {key} d {APP_TOKEN}.")
 
-    assert text == "a {secret} b {secret} c {secret} d"
+    assert text == "a {secret} b {secret} c {secret} d {secret}."
     assert without_secrets(f"cut {key[:-30]}") == "cut {secret}"

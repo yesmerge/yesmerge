@@ -28,9 +28,17 @@
                 "authors": {
                   "nodes": [
                     {
+                      "author": {
+                        "__typename": "User",
+                        "login": "acme"
+                      },
                       "authorAssociation": "OWNER"
                     },
                     {
+                      "author": {
+                        "__typename": "User",
+                        "login": "acme"
+                      },
                       "authorAssociation": "OWNER"
                     }
                   ]
@@ -55,6 +63,10 @@
                 "authors": {
                   "nodes": [
                     {
+                      "author": {
+                        "__typename": "User",
+                        "login": "acme"
+                      },
                       "authorAssociation": "OWNER"
                     }
                   ]

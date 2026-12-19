@@ -1,6 +1,6 @@
 """The writer of the log of dropped GitHub items, `dropped-github-items-<year>-<month>.jsonl`, which the
 health monitor reads. A read of `origins.github` drops an item, such as a comment, a review thread or
-an issue of a list, whose author has a role that `TRUSTED_AUTHOR_ROLES` leaves out. The read logs one
+an issue of a list, whose author `trusted_author` of `origins.github` does not trust. The read logs one
 line for each such item at WARNING, so that the weekly health report counts the paths by which
 strangers' text reaches YesMerge. A line holds the item's number or id, the number of the PR or the
 issue whose items the read lists, and the author's login and role. It never holds the item's text."""

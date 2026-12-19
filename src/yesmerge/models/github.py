@@ -341,7 +341,7 @@ class OpenItem(FrozenModel):
     #: The login and the role of the account that opened the issue or the PR.
     author: str
     author_role: AuthorRole
-    #: Whether the author's role is one of `TRUSTED_AUTHOR_ROLES` of `origins.github`. A stranger's item
+    #: Whether `trusted_author` of `origins.github` trusts the author. A stranger's item
     #: has `STRANGER_TEXT` as its title.
     trusted: bool = True
 
