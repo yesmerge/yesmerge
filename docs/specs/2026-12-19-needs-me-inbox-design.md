@@ -105,7 +105,7 @@ None: your yes on the issue accepted each recommended answer.
 | `inbox` of `src/yesmerge/cli/board.py` | keeps | S6 |
 | `src/yesmerge/cli/inbox.py` | adds | the flags and `open`, so that `cli/board.py` keeps the board and the old inbox |
 | `_stop_the_live_worker` of `server.py` | moves into `src/yesmerge/cli/session_open.py`, without the HTTP answers | S7 and S9 share it |
-| `resume_url` of `src/yesmerge/origins/desktop.py` | keeps for the dashboard; adds `open_in_app` | S8. The documented `claude --desktop --resume` refuses without a terminal, such as in a session that runs the skill, and without a sign-in of the CLI |
+| `resume_url` of `src/yesmerge/origins/desktop.py` | keeps for the dashboard; adds `open_in_app` | S8. `claude --desktop --resume` refuses without a terminal, such as in a session that runs the skill, and without a sign-in of the CLI |
 | `answer` of `src/yesmerge/cli/answers.py` | takes a number of another registered project | S10; today it finds the quote only in the target project's checkouts |
 | `finish_step` of `src/yesmerge/cli/backlog.py` | reuses in `yesmerge backlog done` | S11; only the dashboard calls it today |
 | `is_human_stop` of `src/yesmerge/domain/board.py`, as `_end_of_the_holder` of `src/yesmerge/cli/runner.py` calls it | reads a recorded answer at a decision or an approval stop, by the `said_at` of the answer | S10a; today a launch after `yesmerge answer` is refused while the worker rests at `GATE: decision` |
