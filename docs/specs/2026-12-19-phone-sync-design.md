@@ -15,14 +15,16 @@
 ### Proposal
 
 You sit at the computer, say "sync my tasks to my phone" in a session of the Claude desktop app, and
-press one box per task. Then each waiting task that has a session is on your phone.
+press one box per new connection. Then your phone holds each waiting task whose session the app can
+connect. The sync reports every other task with the reason.
 
-- The skill `needs-me` does the sync with the app's own tools. No command `yesmerge inbox sync` is
-  built, because only a session of the app can call these tools.
+- The skill `needs-me` does the sync with the app's own tools. YesMerge gets no command
+  `yesmerge inbox sync`, because only a session of the app can call these tools.
 - Each synced session gets a title such as `devcycle · #3215 · #3227 Decide`. In the app's sidebar, it
-  stands in a section per plan, such as `Needs me · devcycle · #3215`.
-- The next sync takes off the phone each synced session whose task stopped waiting. It never touches
-  a session that you connected yourself.
+  stands in a section per plan, such as `Needs me · msoikis/devcycle · #3215`.
+- The next sync takes off the phone each session of these sections whose task stopped waiting. It
+  leaves a session that is in the middle of a turn or asks you something. It never takes off a
+  session outside these sections, such as one that you connected yourself.
 - A `Your step` task has no session, so it stays in the list that "what needs me" shows.
 - Nothing syncs on a schedule. You run the sync again when you want a fresh phone.
 - Each synced session keeps a process of 80 to 145 MB on the computer. The sync of the 4 sessions
@@ -44,8 +46,12 @@ flowchart LR
 
 ### New parts
 
-None. The design reuses these existing parts in place of the command of "`yesmerge inbox sync` keeps
-one phone session per waiting task":
+The name prefix `Needs me · ` of a sidebar section marks the sessions that the sync put on the phone.
+The archive mark of a session comes closest, but it does not say whether the sync connected the
+session.
+
+The design reuses these existing parts in place of the command of "`yesmerge inbox sync` keeps one
+phone session per waiting task":
 
 - The skill `needs-me`, `yesmerge inbox --all --json` and `yesmerge inbox open` replace the command.
 - The app's sidebar sections replace a stored list of the sessions that the sync connected.
@@ -88,9 +94,9 @@ None.
 | S1 | When the human asks to sync the waiting tasks to the phone, the skill `needs-me` runs the sync of section 3. |
 | S2 | The sync connects the session of each waiting task that has a session, except the tasks that section 3.4 leaves out. |
 | S3 | Each session that the sync connects gets the title and the section of section 3.2. Each later sync corrects the title and the section of a synced session whose task still waits. |
-| S4 | The sync turns Remote Control off for each synced session that belongs to no waiting task, and takes the session out of its section. It changes no session outside the sync sections, except a session that it connects under S2. |
+| S4 | The sync turns Remote Control off for each synced session that belongs to no waiting task, and takes the session out of its section. It changes no session outside the sync sections, except a session that it names, files and connects under S2. |
 | S5 | The sync changes no session of a project that `problems` of the JSON names. |
-| S6 | The sync starts no `--interrupt`, archives no session and ends no process. |
+| S6 | The sync passes no `--interrupt` and archives no session. It stops a worker only as `yesmerge inbox open` does, when the worker rests. |
 | S7 | In a session without the tool `set_remote_control`, the skill says that the sync needs a session of the Claude desktop app, and changes nothing. |
 | S8 | The sync ends with one report: each task on the phone, each session taken off, and each task left out with its reason. |
 
@@ -103,16 +109,16 @@ None.
 | `yesmerge inbox open <task>` | reuses | it stops the worker and opens the session in the app |
 | `set_remote_control`, `set_session_title`, `get_session` and `list_sessions` of the app | reuses | the only known way to connect an existing session, and the title |
 | `list_sections`, `create_section`, `move_sessions` and `delete_section` of the app | reuses | the section per plan, and the list of the synced sessions |
-| `interactive_session_in_the_worktree` of `src/yesmerge/cli/runner.py` | reuses through `interactive_session` of the JSON | the one test of a session in which the human works |
+| `interactive_session_in_the_worktree` of `src/yesmerge/cli/runner.py` | reuses through `interactive_session` of the JSON, at steps 3 to 5 of section 3.4 | it finds the session in which the human works on a waiting task. Step 2 reads the app's `state` instead, because the JSON names no session of a task that stopped waiting. |
 | `docs/manual.md` and `docs/architecture.md` | describe the sync beside the skill | the human reads the manual |
 
 ### 3. Design
 
-#### 3.1 The route
+#### 3.1 The tool that connects a session
 
 The report `docs/history/investigations/2026-12-19-remote-control-unattended.md` of the maintainer's
-private repository found no route for a program. The one route left is the app's tool
-`set_remote_control`, which turns Remote Control both on and off. Its description says:
+private repository found no way for a program to turn Remote Control on. The one way left is the
+app's tool `set_remote_control`, which turns Remote Control both on and off. Its description says:
 
 - Before a new connection, the app asks the person in a box, in every permission mode, so the app
   must be in front on the computer.
@@ -121,9 +127,9 @@ private repository found no route for a program. The one route left is the app's
   unattended session.
 
 Only a session of the app holds this tool, and no command of `yesmerge` can call it. So the skill
-applies each change. A command `yesmerge inbox sync` could only print what
-`yesmerge inbox --all --json` already prints, because the titles, the sections and the app's session
-ids also come from the app's tools.
+applies each change. A command `yesmerge inbox sync` could compute each title and section name, but
+only from the fields that `yesmerge inbox --all --json` already prints. It could not see which
+sessions the app holds, so it could not say what to change.
 
 Two other designs lose:
 
@@ -136,37 +142,51 @@ Two other designs lose:
 
 #### 3.2 The title and the section
 
+Issue #22 asks for both. The phone's list shows only the title of a session, so the title names the
+project and the plan. On the desktop, the sections group the sessions by plan.
+
 | Part | Form | Without a plan |
 |---|---|---|
 | title | `<repository name> · #<plan> · #<task> <status label>` | `<repository name> · #<task> <status label>` |
-| section | `Needs me · <repository name> · #<plan>` | `Needs me · <repository name>` |
+| section | `Needs me · <repository> · #<plan>` | `Needs me · <repository>` |
 
+- `<repository>` is `row.repo`, such as `acme/widget`. The section holds the owner, so that the sync
+  finds the project of a session also when the JSON lists no task of the project.
 - `<repository name>` is the part of `row.repo` after the slash, `#<plan>` is the number at the start
   of `row.plan`, and `<status label>` is `row.status.label`.
 - For a task id of the form `<repository>:<branch>`, the branch stands in place of `#<task>`.
 
 A sync section is a section whose name starts with `Needs me · `. A synced session is a session in
-a sync section. So the app holds the list of the sessions that the sync connected, and the sync
-needs no list of its own. When the human moves a session out of its sync section, the sync no longer
-takes that session off the phone.
+a sync section. So the app holds the list of the sync's sessions, and the sync needs no list of its
+own. The section alone decides: the sync also takes off a synced session whose box the human
+closed, and which the human connected later. To keep a session on the phone, the human moves it out
+of its sync section.
 
 #### 3.3 The app's session of a task
 
 The app names a session that it imports `local_<session id>`, with the session id of the CLI. On
 2026-12-19, this held for 342 of the 345 app sessions in a `backlog/` worktree. The session of a task is its
-`interactive_session` when that field is set, and its `session_id` otherwise. When `get_session` finds
-no `local_<session id>`, the sync leaves the task out and reports it, such as for a session that
-runs in a terminal.
+`interactive_session` when that field is set, and the session of its `session_id` otherwise. For a
+session that step 3 of section 3.4 opened, take the id that `yesmerge inbox open` prints, because the
+command reads the newest session again.
+
+The sync looks the session up with `get_session` after step 3, because the open imports the session.
+When the app holds no such session, the sync leaves the task out and reports it, such as for a
+session that runs in a terminal.
+
+One interactive session can belong to two waiting tasks, because the runner's search also finds a
+session by its recent work in a worktree. The first of these tasks in the JSON then gives the
+session its title and its section. The report names each of these tasks.
 
 #### 3.4 The steps of the sync
 
 The skill runs the steps in this order:
 
 1. **Read**: Run `yesmerge inbox --all --json`. List the sync sections with `list_sections`, and the
-   sessions of each with `list_sessions` and its `group`. The filter keeps the read small: the app
-   held 102 sessions outside the archive on 2026-12-19.
+   sessions of each with the parameter `group` of `list_sessions`. Without that parameter, the read
+   covers every session outside the archive, 102 on 2026-12-19.
 2. **Take off**: For each synced session that is the session of no waiting task, turn Remote Control
-   off, and move the session out of its section, to `sessions`. Leave a session whose `state` is
+   off. Then move the session to `sessions`, the app's list of the sessions in no section. Leave a session whose `state` is
    `working` or `needs_input`, because the human can be at work in it. Then delete each sync section
    that became empty.
 3. **Open**: For each waiting task that stays in the sync, in the order of the JSON, run
@@ -250,4 +270,6 @@ The design adds no module, no table and no service.
 - the app: the Claude desktop app on the computer that runs YesMerge.
 - sync section: a sidebar section of the app whose name starts with `Needs me · `.
 - synced session: a session in a sync section.
-- link: the Remote Control link of a session, `remote_control_url` of the JSON.
+- link: the Remote Control link of the session of a task. It is the `remote_control_url` inside
+  `interactive_session` when the sync takes that session, and the task's own `remote_control_url`
+  otherwise.
