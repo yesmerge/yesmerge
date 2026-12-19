@@ -36,8 +36,7 @@ A task whose status is `Your step` has no session. For such a task, take only st
      terminal of the computer that runs YesMerge, and skip the steps below.
 3. Call the tool `set_remote_control` of the Claude desktop app with `enabled` true and with
    `local_` before `<session id>` as its `session_id`. The pick of the human asks for this
-   connection. When this session has no such tool, tell the human that the task's session is open only
-   on the computer, and go on to step 6.
+   connection. When this session has no such tool, go on to step 6.
 4. Call the app's tool `set_session_title` with the title
    `<repository name> #<number> <status> · <title>`, such as `widget #45 Approve · Add a dark theme`.
    Take the title of the task as the list shows it. Write the branch in place of `#<number>` for a

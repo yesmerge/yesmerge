@@ -41,8 +41,9 @@ flowchart LR
   B[project_board of each project] --> R[task_rows]
   R --> P[board_page, group Needs you]
   P --> D[dashboard: Needs you]
-  P --> J[yesmerge inbox --all --tree]
-  J --> S[skill needs-me]
+  P --> J[yesmerge inbox --all --json]
+  P --> T[yesmerge inbox --all --tree]
+  T --> S[skill needs-me]
   S -->|closes a step of the human| C[yesmerge backlog done]
   S --> O[yesmerge inbox open]
   O -->|stops the worker, then| A[the session in the Claude app]
@@ -199,7 +200,9 @@ the tasks.
 
 When the human picks a task, the skill runs `yesmerge inbox open <task>`, turns on Remote Control for
 the session, and names the session by its task. It gives the human the ask from
-`yesmerge inbox show <task>` with the link, and the human answers in the opened session. That session knows the task, so it can also answer a question about the task.
+`yesmerge inbox show <task>` with the link, and the human answers in the opened session. Only a session
+of the desktop app can turn on Remote Control, and the app can ask the human to approve it. Without a
+link, the human answers in the session on the computer. That session knows the task, so it can also answer a question about the task.
 
 When `yesmerge inbox open` refuses because another interactive session works on the task, the skill
 connects that session in place of a second one. When that session is the skill's own
