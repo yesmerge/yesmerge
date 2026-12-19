@@ -320,6 +320,28 @@ def add_inbox_command(inbox_parser: argparse.ArgumentParser) -> None:
         "--all", action="store_true", help="with --json, list the tasks of every registered project"
     )
     set_run(inbox_parser, partial(_run_inbox, inbox_parser))
+    open_parser = inbox_parser.add_subparsers(dest="action").add_parser(
+        "open",
+        help="open the session of one task: in the Claude app on macOS, and elsewhere as a printed "
+        "`claude --resume` command",
+    )
+    open_parser.add_argument(
+        "task",
+        help="the task id of `yesmerge inbox --json`: <owner>/<repo>#<number>, or <owner>/<repo>:<branch>",
+    )
+    open_parser.add_argument(
+        "--interrupt",
+        action="store_true",
+        help="stop the task's worker also in the middle of a turn or of a job, which ends both",
+    )
+    set_run(open_parser, _open_task)
+
+
+def _open_task(arguments: argparse.Namespace) -> int:
+    # `cli/inbox.py` loads the web libraries, as `_run_inbox` says.
+    from yesmerge.cli import inbox
+
+    return inbox.open_task(arguments.task, interrupt=arguments.interrupt)
 
 
 def _run_inbox(inbox_parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> int:
