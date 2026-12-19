@@ -170,8 +170,9 @@ of its sync section.
 The app names a session that it imports `local_<session id>`, with the session id of the CLI. On
 2026-12-19, this held for 342 of the 345 app sessions in a `backlog/` worktree. The session of a task
 is its `interactive_session` when that field is set, and the session of its `session_id` otherwise.
-For a session that step 3 of section 3.4 opened, take the id that `yesmerge inbox open` prints,
-because the command reads the newest session again.
+When `yesmerge inbox open` prints another session id than the `session_id` of the JSON, the session
+of the task changed during the sync. The sync then leaves the task out and reports it, and the next
+sync takes it.
 
 The sync looks the session up with `get_session` after step 3, because the open imports the session.
 When the app holds no such session, the sync leaves the task out and reports it, such as for a
@@ -210,6 +211,7 @@ The sync leaves out these tasks at steps 3 to 5:
 - a task whose session has a Remote Control link and stands in no sync section, because the human
   connected that session
 - a task that `yesmerge inbox open` refuses, such as a task whose worker is in the middle of a turn
+- a task whose session changed during the sync, as section 3.3 says
 
 A task whose session is synced and has a link passes step 4 only, which corrects its title when the
 status label changed.
