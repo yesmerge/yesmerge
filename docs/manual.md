@@ -172,10 +172,32 @@ reports a development version, such as `0.108.1.dev3+g1a2b3c4`.
 
 The maintainer builds YesMerge in the public repository `yesmerge/yesmerge`. The module docstring of
 `scripts/leak_check.py` says what the leak check of each commit refuses. The `deploy` command of
-`scripts/release.py` tags each merge that changes `src/`, `pyproject.toml`, `addons/` or `plugin/`
-with the next version, pushes the tag, and installs it on the maintainer's machine, with each add-on
-folder of `addons/`. The next version raises the middle number of the newest tag by one and sets the
-last number to 0. Such a tag publishes nothing while `CHANGELOG.md` has no section of its version.
+`scripts/release.py` tags each merge that changes `src/`, `pyproject.toml` or `plugin/` with the
+next version, pushes the tag, and installs it on the maintainer's machine. The next version raises
+the middle number of the newest tag by one and sets the last number to 0. Such a tag publishes
+nothing while `CHANGELOG.md` has no section of its version.
+
+The `deploy` command keeps each add-on that the machine's tool holds, when the add-on came from a git
+URL. uv records the repository and the ref of each add-on in the file `uv-receipt.toml` of the tool's
+folder, and `deploy` reads them there. An add-on whose ref is a branch comes at the newest commit of
+the branch. To add the first add-on, run `uv tool install` once by hand, with one `--with` per add-on:
+
+```bash
+uv tool install --force --no-sources --exclude-newer "7 days" \
+  --with "git+<the repository of the add-on>@<the ref>#subdirectory=<the folder of the add-on>" \
+  "git+https://github.com/yesmerge/yesmerge@v$(yesmerge version)"
+```
+
+After a merge in the repository of an add-on, install the same release again with the newest commit
+of each add-on. Run the command in the primary checkout:
+
+```bash
+uv run python scripts/release.py reinstall
+```
+
+When the new install fails a check, both commands go back to the release and the add-on commits that
+were installed before. When uv cannot fetch or build an add-on, both commands stop, and the installed
+tool stays as it was.
 
 A release on PyPI is a tag `vX.Y.Z` whose version has a section in `CHANGELOG.md`. The new version is
 the version of the newest tag with its last number raised by one, because `deploy` never makes such a
@@ -805,7 +827,7 @@ a tab and a newline inside a value print as `\\`, `\t` and `\n`.
 loads them. Run it from a terminal of the desktop login session, not over SSH. `com.yesmerge.backup`
 runs `yesmerge backup` every day at 03:00 local time. `com.yesmerge.dashboard` runs `yesmerge dashboard serve` from its load on, and launchd starts it
 again whenever it exits. `com.yesmerge.runner` runs `yesmerge runner pass` every 300 seconds. While
-the deploy of `scripts/release.py` installs a release, the install and `service uninstall` wait up to
+`scripts/release.py` installs and checks a release, the install and `service uninstall` wait up to
 `call_timeout_seconds` of the machine config, and then exit 1. One
 pass covers each registered project whose runner switch is on, in the order of their
 repository names, and a refusal about the machine ends the launches of every later project. Before
