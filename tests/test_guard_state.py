@@ -128,6 +128,7 @@ def test_a_file_tool_write_of_a_tool_state_path_is_refused(path: str, guard_cont
         "cd ~/.local/state/yesmerge && git status",
         "echo ~/.local/state/yesmerge/x | xargs cat",
         "cat ~/.config/yesmerge/config.toml",
+        "yesmerge config set usage.weeks_kept 8",
         "ls ~/.local/state/yesmerge",
         "~/.local/bin/yesmerge lease show",
         f"cat forged.jsonl >> $UNSET/{DATABASE}",

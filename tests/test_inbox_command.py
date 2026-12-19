@@ -123,11 +123,17 @@ def test_a_session_file_that_cannot_be_read_leaves_the_task_without_a_link_and_n
     assert problem.problem.startswith("session session-new: no Remote Control link: ")
 
 
+@pytest.fixture
+def worktree_of_t2(tmp_path: Path, board_checkout: Path) -> Path:
+    worktree = tmp_path / "worktrees" / "T2"
+    git(board_checkout, "worktree", "add", "-b", "widget/T2", str(worktree))
+    return worktree
+
+
 @pytest.mark.parametrize("calling", [True, False], ids=["the-calling-session", "another-session"])
 @pytest.mark.usefixtures("board_database")
 def test_a_task_names_the_interactive_session_that_works_in_its_worktree(  # noqa: PLR0913 -- pytest gives each fixture and the case as its own argument
-    tmp_path: Path,
-    board_checkout: Path,
+    worktree_of_t2: Path,
     fake_claude: FakeClaude,
     claude_sessions_root: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -135,9 +141,7 @@ def test_a_task_names_the_interactive_session_that_works_in_its_worktree(  # noq
     calling: bool,
 ) -> None:
     """The search counts the calling session, which a launch leaves out."""
-    worktree = tmp_path / "worktrees" / "T2"
-    git(board_checkout, "worktree", "add", "-b", "widget/T2", str(worktree))
-    fake_claude.list_session("human-1", "interactive", os.getpid(), place=("desktop", worktree))
+    fake_claude.list_session("human-1", "interactive", os.getpid(), place=("desktop", worktree_of_t2))
     claude_sessions_root.mkdir()
     (claude_sessions_root / "1.json").write_text(session_file_text("human-1", REMOTE_CONTROL_ID))
     monkeypatch.setenv(CALLER_SESSION_VARIABLE, "human-1" if calling else "another")
@@ -381,6 +385,88 @@ def test_open_stops_a_worker_in_a_turn_only_with_interrupt(
     assert (fake_claude.stopped, opened) == ([], [])
     assert main(["inbox", "open", T2_TASK, "--interrupt"]) == 0
     assert (fake_claude.stopped, opened) == (["short-session-new"], [T2_OPEN])
+
+
+@pytest.mark.parametrize(
+    ("caller", "session_file", "refusal"),
+    [
+        (
+            "another",
+            session_file_text("human-1", REMOTE_CONTROL_ID),
+            "the interactive session human-1 works in the worktree of acme/widget#2; answer the task there: "
+            f"{SESSION_LINK.url}\n",
+        ),
+        (
+            "another",
+            None,
+            "the interactive session human-1 works in the worktree of acme/widget#2; answer the task there\n",
+        ),
+        (
+            "another",
+            '{"sessionId": "human-1", "bridgeSessionId": 7}',
+            "answer the task there\n  session human-1: no Remote Control link: ",
+        ),
+        ("human-1", None, "this session works in the worktree of acme/widget#2; answer the task here\n"),
+    ],
+    ids=["with-a-link", "without-a-link", "with-an-unreadable-link", "the-calling-session"],
+)
+@pytest.mark.usefixtures("board_database")
+def test_open_refuses_a_second_session_beside_a_live_one_and_stops_nothing(  # noqa: PLR0913 -- pytest gives each fixture and each case value as its own argument
+    worktree_of_t2: Path,
+    fake_claude: FakeClaude,
+    claude_sessions_root: Path,
+    opened: list[tuple[str, ...]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caller: str,
+    session_file: str | None,
+    refusal: str,
+) -> None:
+    hold_by_a_live_worker(fake_claude, "session-new", "idle")
+    fake_claude.list_session("human-1", "interactive", os.getpid(), place=("desktop", worktree_of_t2))
+    claude_sessions_root.mkdir()
+    if session_file is not None:
+        (claude_sessions_root / "1.json").write_text(session_file)
+    monkeypatch.setenv(CALLER_SESSION_VARIABLE, caller)
+    assert main(["inbox", "open", T2_TASK]) == 1
+    assert refusal in capsys.readouterr().err
+    assert (fake_claude.stopped, opened) == ([], [])
+
+
+@pytest.mark.usefixtures("board_database")
+def test_open_names_the_live_session_of_a_task_without_a_session_of_its_own(  # noqa: PLR0913 -- pytest gives each fixture as its own argument
+    tmp_path: Path,
+    board_checkout: Path,
+    fake_claude: FakeClaude,
+    opened: list[tuple[str, ...]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    worktree = tmp_path / "worktrees" / "typo"
+    git(board_checkout, "worktree", "add", "-b", "fix/typo", str(worktree))
+    fake_claude.list_session("human-1", "interactive", os.getpid(), place=("desktop", worktree))
+    assert main(["inbox", "open", "acme/widget#9"]) == 1
+    assert "the interactive session human-1 works in the worktree of acme/widget#9" in capsys.readouterr().err
+    assert opened == []
+
+
+@pytest.mark.usefixtures("board_database")
+def test_open_opens_the_task_s_own_session_again_while_it_is_live(
+    worktree_of_t2: Path, fake_claude: FakeClaude, opened: list[tuple[str, ...]]
+) -> None:
+    """The app shows a session that is open already once."""
+    fake_claude.list_session("session-new", "interactive", os.getpid(), place=("desktop", worktree_of_t2))
+    assert main(["inbox", "open", T2_TASK]) == 0
+    assert opened == [T2_OPEN]
+
+
+@pytest.mark.usefixtures("board_database")
+def test_open_opens_nothing_when_the_search_for_a_live_session_fails(
+    opened: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(inbox, "SeenProcesses", _FailingSessionList)
+    assert main(["inbox", "open", T2_TASK]) == 1
+    assert "`claude agents --json` did not finish within 30 seconds" in capsys.readouterr().err
+    assert opened == []
 
 
 @pytest.mark.parametrize("platform", ["linux", "wsl", "windows"])
