@@ -326,10 +326,8 @@ def _act(reads: PassReads, subject: _Subject, action: _Action) -> None:
 
 
 def _level_of(error: Exception) -> LogLevel:
-    """WARNING for a failure that the runner's error log logs in one line per pass: no connection to
-    GitHub, GitHub's rate limit, a server failure of GitHub on a read or a missing gh sign-in.
-    WARNING also for a write that found its row changed since the step read the row. ERROR for every
-    other failure."""
+    """WARNING for a GitHub failure that the runner's error log logs in one line per pass. WARNING also
+    for a write that found its row changed since the step read the row. ERROR for every other failure."""
     if isinstance(error, _CHANGED_SINCE_READ) or has_github_cause(str(error)):
         return "WARNING"
     return "ERROR"

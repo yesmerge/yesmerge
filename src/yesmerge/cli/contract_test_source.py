@@ -6,8 +6,8 @@ and prints one INFO line that the tests ran. A test that failed on a command tha
 GitHub, or that GitHub refused for its rate limit or its sign-in, or on a read that GitHub answered
 with a server failure, prints a WARNING line in place of the ERROR line. A run that wrote no report
 because a request found the machine without network prints a WARNING line in place of the ERROR line
-too. The INFO line moves the source's cursor, so the tests run once a day. A release of Claude Code, Codex or GitHub that breaks an interface
-YesMerge reads becomes an issue that way."""
+too. The INFO line moves the source's cursor, so the tests run once a day. A release of Claude Code,
+Codex or GitHub that breaks an interface YesMerge reads becomes an issue that way."""
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
