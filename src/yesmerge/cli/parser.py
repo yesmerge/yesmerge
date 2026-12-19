@@ -43,6 +43,7 @@ from yesmerge.cli import (
     lease,
     links,
     list_of_keeps,
+    machine_config,
     note,
     project,
     public_text_source,
@@ -509,6 +510,7 @@ def add_session_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> 
     )
     links_check_parser.add_argument("message", type=Path, help="the file that holds the message")
     set_run(links_check_parser, lambda arguments: links.check(arguments.message))
+    _add_config_actions(add_parser("config", help="the machine config, ~/.config/yesmerge/config.toml"))
     claude_file_parser = add_parser("claude-file", help="the files of Claude Code that a worker writes")
     claude_file_actions = claude_file_parser.add_subparsers(dest="action", required=True)
     claude_file_write_parser = claude_file_actions.add_parser(
@@ -523,6 +525,33 @@ def add_session_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> 
         "--from", dest="draft", type=Path, required=True, help="the file that holds the draft"
     )
     set_run(claude_file_write_parser, lambda arguments: claude_file.write(arguments.path, arguments.draft))
+
+
+def _add_config_actions(parser: argparse.ArgumentParser) -> None:
+    actions = parser.add_subparsers(dest="action", required=True)
+    set_parser = actions.add_parser(
+        "set",
+        help="change one key, keep the file from before the change as config.toml.backup, and send the human a notice",
+    )
+    set_parser.add_argument(
+        "key",
+        type=nonblank_text,
+        help="the dotted key, such as usage.weeks_kept, with quotes around a part such as "
+        'health.issue_repos."acme/widget"',
+    )
+    set_parser.add_argument(
+        "value", help='the value in TOML, such as 4 or \'["code", "-n"]\'; any other text is a string'
+    )
+    _add_quote(
+        set_parser,
+        "the human's message, whole; required inside a Claude session for a key that decides whose word counts as the "
+        "human's, what waits for the human's yes or how strict the guard is",
+        required=False,
+    )
+    set_run(
+        set_parser,
+        lambda arguments: machine_config.set_value(arguments.key, arguments.value, optional_quote(arguments)),
+    )
 
 
 def add_delivery_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> None:

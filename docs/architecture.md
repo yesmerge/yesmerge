@@ -39,7 +39,8 @@ standard, a skill or a prompt gives to `--label`.
   project's runner switch, backlog switch and daily cap from its row, and carries the file's values
   into a row from before migration 0045.
 - `src/yesmerge/config/`: the reader of the machine config, `~/.config/yesmerge/config.toml`, which
-  only the human edits. `private_text.py` reads the private names of the maintainer's names file
+  the human edits and `yesmerge config set` changes. `machine_edit.py` changes one key in the text of
+  the file, and names the keys whose change needs the human's yes. `private_text.py` reads the private names of the maintainer's names file
   and the home folder. The leak check refuses them in a commit, and each write of
   `src/yesmerge/origins/github.py` to a public repository writes an alias in place of each, such as
   `{private-3f9a1c2e}` for a name. `yesmerge comments` puts the names back. The key of the aliases
@@ -360,6 +361,9 @@ Commands a worker calls:
   when the log stayed unchanged for two heartbeats.
 - `yesmerge links`: `check` prints each markdown link of a message that leads nowhere in the Claude
   app, such as a file only on a branch or a path that starts with `~`.
+- `yesmerge config`: `set` changes one key of the machine config, in place of a write of the file,
+  which the guard refuses. The command validates the change, keeps a backup of the file and sends the
+  human a notice.
 - `yesmerge claude-file`: `write` writes a skill, a command or a subagent below `.claude/` in the
   worktree of a feature branch, for a worker whose own write Claude Code refuses. The rules of the
   write live in `src/yesmerge/domain/claude_files.py`.
