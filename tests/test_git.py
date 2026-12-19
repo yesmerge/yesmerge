@@ -794,10 +794,12 @@ def test_a_read_of_the_origin_remote_drops_the_app_of_the_session(  # noqa: PLR0
 ) -> None:
     """A session of `acme` reads a private repository of `other`, which the App of `acme` cannot reach.
     The stand-in refuses each command that asks the remote as GitHub refuses that App."""
-    for name, value in app_variables(register_app("acme")).items():
-        monkeypatch.setenv(name, value)
     git(tmp_path, "init", "--quiet")
     git(tmp_path, "remote", "add", "origin", "git@github.com:other/widget.git")
+    # After the git calls: on Windows a `setenv` of an empty value, such as the App's empty credential
+    # helper, removes the variable from the process, and git then refuses the incomplete settings.
+    for name, value in app_variables(register_app("acme")).items():
+        monkeypatch.setenv(name, value)
     environments: list[Mapping[str, str] | None] = []
 
     def refused(command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
