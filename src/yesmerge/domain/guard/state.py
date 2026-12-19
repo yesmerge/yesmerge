@@ -254,7 +254,8 @@ def guard_state(written: list[Path], destroyed: list[Path], context: GuardContex
             fact=f"{hit} holds YesMerge's records, the tool itself, the machine config, the workers' environment "
             "or the key of a GitHub App, and the call would change, delete, move or empty the path.",
             consequence="Every session then reads damaged records, runs a damaged tool or runs under a weaker guard.",
-            route="Read the path, or copy it to a scratch folder.",
+            route="Read the path, or copy it to a scratch folder. Change a key of the machine config with "
+            "`yesmerge config set <key> <value>`.",
         ),
     )
 
