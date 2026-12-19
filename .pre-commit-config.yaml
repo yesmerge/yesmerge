@@ -30,10 +30,6 @@ repos:
         # check reads each link too.
         types: []
         types_or: [file, symlink]
-        # The private repository still holds private records in these folders. The move to the public
-        # repository leaves them out: the dated records, the launch kit and the add-ons by #3040, and each
-        # design that holds a private name by the clean first commit of #3039.
-        exclude: ^(addons|docs/(history|launch-kit|specs|plans|proposals))/
       - id: leak-check-message
         name: leak check of the commit message
         entry: uv run python scripts/leak_check.py --commit-message
