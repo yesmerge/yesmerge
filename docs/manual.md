@@ -2073,12 +2073,12 @@ planned. The worker then builds the issue or drops it. The Tasks tab reads `Wait
 The runner starts no worker on a branch whose PR merged. So an open issue whose PR merged, such as
 an issue that a worker opened again after the merge, cannot start. While the backlog switch is on,
 each runner pass prints one line for such an issue. `yesmerge board` prints the state of such a
-sub-issue as `cannot start`, and the Tasks tab lists it in Needs you as `Look`. Each of the three
-names the way out: file the remaining steps as a new issue, then run
+sub-issue as `cannot start`, and the Tasks tab reads `Blocked`. Each of the three names the way out:
+file the remaining steps as a new issue, then run
 `yesmerge backlog drop <issue> --reason "<why>" --replaced-by <the new issue>`. The drop closes the
-issue, and each issue that waited for it then waits for the new issue. The pass and the Tasks tab say so only once the work
-item of the branch closed, and once no label, `Not before:` line, sub-issue or After line holds the
-issue.
+issue, and each issue that waited for it then waits for the new issue. The pass and the Tasks tab
+say so only while the branch has no open work item, and while no label, `Not before:` line,
+sub-issue or After line holds the issue.
 
 The list "GitHub issues and labels" of *The records* of `docs/architecture.md` says what each label
 means.

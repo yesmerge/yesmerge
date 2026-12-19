@@ -401,7 +401,7 @@ def _backlog_statuses(
         merged = board.merged.get(number)
         if merged is not None:
             detail = merged_pull_request_text(number, merged)
-            return BacklogStatus(status=Status(label="Look", group="needs-you", detail=detail), pr=merged)
+            return BacklogStatus(status=Status(label="Blocked", group="waiting", detail=detail), pr=merged)
         pr = prs.get(branch)
         if pr is not None:
             return BacklogStatus(

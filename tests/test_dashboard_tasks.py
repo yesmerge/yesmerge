@@ -82,8 +82,8 @@ def held_ask() -> ShownAsk:
             view("cannot start", detail="its PR #5 merged"),
             BranchFacts(branch="widget/T5"),
             None,
-            ("Look", "needs-you", "its PR #5 merged"),
-            id="cannot-start",
+            ("Merged", "done", ""),
+            id="cannot-start-outside-the-backlog",
         ),
         pytest.param(
             view("working"),

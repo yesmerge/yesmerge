@@ -1451,9 +1451,11 @@ def test_an_open_issue_whose_pr_merged_says_that_it_cannot_start_and_names_the_w
     )
     with dashboard_client(server.create_app()) as board_client:
         rows = by_number(backlog(board_client))
+        groups = groups_of(board_client.get("/board", params={"group_by": "next"}).text)
+    assert groups["waiting"] == ["backlog/50", "backlog/51", "backlog/53"]
     assert [(rows[number].cells[STATUS_CELL], rows[number].cells[PR_CELL]) for number in (50, 51, 52, 53)] == [
         (
-            "Look its PR #77 merged, so the issue cannot start; file the remaining steps as a new issue, then run "
+            "Blocked its PR #77 merged, so the issue cannot start; file the remaining steps as a new issue, then run "
             '`yesmerge backlog drop 50 --reason "<why>" --replaced-by <the new issue>`',
             "#77",
         ),
