@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% if page.header.needs_you %}({{ page.header.needs_you }}) {% endif %}YesMerge board</title>
+  <title>{% if page.header.needs_you %}({{ page.header.needs_you }}) {% endif %}{{ title_mark }}YesMerge board</title>
   <link rel="stylesheet" href="/static/dashboard.css?v={{ version }}">
 </head>
 <body>
+  {% include "_test_copy_banner.html" %}
   {% with noun = "board" %}{% include "_updating_banner.html" %}{% endwith %}
   <div id="page-header">
     {% include "_header.html" %}

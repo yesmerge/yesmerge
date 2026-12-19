@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>YesMerge {{ page.title }}</title>
+  <title>{{ title_mark }}YesMerge {{ page.title }}</title>
   <link rel="stylesheet" href="/static/dashboard.css?v={{ version }}">
 </head>
 <body>
+  {% include "_test_copy_banner.html" %}
   {# The frame of an add-on's tab: the header with the add-on's header choices, the limit bars, the tabs
      and the change count of the add-on's view, then the add-on's page body. The add-on's script polls
      its own route through `pollPageParts` of poll.js. #}

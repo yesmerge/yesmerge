@@ -1,0 +1,8 @@
+{# The banner of a dashboard that reads another database than the machine's live one, such as a copy that
+   a stage-D check serves. `test_copy` is None on the live dashboard. #}
+{% if test_copy %}
+<div id="test-copy-banner" role="note">
+  Test copy: this dashboard reads {{ test_copy.path }}{% if test_copy.made_at %}, a file made at {{ test_copy.made_at | local_time }}{% endif %}, not the live database.
+  Its rows can be old. Its buttons still act on GitHub and on the real sessions of this machine.
+</div>
+{% endif %}

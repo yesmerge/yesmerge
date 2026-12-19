@@ -143,6 +143,9 @@ def test_the_page_of_an_addon_tab_stands_in_the_frame(installed_samples: Install
     assert re.search(rf'<a href="{TAB_PATH}" aria-current="page"', page)
     assert '<div id="sample-body">the sample page of week 2</div>' in page
     assert 'class="limit-bars"' in page
+    # Each test reads a database of its own, which the frame marks as a test copy.
+    assert "<title>[test copy] YesMerge " in page
+    assert 'id="test-copy-banner"' in page
     assert page.index("/static/poll.js") < page.index(SCRIPT_URL)
 
 

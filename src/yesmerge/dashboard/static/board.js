@@ -25,7 +25,9 @@
   // overlay still shows the full tail the endpoint returns.
   const TAIL_IN_PANE = 40;
   const TOAST_SECONDS = 8;
-  const BASE_TITLE = "YesMerge board";
+  // The server's title without its count of rows that need the human, such as "[test copy] YesMerge board"
+  // on a dashboard that reads another database than the live one.
+  const BASE_TITLE = document.title.replace(/^\(\d+\) /, "");
   // The search box applies this long after the last key, so the page does not read the list at each key.
   const SEARCH_DELAY_MS = 300;
   // The address pattern of `_BARE_ADDRESS` in `yesmerge/dashboard/brief.py`.

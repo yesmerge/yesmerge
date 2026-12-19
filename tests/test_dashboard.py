@@ -32,11 +32,12 @@ from yesmerge.dashboard import limits, server
 from yesmerge.dashboard.board import ProjectBoard, project_board
 from yesmerge.dashboard.reviews import ReviewsView, reviews_view
 from yesmerge.dashboard.usage import UsageWeekView, usage_week_view
+from yesmerge.domain.display import local_time
 from yesmerge.domain.glossary import PROJECT_ARCHITECTURE, glossary
 from yesmerge.domain.guard.state import DASHBOARD_APPROVE_ROUTE
 from yesmerge.models import Project
 from yesmerge.origins.launchd import SERVICE_NAME_VARIABLE
-from yesmerge.store.connection import open_database
+from yesmerge.store.connection import creation_time, open_database
 from yesmerge.store.projects import add_project
 
 #: The limit bars of every tab read the session list, the process table and the memory readings.
@@ -75,6 +76,29 @@ def test_every_hint_shows_in_the_one_hint_bubble(client: TestClient) -> None:
 @pytest.mark.parametrize("tab", ["/board", "/usage", "/reviews", "/terms"])
 def test_every_tab_loads_the_hint_bubble(client: TestClient, tab: str) -> None:
     assert '<script src="/static/hint.js' in client.get(tab).text
+
+
+@pytest.mark.parametrize("tab", ["/board", "/usage", "/reviews", "/terms"])
+def test_a_dashboard_on_another_database_marks_every_tab_as_a_test_copy(
+    client: TestClient, temporary_state: Path, tab: str
+) -> None:
+    page = client.get(tab).text
+    assert re.search(r"<title>(\(\d+\) )?\[test copy\] YesMerge ", page)
+    made = creation_time(temporary_state)
+    shown_time = "" if made is None else f", a file made at {local_time(made)}"
+    assert f"Test copy: this dashboard reads {temporary_state}{shown_time}, not the live database." in text_of(page)
+
+
+@pytest.mark.usefixtures("widget")
+def test_the_dashboard_on_the_live_database_shows_no_test_copy_mark(
+    temporary_state: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("yesmerge.store.connection.DEFAULT_DATABASE_PATH", temporary_state)
+    # A release, not the editable install of the test run, may open the live database.
+    monkeypatch.setattr("yesmerge.store.connection._installed_record", lambda: None)
+    page = with_limit_bars(dashboard_client(server.create_app())).get("/board").text
+    assert re.search(r"<title>(\(\d+\) )?YesMerge board</title>", page)
+    assert 'id="test-copy-banner"' not in page
 
 
 def test_the_terms_tab_lists_each_entry_of_the_glossary_and_carries_the_project(

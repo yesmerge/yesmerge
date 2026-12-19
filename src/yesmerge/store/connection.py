@@ -8,6 +8,7 @@ import sys
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 from typing import IO
@@ -95,7 +96,7 @@ def database_path() -> Path:
     so that no checkout under development migrates the real database or writes beside it. Only a
     release installed with `uv tool install` writes the real database."""
     path = chosen_database_path()
-    if path.resolve() == DEFAULT_DATABASE_PATH.resolve() and is_editable_record(_installed_record()):
+    if live_database_chosen() and is_editable_record(_installed_record()):
         raise YesMergeError(
             f"this {TOOL_NAME} runs from an editable install, so it may not write {path} "
             f"or the files beside it; set {DATABASE_PATH_VARIABLE} to a database file of its own"
@@ -107,6 +108,24 @@ def chosen_database_path() -> Path:
     """`YESMERGE_DB` when set, otherwise the real database."""
     override = os.environ.get(DATABASE_PATH_VARIABLE)
     return Path(override) if override else DEFAULT_DATABASE_PATH
+
+
+def live_database_chosen() -> bool:
+    """Whether `chosen_database_path` names the machine's live database, `DEFAULT_DATABASE_PATH`, also
+    through a symbolic link."""
+    return chosen_database_path().resolve() == DEFAULT_DATABASE_PATH.resolve()
+
+
+def creation_time(path: Path) -> datetime | None:
+    """The moment at which the file system created the file `path`, such as the moment of a copy that
+    `sqlite3 .backup` made. None when the file does not exist yet, and when the file system keeps no such
+    moment, as on Linux."""
+    try:
+        status = path.stat()
+    except FileNotFoundError:
+        return None
+    birth: float | None = getattr(status, "st_birthtime", None)
+    return None if birth is None else datetime.fromtimestamp(birth, UTC)
 
 
 @cache

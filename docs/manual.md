@@ -2071,6 +2071,12 @@ command run from a clone refuses to write the real database file or the files be
 exception is the lock of the GitHub writes, `~/.local/state/yesmerge/github-writes.lock`, which
 every process shares. Set `YESMERGE_DB` to a file of its own for such a command.
 
+A dashboard on another file than the real database, such as a copy for a stage-D check, marks
+itself as a test copy. Each page title starts with `[test copy]`, and a banner at the top of each
+page names the file. The banner also gives the time at which the file system created the file, on
+a system that keeps that time, such as macOS. The buttons of such a dashboard still act on GitHub
+and on the real sessions of the machine.
+
 ## Terms
 
 - last turn-end line: the newest turn-end line of a session, except that a later `GATE: reply` keeps

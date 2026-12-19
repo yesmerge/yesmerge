@@ -481,6 +481,11 @@ tr.task-row.tree-hidden { display: none; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #updating-banner .spinner { animation: none; } }
+/* The banner of a dashboard that reads another database than the live one, at the top of the page. The
+   updating banner, when it shows, sits right under it, and keeps its own place at the top on a scroll. */
+#test-copy-banner {
+  margin: -12px -16px 12px; padding: 8px 16px; background: var(--purple); color: var(--bg); font-weight: 600;
+}
 /* poll.js greys out the parts of a view that is at least five minutes old. The banner above them keeps
    its colors. */
 body.view-stale #board-header, body.view-stale #page-list, body.view-stale #usage-panel {

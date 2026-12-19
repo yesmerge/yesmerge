@@ -86,7 +86,7 @@ from yesmerge.origins import claude, desktop, processes, transcripts
 from yesmerge.project import load_project_config
 from yesmerge.services.github_cache import BACKLOG_ISSUES, LIVE, GithubCache, Observed, cached, put_copy
 from yesmerge.store.approvals import add_issue_decisions
-from yesmerge.store.connection import open_database
+from yesmerge.store.connection import chosen_database_path, creation_time, live_database_chosen, open_database
 from yesmerge.store.projects import list_projects
 from yesmerge.store.work import leases_of, work_items_of_branch
 
@@ -108,6 +108,8 @@ NO_TRANSCRIPT = "no transcript of session {session} is found"
 TRUSTED_HOSTS = [HOST, "localhost"]
 #: What a writing route answers to a request that no dashboard page sent.
 FOREIGN_ORIGIN = "the request came from no page of the dashboard"
+#: The words before the title of each page of a dashboard that reads another database than the live one.
+TEST_COPY_TITLE_MARK = "[test copy] "
 #: How long a stopping server waits for open connections before it closes them.
 _GRACEFUL_SHUTDOWN_SECONDS = 5
 WeekQuery = Annotated[
@@ -338,6 +340,23 @@ class _DaySteps(FrozenModel):
     week: str
 
 
+class _TestCopy(FrozenModel):
+    """The database that a dashboard reads in place of the machine's live database, such as a copy that
+    a stage-D check serves: its path, and the moment at which the file system created the file, when
+    the file system keeps it."""
+
+    path: Path
+    made_at: datetime | None
+
+
+def _test_copy() -> _TestCopy | None:
+    """The database that the dashboard reads, or None when it reads the machine's live database."""
+    if live_database_chosen():
+        return None
+    path = chosen_database_path()
+    return _TestCopy(path=path, made_at=creation_time(path))
+
+
 class ChoiceLink(FrozenModel):
     """One choice of the project list, of the week list or of the week picker: its words, the address of the page
     that shows it, and whether the page shows it now."""
@@ -438,6 +457,11 @@ class _Dashboard:
         template_globals["addons"] = self.addons
         template_globals["addon_static_path"] = _static_path
         template_globals["addon_cells"] = any("tasks.rows" in loaded.addon.page_slots for loaded in self.addons)
+        # Every page marks a dashboard on another database than the live one, so that the human does
+        # not read its old rows as the live state.
+        test_copy = _test_copy()
+        template_globals["test_copy"] = test_copy
+        template_globals["title_mark"] = "" if test_copy is None else TEST_COPY_TITLE_MARK
 
     def framed(self, endpoint: Callable[..., AddonPage]) -> Callable[..., HTMLResponse]:
         """The endpoint of an add-on's tab: FastAPI calls `endpoint` with the request's parameters, as a

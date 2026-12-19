@@ -163,7 +163,8 @@ def test_the_tasks_tab_lists_each_piece_of_work_once_grouped_by_its_next_step(
     assert group_attributes(page, "done") == {"data-open-default": "false", "data-merged-default": "false"}
     assert summary_of(page, "done") == "Done 0 the merged and closed sub-issues of the open plans"
     assert "Show" not in summary_of(page, "needs-you")
-    assert "<title>(2) YesMerge board</title>" in page
+    # Each test reads a database of its own, which the title marks as a test copy.
+    assert "<title>(2) [test copy] YesMerge board</title>" in page
     assert "All 6 Needs you 2 Running 0 Up next 4 Waiting 0 Done 0" in text_of(page)
     assert "wedged workers" not in text_of(page)
     assert "production checks owed" not in text_of(page)

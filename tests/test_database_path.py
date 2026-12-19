@@ -1,4 +1,6 @@
+import os
 import sqlite3
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -6,10 +8,12 @@ import pytest
 from yesmerge.cli import main
 from yesmerge.models import YesMergeError
 from yesmerge.store.connection import (
+    creation_time,
     database_path,
     installed_from_index,
     installed_repository,
     is_editable_record,
+    live_database_chosen,
     open_read_only,
     revision_of_record,
 )
@@ -45,6 +49,32 @@ def test_an_editable_install_may_not_use_the_default_database_path(  # noqa: PLR
         monkeypatch.setenv("YESMERGE_DB", str(link / default_database.name))
     with pytest.raises(YesMergeError, match="set YESMERGE_DB"):
         database_path()
+
+
+@pytest.mark.parametrize("spelling", ["unset", "through a symbolic link", "another file"])
+def test_only_the_default_database_path_is_the_live_database(
+    default_database: Path, monkeypatch: pytest.MonkeyPatch, spelling: str
+) -> None:
+    if spelling == "through a symbolic link":
+        link = default_database.parent.parent / "link"
+        link.symlink_to(default_database.parent)
+        monkeypatch.setenv("YESMERGE_DB", str(link / default_database.name))
+    elif spelling == "another file":
+        monkeypatch.setenv("YESMERGE_DB", str(default_database.parent / "copy.db"))
+    assert live_database_chosen() is (spelling != "another file")
+
+
+def test_the_creation_time_of_a_file_is_the_moment_the_file_system_made_it(tmp_path: Path) -> None:
+    made = tmp_path / "copy.db"
+    made.touch()
+    # A later write, such as a read of GitHub that the dashboard keeps, moves the time of the last change
+    # and leaves the time of the creation.
+    later = datetime.now(UTC) + timedelta(days=1)
+    os.utime(made, (later.timestamp(), later.timestamp()))
+    created = creation_time(made)
+    if created is not None:  # Linux keeps no creation time.
+        assert created < later
+    assert creation_time(tmp_path / "missing.db") is None
 
 
 def test_an_editable_install_reads_the_default_database_without_migrating_it(

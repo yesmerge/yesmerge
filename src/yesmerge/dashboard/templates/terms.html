@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>YesMerge terms</title>
+  <title>{{ title_mark }}YesMerge terms</title>
   <link rel="stylesheet" href="/static/dashboard.css?v={{ version }}">
 </head>
 <body>
+  {% include "_test_copy_banner.html" %}
   <header id="board-header">
     {% with choice_label = "Project", choice_links = () %}{% include "_header_choice.html" %}{% endwith %}
     {% with current_tab = "terms", needs_you = none %}{% include "_layout_nav.html" %}{% endwith %}
