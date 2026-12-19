@@ -79,8 +79,9 @@ standard, a skill or a prompt gives to `--label`.
   `yesmerge:yesmerge-standards`.
 - `scripts/write_plugin_styles.py`: writes the plugin's output styles from the standards.
 - `scripts/release.py`: the `[deliver]` commands of this repository, which tag and install each
-  merge on the maintainer's machine, with each add-on folder under `addons/`, and install or update
-  the plugin in each project that enables it.
+  merge on the maintainer's machine, with each add-on that the installed tool holds, and install or
+  update the plugin in each project that enables it. Its command `reinstall` installs the installed
+  release again with the newest commit of each add-on.
 - `scripts/leak_check.py`: the leak check, which refuses a file, a path or a commit message that
   holds a name of the maintainer's names file or the home folder. Two pre-commit hooks run the script,
   one on the staged files and one on the commit message.
