@@ -158,8 +158,8 @@ service = "json:program"
 labels = ["human-action"]
 
 [[health.sources]]
-# Each skill, command or subagent of Claude Code that `yesmerge claude-file write` wrote for a worker,
-# at WARNING, so that the weekly health report counts the writes.
+# Each file that `yesmerge claude-file write` wrote for a worker, at WARNING, so that the weekly health
+# report counts the writes.
 name = "claude-files"
 kind = "jsonl"
 glob = "~/.local/state/yesmerge/logs/claude-files-*.jsonl"

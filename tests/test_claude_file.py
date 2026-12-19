@@ -20,9 +20,16 @@ SKILL_TEXT = "---\nname: redact-name\ndescription: Use when the human asks to re
 
 @pytest.mark.parametrize(
     "relative",
-    [SKILL, ".claude/skills/redact-name/scripts/run.py", ".claude/commands/ship.md", ".claude/agents/checker.md"],
+    [
+        SKILL,
+        ".claude/skills/redact-name/scripts/run.py",
+        ".claude/commands/ship.md",
+        ".claude/agents/checker.md",
+        ".github/workflows/tests.yml",
+        ".pre-commit-config.yaml",
+    ],
 )
-def test_a_file_below_a_writable_folder_passes(relative: str) -> None:
+def test_a_writable_path_passes(relative: str) -> None:
     check_path(relative)
 
 
@@ -34,6 +41,9 @@ def test_a_file_below_a_writable_folder_passes(relative: str) -> None:
         ".claude/notes/a.md",
         "CLAUDE.md",
         "plugin/skills/escape-line/SKILL.md",
+        ".github",
+        ".pre-commit-config.yaml/hooks.py",
+        "packages/shop/.pre-commit-config.yaml",
     ],
 )
 def test_every_other_path_is_refused(relative: str) -> None:
@@ -49,6 +59,8 @@ def test_every_other_path_is_refused(relative: str) -> None:
         (SKILL, "---\n---\n# Empty front matter\n"),
         (".claude/agents/checker.md", "---\nname: checker\ntools: Read, Grep\nmodel: sonnet\n---\n"),
         (".claude/skills/redact-name/scripts/run.py", "---\nhooks: not front matter of a script\n---\n"),
+        (".github/ISSUE_TEMPLATE/bug.md", "---\nname: Bug\nhooks: not read by Claude Code\n---\n"),
+        (".github/pull_request_template.md", "---\nA line below a rule\n"),
     ],
 )
 def test_front_matter_without_a_refused_key_passes(relative: str, text: str) -> None:
@@ -141,6 +153,13 @@ def test_the_command_writes_the_draft_into_the_worktree_and_logs_the_write(
         f"wrote {SKILL}",
         str(worktree),
     )
+
+
+@pytest.mark.parametrize("path", [".github/workflows/tests.yml", ".pre-commit-config.yaml"])
+def test_the_command_writes_a_protected_file_outside_the_claude_folder(worktree: Path, draft: Path, path: str) -> None:
+    assert main(["claude-file", "write", path, "--from", str(draft)]) == 0
+    assert (worktree / path).read_text() == SKILL_TEXT
+    assert [line["wrote"] for line in logged_lines()] == [f"wrote {path}"]
 
 
 def test_the_command_refuses_a_settings_file_and_writes_nothing(worktree: Path, refusal: Refusal) -> None:
