@@ -177,14 +177,15 @@ with the next version, pushes the tag, and installs it on the maintainer's machi
 folder of `addons/`. The next version raises the middle number of the newest tag by one and sets the
 last number to 0. Such a tag publishes nothing while `CHANGELOG.md` has no section of its version.
 
-A release on PyPI is a tag `vX.Y.Z` whose version has a section in `CHANGELOG.md`. To release, move
-the lines of *Unreleased* into a section of a new version, higher than the newest tag, and merge the
-change. Then push the tag of that version on the merge commit. The pushed tag starts the workflow
-`.github/workflows/release.yml`. The workflow refuses a tag whose version has no section in
-`CHANGELOG.md`. It builds the wheel and the source archive, installs the wheel and checks its
-version against the tag. It then uploads both files to PyPI by trusted publishing, which needs no
-stored token. Last, it creates the GitHub release with the version's section of `CHANGELOG.md` as
-its notes. The workflow runs only in the public repository.
+A release on PyPI is a tag `vX.Y.Z` whose version has a section in `CHANGELOG.md`. The new version is
+the version of the newest tag with its last number raised by one, because `deploy` never makes such a
+tag. To release, move the lines of *Unreleased* into a section of the new version, and merge the
+change. Then push the tag of the new version on the merge commit. The pushed tag starts the workflow
+`.github/workflows/release.yml`. The workflow skips a tag whose version has no section in
+`CHANGELOG.md`. Otherwise it builds the wheel and the source archive, installs the wheel and checks
+its version against the tag. It then uploads both files to PyPI by trusted publishing, which needs no
+stored token. Last, it creates the GitHub release with the version's section of `CHANGELOG.md` as its
+notes. The workflow runs only in the public repository.
 
 `yesmerge standards install` writes the files of the release below the home folder.
 
