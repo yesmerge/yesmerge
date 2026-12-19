@@ -129,7 +129,7 @@ in a repository of `<owner>` with the plugin, and each write of YesMerge to a re
 such as a comment of the runner, then posts and pushes as the App. The agents' `gh` calls in such a
 session can write only to the repositories of `<owner>`: GitHub refuses a write to a repository of
 another owner, because the App reaches only the repositories of its own owner. YesMerge's own reads,
-and its writes to a repository of an owner without an App, run under your own gh sign-in. Your own
+and its writes to a repository of an owner without an App, run under your own sign-in of gh or git. Your own
 `gh` and `git` in a terminal stay signed in as you. A line `GH_TOKEN=` in
 `~/.config/yesmerge/worker.env`, the token of an earlier agents' account, has no effect, and
 `yesmerge doctor` asks you to remove it.
