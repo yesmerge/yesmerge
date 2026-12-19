@@ -38,7 +38,8 @@ class BacklogStatus(FrozenModel):
     #: A throttled launch note of the issue's branch gave the status.
     throttled: bool = False
     #: `yesmerge runner launch` refuses the issue's branch, because a holder keeps the branch while it
-    #: drives nothing, or because the branch's PR merged or closed.
+    #: drives nothing, or because the branch's PR merged or closed. True also for a PR that opened after
+    #: the board's last read, whose branch a launch can still start.
     launch_refused: bool = False
 
 

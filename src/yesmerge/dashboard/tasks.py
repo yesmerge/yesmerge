@@ -599,8 +599,8 @@ def _with_detail(status: Status, more: str) -> Status:
 
 def _actions(item: BacklogEntry, status: Status, launch_refused: bool) -> tuple[BulkAction, ...]:
     """The bulk actions that the issue takes: Start now unless the issue waits for the human, runs,
-    starts or is `launch_refused`, since `yesmerge runner launch` refuses its branch, Mark my step done
-    for a step that only the human can do, Hold unless the issue runs, starts or is held, and Drop."""
+    starts or is `launch_refused`, Mark my step done for a step that only the human can do, Hold unless
+    the issue runs, starts or is held, and Drop."""
     starting = item.status is not None and item.status.starting
     running = status.group == "running" or starting
     actions: list[BulkAction] = []
