@@ -200,6 +200,11 @@ When the JSON names an interactive session of the task, the skill opens no secon
 human the Remote Control link of that session, or names it. When that session is the skill's own
 session, the skill tells the human that this session carries the task.
 
+An open issue whose PR merged waits for the human too, because the runner refuses every launch of its
+branch. The group Needs you lists the issue as `Look`, and its detail names the way out. When the human
+picks the issue, the skill opens no session. It files the remaining steps as a new issue, and runs the
+`yesmerge backlog drop` command of the detail.
+
 A `Your step` task has no session. Once the human says that the step is done, the skill runs
 `yesmerge backlog done <task>`.
 

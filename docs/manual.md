@@ -1038,8 +1038,9 @@ age old.
 The skill `/yesmerge:needs-me` shows the same tasks in a Claude session. Ask "what needs me" in a
 session of a project that enables the plugin, also from your phone when the session has Remote
 Control. The session lists the tasks of every registered project by project and plan. Pick a task,
-and the skill opens the task's own session on the computer, in which you answer. Say that a step of
-yours is done, and the skill closes its issue.
+and the skill opens the task's own session on the computer, in which you answer. When you pick an open
+issue whose PR merged, the skill files its remaining steps as a new issue and drops the old one. Say
+that a step of yours is done, and the skill closes its issue.
 
 The last turn-end line of a work item comes from the transcript of the session of its newest lease
 that has a session. The command refuses a sub-issue whose branch carries two PRs, a cycle of After
@@ -2106,8 +2107,9 @@ planned. The worker then builds the issue or drops it. The Tasks tab reads `Wait
 The runner starts no worker on a branch whose PR merged. So an open issue without sub-issues whose
 PR merged, such as an issue that a worker opened again after the merge, cannot start. While the
 backlog switch is on, each runner pass prints one line for such an issue. `yesmerge board` prints
-the state of such a sub-issue as `cannot start`, and the Tasks tab reads `Blocked`. Each of the
-three names the way out: file the remaining steps as a new issue, then run
+the state of such a sub-issue as `cannot start`, and the Tasks tab lists the issue in Needs you as
+`Look`, so `yesmerge inbox --json` lists it too. The pass, the board and the Tasks tab each name the
+way out: file the remaining steps as a new issue, then run
 `yesmerge backlog drop <issue> --reason "<why>" --replaced-by <the new issue>`. The drop closes the
 issue, and each issue that waited for it then waits for the new issue. The pass and the Tasks tab
 say so only while the branch has no open work item, and while no label, `Not before:` line,

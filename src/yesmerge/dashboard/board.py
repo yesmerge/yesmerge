@@ -398,11 +398,13 @@ def _backlog_statuses(
     def status(item: BacklogEntry) -> BacklogStatus:
         number = item.issue.number
         branch = backlog_branch(number)
+        waiting = _waiting(item, board.blocking_named_items, blocked_by.get(branch, ()))
         merged = board.merged.get(number)
-        if merged is not None:
+        # The human can hold the issue after the board's last read, which gave `merged`.
+        if merged is not None and waiting is None:
             detail = merged_pull_request_text(number, merged)
             return BacklogStatus(
-                status=Status(label="Blocked", group="waiting", detail=detail), pr=merged, launch_refused=True
+                status=Status(label="Look", group="needs-you", detail=detail), pr=merged, launch_refused=True
             )
         pr = prs.get(branch)
         if pr is not None:
@@ -416,7 +418,6 @@ def _backlog_statuses(
         facts = board.facts.branches.get(branch) or board.facts.other_work_branches.get(branch)
         lease = _lease_status(leases.get(branch), facts)
         work = lease or starts.get(number) or _launch_note_status(notes.get(branch))
-        waiting = _waiting(item, board.blocking_named_items, blocked_by.get(branch, ()))
         return work or waiting or queue().get(number, OUT_OF_LINE)
 
     return status

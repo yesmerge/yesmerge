@@ -156,7 +156,8 @@ class TaskRow(FrozenModel):
     #: `human`, `auto`, `NO_TIER_YET`, or empty without a tier.
     tier: str = ""
     activity: Activity
-    #: When the row began to wait for the human. None for a row that does not.
+    #: When the row began to wait for the human. None for a row that does not, and for an issue that
+    #: cannot start because its PR merged.
     waits_since: datetime | None = None
     worker: Look | None = None
     worktree: Path | None = None
@@ -191,7 +192,8 @@ class TaskRow(FrozenModel):
             return f"Open the session of {self.id} in Claude Code to approve, ask or answer"
         if self.status.label == "Your step":
             return f"Open issue {self.id} on GitHub, where the step's command is written"
-        return f"Open PR #{self.pr} on GitHub" if self.pr else f"Open issue {self.id} on GitHub"
+        opens_pull = self.pr is not None and self.status_url == pull_url(self.repo, self.pr)
+        return f"Open PR #{self.pr} on GitHub" if opens_pull else f"Open issue {self.id} on GitHub"
 
 
 class NestedPlan(FrozenModel):
@@ -433,7 +435,8 @@ class _RowBuilder:
         if item.status is None:
             raise AssertionError(f"#{item.issue.number} lists no status: `with_page_reads` reads it")
         status, issue, branch = item.status.status, item.issue, backlog_branch(item.issue.number)
-        waits_since = issue.created_at if status.group == "needs-you" else None
+        # No read dates the start of any other wait for the human, such as of an issue whose PR merged.
+        waits_since = issue.created_at if status.label == "Your step" else None
         since = item.launched_at or issue.created_at
         times = (("filed", issue.created_at), ("launched", item.launched_at), ("in state since", since))
         active = status.group == "running"

@@ -1413,12 +1413,13 @@ def test_each_queued_issue_reads_its_place_in_the_backlog_line_below_the_daily_c
     assert statuses == [FIRST_IN_LINE, ONE_AHEAD, TWO_AHEAD, OUT_OF_LINE.status.detail]
 
 
-def test_an_open_issue_whose_pr_merged_names_the_way_out_and_takes_no_start_now(
+def test_an_open_issue_whose_pr_merged_needs_the_human_until_a_hold_and_takes_no_start_now(
     board_checkout: Path, board_github: FakeGithub, board_database: sqlite3.Connection
 ) -> None:
     """The PR of issue 50 merged and closed its work item, and issue 50 is open again. Issue 51 waits
     for issue 50, and issue 52 is first in the backlog line. The PR of issue 53 merged in a delivery that
-    still runs, so its work item is open. A launch of issue 50 or issue 53 is always refused."""
+    still runs, so its work item is open. A launch of issue 50 or issue 53 is always refused. The server
+    applies a hold of issue 50 before its next read of the board."""
     board_github.add(77, "backlog/50", "MERGED", widget_opened(board_github))
     board_github.add(78, "backlog/53", "MERGED", widget_opened(board_github))
     replace_backlog(
@@ -1451,11 +1452,21 @@ def test_an_open_issue_whose_pr_merged_names_the_way_out_and_takes_no_start_now(
     )
     with dashboard_client(server.create_app()) as board_client:
         rows = by_number(backlog(board_client))
-        groups = groups_of(board_client.get("/board", params={"group_by": "next"}).text)
-    assert groups["waiting"] == ["backlog/50", "backlog/51", "backlog/53"]
+        page = board_client.get("/board", params={"group_by": "next"}).text
+        hold = board_client.post("/api/backlog/hold", json={"repository": REPO, "numbers": [50]})
+        held = groups_of(board_client.get("/board", params={"group_by": "next"}).text)
+    groups = groups_of(page)
+    assert "backlog/50" in groups["needs-you"]
+    assert groups["waiting"] == ["backlog/51", "backlog/53"]
+    assert 'data-hint="Open issue #50 on GitHub"' in page
+    assert rows[50].attributes["data-status-url"] == "https://github.com/acme/widget/issues/50"
+    assert "activity-stale" not in page
+    assert hold.status_code == 200
+    assert "backlog/50" not in held["needs-you"]
+    assert "backlog/50" in held["waiting"]
     assert [(rows[number].cells[STATUS_CELL], rows[number].cells[PR_CELL]) for number in (50, 51, 52, 53)] == [
         (
-            "Blocked its PR #77 merged, so the issue cannot start; file the remaining steps as a new issue, then run "
+            "Look its PR #77 merged, so the issue cannot start; file the remaining steps as a new issue, then run "
             '`yesmerge backlog drop 50 --reason "<why>" --replaced-by <the new issue>`',
             "#77",
         ),
