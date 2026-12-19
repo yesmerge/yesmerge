@@ -9,11 +9,13 @@ from pathlib import Path
 
 import pytest
 from conftest import LATEST_VERSION
+from platform_marks import only_on_posix
 from runner_error_lines import runner_errors
 from sample_rows import PARENT_ROWS, T0
 
 from yesmerge.cli import main
 from yesmerge.cli.backup import KEPT_COPIES
+from yesmerge.store.connection import database_path
 from yesmerge.store.read_only import write_copy
 
 #: The bytes of a b-tree page's header that the damaged copy overwrites.
@@ -136,7 +138,7 @@ def test_a_copy_to_a_file_that_exists_is_refused_and_the_file_stays(
     existing = tmp_path / "copy.db"
     existing.touch()
     error = refusal(capsys, "backup", "--to", str(existing))
-    assert error.startswith(f"yesmerge: cannot create the copy {existing}: ")
+    assert error.startswith(f"yesmerge: the copy to {existing} failed: ")
     assert existing.read_bytes() == b""
 
 
@@ -182,11 +184,37 @@ def test_a_copy_that_fails_its_check_replaces_no_older_copy(  # noqa: PLR0913
     assert re.match(f"the backup failed: {error}", message)
 
 
+@only_on_posix
+def test_a_copy_to_a_name_that_sqlite_reads_as_memory_is_a_file(
+    connection: sqlite3.Connection, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = database_path().parent
+    monkeypatch.chdir(folder)
+    assert run(capsys, "backup", "--to", ":memory:") == ["wrote :memory:"]
+    with closing(sqlite3.connect(folder / ":memory:")) as copied:
+        assert state(copied) == state(connection)
+
+
+@pytest.mark.usefixtures("connection")
+def test_a_copy_takes_its_name_only_once_it_is_whole(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    copy = tmp_path / "copy.db"
+
+    def write_while_the_name_is_free(target: Path) -> None:
+        write_copy(target)
+        assert not copy.exists()
+
+    monkeypatch.setattr("yesmerge.cli.backup.write_copy", write_while_the_name_is_free)
+    assert run(capsys, "backup", "--to", str(copy)) == [f"wrote {copy}"]
+    assert copy.exists()
+
+
 @pytest.mark.usefixtures("connection")
 def test_a_copy_below_a_file_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (tmp_path / "no-folder").touch()
     copy = tmp_path / "no-folder" / "copy.db"
-    assert refusal(capsys, "backup", "--to", str(copy)).startswith(f"yesmerge: cannot create the copy {copy}: ")
+    assert refusal(capsys, "backup", "--to", str(copy)).startswith(f"yesmerge: the copy to {copy} failed: ")
     assert runner_errors() == []
 
 
@@ -195,10 +223,11 @@ def test_a_copy_to_a_named_file_that_fails_its_check_leaves_no_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("yesmerge.cli.backup.write_copy", write_a_file_that_is_no_database)
-    copy = tmp_path / "copy.db"
-    error = f"yesmerge: the copy to {copy} failed: the copy {copy} failed its check: file is not a database\n"
-    assert refusal(capsys, "backup", "--to", str(copy)) == error
-    assert not copy.exists()
+    copy = tmp_path / "folder" / "copy.db"
+    error = refusal(capsys, "backup", "--to", str(copy))
+    assert error.startswith(f"yesmerge: the copy to {copy} failed: ")
+    assert error.endswith("failed its check: file is not a database\n")
+    assert list(copy.parent.iterdir()) == []
     assert runner_errors() == []
 
 

@@ -7,6 +7,7 @@ scheduled jobs, which nothing else rotates."""
 import re
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from yesmerge.models import YesMergeError
 from yesmerge.names import TOOL_NAME
@@ -46,16 +47,14 @@ def backup_to(copy: Path) -> int:
     `backups` folder stay as they are, so a session's copy never pushes a daily copy out."""
     try:
         copy.parent.mkdir(parents=True, exist_ok=True)
-        # The file system refuses a file that exists, so of two runs on one name only one writes the
-        # copy. `VACUUM INTO` accepts the empty file.
-        copy.touch(exist_ok=False)
-    except OSError as error:
-        raise YesMergeError(f"cannot create the copy {copy}: {error}") from error
-    try:
-        write_copy(copy)
-        check_copy(copy)
+        # The copy takes its name only once it is whole. A hard link, unlike a rename, refuses a name
+        # that exists, so no run replaces the file of another run.
+        with TemporaryDirectory(prefix=f".{TOOL_NAME}-copy-", dir=copy.parent) as folder:
+            whole_copy = Path(folder) / copy.name
+            write_copy(whole_copy)
+            check_copy(whole_copy)
+            copy.hardlink_to(whole_copy)
     except (YesMergeError, OSError, DatabaseError) as error:
-        copy.unlink(missing_ok=True)
         raise YesMergeError(f"the copy to {copy} failed: {error}") from error
     print(f"wrote {copy}")
     return 0
