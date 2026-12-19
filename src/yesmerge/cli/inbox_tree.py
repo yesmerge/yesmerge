@@ -8,7 +8,7 @@ from itertools import count
 from textwrap import shorten
 from typing import BinaryIO, cast
 
-from yesmerge.cli.inbox import InboxJson, WaitingTask
+from yesmerge.cli.inbox import InboxJson, InboxProblem, WaitingTask
 
 #: How much of a title a line shows, so that the line takes about two lines on a phone.
 _TITLE_WIDTH = 60
@@ -24,16 +24,21 @@ def inbox_tree(shown: InboxJson) -> str:
     ]
     if not blocks:
         blocks = ["No task waits for you."]
-    if shown.problems:
-        problems = (f"- {problem.repo}: {problem.problem}" for problem in shown.problems)
-        blocks.append("\n".join(("The list can lack tasks:", "", *problems)))
-    return "\n\n".join(blocks)
+    return "\n\n".join((*blocks, *_problem_blocks("The list can lack tasks:", shown.problems)))
 
 
-def task_text(task: WaitingTask) -> str:
-    """The line of one task, its Remote Control link and its whole ask."""
-    phone = task.phone_link or "none"
-    return f"{_task_words(task)}\n\nRemote Control link: {phone}\n\n{task.whole_ask}"
+def task_text(shown: InboxJson) -> str:
+    """The line of the one task of `shown`, its Remote Control link and its whole ask, then the problems."""
+    (task,) = shown.tasks
+    link = f"Remote Control link: {task.phone_link or 'none'}"
+    problems = _problem_blocks("The text above can lack a part:", shown.problems)
+    return "\n\n".join((_task_words(task), link, task.whole_ask, *problems))
+
+
+def _problem_blocks(lead: str, problems: Iterable[InboxProblem]) -> tuple[str, ...]:
+    """One block that lists the problems below `lead`, or no block without a problem."""
+    lines = [f"- {problem.repo}: {problem.problem}" for problem in problems]
+    return ("\n".join((lead, "", *lines)),) if lines else ()
 
 
 def print_markdown(text: str) -> None:

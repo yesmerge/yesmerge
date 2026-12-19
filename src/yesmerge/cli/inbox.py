@@ -107,8 +107,9 @@ def read_inbox(*, every_project: bool) -> InboxJson:
         return waiting_tasks(connection, boards)
 
 
-def read_task(task: str) -> WaitingTask:
-    """The waiting task with the task id `task`, of any registered project."""
+def read_task(task: str) -> InboxJson:
+    """The waiting task with the task id `task`, of any registered project, and the problems of the reads
+    of its project."""
     with open_database() as connection:
         project = project_of_repo(connection, _repository(task))
         shown = waiting_tasks(connection, (project_board(connection, project),))
@@ -117,7 +118,7 @@ def read_task(task: str) -> WaitingTask:
     if found is None:
         problems = "".join(f"; {problem.problem}" for problem in shown.problems)
         raise YesMergeError(f"no task {wanted} waits for the human{problems}")
-    return found
+    return InboxJson(tasks=(found,), problems=shown.problems)
 
 
 def _repository(task: str) -> str:

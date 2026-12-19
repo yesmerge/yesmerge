@@ -1068,7 +1068,7 @@ age old.
   session when the session has Remote Control. The problems follow the tree.
   `yesmerge inbox --all --tree` lists the tasks of every registered project.
 - `yesmerge inbox show <task>` prints one waiting task of any registered project: its line, the Remote
-  Control link of its session, and its whole ask.
+  Control link of its session, and its whole ask. The failed reads of the project follow.
 - `yesmerge inbox open <task>` opens the session of one task of any registered project. `<task>` is
   the task id that `yesmerge inbox --json` prints. The command opens the task's own session,
   also after you answered the task in another session. The dashboard opens that other session then.

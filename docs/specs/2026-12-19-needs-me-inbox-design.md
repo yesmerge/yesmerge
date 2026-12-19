@@ -19,13 +19,13 @@ session on the machine, and answer each task in its own session. That session op
 a phone reaches it only when it has Remote Control.
 
 - You ask "what needs me" in a Claude session of a YesMerge project, also on the phone. It lists the
-  tasks by project and plan, the most unblocking first, each with its ask in one sentence. The
+  tasks by project and plan, the most unblocking first, and gives the ask of the task that you pick. The
   plugin ships this skill, `needs-me`, to every user, and the personal skill goes.
 - You pick a task, and the skill opens the task's own session, in which you answer. A finished step
   of yours has no session, so the skill records it.
 - `yesmerge inbox open <task>` opens the task's own session in the desktop app on a Mac, and prints
   `claude --resume <id>` elsewhere. A worker in a turn stops only with `--interrupt`.
-- `yesmerge inbox --all --json` gives the list to the skill. `yesmerge inbox` stays as it is.
+- `yesmerge inbox --all --tree` gives the list to the skill, from the tasks of `--json`. `yesmerge inbox` stays as it is.
 - A first task finds whether a session can get Remote Control with nobody at the computer.
 - A second design spec, written from that report, designs `yesmerge inbox sync`. If a session
   can, the sync keeps one phone session per waiting task that has a session, titled such as
@@ -41,7 +41,7 @@ flowchart LR
   B[project_board of each project] --> R[task_rows]
   R --> P[board_page, group Needs you]
   P --> D[dashboard: Needs you]
-  P --> J[yesmerge inbox --all --json]
+  P --> J[yesmerge inbox --all --tree]
   J --> S[skill needs-me]
   S -->|closes a step of the human| C[yesmerge backlog done]
   S --> O[yesmerge inbox open]
@@ -77,7 +77,7 @@ None: your yes on the issue accepted each recommended answer.
 | Id | Requirement |
 |---|---|
 | S1 | `yesmerge inbox --json` takes its tasks from the dashboard's own list: `board_page` with the filters `show=needs-you` and `group_by=next`, in that group's order. |
-| S2 | `yesmerge inbox --json` prints the waiting tasks of the current project as JSON. With `--all`, it reads every registered project. The parser refuses `--all` without `--json`. |
+| S2 | `yesmerge inbox --json` prints the waiting tasks of the current project as JSON. With `--all`, it reads every registered project. The parser refuses `--all` without `--json` or `--tree`. |
 | S3 | Each task of the JSON holds the fields of the dashboard's `TaskRow`. Beside them, it holds its task id, its primary checkout, its session id, its whole ask and its Remote Control link. It also holds the interactive session that works in its worktree, as the runner finds it, the calling session among them, with that session's Remote Control link. The sessions and the links can be none. |
 | S4 | The task id is `<repository>#<number>` for a row with an issue or a PR, and `<repository>:<branch>` for every other row. |
 | S5 | The JSON lists each problem with its project: a board read that failed, a PR body that the whole ask could not read, and a Remote Control link that could not be read. The command still exits 0. |
@@ -88,7 +88,7 @@ None: your yes on the issue accepted each recommended answer.
 | S10 | `yesmerge answer` takes `<owner>/<repo>#<number>` of another registered project. It finds the quote in the checkouts of the current project and of that project, as `yesmerge approve` does. |
 | S10a | The runner's takeover reads a stop `GATE: decision` or `GATE: approval #<pr>` as answered once `yesmerge answer` recorded an answer on the branch's issue or PR whose quoted message the human said after the turn end. The runner then takes over its resting worker at that stop, as at a rest that is no human stop. An answer to an earlier stop answers no later stop, and `GATE: hold` stays in force until the human lifts the hold. |
 | S11 | `yesmerge backlog done <issue>` closes an issue with the label `human-action` as the dashboard's Mark my step done does: the issue, its open work item, and its parent once every sub-issue closed. It refuses an issue without the label. |
-| S12 | The plugin skill `needs-me` lists the tasks of `yesmerge inbox --all --json` by project and plan, numbered, the group of the top task first. Plain words, such as "what needs me", load it. |
+| S12 | The plugin skill `needs-me` shows `yesmerge inbox --all --tree`, the tasks by project and plan, numbered, the group of the top task first. Plain words, such as "what needs me", load it. |
 | S13 | The skill opens the session of the task that the human picks, and the human answers there. A `Your step` task has no session, so the skill closes it with `yesmerge backlog done` once the human says that the step is done. When an interactive session works in the task's worktree, the skill opens no second session, and sends the human to that session. |
 | S14 | A test under a scratch `CLAUDE_CONFIG_DIR` finds whether a session gets Remote Control on and off with nobody at the computer. The test also finds whether a program can file a session in a sidebar section of the desktop app. Its report goes under `docs/history/investigations/`. |
 | S15 | Task T6 writes the design spec and the plan of `yesmerge inbox sync` from the report of S14. The spec settles each point of section 3.6. |
@@ -193,15 +193,16 @@ that session lives. So the opened session carries the task, as an interactive se
 
 #### 3.4 The skill `needs-me`
 
-The skill runs `yesmerge inbox --all --json`, shows the tasks under one heading per project and plan,
-and numbers them. Each task gets its title, its status, its unblocks count and its ask in one
-sentence. The skill shows each problem of the JSON as one line.
+The skill shows the output of `yesmerge inbox --all --tree`, which numbers the tasks under one heading
+per project and plan. Each task has its title, its status and its unblocks count. The problems follow
+the tasks.
 
-When the human picks a task, the skill runs `yesmerge inbox open <task>`, and the human answers in the
-opened session. That session knows the task, so it can also answer a question about the task.
+When the human picks a task, the skill runs `yesmerge inbox open <task>`, turns on Remote Control for
+the session, and names the session by its task. It gives the human the ask from
+`yesmerge inbox show <task>` with the link, and the human answers in the opened session. That session knows the task, so it can also answer a question about the task.
 
-When the JSON names an interactive session of the task, the skill opens no second session. It gives the
-human the Remote Control link of that session, or names it. When that session is the skill's own
+When `yesmerge inbox open` refuses because another interactive session works on the task, the skill
+connects that session in place of a second one. When that session is the skill's own
 session, the skill tells the human that this session carries the task.
 
 A `Your step` task has no session. Once the human says that the step is done, the skill runs

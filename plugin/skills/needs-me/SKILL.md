@@ -40,12 +40,14 @@ A task whose status is `Your step` has no session. For such a task, take only st
    on the computer, and go on to step 6.
 4. Call the app's tool `set_session_title` with the title
    `<repository name> #<number> <status> · <title>`, such as `widget #45 Approve · Add a dark theme`.
-   Take the title of the task as the list shows it. The phone's list of sessions shows only the title
+   Take the title of the task as the list shows it. Write the branch in place of `#<number>` for a
+   task that the list names by its branch. The phone's list of sessions shows only the title
    of the session.
 5. Run `yesmerge inbox show <task>` again, which now prints the Remote Control link. When it prints
    `none`, read `remoteControlState` with the app's tool `get_session`, and tell the human the state.
-6. Tell the human what the task asks in at most two sentences, and give the Remote Control link as
-   `[📱 open](<the link>)`.
+6. Tell the human what the task asks in at most two sentences. When `yesmerge inbox show` printed a
+   link, give it as `[📱 open](<the link>)`. Without a link, ask the human to answer in the session
+   on the computer, or, for a `Your step` task, to say here when the step is done.
 
 ## Close a step of the human
 

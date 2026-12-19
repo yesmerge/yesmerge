@@ -221,6 +221,14 @@ def test_show_prints_the_whole_ask_and_the_link_of_one_task(
 
 
 @pytest.mark.usefixtures("board_database")
+def test_show_names_a_failed_read_of_the_ask(fake_github: FakeGithub, capsys: pytest.CaptureFixture[str]) -> None:
+    fake_github.failing_pull_requests.add(2)
+    assert main(["inbox", "show", "acme/widget#2"]) == 0
+    shown = capsys.readouterr().out
+    assert "The text above can lack a part:\n\n- acme/widget: PR #2: the whole ask lacks the body: " in shown
+
+
+@pytest.mark.usefixtures("board_database")
 def test_show_refuses_a_task_that_does_not_wait(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["inbox", "show", "acme/widget#999"]) == 1
     assert "no task acme/widget#999 waits for the human" in capsys.readouterr().err
