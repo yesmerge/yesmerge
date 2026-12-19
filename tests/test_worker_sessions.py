@@ -4,6 +4,7 @@ marks beside the transcripts. Fakes stand in for GitHub and the Claude CLI."""
 import json
 import os
 import sqlite3
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -20,6 +21,10 @@ from yesmerge.store.work import claim, close_work_item, find_open_work_item, ope
 pytestmark = pytest.mark.usefixtures("fake_claude", "fake_github", "registered_checkout")
 
 NOW = datetime.now(UTC)
+#: The longest path that Windows takes in its classic form, on a machine with the default of no long paths.
+WINDOWS_PATH_LIMIT = 260
+#: A project folder whose name holds a deep path, within the 255 characters of one name.
+LONG_PROJECT_FOLDER = "C--Users-alice-" + "a" * 200
 #: No session id.
 NONE: set[str] = set()
 
@@ -203,6 +208,35 @@ def test_a_mark_that_exists_is_never_overwritten(tmp_path: Path) -> None:
     assert not desktop.mark_archived(path, NOW + timedelta(hours=1))
     assert (tmp_path / "s-1" / "archived.json").read_text(encoding="utf-8") == first
     assert [entry.name for entry in (tmp_path / "s-1").iterdir()] == ["archived.json"]
+
+
+def test_each_read_and_write_of_a_session_folder_takes_its_long_path_form(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folders: list[Path] = []
+
+    def record(path: Path) -> Path:
+        folders.append(path)
+        return path
+
+    monkeypatch.setattr(desktop, "long_path", record)
+    path = tmp_path / "s-1.jsonl"
+    assert desktop.mark_archived(path, NOW)
+    assert desktop.archive_state(path) is True
+    assert not desktop.opened_in_app(path)
+    folder = tmp_path / "s-1"
+    assert folders == [folder, folder, folder]
+
+
+# Only a Windows machine with the default of no long paths, the registry value LongPathsEnabled at 0,
+# fails this test without the long-path form; the test above covers the form on every platform.
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows limits a classic path to 260 characters")
+def test_a_mark_whose_path_passes_the_windows_path_limit_is_written_and_read(tmp_path: Path) -> None:
+    path = tmp_path / LONG_PROJECT_FOLDER / "00000001-session.jsonl"
+    assert len(str(path.with_suffix("") / "archived.json")) > WINDOWS_PATH_LIMIT
+    assert desktop.mark_archived(path, NOW)
+    assert desktop.archive_state(path) is True
+    assert not desktop.opened_in_app(path)
 
 
 def lease(session_id: str | None, acquired_by: AcquiredBy, work_item_id: int) -> Lease:

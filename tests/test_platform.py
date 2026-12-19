@@ -179,3 +179,25 @@ def test_the_temporary_root_is_tmp_on_posix_and_the_profile_s_temporary_folder_o
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setenv("TEMP", "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp")
     assert platform.temporary_root() == (tmp_path / "AppData" / "Local" / "Temp" if windows else Path("/tmp"))
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("C:\\Users\\alice\\.claude", "\\\\?\\C:\\Users\\alice\\.claude"),
+        ("C:\\Users\\alice\\..\\bob", "\\\\?\\C:\\Users\\bob"),
+        ("\\\\server\\share\\alice", "\\\\?\\UNC\\server\\share\\alice"),
+        ("\\\\?\\C:\\Users\\alice", "\\\\?\\C:\\Users\\alice"),
+    ],
+    ids=["drive", "parent step", "network", "already long"],
+)
+def test_on_windows_a_long_path_is_absolute_with_the_long_path_start(
+    monkeypatch: pytest.MonkeyPatch, path: str, expected: str
+) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert str(platform.long_path(Path(path))) == expected
+
+
+def test_on_posix_a_long_path_is_the_path_as_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert platform.long_path(Path("relative/../path")) == Path("relative/../path")

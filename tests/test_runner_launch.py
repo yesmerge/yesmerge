@@ -61,6 +61,7 @@ from yesmerge.origins import git as origin_git
 from yesmerge.origins import processes
 from yesmerge.origins.claude import PluginRow
 from yesmerge.origins.launchd import SERVICE_NAME_VARIABLE
+from yesmerge.platform import long_path
 from yesmerge.project import load_project_config
 from yesmerge.store.approvals import add_holds, add_issue_decisions, add_yes
 from yesmerge.store.connection import open_database
@@ -214,7 +215,7 @@ def test_a_launch_marks_its_worker_archived_where_the_cli_writes_the_transcript(
 ) -> None:
     assert launch("backlog/1") == 0
     project_folder = re.sub("[^A-Za-z0-9]", "-", str(tmp_path / "worktrees" / "backlog" / "1"))
-    mark = claude_home / "projects" / project_folder / "00000001-session" / "archived.json"
+    mark = long_path(claude_home / "projects" / project_folder / "00000001-session" / "archived.json")
     assert json.loads(mark.read_text(encoding="utf-8"))["archived"] is True
 
 

@@ -41,7 +41,7 @@ from yesmerge.models import Project, YesMergeError
 from yesmerge.names import TOOL_NAME
 from yesmerge.origins import agent_clis, git
 from yesmerge.origins.command import run
-from yesmerge.platform import Platform, current_platform
+from yesmerge.platform import WINDOWS_LONG_PATH_PREFIX, Platform, current_platform
 from yesmerge.store.connection import DatabaseError, installed_revision, open_read_only
 from yesmerge.store.projects import list_projects
 
@@ -76,8 +76,6 @@ _SKILL_TOOLS = (
 _OUTPUT_STYLES = Path(".claude") / "output-styles"
 #: The longest wait for the program `mklink` of Windows, which makes one link.
 _LINK_TIMEOUT_SECONDS = 10
-#: The start that Windows gives the target of a directory junction, before the drive.
-_WINDOWS_LONG_PATH_PREFIX = "\\\\?\\"
 
 
 class _OutputStyle(NamedTuple):
@@ -445,7 +443,7 @@ def _points_into_installed(path: Path, home: Path, below: Path) -> bool:
     """Whether `path` is a link whose target is inside the folder `below` of the installed folder."""
     if not _is_link(path):
         return False
-    target = str(path.readlink()).removeprefix(_WINDOWS_LONG_PATH_PREFIX)
+    target = str(path.readlink()).removeprefix(WINDOWS_LONG_PATH_PREFIX)
     return Path(os.path.normpath(path.parent / target)).is_relative_to(home / _INSTALLED_FOLDER / below)
 
 

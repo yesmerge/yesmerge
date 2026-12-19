@@ -16,7 +16,7 @@ from pydantic import BaseModel, ValidationError
 
 from yesmerge.models import YesMergeError
 from yesmerge.origins.command import run, run_allowing_exits, run_or_leave_running
-from yesmerge.platform import current_platform
+from yesmerge.platform import current_platform, long_path
 
 BANNER_TITLE = "Claude Code"
 BANNER_SOUND = "Funk"
@@ -144,7 +144,7 @@ def archive_state(transcript: Path) -> bool | None:
 def opened_in_app(transcript: Path) -> bool:
     """Whether the human opened or renamed the session of `transcript` in the Claude app, as the title
     file beside the transcript shows."""
-    return (transcript.parent / transcript.stem / _TITLE_FILE).exists()
+    return (_session_folder(transcript) / _TITLE_FILE).exists()
 
 
 def mark_archived(transcript: Path, at: datetime) -> bool:
@@ -171,4 +171,11 @@ def mark_archived(transcript: Path, at: datetime) -> bool:
 
 
 def _archive_mark(transcript: Path) -> Path:
-    return transcript.parent / transcript.stem / _ARCHIVE_MARK
+    return _session_folder(transcript) / _ARCHIVE_MARK
+
+
+def _session_folder(transcript: Path) -> Path:
+    """The folder of the archive mark and the title file of the session of `transcript`, in the long-path
+    form of Windows. The name of the folder of the transcript holds the whole path of the session's
+    project folder, so the path of the mark can pass 260 characters."""
+    return long_path(transcript.parent / transcript.stem)

@@ -1,6 +1,7 @@
 """The platform that the tool runs on: macOS, Linux, Linux inside WSL2, or Windows, the lookup of a
 program on the PATH there, the shell that runs a project's steps there, and the `openssl` there."""
 
+import ntpath
 import os
 import shutil
 import sys
@@ -23,6 +24,13 @@ _GIT_OPENSSL = Path("usr", "bin", "openssl.exe")
 #: The folder of the temporary folders of a headless run on POSIX, and below the home folder on Windows.
 _POSIX_TEMPORARY_ROOT = Path("/tmp")
 _WINDOWS_TEMPORARY_ROOT = Path("AppData", "Local", "Temp")
+#: The start of the long-path form of a Windows path, which lets a path pass 260 characters also on a
+#: machine with the Windows default of no long paths. Windows also gives this start to the target of
+#: a directory junction.
+WINDOWS_LONG_PATH_PREFIX = "\\\\?\\"
+#: The start of a network path of Windows, such as `\\server\share`, and of its long-path form.
+_WINDOWS_NETWORK_PREFIX = "\\\\"
+_WINDOWS_LONG_NETWORK_PREFIX = "\\\\?\\UNC\\"
 
 
 @cache
@@ -95,3 +103,18 @@ def temporary_root() -> Path:
     files names. It does not follow `TEMP`, which can name another folder or the short form of the
     same folder."""
     return Path.home() / _WINDOWS_TEMPORARY_ROOT if current_platform() == "windows" else _POSIX_TEMPORARY_ROOT
+
+
+def long_path(path: Path) -> Path:
+    """On Windows, `path` in the long-path form, such as `\\\\?\\C:\\Users\\alice\\.claude\\projects`.
+    A folder of a Claude Code project can be long, because its name holds the whole path of the
+    project's folder. A path in this form is absolute, has no `..`, and passes 260 characters. Every
+    other platform gets `path` as it is."""
+    if current_platform() != "windows":
+        return path
+    absolute = ntpath.abspath(path)
+    if absolute.startswith(WINDOWS_LONG_PATH_PREFIX):
+        return Path(absolute)
+    if absolute.startswith(_WINDOWS_NETWORK_PREFIX):
+        return Path(_WINDOWS_LONG_NETWORK_PREFIX + absolute.removeprefix(_WINDOWS_NETWORK_PREFIX))
+    return Path(WINDOWS_LONG_PATH_PREFIX + absolute)
