@@ -196,8 +196,9 @@ uv run python scripts/release.py reinstall
 ```
 
 When the new install fails a check, both commands go back to the release and the add-on commits that
-were installed before. When uv cannot fetch or build an add-on, both commands stop, and the installed
-tool stays as it was.
+were installed before. They keep the new release when it migrated the database, because the release
+before refuses a newer database. When uv cannot fetch or build an add-on, both commands stop, and the
+installed tool stays as it was.
 
 A release on PyPI is a tag `vX.Y.Z` whose version has a section in `CHANGELOG.md`. The new version is
 the version of the newest tag with its last number raised by one, because `deploy` never makes such a
