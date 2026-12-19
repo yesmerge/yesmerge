@@ -5,9 +5,7 @@ The comment follows the code on the line that declares the function, such as
 alternative with fewer parameters. A first exemption covered each function that was over the limit
 then, until a PR changes its signature. Later commits added more bare lines, and a second exemption
 covered every bare line of its day. `parameter_exemptions.txt` lists the exempt functions, each by its file, its
-name and its parameters, so that a change of the signature ends the exemption. Each add-on lists its own
-exempt functions in its own `tests/parameter_exemptions.txt`, so that the core's tests pass in a copy
-without `addons/`.
+name and its parameters, so that a change of the signature ends the exemption.
 """
 
 import ast
@@ -19,10 +17,8 @@ import pytest
 
 TOP = Path(__file__).parent.parent
 #: The folders whose Python files ruff checks.
-CHECKED_FOLDERS = ("src", "tests", "scripts", "addons")
+CHECKED_FOLDERS = ("src", "tests", "scripts")
 EXEMPTIONS = Path(__file__).parent / "parameter_exemptions.txt"
-#: The exemption file of each add-on, relative to the top folder.
-ADDON_EXEMPTIONS = "addons/*/tests/parameter_exemptions.txt"
 #: A `noqa` comment with its codes, which ruff lets commas or spaces separate, and the text after the codes.
 NOQA = re.compile(r"#\s*noqa:\s*(?P<codes>[A-Z]+\d+(?:[\s,]+[A-Z]+\d+)*)(?P<after>.*)$")
 PARAMETER_CODE = "PLR0913"
@@ -91,10 +87,8 @@ def bare_lines() -> frozenset[str]:
 
 
 def exemptions() -> set[str]:
-    """The exempt functions that the core's `parameter_exemptions.txt` and the exemption file of each add-on
-    list, without their comment lines."""
-    files = [EXEMPTIONS, *sorted(TOP.glob(ADDON_EXEMPTIONS))]
-    lines = [line for file in files for line in file.read_text(encoding="utf-8").splitlines()]
+    """The exempt functions that `parameter_exemptions.txt` lists, without its comment lines."""
+    lines = EXEMPTIONS.read_text(encoding="utf-8").splitlines()
     return {line for line in lines if line and not line.startswith("#")}
 
 
@@ -147,6 +141,6 @@ def test_the_exemptions_list_only_functions_that_still_lack_the_comment() -> Non
     stale = sorted(exemptions() - bare_lines())
 
     assert not stale, (
-        f"Delete these lines from the {EXEMPTIONS.name} that holds them, because each function now has the comment, has a new "
+        f"Delete these lines from {EXEMPTIONS.name}, because each function now has the comment, has a new "
         "signature or is gone. A function with a new signature needs the comment:\n" + "\n".join(stale)
     )
