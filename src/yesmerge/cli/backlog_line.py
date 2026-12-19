@@ -26,8 +26,8 @@ from yesmerge.store.work import count_runner_starts, open_work_items
 class BacklogLine:
     """The backlog issues that a pass may start, in order, the reason of each backlog branch that the
     pause of an open direction issue holds back, and that direction issue by the held issue's number.
-    `merged` holds the merged PR of each open issue that nothing but that PR keeps from a start, by the
-    issue's number."""
+    `merged` holds the merged PR of each open issue without a wait of `backlog_wait` whose branch has no
+    open PR and no open work item, by the issue's number."""
 
     issues: list[BacklogIssue]
     waiting: dict[str, str] = field(default_factory=dict[str, str])
@@ -56,7 +56,8 @@ def startable_line(run: GateRun, every_issue: Sequence[BacklogIssue]) -> Backlog
     """The issues of `every_issue`, the project's open backlog, that a pass may start before the
     pause, in order. A branch with a PR, an open work item or a capped note is taken. A branch whose
     PR merged or closed is taken too, because its launch is refused. The line's `merged` names each
-    such issue whose PR merged."""
+    such issue whose PR merged, once its work item closed, because a delivery in progress can still
+    close the issue."""
     blocking = blocking_named_items(run, every_issue)
     issues = [issue for issue in every_issue if backlog_wait(issue, parse_body(issue.body), blocking, run.now) is None]
     if not issues:
@@ -64,7 +65,11 @@ def startable_line(run: GateRun, every_issue: Sequence[BacklogIssue]) -> Backlog
     branches = run.read(BRANCHES, " ".join(backlog_branch(issue.number) for issue in issues))
     with_a_pr = {branch for branch, facts in branches.items() if facts.pull_requests}
     working = {item.branch for item in open_work_items(run.connection, run.project.id)}
-    merged = {issue.number: _merged_pull_request(branches[backlog_branch(issue.number)]) for issue in issues}
+    merged = {
+        issue.number: _merged_pull_request(branches[backlog_branch(issue.number)])
+        for issue in issues
+        if backlog_branch(issue.number) not in working
+    }
     return BacklogLine(
         issues=backlog_line(issues, with_a_pr | working | capped_branches(run.connection, run.project.id)),
         merged={number: pr for number, pr in merged.items() if pr is not None},

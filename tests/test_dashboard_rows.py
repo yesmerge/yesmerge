@@ -1417,10 +1417,18 @@ def test_an_open_issue_whose_pr_merged_says_that_it_cannot_start_and_names_the_w
     board_checkout: Path, board_github: FakeGithub, board_database: sqlite3.Connection
 ) -> None:
     """The PR of issue 50 merged and closed its work item, and issue 50 is open again. Issue 51 waits
-    for issue 50, and issue 52 is first in the backlog line."""
+    for issue 50, and issue 52 is first in the backlog line. The PR of issue 53 merged in a delivery that
+    still runs, so its work item is open."""
     board_github.add(77, "backlog/50", "MERGED", widget_opened(board_github))
+    board_github.add(78, "backlog/53", "MERGED", widget_opened(board_github))
     replace_backlog(
-        board_github, [backlog_issue(50, (), 9), backlog_issue(51, (), 8, after=(50,)), backlog_issue(52, (), 7)]
+        board_github,
+        [
+            backlog_issue(50, (), 9),
+            backlog_issue(51, (), 8, after=(50,)),
+            backlog_issue(52, (), 7),
+            backlog_issue(53, (), 6),
+        ],
     )
     change_settings(REPO, AUTO_START)
     now = utc_text(board_github.now)
@@ -1436,16 +1444,22 @@ def test_an_open_issue_whose_pr_merged_says_that_it_cannot_start_and_names_the_w
             "outcome": "completed",
         },
     )
+    insert(
+        board_database,
+        "work_items",
+        {"project_id": 1, "branch": "backlog/53", "pr_number": 78, "started_at": now},
+    )
     with dashboard_client(server.create_app()) as board_client:
         rows = by_number(backlog(board_client))
-    assert [(rows[number].cells[STATUS_CELL], rows[number].cells[PR_CELL]) for number in (50, 51, 52)] == [
+    assert [(rows[number].cells[STATUS_CELL], rows[number].cells[PR_CELL]) for number in (50, 51, 52, 53)] == [
         (
-            "Blocked its PR #77 merged, so the issue cannot start; file the remaining steps as a new issue, then run "
+            "Look its PR #77 merged, so the issue cannot start; file the remaining steps as a new issue, then run "
             '`yesmerge backlog drop 50 --reason "<why>" --replaced-by <the new issue>`',
             "#77",
         ),
         ("Waits for #50", "—"),
         (f"Waits {FIRST_IN_LINE}", "—"),
+        ("Waits its work opened PR #78", "#78"),
     ]
 
 

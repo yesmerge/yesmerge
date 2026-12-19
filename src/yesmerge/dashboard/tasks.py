@@ -575,7 +575,7 @@ def _state_status(view: RowView, facts: BranchFacts) -> Status:
         case "waiting":
             return Status(label="Waits", group="waiting", detail=row.detail)
         case "cannot start":
-            return Status(label="Blocked", group="waiting", detail=row.detail)
+            return Status(label="Look", group="needs-you", detail=row.detail)
         case "ordered":
             return Status(label="Waits", group="waiting", detail="ready to merge, and a delivery holds every merge")
         case "blocked":
