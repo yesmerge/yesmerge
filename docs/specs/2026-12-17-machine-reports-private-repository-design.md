@@ -248,8 +248,10 @@ T4, only after PR #3106 merged.
 #3040 moves the add-on into the private repository, which is a new repository or msoikis/devcycle
 itself, as step 2 of #3035 allows. So the worker of T3 files a later step with `--after` #3040 and
 no parent. When #3040 created a new repository, that step registers it with `yesmerge project add`,
-unless #3040 registered it, with `[runner] enabled = true` and `backlog_auto_start = true` and with
-no `[health]` and no `[vendors]` section. The step then changes the key to the new repository. When
+unless #3040 registered it, with no `[health]` and no `[vendors]` section. The step then turns on the
+runner switch and the backlog switch of the new project's row with
+`yesmerge project set <the new repository> --runner on --backlog on`, and goes on only after the
+command passed. The step then changes the key to the new repository. When
 msoikis/devcycle stays the private repository, the step closes with no change.
 
 The runner of yesmerge/yesmerge stays off until the cutover of #3039, and a pass skips every step of a

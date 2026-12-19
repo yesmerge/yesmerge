@@ -2,14 +2,22 @@
    runner nears a refusal for that limit. A hover over the bar, or the focus on the bar, shows the bar's
    hint in the page's hint bubble of `hint.js`. A screen reader reads the hint from the hidden span that
    the bar's `aria-describedby` names. The cap of a daily-cap bar is a button, which `header.js` turns
-   into an input. The server answers this part alone after a change of the cap. #}
+   into an input. Under the track, the daily-cap bar names each switch of the project that is off. The
+   server answers this part alone after a change of the cap. #}
 {% set hint_id = "limit-hint-" ~ (bar.label ~ "-" ~ bar.scope) | replace(" ", "-") %}
 <div class="limit-bar level-{{ bar.level }}" tabindex="0" aria-describedby="{{ hint_id }}" data-hint="{{ bar.hint }}">
   <span class="limit-label">{{ bar.label }}{% if bar.scope %} <span class="limit-scope">{{ bar.scope }}</span>{% endif %}</span>
-  <span class="limit-figures">{% if bar.cap is none %}{{ bar.figures }}{% else %}{{ bar.figures.removesuffix(bar.cap | string) }}<button type="button" class="cap-value" data-repository="{{ bar.scope }}" data-cap="{{ bar.cap }}" aria-label="Change the daily start cap of {{ bar.scope }}, now {{ bar.cap }}">{{ bar.cap }}</button>{% endif %}</span>
+  {% set settings = bar.settings %}
+  <span class="limit-figures">{% if settings is none %}{{ bar.figures }}{% else %}{{ bar.figures.removesuffix(settings.daily_cap | string) }}<button type="button" class="cap-value" data-repository="{{ bar.scope }}" data-cap="{{ settings.daily_cap }}" aria-label="Change the daily start cap of {{ bar.scope }}, now {{ settings.daily_cap }}">{{ settings.daily_cap }}</button>{% endif %}</span>
   <span class="limit-track" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ (bar.share * 100) | round | int }}"
         aria-valuetext="{{ bar.figures }}" aria-label="{{ bar.label }}{% if bar.scope %} {{ bar.scope }}{% endif %}">
     <span class="limit-fill" style="width: {{ '%.1f' | format(bar.share * 100) }}%"></span>
   </span>
+  {% if settings is not none and not (settings.runner_enabled and settings.backlog_auto_start) %}
+  <span class="switches-off">
+    {% if not settings.runner_enabled %}<span class="switch-off">runner: off</span>{% endif %}
+    {% if not settings.backlog_auto_start %}<span class="switch-off">backlog auto-start: off</span>{% endif %}
+  </span>
+  {% endif %}
   <span class="limit-hint" id="{{ hint_id }}" hidden>{{ bar.hint }}</span>
 </div>

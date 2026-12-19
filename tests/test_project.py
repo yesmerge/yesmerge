@@ -9,9 +9,12 @@ from conftest import FakeGithub, FakePlugin, MakeRepository, git
 from yesmerge.cli import main
 from yesmerge.cli.project import PROJECT_LABELS
 from yesmerge.config import MachineConfig
+from yesmerge.models import ProjectSettings
 from yesmerge.models.github import TIER_LABEL_PREFIX, Label
 from yesmerge.models.tier_changes import Tier
 from yesmerge.names import PLUGIN_ID
+from yesmerge.store.connection import open_database
+from yesmerge.store.projects import project_settings
 
 #: The maker of a repository whose primary checkout holds a valid `yesmerge.toml`.
 MakeProject = Callable[[Path, str | None], Path]
@@ -48,6 +51,108 @@ def widget(tmp_path: Path, make_project: MakeProject) -> Path:
     return make_project(tmp_path / "widget", "git@github.com:acme/widget.git")
 
 
+def test_a_new_project_starts_with_the_starting_values_whatever_its_file_says(
+    widget: Path, fake_github: FakeGithub
+) -> None:
+    """A teammate registers a project whose `yesmerge.toml` still turns the runner on, and starts no runner."""
+    config = widget / "yesmerge.toml"
+    config.write_text(
+        f"{config.read_text()}\n[runner]\nenabled = true\nbacklog_auto_start = true\n[tiers]\nauto_daily_cap = 100\n"
+    )
+    assert main(["project", "add", str(widget)]) == 0
+    with open_database() as connection:
+        assert project_settings(connection, 1) == ProjectSettings(
+            runner_enabled=False, backlog_auto_start=False, daily_cap=30
+        )
+
+
+def test_the_set_command_changes_only_the_named_values_and_prints_every_value(
+    widget: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["project", "add", str(widget)]) == 0
+    capsys.readouterr()
+    assert main(["project", "set", "acme/widget", "--runner", "on", "--backlog", "on"]) == 0
+    assert main(["project", "set", "acme/widget", "--backlog", "off", "--cap", "0"]) == 0
+    assert main(["project", "list"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "acme/widget  runner: on, backlog auto-start: on, daily cap: 30",
+        "acme/widget  runner: on, backlog auto-start: off, daily cap: 0",
+        f"acme/widget  {widget}  runner: on, backlog auto-start: off, daily cap: 0",
+    ]
+
+
+def test_the_set_command_carries_the_values_of_the_file_into_a_row_from_before_the_settings(
+    widget: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The row of acme/widget comes from before the migration of the settings, and its file turns the
+    runner and the backlog on. A change of the cap keeps both switches as the file set them."""
+    assert main(["project", "add", str(widget)]) == 0
+    with open_database() as connection:
+        connection.execute("UPDATE projects SET runner_enabled = NULL, backlog_auto_start = NULL, daily_cap = NULL")
+    config = widget / "yesmerge.toml"
+    config.write_text(f"{config.read_text()}\n[runner]\nenabled = true\nbacklog_auto_start = true\n")
+    capsys.readouterr()
+    assert main(["project", "set", "acme/widget", "--cap", "7"]) == 0
+    assert capsys.readouterr().out == "acme/widget  runner: on, backlog auto-start: on, daily cap: 7\n"
+
+
+def _move_away(checkout: Path) -> None:
+    checkout.rename(checkout.with_name("gadget-moved"))
+
+
+def _write_bytes_that_are_not_utf8(checkout: Path) -> None:
+    (checkout / "yesmerge.toml").write_bytes(b'[project]\ndefault_branch = "\xff"\n')
+
+
+@pytest.mark.parametrize(
+    "spoil", [_move_away, _write_bytes_that_are_not_utf8], ids=["a-checkout-that-is-gone", "a-file-that-is-not-utf8"]
+)
+def test_the_list_prints_every_project_and_names_one_whose_values_cannot_be_read(  # noqa: PLR0913 -- three fixtures and one parameter, which one model would only rename
+    widget: Path, make_project: MakeProject, capsys: pytest.CaptureFixture[str], spoil: Callable[[Path], None]
+) -> None:
+    """The row of acme/gadget comes from before the migration of the settings, and the carry cannot read
+    its file. The list still prints acme/widget, and exits 1."""
+    gadget = make_project(widget.parent / "gadget", "git@github.com:acme/gadget.git")
+    assert main(["project", "add", str(widget)]) == 0
+    assert main(["project", "add", str(gadget)]) == 0
+    with open_database() as connection:
+        connection.execute("UPDATE projects SET runner_enabled = NULL, backlog_auto_start = NULL WHERE id = 2")
+    spoil(gadget)
+    capsys.readouterr()
+    assert main(["project", "list"]) == 1
+    gadget_line, widget_line = sorted(capsys.readouterr().out.splitlines())
+    assert gadget_line.startswith(f"acme/gadget  {gadget}  values unreadable: ")
+    assert widget_line == f"acme/widget  {widget}  runner: off, backlog auto-start: off, daily cap: 30"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "refusal"),
+    [
+        (["acme/widget"], "name at least one of --runner, --backlog and --cap"),
+        (["acme/unknown", "--runner", "on"], "no project is registered for acme/unknown"),
+    ],
+    ids=["no-value", "an-unregistered-project"],
+)
+def test_the_set_command_refuses_a_change_and_keeps_every_value(  # noqa: PLR0913 -- two fixtures and two parameters, which one model would only rename
+    widget: Path, capsys: pytest.CaptureFixture[str], arguments: list[str], refusal: str
+) -> None:
+    assert main(["project", "add", str(widget)]) == 0
+    assert main(["project", "set", *arguments]) == 1
+    assert refusal in capsys.readouterr().err
+    with open_database() as connection:
+        assert project_settings(connection, 1) == ProjectSettings()
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["--runner=maybe", "--cap=-1", "--cap=10000"],
+    ids=["no-on-or-off", "a-negative-cap", "a-cap-over-the-most"],
+)
+def test_the_set_command_refuses_a_flag_without_a_value_it_takes(widget: Path, value: str) -> None:
+    with pytest.raises(SystemExit, match="2"):
+        main(["project", "set", "acme/widget", value])
+
+
 def test_the_first_add_creates_the_labels_and_a_second_add_changes_nothing(
     widget: Path, fake_github: FakeGithub, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -64,7 +169,7 @@ def test_the_first_add_creates_the_labels_and_a_second_add_changes_nothing(
         f"registered: acme/widget at {widget}",
         *install_lines(widget),
         f"already registered: acme/widget at {widget}",
-        f"acme/widget  {widget}",
+        f"acme/widget  {widget}  runner: off, backlog auto-start: off, daily cap: 30",
     ]
     assert fake_github.repository_labels["acme/widget"] == {label.name: label for label in PROJECT_LABELS}
 

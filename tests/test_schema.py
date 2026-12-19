@@ -6,7 +6,7 @@ import pytest
 from pydantic import BaseModel
 from sample_rows import VALID_ROWS, insert
 
-from yesmerge.models import Project
+from yesmerge.models import Project, ProjectSettings
 from yesmerge.models.answers import HumanAnswer
 from yesmerge.models.approvals import Approval, Decision, IssueApproval, IssueSource
 from yesmerge.models.challenges import (
@@ -54,7 +54,7 @@ from yesmerge.models.work import AcquiredBy, Lease, Outcome, WorkItem
 
 #: Every table of the schema, each with the models of its rows.
 MODELS: dict[str, tuple[type[BaseModel], ...]] = {
-    "projects": (Project,),
+    "projects": (Project, ProjectSettings),
     "work_items": (WorkItem,),
     "leases": (Lease,),
     "approvals": (Approval,),
@@ -88,7 +88,6 @@ MODELS: dict[str, tuple[type[BaseModel], ...]] = {
 
 #: The columns of a table that no model of its rows holds: the store writes them, or reads them as plain values.
 COLUMNS_WITHOUT_MODEL: dict[str, set[str]] = {
-    "projects": {"chosen_daily_cap"},
     "usage_samples": {"id", "vendor", "failed"},
     "judged_reports": {
         "judge_id",

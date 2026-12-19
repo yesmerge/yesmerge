@@ -28,6 +28,7 @@ from yesmerge.models.scheduled_jobs import error_log_path
 from yesmerge.notices import send_notice
 from yesmerge.origins.log_sources import text_errors
 from yesmerge.project import load_project_config
+from yesmerge.project.settings import settings_of
 from yesmerge.store.connection import DatabaseError, database_path, open_database
 from yesmerge.store.logs import log_folder
 from yesmerge.store.projects import list_projects, notice_project
@@ -233,16 +234,15 @@ def _longest_setup() -> timedelta:
     """The longest sum of the `[setup]` step timeouts of a registered project whose runner is on. A
     project whose `yesmerge.toml` cannot be read counts for nothing, because its pass fails before any
     launch."""
-    with open_database() as connection:
-        projects = list_projects(connection)
     setups = [timedelta()]
-    for project in projects:
-        try:
-            config = load_project_config(project.primary_checkout)
-        except YesMergeError, OSError:
-            continue
-        if config.runner.enabled:
-            setups.append(sum((step.timeout for step in config.setup.steps), timedelta()))
+    with open_database() as connection:
+        for project in list_projects(connection):
+            try:
+                if settings_of(connection, project).runner_enabled:
+                    steps = load_project_config(project.primary_checkout).setup.steps
+                    setups.append(sum((step.timeout for step in steps), timedelta()))
+            except YesMergeError, OSError:
+                continue
     return max(setups)
 
 

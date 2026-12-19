@@ -78,7 +78,7 @@ from yesmerge.domain.kinds import backlog_branch
 from yesmerge.domain.review_tiles import CATEGORY_CHOICES, EVERY_CATEGORY, CategoryChoice
 from yesmerge.domain.turn_end import last_turn_end_line
 from yesmerge.domain.wedge import activity_at_open
-from yesmerge.models import FrozenModel, Project, YesMergeError
+from yesmerge.models import MAX_DAILY_CAP, FrozenModel, Project, YesMergeError
 from yesmerge.models.approvals import Decision, HumanWords, IssueApproval, NewIssueDecision
 from yesmerge.models.github import BacklogIssue, issue_url, pull_url
 from yesmerge.models.tier_changes import Tier
@@ -91,8 +91,6 @@ from yesmerge.store.projects import list_projects
 from yesmerge.store.work import leases_of, work_items_of_branch
 
 _FOLDER = Path(__file__).parent
-#: The highest daily cap that the dashboard takes, the most that the four digits of its input hold.
-MAX_DAILY_CAP = 9999
 _LOG = logging.getLogger(__name__)
 #: How long the server keeps a computed board and the limit bars. A worker moves the board at any time.
 VIEW_SECONDS = 30.0

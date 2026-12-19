@@ -20,7 +20,3 @@ coverage  = "go run github.com/boumenot/gocover-cobertura@v1.6.0 < cover.out > c
 [deliver]
 # The command of "After the merge" runs the merged code.
 deploy = { run = "git pull --ff-only", timeout = "2m" }
-
-[runner]
-enabled            = true
-backlog_auto_start = true

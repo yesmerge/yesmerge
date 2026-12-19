@@ -2,7 +2,7 @@
 
 from enum import IntEnum
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypedDict
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NonNegativeInt, PositiveInt, ValidationError
 
@@ -38,6 +38,35 @@ class Project(FrozenModel):
     id: int
     repo: str
     primary_checkout: Path
+
+
+#: The daily start cap of a project that the human did not change on the dashboard.
+DEFAULT_DAILY_CAP = 30
+#: The highest daily cap that the dashboard and `yesmerge project set` take, the most that the four
+#: digits of the dashboard's input hold.
+MAX_DAILY_CAP = 9999
+
+
+class ProjectSettings(FrozenModel):
+    """The values of a project on this machine, which its row in the database holds and
+    `yesmerge project set` changes."""
+
+    #: The runner's pass covers the project, and `yesmerge complete` hands off to the runner: it prints
+    #: what the merge unblocked, opens the PR that archives a finished plan, and runs a pass.
+    runner_enabled: bool = False
+    #: Each runner pass starts one backlog issue of the project.
+    backlog_auto_start: bool = False
+    #: The most new backlog and tier-auto work items that the runner starts in one local day, from one
+    #: local midnight of the machine's time zone to the next, as `domain/clock.py` says.
+    daily_cap: NonNegativeInt = DEFAULT_DAILY_CAP
+
+
+class ProjectSettingsChange(TypedDict, total=False):
+    """The values of `ProjectSettings` that one change names, of the dashboard or of `yesmerge project set`."""
+
+    runner_enabled: bool
+    backlog_auto_start: bool
+    daily_cap: int
 
 
 class ProcessRow(FrozenModel):

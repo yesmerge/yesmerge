@@ -24,6 +24,7 @@ from conftest import (
     Human,
     MakeRepository,
     RegisteredCheckout,
+    change_settings,
     git,
     guard_a_write,
     response_line,
@@ -952,8 +953,7 @@ def tier_auto_capped_at_two_at_noon(checkout: Path, jerusalem_time: None, midday
     """The project caps tier-auto starts at two a day. The local clock reads noon, so a start minutes ago is
     today's. The fixture requests `jerusalem_time` before `midday_time`, so the noon zone holds also for a
     test that requests this fixture by a mark, which pytest sets up before the module's fixtures."""
-    with (checkout / "yesmerge.toml").open("a") as config_file:
-        config_file.write("\n[tiers]\nauto_daily_cap = 2\n")
+    change_settings("acme/widget", {"daily_cap": 2})
 
 
 @pytest.mark.usefixtures("tier_auto_capped_at_two_at_noon")

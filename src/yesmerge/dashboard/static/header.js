@@ -11,7 +11,7 @@
 
   // How far the arrow keys move the cap.
   const CAP_STEP = 10;
-  // The digits of `MAX_DAILY_CAP` of server.py.
+  // The digits of `MAX_DAILY_CAP` of `models/__init__.py`.
   const CAP_DIGITS = 4;
 
   // Whether the human uses a part of the header that a new header would close: the choice list or the

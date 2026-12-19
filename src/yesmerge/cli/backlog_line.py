@@ -13,11 +13,12 @@ from yesmerge.domain.direction import open_checks, pause_of
 from yesmerge.domain.display import local_time
 from yesmerge.domain.kinds import backlog_branch
 from yesmerge.domain.runner import DAILY_CAP_REACHED
+from yesmerge.models import Project
 from yesmerge.models.github import BacklogIssue
+from yesmerge.project.settings import settings_of
 from yesmerge.services.github_cache import BRANCHES
 from yesmerge.store.connection import Connection
 from yesmerge.store.launch_notes import capped_branches
-from yesmerge.store.projects import chosen_daily_cap
 from yesmerge.store.work import count_runner_starts, open_work_items
 
 
@@ -80,21 +81,12 @@ def capped_starts_today(connection: Connection, project_id: int, now: datetime) 
     return count_runner_starts(connection, project_id, local_day_start(now))
 
 
-def daily_cap_of(connection: Connection, project_id: int, default_cap: int) -> int:
-    """The project's daily cap: the cap that the human chose on the dashboard, else `default_cap`, the
-    `[tiers] auto_daily_cap` of the project's `yesmerge.toml`."""
-    chosen = chosen_daily_cap(connection, project_id)
-    return default_cap if chosen is None else chosen
-
-
-def daily_cap_reason(  # noqa: PLR0913 -- a pass, a launch and the board share no one model that holds the four
-    connection: Connection, project_id: int, default_cap: int, now: datetime
-) -> str | None:
+def daily_cap_reason(connection: Connection, project: Project, now: datetime) -> str | None:
     """The reason that refuses a new backlog work item once the runner's starts in the local day of
-    `now` that opened a PR or still run reach the cap of `daily_cap_of`, naming the next local midnight.
+    `now` that opened a PR or still run reach the project's daily cap, naming the next local midnight.
     None while the cap allows a start."""
-    cap = daily_cap_of(connection, project_id, default_cap)
-    counted = capped_starts_today(connection, project_id, now)
+    cap = settings_of(connection, project).daily_cap
+    counted = capped_starts_today(connection, project.id, now)
     if counted < cap:
         return None
     return (

@@ -358,8 +358,10 @@ The Go sample is the same task list in Go, on a JSON data file. It needs Go 1.26
 - a count of the done tasks, which waits until the small fix merges, as its After line says
 - a logo, a binary file, which waits for your yes
 
-The Go sample's `yesmerge.toml` turns on `[runner] backlog_auto_start`, so each runner pass starts
-one of the four issues, and you run no `yesmerge runner launch`. The runner passes run once
+Turn on the runner switch and the backlog switch of the Go sample with
+`yesmerge project set <the sample's repository> --runner on --backlog on`, as *The runner switch,
+the backlog switch and the daily cap* says. Each runner pass then starts one of the four
+issues, and you run no `yesmerge runner launch`. The runner passes run once
 `yesmerge service install` installed the scheduled jobs, as *The launchd jobs* says. At each
 delivery, `yesmerge deliver` pulls the merged code into the primary checkout, through
 `[deliver] deploy` of the Go sample. So the command of "After the merge" of the migration runs the
@@ -416,7 +418,7 @@ it.
 
 Before the first worker of a new project, accept the trust prompt of Claude Code in the project's
 worktrees folder. The first worker starts at the first `yesmerge runner launch`, or at the first
-runner pass after you set `[runner] enabled` to true. The worktrees folder is `[project]
+runner pass after you turn on the project's runner switch with `yesmerge project set`. The worktrees folder is `[project]
 worktrees_root` of `yesmerge.toml`. When the project leaves the key out, the folder is `<the
 primary checkout>-worktrees` beside the primary checkout, such as `~/dev/newproject-worktrees`.
 Create the folder, and run `claude` in it:
@@ -812,7 +814,7 @@ runs `yesmerge backup` every day at 03:00 local time. `com.yesmerge.dashboard` r
 again whenever it exits. `com.yesmerge.runner` runs `yesmerge runner pass` every 300 seconds. While
 the deploy of `scripts/release.py` installs a release, the install and `service uninstall` wait up to
 `call_timeout_seconds` of the machine config, and then exit 1. One
-pass covers each registered project whose `[runner] enabled` is true, in the order of their
+pass covers each registered project whose runner switch is on, in the order of their
 repository names, and a refusal about the machine ends the launches of every later project. Before
 its launches, a pass stops each background worker of the runner that is between turns and whose last
 turn-end line is `GATE: decision`, `GATE: hold`, `GATE: done`, or `GATE: approval #<n>` while PR n
@@ -1019,11 +1021,41 @@ A launch note says why the runner did not start a branch: `throttled`, `failed` 
 `settle` and `clear` also delete the notice clock of the item `launch:<branch>`, so the
 next refusal of the branch gets its notice at once.
 
+### The runner switch, the backlog switch and the daily cap
+
+Three values of a project live on the machine, in the project's row of YesMerge's database, and in
+no file of the repository:
+
+- The runner switch: while it is on, the runner pass covers the project, and `yesmerge complete`
+  hands off to the runner. It starts off.
+- The backlog switch: while it is on, each runner pass starts one backlog issue of the project. It
+  starts off.
+- The daily cap: the most new backlog and tier-auto work items that the runner starts in one local
+  day. It starts at 30.
+
+`yesmerge project set <owner/name>` changes the values that its flags name, and prints every value
+of the project:
+
+- `--runner on` or `--runner off` turns the runner switch on or off.
+- `--backlog on` or `--backlog off` turns the backlog switch on or off.
+- `--cap <n>` sets the daily cap, a whole number from 0 to 9999.
+
+For example, `yesmerge project set acme/widget --backlog off` keeps the runner on its open PRs and
+starts no new backlog issue. `yesmerge project list` prints the three values of each project.
+
+The bar "daily start cap" of each project on the dashboard shows the cap, and a click on the limit
+of the bar edits the cap. While the runner switch or the backlog switch is off, the bar names it
+under its track, such as "runner: off".
+
+`yesmerge project add` writes the row with the starting values, so a teammate who registers a
+project starts no runner. A project registered before this release held the three values in
+`[runner] enabled`, `[runner] backlog_auto_start` and `[tiers] auto_daily_cap` of its
+`yesmerge.toml`. The first read of the project's row carries those values into the row, and keeps a
+cap that the human chose on the dashboard before. From then on YesMerge reads the three values only
+from the row, so delete the three keys from the file.
+
 The runner starts at most the daily cap of new backlog and tier-auto work items of a project in one
-local day. The daily cap is `[tiers] auto_daily_cap` of `yesmerge.toml`, until the human changes it
-on the dashboard: a click on the limit of the bar "daily start cap" edits the number. YesMerge keeps
-the new cap in its database until the human changes it again, and a change back to the number of the
-file makes the project follow the file again. A start counts when the runner opened the work item's
+local day. A start counts when the runner opened the work item's
 first lease since local midnight, the item is on a backlog branch or its intake tier is auto, and
 the item opened a PR or is still open. A work item that closed without a PR, such as a worker that
 found the issue already fixed or waiting for another item, gives its place back. A start from the
@@ -1313,7 +1345,7 @@ such id, so its notice links no session. A failed read goes to the hook log, and
 without the session.
 
 At its end, each runner pass that is not a dry run sends the notice of each launch note of each
-project whose `[runner] enabled` is set, under the item `launch:<branch>`. The pass skips a note
+project whose runner switch is on, under the item `launch:<branch>`. The pass skips a note
 when the branch has no open work item and the branch's newest work item closed after the note was
 written. It also skips
 every throttled note, because a throttle ends without the human. The runner throttles a launch at
@@ -1360,7 +1392,7 @@ each new error in the logs. The runner watchdog restarts the runner job when its
 
 ### The supervisor step
 
-The runner pass runs the supervisor step for each project whose `[runner] enabled` is true, after
+The runner pass runs the supervisor step for each project whose runner switch is on, after
 the launches and before the notices of the launch notes. A subject is a branch of the project that
 has an open work item, an open PR, a launch note or an open delivery.
 
@@ -2000,7 +2032,7 @@ folder. The commands write only GitHub issues, and read the issue live before th
 Each runner pass first gives the label `backlog` to each open issue that carries a tier label,
 removes the issue's tier labels, and prints one line for each such issue. A PR keeps its tier label.
 
-When `[runner] backlog_auto_start` is on, each runner pass starts one backlog issue, the oldest that
+When the project's backlog switch is on, each runner pass starts one backlog issue, the oldest that
 has no PR and no open work item. An issue with an After line starts
 once no item that the line names is still open. The worker's prompt names each item and how it
 closed, and marks `undone` an item that ended without its work, such as an issue closed as not

@@ -106,6 +106,8 @@ a { color: var(--blue); }
 }
 .cap-edit[data-saving] { opacity: 0.5; }
 .cap-error { grid-column: 1 / -1; color: var(--red); max-width: 260px; }
+/* The switches of the project that are off, under the track of its daily-cap bar. */
+.switches-off { grid-column: 1 / -1; display: flex; gap: 8px; color: var(--grey); }
 .computed-line { margin: 0; font-size: 12px; color: var(--grey); font-variant-numeric: tabular-nums; }
 .pill {
   display: inline-block; min-width: 1.6em; padding: 0 6px; margin-left: 4px; border-radius: 9px;

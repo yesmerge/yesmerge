@@ -35,7 +35,9 @@ standard, a skill or a prompt gives to `--label`.
 - `src/yesmerge/dashboard/`: the dashboard server and its pages.
 - `src/yesmerge/claude_config.py`: the user settings file of Claude Code that a session reads, with
   the standard library only, for the guard and the `MessageDisplay` hook.
-- `src/yesmerge/project/`: the reader of a project's `yesmerge.toml`.
+- `src/yesmerge/project/`: the reader of a project's `yesmerge.toml`. `settings.py` reads the
+  project's runner switch, backlog switch and daily cap from its row, and carries the file's values
+  into a row from before migration 0045.
 - `src/yesmerge/config/`: the reader of the machine config, `~/.config/yesmerge/config.toml`, which
   only the human edits. `private_text.py` reads the private names of the maintainer's names file
   and the home folder. The leak check refuses them in a commit, and each write of
@@ -188,8 +190,8 @@ Parent issues and plans:
 
 Database tables, by group:
 
-- projects: `projects`, one row per registered repository, with the daily start cap that the human
-  chose on the dashboard.
+- projects: `projects`, one row per registered repository, with the project's runner switch, backlog
+  switch and daily start cap on this machine, which `yesmerge project set` changes.
 - work: `work_items` holds the work items, and `leases` holds the leases.
 - runner: `launch_notes` holds the launch notes. `launch_blocks` holds each span of time in which
   the runner held back its launches, with the cause, such as low memory or `offline`, a Mac without
@@ -296,8 +298,7 @@ in place of a new job.
   4. Before its first launch, the pass takes a usage sample, the Claude subscription's usage at
      this moment, from one Haiku turn of `claude -p`. The sample of a headless run, such as a
      reviewer run, holds back that turn by the sampler's shortest gap, as the sampler's own row does. The pass starts a worker on each open PR that
-     no session holds. When
-     `[runner] backlog_auto_start` of `yesmerge.toml` is true, the pass also starts one backlog
+     no session holds. While the project's backlog switch is on, the pass also starts one backlog
      issue.
   5. The supervisor step, the health step, the vendor step and the reviewer step run. The reviewer
      step sends a notice when a reviewer vendor failed on more than a quarter of its runs in the
@@ -408,7 +409,8 @@ Commands that read, print or set up:
 - `yesmerge init`: writes `yesmerge.toml`, `.claude/settings.json`, `CLAUDE.md` and `AGENTS.md`
   into a new project.
 - `yesmerge project`: `add` installs the Claude Code plugin in a repository's primary checkout
-  and registers the repository, and `list` lists the registered repositories.
+  and registers the repository. `list` lists the registered repositories with their values on this
+  machine, and `set` changes the runner switch, the backlog switch or the daily cap of one of them.
 - `yesmerge sample`: `create` writes the sample project of `src/yesmerge/project/templates/sample/`,
   a small task list, into a new git repository, and `issues` files its two backlog issues: a small
   fix and a schema migration. `create --language go` writes the Go sample of

@@ -16,6 +16,7 @@ from yesmerge.store.migrate import (
     migrate,
     schema_version,
 )
+from yesmerge.store.projects import project_settings
 
 #: The threads that open one new database file at the same moment.
 RACING_THREADS = 8
@@ -606,3 +607,19 @@ def test_the_rebuild_of_version_40_keeps_each_sample_and_takes_a_failed_codex_co
         for refused in [failed | {"vendor": "claude", "at": T0}, failed | {"kind": "keychain", "at": T0}]:
             with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
                 insert(connection, "usage_samples", refused)
+
+
+def test_the_migration_of_version_45_keeps_a_chosen_cap_and_leaves_the_values_of_each_row_to_the_carry(
+    temporary_state: Path,
+) -> None:
+    with older_database(temporary_state, 44) as older:
+        older.execute(
+            "INSERT INTO projects (repo, primary_checkout, chosen_daily_cap) VALUES ('acme/widget', '/src/widget', 7)"
+        )
+        older.execute("INSERT INTO projects (repo, primary_checkout) VALUES ('acme/gadget', '/src/gadget')")
+    with open_database() as connection:
+        rows = connection.execute("SELECT runner_enabled, backlog_auto_start, daily_cap FROM projects ORDER BY id")
+        assert rows.fetchall() == [(None, None, 7), (None, None, None)]
+        assert [project_settings(connection, project_id) for project_id in (1, 2)] == [None, None]
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+            connection.execute("UPDATE projects SET runner_enabled = 2 WHERE id = 1")

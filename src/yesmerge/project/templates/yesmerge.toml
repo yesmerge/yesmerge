@@ -71,8 +71,8 @@ steps = [
 # read_commands    = ["app probe"]          # production reads, logins included: no production warning; list no command that can change production data
 
 # [runner]
-# enabled             = false                 # the runner's pass covers this project
-# backlog_auto_start  = false
+# The runner switch, the backlog switch and the daily start cap of this project live on this machine,
+# and `yesmerge project set` changes them.
 # job_command_markers = []                    # command-line fragments of the project's long jobs
 # environment_file    = "~/.config/PROJECT/project.env"  # the project's own KEY=value lines, which override the machine's worker environment file
 # worker_model        = "yesmerge model claude-strong"  # prints the workers' model id; this role's model is the default
@@ -145,7 +145,6 @@ steps = [
 [tiers]
 approve_every_pr = true  # every PR waits for your yes; remove this line after the first week
 # auto_max_cognitive_delta  = 30              # an overrun triggers one simplification pass
-# auto_daily_cap            = 30              # the most backlog and tier-auto starts of one local day that open a PR or still run; a cap chosen on the dashboard replaces it
 # forecast_overrun_multiple = 2               # at this multiple of a task's forecast, the checkpoint warns
 # small_change_paths            = []          # protected markdown files that a tier-auto PR may change a little
 # small_change_max_growth_bytes = 300         # a small change grows the file by at most this many bytes

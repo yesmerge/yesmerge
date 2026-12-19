@@ -756,6 +756,18 @@ def write_data_file() -> None:
         raise SystemExit(f"fail data file: {DATA_FILE} exists, so another run uses this machine") from None
 
 
+def turn_on_the_switches(checkout: Path) -> None:
+    """Turn on the runner switch and the backlog switch of the sample's row with `yesmerge project set`,
+    so that each runner pass starts one scenario issue. A new row holds both off. Stop at a failed
+    command."""
+    repository = as_record(read_json(["gh", "repo", "view", "--json", "nameWithOwner"], checkout)).get("nameWithOwner")
+    command = ["yesmerge", "project", "set", str(repository), "--runner", "on", "--backlog", "on"]
+    done = subprocess.run(command, cwd=checkout, capture_output=True, text=True, check=False)  # noqa: S603, S607
+    if done.returncode != 0:
+        output = (done.stderr or done.stdout).strip()[-OUTPUT_CHARACTERS:]
+        raise SystemExit(f"fail switches: {repository}: exit {done.returncode}: {output}")
+
+
 def file_issues(checkout: Path) -> Issues:
     """File G1 to G4 with `yesmerge sample issues`, and read their numbers from its lines."""
     done = subprocess.run(["yesmerge", "sample", "issues"], cwd=checkout, capture_output=True, text=True, check=False)  # noqa: S607
@@ -782,6 +794,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     worktrees.mkdir(exist_ok=True)
     if not all(trust(folder, deadline) for folder in (checkout, worktrees)):
         return 1
+    turn_on_the_switches(checkout)
     driver = Driver(checkout, deadline, Evidence(file_issues(checkout)))
     driver.run()
     with tempfile.TemporaryDirectory(prefix="scenario-") as tip:

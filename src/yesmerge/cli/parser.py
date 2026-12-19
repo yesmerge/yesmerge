@@ -71,7 +71,7 @@ from yesmerge.hooks import message_display as message_display_hook
 from yesmerge.hooks import session_end as session_end_hook
 from yesmerge.hooks import session_start as session_start_hook
 from yesmerge.hooks import stop as stop_hook
-from yesmerge.models import YesMergeError, validation_problems
+from yesmerge.models import MAX_DAILY_CAP, ProjectSettingsChange, YesMergeError, validation_problems
 from yesmerge.models.challenges import NO_ENTRY, ChosenEntry, FileSignal, PullRequestSignal
 from yesmerge.models.escapes import REVIEW_CLASSES
 from yesmerge.models.evidence import CheckResult
@@ -84,6 +84,8 @@ from yesmerge.models.work import Intake
 from yesmerge.project.templates import SAMPLE_FOLDERS
 
 _HUNDRED_PERCENT = 100.0
+#: The words of a flag that turns a switch on or off.
+_ON_OFF = ("on", "off")
 _HUMAN_COMMAND_QUOTE_HELP = "the human's message, whole; required inside a Claude session"
 _AFTER_HELP = (
     "the issues and PRs of the repository whose result the issue needs; the runner starts it once all are done"
@@ -172,7 +174,34 @@ def add_project_actions(project_parser: argparse.ArgumentParser) -> None:
     )
     add_parser.add_argument("path", help="any folder of the repository, a linked worktree included")
     set_run(add_parser, lambda arguments: project.add(Path(arguments.path)))
-    set_run(actions.add_parser("list", help="list the registered repositories"), lambda _arguments: project.list_all())
+    set_run(
+        actions.add_parser("list", help="list the registered repositories and their values on this machine"),
+        lambda _arguments: project.list_all(),
+    )
+    set_parser = actions.add_parser(
+        "set", help="change the runner switch, the backlog switch or the daily cap of a project on this machine"
+    )
+    set_parser.add_argument("repository", help="the registered repository, such as acme/widget")
+    set_parser.add_argument("--runner", choices=_ON_OFF, help="turn the runner's pass of the project on or off")
+    set_parser.add_argument("--backlog", choices=_ON_OFF, help="turn the start of backlog issues on or off")
+    set_parser.add_argument(
+        "--cap",
+        type=_daily_cap,
+        help=f"the most new backlog and tier-auto work items in one local day, 0 to {MAX_DAILY_CAP}",
+    )
+    set_run(set_parser, lambda arguments: project.set_values(arguments.repository, _settings_change(arguments)))
+
+
+def _settings_change(arguments: argparse.Namespace) -> ProjectSettingsChange:
+    """The values that the flags of `yesmerge project set` name."""
+    change: ProjectSettingsChange = {}
+    if arguments.runner is not None:
+        change["runner_enabled"] = arguments.runner == "on"
+    if arguments.backlog is not None:
+        change["backlog_auto_start"] = arguments.backlog == "on"
+    if arguments.cap is not None:
+        change["daily_cap"] = arguments.cap
+    return change
 
 
 def add_health_actions(health_parser: argparse.ArgumentParser) -> None:
@@ -1551,4 +1580,12 @@ def _positive(value: str) -> int:
     number = int(value)
     if number < 1:
         raise argparse.ArgumentTypeError("a number below one")
+    return number
+
+
+def _daily_cap(value: str) -> int:
+    """A whole number from zero to `MAX_DAILY_CAP`."""
+    number = int(value)
+    if not 0 <= number <= MAX_DAILY_CAP:
+        raise argparse.ArgumentTypeError(f"a number outside 0 to {MAX_DAILY_CAP}")
     return number

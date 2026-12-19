@@ -1,4 +1,4 @@
-"""The reviewer step of the runner pass, for every project whose `[runner]` is enabled. The step counts
+"""The reviewer step of the runner pass, for every project whose runner switch is on. The step counts
 the project's reviewer runs of stage E that `yesmerge review record` recorded in the last 24 hours, per
 vendor. For each vendor that failed often, as `yesmerge.domain.reviewer_failures` says, the step sends
 the human one notice per local day. A dry run prints each notice that the step would send, and sends

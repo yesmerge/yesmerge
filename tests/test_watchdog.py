@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from conftest import FakeDesktop, FakeSlack, MakeRepository
+from conftest import FakeDesktop, FakeSlack, MakeRepository, change_settings
 from runner_error_lines import runner_errors
 
 from yesmerge.cli import main, runner_pass, watchdog
@@ -176,19 +176,22 @@ def test_the_stale_limit_adds_the_launch_budget_and_the_longest_setup_of_a_proje
     tmp_path: Path, make_repository: MakeRepository
 ) -> None:
     """The runner of acme/long is off, acme/broken holds no valid `yesmerge.toml`, and the
-    `yesmerge.toml` of acme/locked cannot be read, so none of the three counts."""
+    `yesmerge.toml` of acme/locked cannot be read, so none of the three counts. The runner of every
+    other project is on."""
     assert stale_after() == PASS_INTERVAL + PASS_LAUNCH_BUDGET + PASS_TAIL
     steps = '[setup]\nsteps = [{{ name = "sync", run = "uv sync", timeout = "{0}" }}, {{ name = "b", run = "b", timeout = "2m" }}]\n'
     projects = {
-        "acme/widget": "[runner]\nenabled = true\n" + steps.format("10m"),
-        "acme/small": "[runner]\nenabled = true\n" + steps.format("1m"),
+        "acme/widget": steps.format("10m"),
+        "acme/small": steps.format("1m"),
         "acme/long": steps.format("1h"),
         "acme/broken": "[runner\n",
-        "acme/locked": "[runner]\nenabled = true\n" + steps.format("1h"),
+        "acme/locked": steps.format("1h"),
     }
     with open_database() as connection:
         for repo, toml in projects.items():
             add_project(connection, repo, write_project(make_repository, tmp_path / repo, toml))
+    for repo in projects.keys() - {"acme/long"}:
+        change_settings(repo, {"runner_enabled": True})
     # A folder in place of the file makes its read fail on every platform. Windows keeps a file readable
     # whatever its mode.
     locked = tmp_path / "acme/locked" / "yesmerge.toml"

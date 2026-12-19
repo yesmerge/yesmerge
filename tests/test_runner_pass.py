@@ -20,6 +20,7 @@ from conftest import (
     FakeDesktop,
     FakeMachine,
     MakeRepository,
+    change_settings,
     exited_pid,
     git,
     response_line,
@@ -81,7 +82,6 @@ from yesmerge.store.connection import database_path
 from yesmerge.store.launch_notes import find_launch_note
 from yesmerge.store.logs import LoggedLine, logged_between
 from yesmerge.store.obs_github import put_observation
-from yesmerge.store.projects import set_chosen_daily_cap
 from yesmerge.store.rows import utc_text
 from yesmerge.store.usage import add_usage_row, newest_sample, open_launch_block
 
@@ -96,7 +96,8 @@ def test_a_pass_covers_each_project_whose_runner_is_on_and_goes_past_a_project_t
     scene: Scene, tmp_path: Path, make_repository: MakeRepository, capsys: pytest.CaptureFixture[str]
 ) -> None:
     scene.open_pull_requests("feature/1")
-    add_checkout(tmp_path, make_repository, "acme/second", '[runner]\nenabled = true\nworker_model = "exit 3"\n')
+    add_checkout(tmp_path, make_repository, "acme/second", '[runner]\nworker_model = "exit 3"\n')
+    change_settings("acme/second", {"runner_enabled": True})
     add_checkout(tmp_path, make_repository, "acme/off", '[runner]\nworker_model = "echo claude-opus-5-5"\n')
     capsys.readouterr()
     assert main(["runner", "pass"]) == 1
@@ -117,7 +118,8 @@ def test_an_unexpected_exception_of_one_project_fails_only_that_project_and_its_
 ) -> None:
     """The bare `StopIteration` of `board_facts` of 2026-10-30, which no step expects, in the first project."""
     scene.open_pull_requests("feature/1")
-    add_checkout(tmp_path, make_repository, "acme/second", "[runner]\nenabled = true\n")
+    add_checkout(tmp_path, make_repository, "acme/second", "")
+    change_settings("acme/second", {"runner_enabled": True})
 
     def stops_on_acme_second(run: GateRun, seen: SeenProcesses) -> BoardFacts:
         if run.project.repo == "acme/second":
@@ -165,7 +167,8 @@ def test_an_unexpected_exception_of_one_project_fails_only_that_project_and_its_
 def test_a_launch_that_cannot_reach_github_logs_nothing_after_the_pass_s_line(  # noqa: PLR0913
     scene: Scene, tmp_path: Path, make_repository: MakeRepository, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    add_checkout(tmp_path, make_repository, "acme/second", "[runner]\nenabled = true\n")
+    add_checkout(tmp_path, make_repository, "acme/second", "")
+    change_settings("acme/second", {"runner_enabled": True})
     scene.github.unreachable |= {"acme/second"}
 
     def ls_remote_times_out(folder: Path, branch: str, timeout_seconds: float) -> bool:
@@ -189,9 +192,9 @@ def test_a_pass_whose_gh_is_signed_out_logs_one_critical_line_and_sends_one_noti
 ) -> None:
     """The scene registers `acme/widget`, which sends the notice on a machine without the home repository."""
     if registers_home:
-        add_checkout(
-            tmp_path, make_repository, config.MachineConfig().supervisor.home_repository, "[runner]\nenabled = true\n"
-        )
+        home = config.MachineConfig().supervisor.home_repository
+        add_checkout(tmp_path, make_repository, home, "")
+        change_settings(home, {"runner_enabled": True})
     signed_in = github.open_pull_requests
 
     def signed_out(repo: str, timeout: float) -> OpenPullRequests:
@@ -225,7 +228,8 @@ def test_a_project_whose_checkout_is_gone_is_printed_and_the_pass_goes_on(  # no
     scene: Scene, tmp_path: Path, make_repository: MakeRepository, capsys: pytest.CaptureFixture[str]
 ) -> None:
     scene.open_pull_requests("feature/1")
-    gone = add_checkout(tmp_path, make_repository, "acme/gone", "[runner]\nenabled = true\n")
+    gone = add_checkout(tmp_path, make_repository, "acme/gone", "")
+    change_settings("acme/gone", {"runner_enabled": True})
     # A move takes the checkout away on every platform. Windows refuses the delete of the read-only
     # object files of git.
     gone.rename(tmp_path / "moved-away")
@@ -1207,8 +1211,7 @@ def test_the_backlog_auto_start_starts_the_oldest_issue_comments_on_it_and_stops
     """The PR of issue #40 merged, a human works on #41, #42 carries the hold label, and #43 and #44
     wait, one with each tier label. A human's start counts toward no daily cap. At the cap, the pass
     passes over every backlog issue in one line."""
-    with (scene.checkout / "yesmerge.toml").open("a") as config_file:
-        config_file.write("\n[tiers]\nauto_daily_cap = 2\n")
+    change_settings("acme/widget", {"daily_cap": 2})
     for number in range(40, 45):
         scene.file_issue(number)
     scene.github.labels[42].append(HOLD_LABEL)
@@ -1236,8 +1239,7 @@ def test_the_backlog_auto_start_starts_the_oldest_issue_comments_on_it_and_stops
 def test_at_the_daily_cap_a_pass_starts_an_urgent_issue_and_passes_over_the_others(
     scene: Scene, fake_desktop: FakeDesktop, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    with (scene.checkout / "yesmerge.toml").open("a") as config_file:
-        config_file.write("\n[tiers]\nauto_daily_cap = 1\n")
+    change_settings("acme/widget", {"daily_cap": 1})
     scene.file_issue(43)
     assert passed(capsys) == ["backlog/43: launched worker 00000001 in lease 1"]
     scene.file_issue(44)
@@ -1254,14 +1256,12 @@ def test_at_the_daily_cap_a_pass_starts_an_urgent_issue_and_passes_over_the_othe
 def test_a_pass_and_a_launch_follow_the_daily_cap_that_the_human_chose_on_the_dashboard(
     scene: Scene, fake_desktop: FakeDesktop, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    with (scene.checkout / "yesmerge.toml").open("a") as config_file:
-        config_file.write("\n[tiers]\nauto_daily_cap = 1\n")
     scene.file_issue(43)
-    set_chosen_daily_cap(scene.database, 1, 0)
+    change_settings("acme/widget", {"daily_cap": 0})
     assert DAILY_CAP_REACHED in passed(capsys)[0]
     with pytest.raises(YesMergeError, match="0 of 0 starts today"):
         runner.launch_in(scene.checkout, "backlog/43", None)
-    set_chosen_daily_cap(scene.database, 1, 2)
+    change_settings("acme/widget", {"daily_cap": 2})
     assert passed(capsys) == ["backlog/43: launched worker 00000001 in lease 1"]
     scene.file_issue(44)
     assert passed(capsys) == ["backlog/44: launched worker 00000002 in lease 2"]

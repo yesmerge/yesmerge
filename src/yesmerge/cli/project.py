@@ -1,4 +1,5 @@
-"""`yesmerge project add`, which also installs the Claude Code plugin, and `yesmerge project list`."""
+"""`yesmerge project add`, which also installs the Claude Code plugin, `yesmerge project list` and
+`yesmerge project set`."""
 
 from pathlib import Path
 
@@ -7,12 +8,14 @@ from yesmerge.config import load_machine_config
 from yesmerge.domain.direction import DIRECTION_LABEL
 from yesmerge.domain.escapes import ESCAPE_LABEL
 from yesmerge.domain.tiers import tier_label
+from yesmerge.models import ProjectSettings, ProjectSettingsChange, YesMergeError
 from yesmerge.models.github import BACKLOG_LABEL, Label
 from yesmerge.models.tier_changes import Tier
 from yesmerge.origins import git, github
 from yesmerge.project import strict_project_config
+from yesmerge.project.settings import change_settings_of, settings_of
 from yesmerge.store.connection import open_database
-from yesmerge.store.projects import add_project, list_projects
+from yesmerge.store.projects import add_project, list_projects, project_of_repo
 
 #: The color of each tier's label, and the tier's name in the development-cycle standard.
 _TIER_LABEL_STYLES: dict[Tier, tuple[str, str]] = {
@@ -54,11 +57,42 @@ def add(folder: Path) -> int:
 
 
 def list_all() -> int:
+    """Print each registered project, its primary checkout and its values on this machine. A project
+    whose values cannot be read, such as a row from before the carry whose file is gone or is not UTF-8,
+    prints the reason in place of its values, and the command then exits 1 after every project."""
+    unreadable = False
     with open_database() as connection:
-        projects = list_projects(connection)
-    for project in projects:
-        print(f"{project.repo}  {project.primary_checkout}")
+        for project in list_projects(connection):
+            try:
+                values = _values_text(settings_of(connection, project))
+            except (YesMergeError, OSError, UnicodeDecodeError) as error:
+                values, unreadable = f"values unreadable: {error}", True
+            print(f"{project.repo}  {project.primary_checkout}  {values}")
+    return 1 if unreadable else 0
+
+
+def set_values(repository: str, change: ProjectSettingsChange) -> int:
+    """Keep the values of the registered `repository` that `change` names, and print every value of the
+    project. A change that names no value is refused."""
+    if not change:
+        raise YesMergeError("name at least one of --runner, --backlog and --cap")
+    with open_database() as connection:
+        project = project_of_repo(connection, repository)
+        settings = change_settings_of(connection, project, change)
+    print(f"{project.repo}  {_values_text(settings)}")
     return 0
+
+
+def _values_text(settings: ProjectSettings) -> str:
+    """The values of a project on this machine, in the words of the dashboard's daily-cap bar."""
+    return (
+        f"runner: {_on_off(settings.runner_enabled)}, backlog auto-start: {_on_off(settings.backlog_auto_start)}, "
+        f"daily cap: {settings.daily_cap}"
+    )
+
+
+def _on_off(on: bool) -> str:
+    return "on" if on else "off"
 
 
 def _keep_labels(repo: str, timeout: float) -> None:

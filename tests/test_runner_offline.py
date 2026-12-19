@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from conftest import FakeDesktop, FakeProbe, MakeRepository
+from conftest import FakeDesktop, FakeProbe, MakeRepository, change_settings
 from runner_error_lines import runner_errors
 from runner_pass_scene import PASS_LINE, SCENE_FIXTURES, Scene, add_checkout, printed
 
@@ -119,7 +119,8 @@ def test_an_offline_pass_keeps_the_row_of_the_sign_out_notice_so_the_same_sign_o
     fake_desktop: FakeDesktop,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    add_checkout(tmp_path, make_repository, MachineConfig().supervisor.home_repository, "[runner]\nenabled = true\n")
+    add_checkout(tmp_path, make_repository, MachineConfig().supervisor.home_repository, "")
+    change_settings(MachineConfig().supervisor.home_repository, {"runner_enabled": True})
 
     def signed_out(repo: str, timeout: float) -> OpenPullRequests:
         raise YesMergeError("`gh api graphql` exited 4: To get started with GitHub CLI, please run:  gh auth login")

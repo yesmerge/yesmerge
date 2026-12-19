@@ -4,7 +4,7 @@ logs the failure and goes on. `runner_pass_scene` holds the scene."""
 from pathlib import Path
 
 import pytest
-from conftest import MakeRepository
+from conftest import MakeRepository, change_settings
 from runner_error_lines import runner_error_fields, runner_errors
 from runner_pass_scene import PASS_LINE, SCENE_FIXTURES, Scene, add_checkout
 
@@ -16,7 +16,8 @@ pytestmark = pytest.mark.usefixtures(*SCENE_FIXTURES)
 def test_a_pass_that_cannot_reach_github_logs_one_fixed_line_with_the_command_and_its_error(  # noqa: PLR0913
     scene: Scene, tmp_path: Path, make_repository: MakeRepository, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    add_checkout(tmp_path, make_repository, "acme/second", "[runner]\nenabled = true\n")
+    add_checkout(tmp_path, make_repository, "acme/second", "")
+    change_settings("acme/second", {"runner_enabled": True})
     scene.github.unreachable |= {"acme/widget", "acme/second"}
     capsys.readouterr()
     main(["runner", "pass"])

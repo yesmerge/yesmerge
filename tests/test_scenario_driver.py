@@ -465,6 +465,23 @@ def test_a_failed_filing_stops_the_driver(
         scenario_driver.file_issues(tmp_path)
 
 
+def test_the_switches_turn_on_by_the_project_command_and_a_failed_command_stops_the_driver(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_reads(monkeypatch, lambda command: {"nameWithOwner": "me/tasklist"})
+    commands: list[Sequence[str]] = []
+
+    def run(command: Sequence[str], **options: object) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        return subprocess.CompletedProcess(command, len(commands) - 1, "", "no project is registered")
+
+    monkeypatch.setattr(scenario_driver.subprocess, "run", run)
+    scenario_driver.turn_on_the_switches(tmp_path)
+    assert commands == [["yesmerge", "project", "set", "me/tasklist", "--runner", "on", "--backlog", "on"]]
+    with pytest.raises(SystemExit, match="fail switches: me/tasklist: exit 1: no project is registered"):
+        scenario_driver.turn_on_the_switches(tmp_path)
+
+
 def test_a_failed_command_gives_none_with_a_warning(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert scenario_driver.read_json([sys.executable, "-c", "raise SystemExit(3)"], tmp_path) is None
     assert scenario_driver.read_json([sys.executable, "-c", "print('[1]')"], tmp_path) == [1]
@@ -798,6 +815,9 @@ class MainSteps:
         self.steps.append(folder.name)
         return self.trusted
 
+    def turn_on_the_switches(self, folder: Path) -> None:
+        self.steps.append("switches")
+
     def file_issues(self, folder: Path) -> Issues:
         return ISSUES
 
@@ -821,11 +841,19 @@ def test_main_plays_the_scenario_and_reports(
     checkout.mkdir()
     main_steps = MainSteps(trusted, every_check)
     fake_reads(monkeypatch, lambda command: [])
-    for name in ("write_data_file", "mark_onboarding_done", "trust", "file_issues", "read_facts", "report"):
+    for name in (
+        "write_data_file",
+        "mark_onboarding_done",
+        "trust",
+        "turn_on_the_switches",
+        "file_issues",
+        "read_facts",
+        "report",
+    ):
         monkeypatch.setattr(scenario_driver, name, getattr(main_steps, name))
     monkeypatch.setattr(Driver, "run", main_steps.run)
     steps = main_steps.steps
     assert scenario_driver.main([str(checkout), "--limit", "1"]) == status
     started = ["data file", "onboarding", "tasklist"]
-    expected = [*started, "tasklist-worktrees", "run"] if trusted else started
+    expected = [*started, "tasklist-worktrees", "switches", "run"] if trusted else started
     assert steps == expected

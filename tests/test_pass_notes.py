@@ -2,7 +2,7 @@
 notes that the pass and the supervisor step settle or clear. `runner_pass_scene` holds the scene."""
 
 import pytest
-from conftest import FakeDesktop, git
+from conftest import FakeDesktop, change_settings, git
 from runner_pass_scene import ENDED, SCENE_FIXTURES, Scene, fill_the_board, hold_hotfix, passed
 
 from yesmerge.domain.backlog import HOLD_LABEL
@@ -122,8 +122,7 @@ def test_a_pass_settles_the_throttled_note_of_a_backlog_issue_that_no_pass_tries
     """backlog/50 of issue #50 carries a throttled note from a Start now that
     the machine refused, and no pass tries the branch."""
     if not auto_start:
-        toml = scene.checkout / "yesmerge.toml"
-        toml.write_text(toml.read_text().replace("backlog_auto_start = true", "backlog_auto_start = false"))
+        change_settings("acme/widget", {"backlog_auto_start": False})
     scene.file_issue(50, *labels)
     if closed_pr:
         scene.github.add(90, "backlog/50", "CLOSED")

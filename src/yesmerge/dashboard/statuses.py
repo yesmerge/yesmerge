@@ -57,8 +57,8 @@ def up_next(detail: str) -> BacklogStatus:
 
 
 #: The statuses of a backlog issue with no PR, no Start now, no lease and no launch note.
-RUNNER_OFF = up_next("for Start now: [runner] enabled is off")
-AUTO_START_OFF = up_next("for Start now: [runner] backlog_auto_start is off")
+RUNNER_OFF = up_next("for Start now: the runner switch of the project is off")
+AUTO_START_OFF = up_next("for Start now: the backlog switch of the project is off")
 OUT_OF_LINE = up_next("for the runner pass: its branch has a PR or an open work item but no worker")
 #: The label, the group and the start of the detail of each wait of `backlog_wait`.
 WAIT_STATUSES: dict[BacklogWaitKind, tuple[StatusLabel, Group, str]] = {

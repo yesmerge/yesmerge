@@ -100,7 +100,7 @@ def sweep_work_items(  # noqa: PLR0913
 ) -> bool:
     """In every project, adopt each open PR that has no work item, and write the PR number of each
     open work item whose PR the sweep finds. The sweep closes no work item. The supervisor step of a
-    runner pass closes the items of a project whose `[runner]` is enabled, so `yesmerge lease sweep`
+    runner pass closes the items of a project whose runner switch is on, so `yesmerge lease sweep`
     alone and a project whose runner is off leave every item open. With `repair_tiers`, then repair
     the tier labels. Then clean up the worktree of each branch whose work ended, as `clean_up_ended_worktrees` says.
     Last, mark the sessions of workers archived, as `archive_worker_sessions` says. A project,

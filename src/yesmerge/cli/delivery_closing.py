@@ -26,6 +26,7 @@ from yesmerge.models.deliveries import DeliveryClosing, DeliveryFacts, DeliveryS
 from yesmerge.models.work import Outcome, WorkItem
 from yesmerge.origins import github
 from yesmerge.project import load_project_config
+from yesmerge.project.settings import settings_of
 from yesmerge.store.connection import Connection
 from yesmerge.store.deliveries import close_delivery, open_deliveries_of_project
 
@@ -34,7 +35,7 @@ def complete(pr: int, observed: str) -> int:
     """Close the PR's delivery, whose probes passed, with the observation, and close its work item
     as `completed`. Then close the PR's production-check issues as `_close_the_production_check_issues`
     does, close the parent of the branch's backlog issue as `close_the_finished_parent_of_branch` does,
-    run the cleanup, and with `[runner] enabled` the runner's hand-off."""
+    run the cleanup, and while the project's runner switch is on the runner's hand-off."""
     timeout = load_machine_config().call_timeout_seconds
     with project_database() as (connection, project):
         refuse_outside_primary_checkout(project, "complete", timeout)
@@ -45,11 +46,12 @@ def complete(pr: int, observed: str) -> int:
                 f"`yesmerge deliver {pr}` carries it on"
             )
         config = load_project_config(project.primary_checkout)
+        runner_enabled = settings_of(connection, project).runner_enabled
         _close(connection, item, row, observed, "completed")
     _close_the_production_check_issues(project.repo, pr, observed, timeout)
     close_the_finished_parent_of_branch(project.repo, row.branch, timeout)
     clean_up(project.primary_checkout, config.teardown.steps, row.branch, timeout)
-    if config.runner.enabled:
+    if runner_enabled:
         hand_off(pr, row.branch)
     return 0
 

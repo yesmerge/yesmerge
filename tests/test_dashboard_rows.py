@@ -14,7 +14,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from conftest import CALL_TIMEOUT, FakeClaude, FakeGithub, MakeRepository, write_transcript
+from conftest import CALL_TIMEOUT, FakeClaude, FakeGithub, MakeRepository, change_settings, write_transcript
 from dashboard_pages import (
     ACTIVITY_CELL,
     HAND,
@@ -36,6 +36,7 @@ from dashboard_pages import (
     limit_bars_read_at,
     limit_descriptions_of,
     limit_hints_of,
+    limit_switches_of,
     open_session_of,
     project_list_of,
     read_github_again,
@@ -58,7 +59,7 @@ from widget_board import (
 )
 
 from yesmerge.dashboard import server
-from yesmerge.dashboard.board import ProjectBoard, kept_through_refusal, project_board, with_page_reads
+from yesmerge.dashboard.board import ProjectBoard, kept_through_refusal, project_board
 from yesmerge.dashboard.limits import LimitBar, daily_cap_bar
 from yesmerge.dashboard.statuses import AUTO_START_OFF, OUT_OF_LINE, RUNNER_OFF
 from yesmerge.domain.backlog import HOLD_LABEL, HUMAN_ACTION_LABEL, URGENT_LABEL, ItemText, item_body
@@ -66,13 +67,15 @@ from yesmerge.domain.clock import next_local_day_start
 from yesmerge.domain.direction import DIRECTION_LABEL
 from yesmerge.domain.display import local_clock, local_time
 from yesmerge.domain.runner import DAILY_CAP_REACHED
-from yesmerge.models import Project, YesMergeError
+from yesmerge.models import DEFAULT_DAILY_CAP, MAX_DAILY_CAP, Project, ProjectSettings, ProjectSettingsChange
 from yesmerge.models.github import BacklogIssue, Closing, ListedIssue
 from yesmerge.models.launch_notes import LaunchNote
 from yesmerge.models.usage import LaunchBlockScope, LaunchCause
 from yesmerge.models.work import Claim
+from yesmerge.project.settings import settings_of
+from yesmerge.store.connection import open_database
 from yesmerge.store.launch_notes import put_launch_note
-from yesmerge.store.projects import add_project, chosen_daily_cap, list_projects, set_chosen_daily_cap
+from yesmerge.store.projects import add_project, change_project_settings, list_projects, project_of_id, project_settings
 from yesmerge.store.rows import utc_text
 from yesmerge.store.usage import open_launch_block
 from yesmerge.store.work import claim, end_lease
@@ -1237,7 +1240,14 @@ def test_each_backlog_issue_reads_the_work_on_it_and_the_tier_of_its_work_item(
     assert rows[0].attributes["data-actions"] == "approve drop"
 
 
-AUTO_START = "\n[runner]\nenabled = true\nbacklog_auto_start = true\n"
+AUTO_START: ProjectSettingsChange = {"runner_enabled": True, "backlog_auto_start": True}
+
+
+def settings_daily_cap(database: sqlite3.Connection) -> int:
+    """The daily cap that the row of project 1 holds."""
+    settings = project_settings(database, 1)
+    assert settings is not None
+    return settings.daily_cap
 
 
 FIRST_IN_LINE = "queued: first in line, the next runner pass starts it within 5 minutes"
@@ -1258,30 +1268,30 @@ TWO_AHEAD = "queued: 2 issues ahead, the runner starts one every 5 minutes"
             id="queued",
         ),
         pytest.param(
-            AUTO_START + "\n[tiers]\nauto_daily_cap = 1\n",
+            AUTO_START | {"daily_cap": 1},
             [f"throttled: {DAILY_CAP_REACHED}: 1 of 1 starts today opened a PR or still run, next after {{midnight}}"]
             * 4,
             id="capped",
         ),
         pytest.param(
-            "\n[runner]\nenabled = true\nbacklog_auto_start = false\n",
+            {"runner_enabled": True},
             [AUTO_START_OFF.status.detail] * 4,
             id="auto-start-off",
         ),
+        pytest.param(AUTO_START | {"runner_enabled": False}, [RUNNER_OFF.status.detail] * 4, id="runner-off"),
     ],
 )
 def test_a_backlog_issue_without_work_reads_what_it_waits_for(  # noqa: PLR0913
     board_checkout: Path,
     board_github: FakeGithub,
     board_database: sqlite3.Connection,
-    settings: str,
+    settings: ProjectSettingsChange,
     expected: list[str],
 ) -> None:
     """The runner started tier-auto plan task T4 today. Issues 40, 41 and 42 carry the label of tier
-    human, and 43 the label of tier auto, and the daily cap holds every one. `settings` extends the
-    project's `yesmerge.toml`, and `expected` names the next local midnight as `{midnight}`."""
-    with (board_checkout / "yesmerge.toml").open("a") as config_file:
-        config_file.write(settings)
+    human, and 43 the label of tier auto, and the daily cap holds every one. `settings` changes the
+    project's values, and `expected` names the next local midnight as `{midnight}`."""
+    change_settings(REPO, settings)
     open_lease(board_database, "widget/T4", "worker-4", "runner", board_github.now)
     midnight = local_time(next_local_day_start(board_github.now))
     with dashboard_client(server.create_app()) as board_client:
@@ -1294,8 +1304,7 @@ def test_a_backlog_issue_shows_no_hand_while_its_work_item_is_untiered(
 ) -> None:
     """The runner started issues 40, 41 and 42 without a tier. The PR of issue 41 gave its work item
     the first tier row. Issue 42 opened PR #77, and no command has named the PR yet."""
-    with (board_checkout / "yesmerge.toml").open("a") as config_file:
-        config_file.write(AUTO_START)
+    change_settings(REPO, AUTO_START)
     leases = [
         claim(
             board_database,
@@ -1344,8 +1353,7 @@ def test_a_held_issue_an_issue_before_its_day_and_a_parent_with_open_sub_issues_
         add_other_issue(board_github, child, f"Issue {child}")
         board_github.parents[child] = 82
     board_github.closed[85] = "completed"
-    with (board_checkout / "yesmerge.toml").open("a") as config_file:
-        config_file.write(AUTO_START)
+    change_settings(REPO, AUTO_START)
     with dashboard_client(server.create_app()) as board_client:
         statuses = backlog_statuses(board_client)
     assert statuses == [
@@ -1365,8 +1373,7 @@ def test_each_queued_issue_reads_its_place_in_the_backlog_line_below_the_daily_c
     replace_backlog(
         board_github, [backlog_issue(number, ("tier:auto",), days_ago) for number, days_ago in ages.items()]
     )
-    with (board_checkout / "yesmerge.toml").open("a") as config_file:
-        config_file.write(AUTO_START + "\n[tiers]\nauto_daily_cap = 3\n")
+    change_settings(REPO, AUTO_START | {"daily_cap": 3})
     open_lease(board_database, "widget/T4", "worker-4", "runner", board_github.now)
     insert(
         board_database,
@@ -1397,8 +1404,7 @@ def test_an_issue_with_an_after_line_waits_for_its_blocking_named_items_and_then
             backlog_issue(65, ("tier:auto",), 5, after=(7,)),
         ],
     )
-    with (board_checkout / "yesmerge.toml").open("a") as config_file:
-        config_file.write(AUTO_START + "\n[tiers]\nauto_daily_cap = 1\n")
+    change_settings(REPO, AUTO_START | {"daily_cap": 1})
     open_lease(board_database, "widget/T4", "worker-4", "runner", board_github.now)
     midnight = local_time(next_local_day_start(board_github.now))
     with dashboard_client(server.create_app()) as board_client:
@@ -1421,8 +1427,7 @@ def test_a_machine_block_holds_every_tier_auto_issue_of_the_backlog_line_unless_
     """Issue 43 waits in the backlog line. Issue 44 has an open work item and no worker. The block of a
     stale sample refuses no launch."""
     replace_backlog(board_github, [backlog_issue(43, ("tier:auto",), 1), backlog_issue(44, ("tier:auto",), 2)])
-    with (board_checkout / "yesmerge.toml").open("a") as config_file:
-        config_file.write(AUTO_START)
+    change_settings(REPO, AUTO_START)
     insert(
         board_database,
         "work_items",
@@ -1440,8 +1445,7 @@ def test_the_board_shows_the_reason_of_the_offline_block_before_an_older_machine
 ) -> None:
     """The block `sign_in` opened an hour before the block `offline`, and both stay open."""
     replace_backlog(board_github, [backlog_issue(43, ("tier:auto",), 1)])
-    with (board_checkout / "yesmerge.toml").open("a") as config_file:
-        config_file.write(AUTO_START)
+    change_settings(REPO, AUTO_START)
     sign_in = LaunchBlockScope(cause="sign_in", project_id=None, branch=None)
     open_launch_block(board_database, sign_in, "sign_in: the reason", board_github.now - timedelta(hours=1))
     offline = LaunchBlockScope(cause="offline", project_id=None, branch=None)
@@ -1451,29 +1455,78 @@ def test_the_board_shows_the_reason_of_the_offline_block_before_an_older_machine
     assert statuses == ["throttled: offline: the reason"]
 
 
-def test_a_cap_set_on_the_dashboard_replaces_the_cap_of_the_file_until_the_human_sets_the_files_number(
+def test_a_cap_set_on_the_dashboard_holds_the_backlog_at_once(
     board_checkout: Path, board_github: FakeGithub, board_database: sqlite3.Connection
 ) -> None:
-    """The runner started one item today against a cap of 2 in the file. A cap of 1 holds the backlog."""
-    with (board_checkout / "yesmerge.toml").open("a") as config_file:
-        config_file.write(AUTO_START + "\n[tiers]\nauto_daily_cap = 2\n")
+    """The runner started one item today against a cap of 2. A cap of 1 holds the backlog."""
+    change_settings(REPO, AUTO_START | {"daily_cap": 2})
     open_lease(board_database, "widget/T4", "worker-4", "runner", board_github.now)
     with with_limit_bars(dashboard_client(server.create_app())) as board_client:
-        for cap, level, source, stored in [
-            (1, "red", "Limit: 1, set on the dashboard. The project's yesmerge.toml says 2.", 1),
-            (2, "green", "Limit: 2, set by auto_daily_cap in [tiers] of the project's yesmerge.toml.", None),
-        ]:
+        for cap, level in [(1, "red"), (2, "green")]:
             passes = board_client.get("/api/passes").json()["passes"]
             answer = board_client.post("/api/daily-cap", json={"repository": REPO, "cap": cap})
             bar = (level, "daily start cap acme/widget", f"1/{cap}")
             assert limit_bars_of(answer.text) == [bar]
             page = board_client.get("/board").text
             assert limit_bars_of(page)[-1] == bar
-            assert source in limit_hints_of(page)[-1]
-            assert chosen_daily_cap(board_database, 1) == stored
+            assert f"Limit: {cap}, kept for this project on this machine." in limit_hints_of(page)[-1]
+            assert settings_daily_cap(board_database) == cap
             assert board_client.get("/api/passes").json()["passes"] > passes
             held = [status.startswith(f"throttled: {DAILY_CAP_REACHED}") for status in backlog_statuses(board_client)]
             assert set(held) == {cap == 1}
+
+
+@pytest.mark.parametrize(
+    ("runner_enabled", "backlog_auto_start", "shown", "status"),
+    [
+        (False, False, ["runner: off", "backlog auto-start: off"], RUNNER_OFF.status.detail),
+        (True, False, ["backlog auto-start: off"], AUTO_START_OFF.status.detail),
+        (True, True, [], FIRST_IN_LINE),
+    ],
+    ids=["a-new-project", "the-runner-on", "both-on"],
+)
+def test_the_bar_names_each_switch_that_is_off_and_the_backlog_names_the_switch_that_holds_it(  # noqa: PLR0913 -- two fixtures and four parameters, which one model would only rename
+    board_checkout: Path,
+    board_database: sqlite3.Connection,
+    runner_enabled: bool,
+    backlog_auto_start: bool,
+    shown: list[str],
+    status: str,
+) -> None:
+    """The switches of a new project start off. `yesmerge project set` turns them on, and the bar then
+    names only the switch that is still off."""
+    change: ProjectSettingsChange = {"runner_enabled": runner_enabled, "backlog_auto_start": backlog_auto_start}
+    change_project_settings(board_database, 1, change)
+    with with_limit_bars(dashboard_client(server.create_app())) as board_client:
+        page = board_client.get("/board").text
+        assert limit_switches_of(page) == shown
+        assert '<button type="button" class="switch' not in page
+        assert backlog_statuses(board_client)[0] == status
+        assert board_client.post("/api/project-switch", json={}).status_code == 404
+
+
+@pytest.mark.parametrize(("chosen_cap", "cap"), [(7, 7), (None, 100)], ids=["a-chosen-cap", "no-chosen-cap"])
+def test_the_first_read_of_a_row_from_before_the_settings_carries_the_values_of_the_file_once(  # noqa: PLR0913 -- two fixtures and two parameters, which one model would only rename
+    board_checkout: Path, board_database: sqlite3.Connection, chosen_cap: int | None, cap: int
+) -> None:
+    """The row of acme/widget comes from before the migration of the settings, so it holds no values,
+    and keeps the cap that the human chose on the dashboard before. The project's `yesmerge.toml` turns
+    the runner and the backlog auto-start on, with a cap of 100. A later change of the file changes
+    nothing."""
+    board_database.execute(
+        "UPDATE projects SET runner_enabled = NULL, backlog_auto_start = NULL, daily_cap = ?", (chosen_cap,)
+    )
+    config = board_checkout / "yesmerge.toml"
+    text = config.read_text()
+    config.write_text(f"{text}\n[runner]\nenabled = true\nbacklog_auto_start = true\n[tiers]\nauto_daily_cap = 100\n")
+    with with_limit_bars(dashboard_client(server.create_app())) as board_client:
+        page = board_client.get("/board").text
+        assert limit_switches_of(page) == []
+        assert limit_bars_of(page)[-1][-1].endswith(f"/{cap}")
+    config.write_text(text)
+    with open_database() as connection:
+        carried = ProjectSettings(runner_enabled=True, backlog_auto_start=True, daily_cap=cap)
+        assert settings_of(connection, project_of_id(connection, 1)) == carried
 
 
 def test_two_saves_of_a_cap_at_the_same_time_leave_the_bar_at_the_stored_cap(
@@ -1501,25 +1554,14 @@ def test_two_saves_of_a_cap_at_the_same_time_leave_the_bar_at_the_stored_cap(
         save(5)
         second_saves[0].join()
         shown = limit_bars_of(board_client.get("/board").text)[-1]
-    assert (chosen_daily_cap(board_database, 1), shown[-1]) == (7, "0/7")
-
-
-def test_the_hint_of_a_chosen_cap_names_the_dashboard_also_when_the_file_comes_to_hold_the_same_number(
-    board_checkout: Path, board_database: sqlite3.Connection
-) -> None:
-    set_chosen_daily_cap(board_database, 1, 5)
-    with (board_checkout / "yesmerge.toml").open("a") as config_file:
-        config_file.write("\n[tiers]\nauto_daily_cap = 5\n")
-    with with_limit_bars(dashboard_client(server.create_app())) as board_client:
-        hint = limit_hints_of(board_client.get("/board").text)[-1]
-    assert "Limit: 5, set on the dashboard. The project's yesmerge.toml says 5." in hint
+    assert (settings_daily_cap(board_database), shown[-1]) == (7, "0/7")
 
 
 @pytest.mark.parametrize(
     ("repository", "cap", "origin", "status_code"),
     [
         (REPO, -1, None, 422),
-        (REPO, server.MAX_DAILY_CAP + 1, None, 422),
+        (REPO, MAX_DAILY_CAP + 1, None, 422),
         ("acme/unknown", 5, None, 404),
         (REPO, 5, "http://other.example", 403),
     ],
@@ -1536,7 +1578,7 @@ def test_a_refused_daily_cap_leaves_the_cap_as_it_was(  # noqa: PLR0913 -- two f
     headers = {} if origin is None else {"Origin": origin}
     answer = board_client.post("/api/daily-cap", json={"repository": repository, "cap": cap}, headers=headers)
     assert answer.status_code == status_code
-    assert chosen_daily_cap(board_database, 1) is None
+    assert settings_daily_cap(board_database) == DEFAULT_DAILY_CAP
 
 
 def test_the_board_shows_the_limit_bars_with_their_hints_above_its_tabs(
@@ -1546,8 +1588,7 @@ def test_the_board_shows_the_limit_bars_with_their_hints_above_its_tabs(
     its 128 GB free, and the runner's lease of T4 waits for its worker, so a launch reserves one worker
     peak of 1.5 GB beside the floor of 3 GB. No Claude sample exists. One project is registered, so the
     page shows no project list and shows the daily-cap bar of the one project."""
-    with (board_checkout / "yesmerge.toml").open("a") as config_file:
-        config_file.write("\n[tiers]\nauto_daily_cap = 2\n")
+    change_settings(REPO, {"daily_cap": 2})
     open_lease(board_database, "widget/T4", "worker-4", "runner", board_github.now)
     expected = [
         ("green", "used memory", "64.0/123.5 GB"),
@@ -1564,9 +1605,10 @@ def test_the_board_shows_the_limit_bars_with_their_hints_above_its_tabs(
         "empty. The reading is stale: no sample yet.",
         "Backlog and tier-auto work items started since local midnight that opened a PR or still run: 1. "
         "A start that ends without a PR does not count. "
-        "Limit: 2, set by auto_daily_cap in [tiers] of the project's yesmerge.toml. "
+        "Limit: 2, kept for this project on this machine. "
         "Once the count reaches the limit, the runner starts no more of them until midnight. "
-        "Click the limit to change it.",
+        "Click the limit to change it. While the runner switch or the backlog switch of the project is off, "
+        "the bar names it under the track. `yesmerge project set` turns each switch on and off.",
     ]
     with with_limit_bars(dashboard_client(server.create_app())) as board_client:
         for show in ("", "needs-you", "up-next"):
@@ -1600,15 +1642,6 @@ def test_a_board_of_no_project_names_the_moment_of_the_limit_bars(monkeypatch: p
         page = board_client.get("/board")
     assert page.status_code == 200
     assert computed_line_of(page.text) == f"computed {clock(limits_at)}"
-
-
-def test_a_backlog_without_the_project_config_raises(
-    board_checkout: Path, board_github: FakeGithub, board_database: sqlite3.Connection
-) -> None:
-    (project,) = list_projects(board_database)
-    board = project_board(board_database, project).model_copy(update={"config": None})
-    with pytest.raises(YesMergeError, match="acme/widget: the board lists backlog issues without its yesmerge.toml"):
-        with_page_reads(board_database, board, {})
 
 
 def test_a_database_error_of_one_board_names_its_problem(

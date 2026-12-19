@@ -20,6 +20,7 @@ from conftest import (
     MakeRepository,
     RegisteredCheckout,
     add_a_plan_of_two_tasks,
+    change_settings,
     exited_pid,
     git,
 )
@@ -430,9 +431,7 @@ def test_complete_hands_off_to_the_runner_after_the_cleanup_only_while_the_runne
     monkeypatch: pytest.MonkeyPatch,
     enabled: bool,
 ) -> None:
-    if enabled:
-        config_file = site.checkout / "yesmerge.toml"
-        config_file.write_text(f"{config_file.read_text()}\n[runner]\nenabled = true\n")
+    change_settings("acme/widget", {"runner_enabled": enabled})
 
     def hand_off(pr: int, branch: str) -> None:
         print(f"hand-off after #{pr} of {branch}")

@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from conftest import MakeRepository, write_transcript
+from conftest import MakeRepository, change_settings, write_transcript
 from runner_error_lines import runner_error_fields
 from runner_pass_scene import SCENE_FIXTURES, Scene, a_worker_resting_on_pr_9, add_checkout, passed
 
@@ -168,7 +168,8 @@ def test_a_failed_stop_of_the_background_host_keeps_the_block_open(  # noqa: PLR
     """A passed sign-in check whose host stop fails launches nothing, and the second project of the pass
     runs no second check, no second stop and logs no second line. The next pass stops the host."""
     open_launch_block(scene.database, SIGN_IN_BLOCK, "the worker of hotfix failed on its sign-in token", T0)
-    add_checkout(tmp_path, make_repository, "acme/second", "[runner]\nenabled = true\n")
+    add_checkout(tmp_path, make_repository, "acme/second", "")
+    change_settings("acme/second", {"runner_enabled": True})
     scene.open_pull_requests("feature")
     sign_in.passes = True
     scene.claude.host_stop_fails = True

@@ -39,7 +39,7 @@ from yesmerge.domain.guard.entry import guard_entry_command
 from yesmerge.domain.guard.verdicts import GuardContext
 from yesmerge.domain.model_prices import MODEL_PRICES
 from yesmerge.domain.stop_notices import session_link
-from yesmerge.models import MemoryPressure, PhysicalMemory, ProcessRow, YesMergeError
+from yesmerge.models import MemoryPressure, PhysicalMemory, ProcessRow, ProjectSettingsChange, YesMergeError
 from yesmerge.models.challenges import Challenge, Signal
 from yesmerge.models.complexity import CheckpointKind, FileChange, FileTotals, NewCheckpoint
 from yesmerge.models.github import (
@@ -105,7 +105,7 @@ from yesmerge.project import ProjectConfig
 from yesmerge.prompts import shared_file
 from yesmerge.store.connection import database_path, open_database, take_lock
 from yesmerge.store.migrate import latest_version, migrate, schema_version
-from yesmerge.store.projects import add_project
+from yesmerge.store.projects import add_project, change_project_settings, project_of_repo
 from yesmerge.store.usage import add_usage_row
 
 if TYPE_CHECKING:
@@ -853,6 +853,13 @@ def registered(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[Regis
         add_project(connection, "acme/widget", folder)
         monkeypatch.chdir(folder)
         yield RegisteredCheckout(folder=folder, connection=connection)
+
+
+def change_settings(repo: str, change: ProjectSettingsChange) -> None:
+    """Keep the values that `change` names in the row of the registered project `repo`, as an edit on
+    the dashboard does."""
+    with open_database() as connection:
+        change_project_settings(connection, project_of_repo(connection, repo).id, change)
 
 
 @pytest.fixture

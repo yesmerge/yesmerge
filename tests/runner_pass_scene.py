@@ -19,6 +19,7 @@ from conftest import (
     FakeGithub,
     MakeRepository,
     RegisteredCheckout,
+    change_settings,
     registered,
     response_line,
     write_transcript,
@@ -55,9 +56,7 @@ YESMERGE_TOML = """
 worktrees_root = '{root}'
 
 [runner]
-enabled = true
 worker_model = "echo claude-opus-5-5"
-backlog_auto_start = true
 """
 #: The intake of a work item at tier auto.
 TIER_AUTO = Intake(tier="auto", criterion="criterion 1")
@@ -86,6 +85,7 @@ def pass_checkout(  # noqa: PLR0913
     checkout = make_repository.cloned(tmp_path, {"README.md": "# widget\n"})
     (checkout / "yesmerge.toml").write_text(YESMERGE_TOML.format(root=tmp_path / "worktrees"))
     with registered(checkout, monkeypatch) as opened:
+        change_settings("acme/widget", {"runner_enabled": True, "backlog_auto_start": True})
         yield opened
 
 

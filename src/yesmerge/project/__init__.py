@@ -27,7 +27,7 @@ from pydantic import (
 )
 
 from yesmerge.config.files import load_toml_model, load_toml_model_without_unknown_keys
-from yesmerge.models import YesMergeError
+from yesmerge.models import DEFAULT_DAILY_CAP, ProjectSettings, YesMergeError
 from yesmerge.models.complexity import AlarmNumbers
 from yesmerge.models.guard import GuardSection
 from yesmerge.models.health import HealthSource
@@ -178,10 +178,11 @@ class DeliverSection(ConfigTable):
 
 
 class RunnerSection(ConfigTable):
-    #: The runner's pass covers the project, and `yesmerge complete` hands off to the runner: it
-    #: prints what the merge unblocked, opens the PR that archives a finished plan, and runs a pass.
-    enabled: bool = False
-    backlog_auto_start: bool = False
+    #: The keys `enabled` and `backlog_auto_start` moved to the project's row in the database, as
+    #: `ProjectSettings` says. Only the carry of `settings_of` reads them, once, for a row that
+    #: the migration of the settings found. `yesmerge doctor` leaves them out.
+    enabled: bool = Field(default=ProjectSettings().runner_enabled, exclude=True)
+    backlog_auto_start: bool = Field(default=ProjectSettings().backlog_auto_start, exclude=True)
     #: Command-line fragments that mean a session waits on a job it started, beside the tool's own.
     job_command_markers: list[Text] = []
     #: A dotenv file of the project's own variables, relative to the primary checkout, which the
@@ -225,10 +226,8 @@ class ReviewSection(ConfigTable):
 
 class TiersSection(ConfigTable):
     auto_max_cognitive_delta: Annotated[int, Field(ge=0)] = 30
-    #: The most new backlog and tier-auto work items that the runner starts in one local day, from one
-    #: local midnight of the machine's time zone to the next, as `domain/clock.py` says. A cap that the
-    #: human chose on the dashboard replaces this number.
-    auto_daily_cap: Annotated[int, Field(ge=0)] = 30
+    #: The key moved to the project's row in the database, as `RunnerSection` says of its keys.
+    auto_daily_cap: Annotated[int, Field(ge=0)] = Field(default=DEFAULT_DAILY_CAP, exclude=True)
     forecast_overrun_multiple: Annotated[float, Field(gt=1, allow_inf_nan=False)] = 2.0
     #: Path prefixes of protected markdown files that a tier-auto PR may change by a small change.
     small_change_paths: list[Text] = []

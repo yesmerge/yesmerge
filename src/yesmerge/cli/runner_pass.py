@@ -101,6 +101,7 @@ from yesmerge.origins import connection as network
 from yesmerge.origins.agent_clis import AGENT_CLIS, CLAUDE_CLI
 from yesmerge.origins.github_app_token import renew_every_app
 from yesmerge.project import RunnerSection, format_duration, load_project_config
+from yesmerge.project.settings import settings_of
 from yesmerge.services.github_cache import BACKLOG_ISSUES, KINDS_READ_AT_ANY_AGE
 from yesmerge.store.connection import Connection, DatabaseError, open_database
 from yesmerge.store.launch_notes import (
@@ -206,7 +207,7 @@ class _Pass:
 
 
 def run_pass(dry_run: bool) -> int:
-    """One pass over each registered project whose `[runner]` is enabled, in the order of their
+    """One pass over each registered project whose runner switch is on, in the order of their
     repository names, or with `dry_run` what it would do. A refusal about the machine ends the launches
     of every later project too. A sweep or a project that fails, also on an exception that no step
     expects, is printed and the pass goes on. A project that
@@ -449,11 +450,11 @@ def _sweep(connection: Connection, machine: MachineConfig, errors: PassErrors) -
 
 
 def _pass_project(scope: _Scope, project: Project) -> None:
-    """The pass of one project whose `[runner]` is enabled, and then the seconds the pass of the
+    """The pass of one project whose runner switch is on, and then the seconds the pass of the
     project took, also when the pass failed."""
-    runner = load_project_config(project.primary_checkout).runner
-    if not runner.enabled:
+    if not settings_of(scope.connection, project).runner_enabled:
         return
+    runner = load_project_config(project.primary_checkout).runner
     started = time.monotonic()
     pass_line("the pass", project.repo)
     try:
@@ -477,7 +478,7 @@ class _LastStep:
 
 
 def _pass_enabled_project(scope: _Scope, project: Project, runner: RunnerSection) -> None:
-    """The pass of one project whose `[runner]` is enabled, which launches only while the machine
+    """The pass of one project whose runner switch is on, which launches only while the machine
     allows launches. The health step, the vendor step, the reviewer step and then the steps of the
     add-ons run last, in a `finally`, so that a failure of an earlier step skips none of them."""
     run = new_run(scope.connection, project, cached=False)
@@ -796,7 +797,8 @@ def _candidates(the_pass: _Pass) -> _Candidates:
     )
     resumed = sorted(resumable, key=lambda row: row.pr or 0)
     issues = tuple(run.read(BACKLOG_ISSUES, ""))
-    line = backlog_line_of(run, issues) if run.config.runner.backlog_auto_start else BacklogLine(issues=[], waiting={})
+    auto_start = settings_of(run.connection, run.project).backlog_auto_start
+    line = backlog_line_of(run, issues) if auto_start else BacklogLine(issues=[], waiting={})
     issue = _backlog_issue_to_start(the_pass, line.issues)
     backlog = [] if issue is None else [backlog_branch(issue)]
     listed = [row.branch for row in resumed] + backlog
@@ -892,7 +894,7 @@ def _backlog_issue_to_start(the_pass: _Pass, line: Sequence[BacklogIssue]) -> in
     if not line:
         return None
     run = the_pass.run
-    reason = daily_cap_reason(run.connection, run.project.id, run.config.tiers.auto_daily_cap, run.now)
+    reason = daily_cap_reason(run.connection, run.project, run.now)
     if reason is None or URGENT_LABEL in line[0].labels:
         return line[0].number
     pass_line("the pass", f"passes over the backlog issues: {reason}")

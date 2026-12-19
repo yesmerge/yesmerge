@@ -39,7 +39,7 @@ from yesmerge.domain.backlog import BacklogBody, backlog_wait, parse_body
 from yesmerge.domain.display import local_time
 from yesmerge.domain.kinds import backlog_branch
 from yesmerge.domain.runner import PASS_INTERVAL
-from yesmerge.models import FrozenModel, Project, YesMergeError
+from yesmerge.models import FrozenModel, Project, ProjectSettings, YesMergeError
 from yesmerge.models.board import (
     BoardFacts,
     BoardRow,
@@ -56,6 +56,7 @@ from yesmerge.models.tier_changes import Tier
 from yesmerge.models.work import BranchLease
 from yesmerge.origins import git
 from yesmerge.project import ProjectConfig
+from yesmerge.project.settings import settings_of
 from yesmerge.services.github_cache import BACKLOG_ISSUES
 from yesmerge.store.connection import Connection, DatabaseOperationalError
 from yesmerge.store.launch_notes import launch_notes_of_project
@@ -407,24 +408,21 @@ def _waiting(item: BacklogEntry, blocking: Collection[int], blocked_by: Sequence
 def _queue(connection: Connection, board: ProjectBoard) -> dict[int, BacklogStatus]:
     """What each issue of the backlog line waits for, by issue number: the hold on every launch, the
     daily cap, which holds every backlog issue, or else its place in the line."""
-    if board.config is None:
-        raise YesMergeError(f"{board.project.repo}: the board lists backlog issues without its yesmerge.toml")
-    config = board.config
-    hold = _runner_hold(connection, config)
-    capped = daily_cap_reason(connection, board.project.id, config.tiers.auto_daily_cap, datetime.now(UTC))
+    hold = _runner_hold(connection, settings_of(connection, board.project))
+    capped = daily_cap_reason(connection, board.project, datetime.now(UTC))
     if hold is None and capped is not None:
         hold = _note_status("throttled", capped)
     return {number: hold or _place_in_line(ahead) for ahead, number in enumerate(board.backlog_line)}
 
 
-def _runner_hold(connection: Connection, config: ProjectConfig) -> BacklogStatus | None:
+def _runner_hold(connection: Connection, settings: ProjectSettings) -> BacklogStatus | None:
     """What holds every issue of the backlog line: the runner starts no backlog issue, or the machine
     refused every launch of the last pass. None while the next pass may start the first issue of the
     backlog line. The block of a stale sample refuses no launch, so it holds no issue. The block
     `offline` comes first, because an older block, such as `sign_in`, would hide that the Mac is offline."""
-    if not config.runner.enabled:
+    if not settings.runner_enabled:
         return RUNNER_OFF
-    if not config.runner.backlog_auto_start:
+    if not settings.backlog_auto_start:
         return AUTO_START_OFF
     blocks = [block for block in open_launch_blocks(connection) if block.project_id is None and block.cause != "stale"]
     blocks.sort(key=lambda block: block.cause != "offline")

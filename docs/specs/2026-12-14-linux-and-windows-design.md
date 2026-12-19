@@ -692,9 +692,8 @@ worker deletes the clone after the day.
 7. The phase `uninstall`.
 
 T12 runs `before`, steps 3 and 4 up to `hooks`, its three prompts per case, and `uninstall`, on an
-install of its own. In step 3, before the push, the worker sets `[runner] backlog_auto_start` to
-false in the sample's `yesmerge.toml` and commits it, so that no runner pass starts G1 before the
-Desktop session does. Each test day posts the lines on its issue. The worker files each failure as a
+install of its own. Its sample's row keeps the backlog switch off, as `yesmerge project add` writes
+it, so that no runner pass starts G1 before the Desktop session does. Each test day posts the lines on its issue. The worker files each failure as a
 backlog issue, and the task closes when every case passes.
 
 After the launch of #2734, each release of YesMerge runs the steps of **The order of a test day.**
@@ -765,11 +764,11 @@ The Go sample is a task list on the standard library alone, so its build needs n
   `go test -coverprofile=cover.out ./...`. The check `coverage`, which `project add` requires,
   converts `cover.out` with `gocover-cobertura` at a pinned version through `go run`, and runs
   `uvx diff-cover` on the result, the route that passed in the trial #3000 and that #3010 documents.
-  It sets no `[complexity]`, because its tools read Python only. It sets `[runner] enabled` and
-  `[runner] backlog_auto_start` to true, because both default to false and the scenario needs the
-  runner. It sets `[deliver] deploy` to `git pull --ff-only`, so that the command of "After the
+  It sets no `[complexity]`, because its tools read Python only. It sets `[deliver] deploy` to `git pull --ff-only`, so that the command of "After the
   merge" runs the merged code: without a deploy step, `yesmerge deliver` leaves the primary
-  checkout at its old commit. Its first line names the Go sample.
+  checkout at its old commit. Its first line names the Go sample. The driver of section 3.12 turns
+  on the runner switch and the backlog switch of the sample's row with `yesmerge project set`,
+  because both start off and the scenario needs the runner.
 
 `sample issues` picks the issues by the first line of the checkout's `yesmerge.toml`: the two issues
 of today for the Python sample, the four scenario issues for the Go sample. It refuses any other
@@ -835,7 +834,9 @@ Claude Code. Its steps:
    session asks for a login method although its environment holds the token. Then open one
    interactive session in the checkout, accept the trust question of Claude Code, and end the
    session. A background session refuses a folder without that trust, as T13 found, and a new
-   user's first session gives the trust.
+   user's first session gives the trust. Then turn on the runner switch and the backlog switch of
+   the sample's row, with `yesmerge project set <the sample's repository> --runner on --backlog on`.
+   A failed command prints `fail switches` with its error, and the driver exits with 1.
 4. Run `yesmerge sample issues`, and read the four issue numbers from its lines.
 5. Every 60 seconds, a fifth of the runner's pass interval, run `yesmerge gate check --all --json`
    in the checkout. It reads every open PR once, prints each PR's tier and checks, and exits 0

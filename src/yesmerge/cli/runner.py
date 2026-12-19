@@ -471,7 +471,7 @@ def _end_of_the_holder(  # noqa: PLR0913
 def _refuse_over_the_daily_cap(run: Launch) -> None:
     """Refuse a new backlog work item once the project's daily cap of the runner's starts in the local
     day opened a PR or still run, and write a throttled note that names the next local midnight."""
-    reason = daily_cap_reason(run.connection, run.project.id, run.config.tiers.auto_daily_cap, run.now)
+    reason = daily_cap_reason(run.connection, run.project, run.now)
     if reason is None:
         return
     _put_note(run, "throttled", reason)

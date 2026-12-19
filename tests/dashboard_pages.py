@@ -83,6 +83,11 @@ def limit_bars_of(page: str) -> list[tuple[str, str, str]]:
     return [(level, text_of(label), text_of(re.sub(r"</?button[^>]*>", "", figures))) for level, label, figures in bars]
 
 
+def limit_switches_of(page: str) -> list[str]:
+    """The words of each switch that is off on the daily-cap bars of the page, in the page's order."""
+    return [text_of(words) for words in re.findall(r'<span class="switch-off">(.*?)</span>', page, re.DOTALL)]
+
+
 def limit_hints_of(page: str) -> list[str]:
     """The hint of each limit bar of the page, in the page's order, from the bar's `data-hint`."""
     return [text_of(hint) for hint in re.findall(r'<div class="limit-bar[^>]*\sdata-hint="([^"]*)"', page)]

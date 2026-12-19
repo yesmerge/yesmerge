@@ -3,12 +3,13 @@
 import sqlite3
 from pathlib import Path
 
-from yesmerge.models import Project, YesMergeError
+from yesmerge.models import Project, ProjectSettings, ProjectSettingsChange, YesMergeError
 from yesmerge.store.transaction import write_transaction
 
 
 def add_project(connection: sqlite3.Connection, repo: str, primary_checkout: Path) -> tuple[Project, bool]:
-    """The project's row, and whether this call wrote it. A second call with the same repository
+    """The project's row, and whether this call wrote it. A new row holds the defaults of
+    `ProjectSettings`, whatever the project's `yesmerge.toml` says. A second call with the same repository
     and checkout writes nothing. The call refuses a repository registered at another checkout,
     and a checkout registered for another repository."""
     with write_transaction(connection):
@@ -24,8 +25,11 @@ def add_project(connection: sqlite3.Connection, repo: str, primary_checkout: Pat
         if registered:
             conflicts = "; ".join(f"{project.repo} at {project.primary_checkout}" for project in registered)
             raise YesMergeError(f"{repo} at {primary_checkout} conflicts with the registered {conflicts}")
+        defaults = ProjectSettings()
         (project_id,) = connection.execute(
-            "INSERT INTO projects (repo, primary_checkout) VALUES (?, ?) RETURNING id", (repo, str(primary_checkout))
+            "INSERT INTO projects (repo, primary_checkout, runner_enabled, backlog_auto_start, daily_cap) "
+            "VALUES (?, ?, ?, ?, ?) RETURNING id",
+            (repo, str(primary_checkout), defaults.runner_enabled, defaults.backlog_auto_start, defaults.daily_cap),
         ).fetchone()
         return Project(id=project_id, repo=repo, primary_checkout=primary_checkout), True
 
@@ -96,19 +100,48 @@ def project_of_id(connection: sqlite3.Connection, project_id: int) -> Project:
     return _project(row)
 
 
-def chosen_daily_cap(connection: sqlite3.Connection, project_id: int) -> int | None:
-    """The daily start cap that the human chose on the dashboard, or None while the project follows its
-    `yesmerge.toml`."""
-    row = connection.execute("SELECT chosen_daily_cap FROM projects WHERE id = ?", (project_id,)).fetchone()
+def project_settings(connection: sqlite3.Connection, project_id: int) -> ProjectSettings | None:
+    """The values of the project on this machine, or None while its row holds none yet: a row that the
+    migration of the settings found and that no read carried the values of its `yesmerge.toml` into."""
+    row = connection.execute(
+        "SELECT runner_enabled, backlog_auto_start, daily_cap FROM projects WHERE id = ?", (project_id,)
+    ).fetchone()
     if row is None:
         raise YesMergeError(f"no project has the id {project_id}")
-    return row[0]
+    runner_enabled, backlog_auto_start, daily_cap = row
+    if runner_enabled is None:
+        return None
+    return ProjectSettings(runner_enabled=runner_enabled, backlog_auto_start=backlog_auto_start, daily_cap=daily_cap)
 
 
-def set_chosen_daily_cap(connection: sqlite3.Connection, project_id: int, cap: int | None) -> None:
-    """Keep `cap` as the project's daily start cap. None makes the project follow its `yesmerge.toml`."""
+def carry_project_settings(connection: sqlite3.Connection, project_id: int, carried: ProjectSettings) -> None:
+    """Write `carried` into a row that holds no values yet. A cap that the human chose on the dashboard
+    before the migration stays. A row that holds its values already, such as after a carry by another
+    process, keeps them."""
     with write_transaction(connection):
-        connection.execute("UPDATE projects SET chosen_daily_cap = ? WHERE id = ?", (cap, project_id))
+        connection.execute(
+            "UPDATE projects SET runner_enabled = ?, backlog_auto_start = ?, daily_cap = COALESCE(daily_cap, ?) "
+            "WHERE id = ? AND runner_enabled IS NULL",
+            (carried.runner_enabled, carried.backlog_auto_start, carried.daily_cap, project_id),
+        )
+
+
+def change_project_settings(
+    connection: sqlite3.Connection, project_id: int, change: ProjectSettingsChange
+) -> ProjectSettings:
+    """Keep the values that `change` names, and answer every value of the project on this machine. One
+    transaction reads and writes the row, so a second change waits for the first. A row that holds no
+    values yet is refused, because only the carry of `settings_of` fills such a row."""
+    with write_transaction(connection):
+        current = project_settings(connection, project_id)
+        if current is None:
+            raise YesMergeError(f"the project with the id {project_id} holds no settings yet; a read carries them")
+        changed = ProjectSettings.model_validate(current.model_dump() | change)
+        connection.execute(
+            "UPDATE projects SET runner_enabled = ?, backlog_auto_start = ?, daily_cap = ? WHERE id = ?",
+            (changed.runner_enabled, changed.backlog_auto_start, changed.daily_cap, project_id),
+        )
+    return changed
 
 
 def _project(row: tuple[int, str, str]) -> Project:
