@@ -57,7 +57,7 @@ from yesmerge.store.connection import open_read_only
 from yesmerge.store.migrate import schema_version
 from yesmerge.store.projects import list_projects
 
-REPOSITORY = "https://github.com/msoikis/devcycle"
+REPOSITORY = "https://github.com/yesmerge/yesmerge"
 TOOL = TOOL_COMMAND
 #: The line of `launchctl print` that a job shows while its process runs.
 RUNNER_PASS_RUNNING = "state = running"

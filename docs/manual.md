@@ -8,9 +8,6 @@ YesMerge keeps every fact the cycle creates in one SQLite file,
 it: GitHub, git, the Claude CLI and the operating system, and the CLIs of Codex and `agy` when
 the machine has them.
 
-The design spec is `docs/history/specs/2026-09-24-devcycle-design.md`, and the plan is
-`docs/history/plans/2026-09-24-devcycle-plan.md`.
-
 ## Before you install
 
 YesMerge needs these programs and accounts on the machine. `yesmerge doctor` checks each row whose
@@ -173,26 +170,22 @@ The tool reports the version of the git tag `vX.Y.Z` that its build came from. A
 version. A checkout on a release tag reports the tag's version. A checkout past the newest tag
 reports a development version, such as `0.108.1.dev3+g1a2b3c4`.
 
-The working copy is the private repository in which the maintainer builds YesMerge. An export
-copies each merge of the working copy into the public repository `yesmerge/yesmerge` as a new
-commit. To export, the maintainer runs `uv run python scripts/export.py <the public checkout>` in
-the working copy, and then pushes the public checkout. The module docstring of `scripts/export.py`
-says which files the export leaves out. The module docstring of `scripts/leak_check.py` says what the
-leak check refuses. The `deploy` command of
-`scripts/release.py` tags each merge of the working copy that
-changes `src/`, `pyproject.toml` or `addons/` with the next version, and installs that tag on the
-maintainer's machine, with each add-on folder of `addons/`. The next version raises the middle
-number of the newest tag by one and sets the last number to 0. These tags publish nothing.
+The maintainer builds YesMerge in the public repository `yesmerge/yesmerge`. The module docstring of
+`scripts/leak_check.py` says what the leak check of each commit refuses. The `deploy` command of
+`scripts/release.py` tags each merge that changes `src/`, `pyproject.toml`, `addons/` or `plugin/`
+with the next version, pushes the tag, and installs it on the maintainer's machine, with each add-on
+folder of `addons/`. The next version raises the middle number of the newest tag by one and sets the
+last number to 0. Such a tag publishes nothing while `CHANGELOG.md` has no section of its version.
 
-A release on PyPI is a tag `vX.Y.Z` of the public repository. To release, move the lines of
-*Unreleased* in `CHANGELOG.md` into a section of the new version, and merge the change in the
-working copy. After the export has copied the merge, push the tag on the commit of the public
-repository that holds the new section. The pushed tag starts the workflow
-`.github/workflows/release.yml`. The workflow refuses a tag whose version has no section in
-`CHANGELOG.md`. It builds the wheel and the source archive, installs the wheel and checks its
-version against the tag. It then uploads both files to PyPI by trusted publishing, which needs no
-stored token. Last, it creates the GitHub release with the version's section of `CHANGELOG.md` as
-its notes. The workflow runs only in the public repository.
+A release on PyPI is a tag `vX.Y.Z` whose version has a section in `CHANGELOG.md`. The new version is
+the version of the newest tag with its last number raised by one, because `deploy` never makes such a
+tag. To release, move the lines of *Unreleased* into a section of the new version, and merge the
+change. Then push the tag of the new version on the merge commit. The pushed tag starts the workflow
+`.github/workflows/release.yml`. The workflow skips a tag whose version has no section in
+`CHANGELOG.md`. Otherwise it builds the wheel and the source archive, installs the wheel and checks
+its version against the tag. It then uploads both files to PyPI by trusted publishing, which needs no
+stored token. Last, it creates the GitHub release with the version's section of `CHANGELOG.md` as its
+notes. The workflow runs only in the public repository.
 
 `yesmerge standards install` writes the files of the release below the home folder.
 

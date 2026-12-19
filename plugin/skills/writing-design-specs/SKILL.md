@@ -14,7 +14,7 @@ At stage B, you write two documents, the design spec and the plan.
   whole design spec and the plan.
 - **Design spec file**: Name the design spec `<date>-<topic>-design.md`, with the date as
   `YYYY-MM-DD` and the topic in at most five words joined by dashes, such as
-  `2026-11-05-one-stage-b-design.md`. Write the file to the folder that `[project] specs_dir` of
+  `2026-10-07-version-at-merge-design.md`. Write the file to the folder that `[project] specs_dir` of
   `yesmerge.toml` names.
 - **Plan file**: Name the plan `<date>-<topic>-plan.md`, with the date and the topic of the design
   spec. Write the file to the folder that `[project] plans_dir` of `yesmerge.toml` names. When

@@ -2,7 +2,7 @@
 
 ## Design spec
 
-`docs/specs/2026-12-19-agents-github-app-design.md`
+The design spec is not in this repository.
 
 ## Task table
 

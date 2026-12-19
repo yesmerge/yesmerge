@@ -8,14 +8,14 @@ Without the file, the terms hold only the home folder, as on the machine of a co
 private names. The home folder counts also in the form of the folder names of Claude Code, such as
 `-Users-alex`.
 
-The leak check of `scripts/leak_check.py` and the export of `scripts/export.py` refuse such text in a
-commit. The GitHub origin rewrites such text in each text that it writes to a public repository. It
-writes `~` in place of the home folder, and an alias in place of each private name, such as
-`{private-3f9a1c2e}`. The alias is a hash of the name under the key of the alias key file, which
-stands beside the names file. So a name keeps its alias when the lines of the names file change, and a
-reader without the key cannot test a guessed name. `yesmerge comments` puts the names back. The
-guard's rule `public-text` warns on an agent's `gh` call that posts such text to a public repository.
-The health source `public-texts` scans the texts of a public repository once a day for such text.
+The leak check of `scripts/leak_check.py` refuses such text in a commit. The GitHub origin rewrites
+such text in each text that it writes to a public repository. It writes `~` in place of the home
+folder, and an alias in place of each private name, such as `{private-3f9a1c2e}`. The alias is a hash
+of the name under the key of the alias key file, which stands beside the names file. So a name keeps
+its alias when the lines of the names file change, and a reader without the key cannot test a guessed
+name. `yesmerge comments` puts the names back. The guard's rule `public-text` warns on an agent's
+`gh` call that posts such text to a public repository. The health source `public-texts` scans the
+texts of a public repository once a day for such text.
 
 A secret, such as a token, gets no mask before a post: the GitHub origin and the guard's rule
 `public-text` refuse a text for a public repository that holds the form of a kind of `SECRET_KINDS`,

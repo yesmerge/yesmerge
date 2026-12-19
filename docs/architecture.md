@@ -81,15 +81,9 @@ standard, a skill or a prompt gives to `--label`.
 - `scripts/release.py`: the `[deliver]` commands of this repository, which tag and install each
   merge on the maintainer's machine, with each add-on folder under `addons/`, and install or update
   the plugin in each project that enables it.
-- `scripts/export.py`: the export of each commit of the private repository's `main` into a local
-  checkout of the public repository, as one public commit with the PR's title. The export leaves out
-  the private paths, and each file of `docs/specs/`, `docs/plans/` and `docs/proposals/` that holds a
-  name of the maintainer's names file or the maintainer's home folder. The leak check of
-  `scripts/leak_check.py` fails the export when any other file, a path or the commit message holds
-  one of them. The export reports each public line that names a left-out document, and stops nothing.
 - `scripts/leak_check.py`: the leak check, which refuses a file, a path or a commit message that
-  holds a name of the maintainer's names file or the home folder. The export calls its functions, and
-  a pre-commit hook can run the script on the staged files and on the commit message.
+  holds a name of the maintainer's names file or the home folder. Two pre-commit hooks run the script,
+  one on the staged files and one on the commit message.
 - `scripts/platform_check.py`: the check of a test day on one machine, one phase per call: a clean
   start, the install, each hook, the scheduled jobs, the jobs after a restart, and an uninstall that
   leaves nothing behind. It prints one `pass` or `fail` line per case.

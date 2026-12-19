@@ -3,8 +3,8 @@
 # against the tag, uploads both files to PyPI by trusted publishing, and creates the GitHub release
 # with the tag's section of CHANGELOG.md. PyPI trusts this workflow file and the environment `pypi`
 # of the public repository, so no token is stored. Each job runs only in the public repository, so a
-# tag of another repository, such as a deploy tag of the private repository of the maintainer,
-# publishes nothing.
+# tag of another repository, such as a fork, publishes nothing. A tag without its section in
+# CHANGELOG.md, such as a deploy tag of scripts/release.py, skips every job after the job section.
 name: Release
 
 on:
@@ -14,8 +14,26 @@ on:
 permissions: {}
 
 jobs:
-  build:
+  section:
     if: github.repository == 'yesmerge/yesmerge'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      found: ${{ steps.section.outputs.found }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for the section of the tag's version in CHANGELOG.md
+        id: section
+        run: |
+          if grep -qF "## [${GITHUB_REF_NAME#v}]" CHANGELOG.md; then found=true; else found=false; fi
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: section
+    if: needs.section.outputs.found == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
