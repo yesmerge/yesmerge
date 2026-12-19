@@ -15,7 +15,7 @@ from reviews_scene import SKIP_REASON
 from sample_rows import insert
 from test_codex import FIRST_COUNT, FIRST_TOTAL, META, SOL_TURN, write_rollout
 
-from yesmerge.cli import main
+from yesmerge.cli import challenge, main
 from yesmerge.cli import review as review_cli
 from yesmerge.cli.challenge import SignalReadError
 from yesmerge.cli.direction_events import REVIEW_RECORD_SIGNALS
@@ -876,8 +876,24 @@ def test_a_second_record_with_other_dedup_keys_is_refused_and_keeps_the_stored_f
     assert stored(database) == [(HEAD, "codex", "2026-09-25T07:00:00.000000+00:00", SESSION, f"{PR}-code-01 {URL}")]
 
 
-def test_a_second_record_of_one_run_writes_the_new_triage_and_challenges_an_escalated_finding(
-    tmp_path: Path, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+@pytest.fixture
+def challenged_findings(monkeypatch: pytest.MonkeyPatch) -> list[int | None]:
+    """The finding of each call of `yesmerge challenge pr` that a record makes, in place of the run."""
+    findings: list[int | None] = []
+
+    def challenge_pr(request: challenge.PullRequestChallenge) -> int:
+        findings.append(request.finding)
+        return 0
+
+    monkeypatch.setattr(challenge, "challenge_pr", challenge_pr)
+    return findings
+
+
+def test_a_second_record_of_one_run_writes_the_new_triage_and_challenges_an_escalated_finding(  # noqa: PLR0913 -- four pytest fixtures, which pytest passes by name
+    tmp_path: Path,
+    database: sqlite3.Connection,
+    capsys: pytest.CaptureFixture[str],
+    challenged_findings: list[int | None],
 ) -> None:
     assert record(tmp_path, payload()) == 0
     capsys.readouterr()
@@ -891,22 +907,22 @@ def test_a_second_record_of_one_run_writes_the_new_triage_and_challenges_an_esca
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == f"updated the triage of review run 1 of PR #{PR} with 1 findings"
     assert "  running the challenger on finding 1 as `yesmerge challenge pr` does" in "\n".join(lines)
-    assert "no run: the event scores 9, and a score of 9 or more reaches the human" in lines
+    assert challenged_findings == [1]
     assert database.execute(
         "SELECT id, run_id, comment_url, fix_disposition, score, note FROM review_findings"
     ).fetchall() == [(1, 1, f"{URL}0", "escalated", 9, "about +6 cognitive")]
     assert database.execute("SELECT count(*) FROM review_runs").fetchone() == (1,)
 
 
-@pytest.mark.parametrize(("score", "challenged"), [(8, False), (9, True)])
+@pytest.mark.parametrize(("score", "challenged"), [(8, []), (9, [2])])
 def test_a_second_run_on_an_answered_defect_starts_no_challenger_below_the_score_of_the_human(  # noqa: PLR0913 -- five fixtures and the two values of a case
     tmp_path: Path,
     database: sqlite3.Connection,
     fake_github: FakeGithub,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    challenged_findings: list[int | None],
     score: int,
-    challenged: bool,
+    challenged: list[int],
 ) -> None:
     """The escalated findings of one dedup_key make one event, until a later one scores 9."""
 
@@ -922,16 +938,9 @@ def test_a_second_run_on_an_answered_defect_starts_no_challenger_below_the_score
     subject = {"project_id": 1, "kind": "pr", "work_item_id": 1, "signal": "escalation", "path": None, "issue": None}
     times = {"report": "a keep", "started_at": datetime.now(UTC), "ended_at": datetime.now(UTC)}
     add_challenge(database, NewChallenge.model_validate(subject | keep | times | {"event_key": finding_key(1)}))
-    capsys.readouterr()
     second = escalated | {"comment_url": SECOND_URL, "score": score}
     assert record(tmp_path, payload({"vendor": "claude", "model": "claude-opus-5-5"}, [second])) == 0
-    out = capsys.readouterr().out
-    assert ("running the challenger on finding 2" in out) is challenged
-    assert ("no run: the event scores 9, and a score of 9 or more reaches the human" in out) is challenged
-    handoffs = [body for number, body in fake_github.comments if number == PR and "finding 2" in body]
-    assert len(handoffs) == int(challenged)
-    newest_tier = database.execute("SELECT tier FROM tier_changes ORDER BY id DESC LIMIT 1").fetchone()
-    assert newest_tier == ("human" if challenged else "auto",)
+    assert challenged_findings == challenged
 
 
 def test_a_record_of_a_pr_without_a_numbered_item_takes_the_open_item_of_its_head_branch(

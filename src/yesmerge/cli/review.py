@@ -943,7 +943,7 @@ def refuse_a_forbidden_launch(connection: Connection, project: Project, request:
             f"review {number} of PR #{pr} runs only after the challenger answered keep or change, rewrite at the "
             f"signal second-review after the newest round 1, and PR #{pr} holds no such answer; "
             f"run `{challenge_command(pr, 'second-review', None)}` first. When the human authorized the review, "
-            "such as after a challenger command that printed `no run:`, pass --quote with the human's whole message"
+            "such as after the challenger answered `change`, pass --quote with the human's whole message"
         )
 
 

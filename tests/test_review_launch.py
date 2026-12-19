@@ -2144,7 +2144,7 @@ def test_review_3_without_a_keep_or_a_rewrite_at_the_signal_second_review_is_ref
         f"yesmerge: review 3 of PR #{PR} runs only after the challenger answered keep or change, rewrite at the "
         f"signal second-review after the newest round 1, and PR #{PR} holds no such answer; "
         f"run `yesmerge challenge pr {PR} --signal second-review` first. When the human authorized the review, "
-        "such as after a challenger command that printed `no run:`, pass --quote with the human's whole message\n"
+        "such as after the challenger answered `change`, pass --quote with the human's whole message\n"
     )
     assert arm.commands == []
 
@@ -2183,7 +2183,7 @@ def test_review_3_runs_without_an_answer_of_the_challenger_on_the_quote_of_the_h
     launches_in_process: list[Sequence[str]],
     human: Human,
 ) -> None:
-    """At a score of 9 the challenger starts no run, so the human's message alone lets the round's launch
+    """No answer of the challenger stands, so the human's message alone lets the round's launch
     and the launch of its reviewer run start review 3."""
     recorded_review(SERIOUS_FIXED)
     recorded_review(SERIOUS_FIXED, review_number=2, minutes=10)

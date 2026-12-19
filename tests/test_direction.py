@@ -45,7 +45,6 @@ from yesmerge.domain.direction import (
     same_cause_firing,
     second_review_events,
     second_review_findings,
-    stop_without_run,
     stored_answer,
     stored_list_item,
     verdict_text,
@@ -338,13 +337,22 @@ def test_a_report_without_a_cause_line_is_refused() -> None:
 
 
 @pytest.mark.parametrize(
-    ("signal", "answer", "stored"),
-    [("failed-fixes", "keep", "change"), ("failed-fixes", "change", "change"), ("escalation", "keep-fix", "keep-fix")],
+    ("signal", "answer", "score", "stored"),
+    [
+        ("failed-fixes", "keep", None, "change"),
+        ("failed-fixes", "change", None, "change"),
+        ("complexity", "keep", None, "keep"),
+        ("escalation", "keep-fix", 10, "keep-fix"),
+        ("escalation", "keep-without-fix", 8, "keep-without-fix"),
+        ("escalation", "keep-without-fix", 9, "change"),
+        ("escalation", "keep-without-fix", 10, "change"),
+        ("escalation", "change", 7, "change"),
+    ],
 )
-def test_the_record_keeps_change_at_failed_fixes_and_the_report_s_answer_elsewhere(
-    signal: PullRequestSignal, answer: Answer, stored: Answer
+def test_the_record_keeps_change_at_failed_fixes_and_where_a_high_score_stays_unfixed(  # noqa: PLR0913 -- the four values of a case, which a model of the case would only rename
+    signal: PullRequestSignal, answer: Answer, score: int | None, stored: Answer
 ) -> None:
-    assert stored_answer(signal, answer) == stored
+    assert stored_answer(signal, answer, score) == stored
 
 
 @pytest.mark.parametrize(
@@ -369,19 +377,6 @@ def test_the_command_refuses_a_signal_on_a_file_and_a_finding_or_a_reason_that_d
 def test_the_command_takes_every_signal_on_a_pull_request(signal: PullRequestSignal) -> None:
     reason = "the failure" if signal == "failed-fixes" else None
     assert challenged_signal(signal, 4 if signal == "escalation" else None, reason) == signal
-
-
-@pytest.mark.parametrize(
-    ("score", "stop"),
-    [
-        (9, "the event scores 9, and a score of 9 or more reaches the human"),
-        (10, "the event scores 10, and a score of 9 or more reaches the human"),
-        (8, None),
-        (None, None),
-    ],
-)
-def test_only_a_high_score_reaches_the_human_without_a_run(score: int | None, stop: str | None) -> None:
-    assert stop_without_run(score) == stop
 
 
 def finding(identifier: int, disposition: FixDisposition, score: int = 8) -> ReviewFinding:
@@ -638,14 +633,14 @@ def test_a_finding_lands_on_a_fix_only_on_a_changed_line(path: str | None, line:
     assert lands_on_fix(place, changed_lines(DIFF)) == lands
 
 
-def test_the_event_of_second_review_is_round_2_with_the_highest_score_of_the_findings_that_land() -> None:
+def test_the_event_of_second_review_is_round_2_with_the_findings_that_land() -> None:
     places = [
         FindingPlace(finding=finding(1, "as-proposed", score=7), head_sha="r2", path="src/a.py", line=10),
         FindingPlace(finding=finding(2, "adapted", score=8), head_sha="r2", path="src/a.py", line=42),
         FindingPlace(finding=finding(3, "adapted", score=10), head_sha="r2", path="src/a.py", line=99),
     ]
     (event,) = second_review_events(places, {"r2": changed_lines(DIFF)}, "r1")
-    assert (event.signal, event.score, event.finding_id, event.checkpoint_id) == ("second-review", 8, None, None)
+    assert (event.signal, event.score, event.finding_id, event.checkpoint_id) == ("second-review", None, None, None)
     assert event.key == "round:2:r1"
     assert event_name(event) == "round 2"
     assert event.line == (

@@ -15,10 +15,12 @@ from yesmerge.domain.complexity import HIGH_RISK_FEATURE_DELTA
 from yesmerge.domain.direction import HUMAN_SCORE
 from yesmerge.models.challenges import FileSignal, PullRequestSignal
 from yesmerge.models.reviews import SERIOUS_SCORE
+from yesmerge.prompts import PACKAGE_PROMPTS
 
 DIRECTION_CHECK = PACKAGE_SKILLS / "direction-check" / "SKILL.md"
 INDEPENDENT_REVIEW = PACKAGE_SKILLS / "independent-review" / "SKILL.md"
 RUBRIC = PACKAGE_SKILLS / "independent-review" / "RUBRIC.md"
+ESCALATION_PROMPT = PACKAGE_PROMPTS / "challenger" / "signals" / "escalation.md"
 MANUAL = Path(__file__).parents[1] / "docs" / "manual.md"
 
 
@@ -52,8 +54,10 @@ def one_line(document: Path) -> str:
         (MANUAL, r"raised the source cognitive complexity by (\d+) or more", HIGH_RISK_FEATURE_DELTA),
         # The boundary of a serious finding, which every serious count of the code reads.
         (RUBRIC, r"\| \*\*(\d+)–\d+\*\* \| a real bug or a contract violation", SERIOUS_SCORE),
-        # The event that `stop_without_run` sends to the human without a run of the challenger.
-        (MANUAL, r"moves the PR to the human when the event scores (\d+) or 10", HUMAN_SCORE),
+        # The answer "keep, leave the fix out" that `stored_answer` sends to the human.
+        (MANUAL, r"`keep, leave the fix out` on a finding that scores (\d+) or 10", HUMAN_SCORE),
+        (DIRECTION_CHECK, r"When the finding scores (\d+) or 10, act on the row `change`", HUMAN_SCORE),
+        (ESCALATION_PROMPT, r"On a finding that scores (\d+) or 10, this answer stops", HUMAN_SCORE),
     ],
 )
 def test_each_score_rule_of_a_document_names_the_score_of_its_constant(document: Path, rule: str, score: int) -> None:
