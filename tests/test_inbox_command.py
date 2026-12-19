@@ -21,8 +21,9 @@ from yesmerge.domain.leases import CALLER_SESSION_VARIABLE
 from yesmerge.models import YesMergeError
 from yesmerge.models.board import AskWords, BranchFacts, LastTurn, NeedsYouRow
 from yesmerge.models.tier_changes import TierState
+from yesmerge.models.work import Closing, LeaseEnd
 from yesmerge.origins import desktop
-from yesmerge.store.work import end_lease
+from yesmerge.store.work import close_work_item, find_open_work_item
 
 pytestmark = pytest.mark.usefixtures("claude_home", "own_process_table", "midday_time")
 
@@ -343,11 +344,11 @@ def test_open_finds_the_session_of_a_closed_work_item_whose_issue_is_still_open(
     """The board reads no facts of the branch, and its row stays listed with the issue."""
     lease = open_lease(board_database, "backlog/40", "worker-40", "runner", fake_github.now - timedelta(hours=1))
     respond(claude_home, "worker-40", "Done.\n\nGATE: done", fake_github.now - timedelta(minutes=5))
-    end_lease(board_database, lease, "gate-done", fake_github.now)
-    board_database.execute(
-        "UPDATE work_items SET closed_at = ?, outcome = 'resolved' WHERE id = ?",
-        (fake_github.now.isoformat(), lease.work_item_id),
-    )
+    item = find_open_work_item(board_database, 1, "backlog/40")
+    assert item is not None
+    ends = LeaseEnd(lease=lease, reason="complete")
+    closing = Closing(work_item=item, outcome="resolved", usage={}, at=fake_github.now, ends=ends)
+    close_work_item(board_database, closing)
     assert main(["inbox", "open", "acme/widget#40"]) == 0
     assert opened == [("open", "claude://resume?session=worker-40")]
 
