@@ -73,6 +73,20 @@ def newest_turn_end_line(responses: Sequence[ResponseText]) -> TurnEndLine | Non
     return None
 
 
+def standing_turn_end_line(responses: Sequence[ResponseText]) -> TurnEndLine | None:
+    """The turn-end line on which the session waits. It is the newest turn-end line, except after
+    `GATE: reply`. Then it is the newest line before the trailing replies, when that line is
+    `GATE: decision`, `GATE: hold` or `GATE: approval #<pr>`. An answer to a question of the human ends
+    no wait for the human. The kept line takes `last_response` of the newest reply."""
+    newest = newest_turn_end_line(responses)
+    if newest is None or newest.line != REPLY_TURN_END_LINE:
+        return newest
+    earlier = newest_turn_end_line([response for response in responses if turn_end_line(response.text) != newest.line])
+    if earlier is None or not (asks_for_a_brief(earlier.line) or earlier.line == HOLD_TURN_END_LINE):
+        return newest
+    return earlier.model_copy(update={"last_response": newest.last_response})
+
+
 def last_turn_end_line(responses: Sequence[ResponseText]) -> str | None:
     """The turn-end line of the last response. None while that response holds no text, such as a tool
     call in the middle of a turn, and None when a Stop hook refused its turn."""

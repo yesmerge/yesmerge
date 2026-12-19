@@ -823,10 +823,17 @@ def wait_for_the_human_s_yes(scene: Scene) -> None:
     scene.respond("worker-9", "The brief.\nGATE: approval #9")
 
 
+def answer_the_human_while_waiting_for_the_yes(scene: Scene) -> None:
+    """The worker of #9 asked for the yes, and then answered a question of the human at `GATE: reply`,
+    as the worker of #3222 did before a pass started a second session of #3221."""
+    wait_for_the_human_s_yes(scene)
+    scene.answer_the_human("worker-9")
+
+
 @pytest.mark.parametrize(
     "case",
-    [hold_hotfix, run_a_live_worker, wait_for_the_human_s_yes],
-    ids=["a-hold", "a-live-worker", "a-human-gate"],
+    [hold_hotfix, run_a_live_worker, wait_for_the_human_s_yes, answer_the_human_while_waiting_for_the_yes],
+    ids=["a-hold", "a-live-worker", "a-human-gate", "a-reply-after-the-human-gate"],
 )
 def test_a_pass_never_tries_a_pr_that_the_board_holds_back(
     scene: Scene, capsys: pytest.CaptureFixture[str], case: Callable[[Scene], None]
@@ -948,15 +955,19 @@ def test_a_relaunch_resumes_no_session_whose_launch_failed_before_its_first_turn
     assert resumed_session(scene.claude.started[0].arguments) == earlier
 
 
+@pytest.mark.parametrize("asked", [False, True], ids=["no-question", "a-question-of-the-human"])
 def test_the_board_reads_the_last_turn_of_the_newest_session_that_ran_one(
-    scene: Scene, capsys: pytest.CaptureFixture[str]
+    scene: Scene, capsys: pytest.CaptureFixture[str], asked: bool
 ) -> None:
     """The worker of #9 ended its turn at a decision for the human, and the relaunch after it never ran
-    a turn. The board reads #9 waiting for the human, and the pass launches nothing."""
+    a turn. The board reads #9 waiting for the human, and the pass launches nothing. A later answer of
+    the worker to a question of the human, at `GATE: reply`, leaves the decision standing."""
     scene.github.add(9, "hotfix", "OPEN", labels=["tier:auto"])
     scene.work_item("hotfix")
     scene.lease("hotfix", "worker-9", "runner", ended=True)
     scene.respond("worker-9", "Pick one.\nGATE: decision")
+    if asked:
+        scene.answer_the_human("worker-9")
     scene.lease("hotfix", "failed-9", "runner", ended=True)
     assert passed(capsys) == ["the pass: no branch waits"]
     assert scene.claude.started == []

@@ -71,15 +71,17 @@ class Holder(FrozenModel):
 
 
 class LastTurn(FrozenModel):
-    """The newest turn that ended with a turn-end line, of the session of the work item's newest lease
-    that has a session. The transcript reader skips a turn that the Stop hook refused."""
+    """The turn that ended with the standing turn-end line, by `standing_turn_end_line`, of the session
+    of the work item's newest lease that has a session. The transcript reader skips a turn that the Stop
+    hook refused."""
 
     turn_end_line: str
     at: AwareDatetime
     #: The whole model response of the turn, which a decision item shows.
     text: str
-    #: No model response of the session came after the turn-end line, so the session has not answered
-    #: in another turn since, whatever background command it left running.
+    #: No model response of the session came after the turn-end line, or after the newest `GATE: reply`
+    #: that keeps the line standing. So the session has not answered in another turn since, whatever
+    #: background command it left running.
     last_response: bool
 
 

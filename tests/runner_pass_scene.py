@@ -146,6 +146,12 @@ class Scene:
         at = datetime.now(UTC) - ago
         write_transcript(self.claude_home, session, [response_line(f"m-{session}", "m", at, TokenCounts(), text)])
 
+    def answer_the_human(self, session: str) -> None:
+        """The session answers a question of the human after its last response, and ends the turn at
+        `GATE: reply`."""
+        reply = response_line(f"m-{session}-reply", "m", datetime.now(UTC), TokenCounts(), "Yes.\nGATE: reply")
+        write_transcript(self.claude_home, session, [reply])
+
     def note(self, branch: str, kind: LaunchNoteKind) -> None:
         since = datetime.now(UTC) - NOTE_AGE
         row = LaunchNote(project_id=1, branch=branch, kind=kind, reason="the cap", since=since)

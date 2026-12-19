@@ -61,7 +61,7 @@ from yesmerge.domain.runner import (
     machine_refusal,
     relaunch_limit,
 )
-from yesmerge.domain.turn_end import approval_pr, newest_turn_end_line
+from yesmerge.domain.turn_end import approval_pr, standing_turn_end_line
 from yesmerge.domain.wedge import at_rest
 from yesmerge.models import ClaudeSession, ProcessRow, Project, YesMergeError
 from yesmerge.models.approvals import ApprovalResolution
@@ -453,7 +453,7 @@ def _end_of_the_holder(  # noqa: PLR0913
     session = next((session for session in sessions if session.session_id == held.session_id), None)
     if session is None or session.pid is None:
         raise LeaseHeldError(held, of_session=False)
-    turn_end = newest_turn_end_line(transcripts.response_texts(session.session_id))
+    turn_end = standing_turn_end_line(transcripts.response_texts(session.session_id))
     line = None if turn_end is None else turn_end.line
     markers = run.config.runner.job_command_markers
     # Only an approval line needs the board, which a launch outside a pass reads whole.

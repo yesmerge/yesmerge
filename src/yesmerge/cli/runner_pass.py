@@ -86,7 +86,7 @@ from yesmerge.domain.runner import (
     stall_stop_reason,
     tier_labels_to_replace,
 )
-from yesmerge.domain.turn_end import newest_turn_end_line
+from yesmerge.domain.turn_end import standing_turn_end_line
 from yesmerge.domain.wedge import at_rest, wedge_verdict
 from yesmerge.models import ClaudeSession, ProcessRow, Project, YesMergeError
 from yesmerge.models.board import BoardFacts, BoardRow, BranchFacts
@@ -755,7 +755,7 @@ def _idle_stop(run: GateRun, session: ClaudeSession, wanting: frozenset[int]) ->
     lease = _runner_lease(run, session)
     if lease is None or session.short_id is None:
         return None
-    turn_end = newest_turn_end_line(transcripts.response_texts(session.session_id))
+    turn_end = standing_turn_end_line(transcripts.response_texts(session.session_id))
     line = None if turn_end is None else turn_end.line
     rested = run.now - rest_began_at_turn_end(session, turn_end, lease.started_at)
     reason = idle_stop_reason(line, board_rules.is_human_stop(line, wanting), rested)
@@ -772,7 +772,7 @@ def _stall_stop(run: GateRun, session: ClaudeSession, table: Sequence[ProcessRow
     lease = _runner_lease(run, session)
     if lease is None:
         return None
-    turn_end = newest_turn_end_line(transcripts.response_texts(session.session_id))
+    turn_end = standing_turn_end_line(transcripts.response_texts(session.session_id))
     reason = stall_stop_reason(wedge, None if turn_end is None else turn_end.line)
     return None if reason is None else _WorkerStop(short_id=session.short_id, branch=lease.branch, reason=reason)
 

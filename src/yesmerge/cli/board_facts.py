@@ -15,7 +15,7 @@ from yesmerge.domain.intake import first_line
 from yesmerge.domain.kinds import backlog_branch, backlog_issue, issue_plan_name
 from yesmerge.domain.runner import relaunches_today
 from yesmerge.domain.tiers import moving_answer, tier_state
-from yesmerge.domain.turn_end import newest_turn_end_line
+from yesmerge.domain.turn_end import standing_turn_end_line
 from yesmerge.domain.wedge import activity_at_open, in_turn, wedge_verdict, worker_activity
 from yesmerge.models import ClaudeSession, ProcessRow
 from yesmerge.models.board import BoardFacts, BranchFacts, Holder, IssuePlanFacts, LastTurn, WorkerActivity
@@ -262,7 +262,7 @@ def _intake_line(facts: PullRequestFacts | None, result: GateResult | None) -> s
 
 def _holder(reads: _Reads, lease: Lease | None, turn: LastTurn | None) -> Holder | None:
     """The session of the open lease, when the session list lists it. A claim that no session took has none.
-    `turn` is the newest turn of the lease's session that ended with a turn-end line."""
+    `turn` is the standing turn-end line of the lease's session, by `standing_turn_end_line`."""
     session = None if lease is None or lease.session_id is None else reads.sessions.get(lease.session_id)
     if session is None:
         return None
@@ -289,7 +289,7 @@ def _worker_activity(reads: _Reads, session_id: str | None) -> WorkerActivity | 
 
 def _open_activity(reads: _Reads, session_id: str | None, turn: LastTurn | None) -> WorkerActivity | None:
     """What a stop of the live background process of the session interrupts, by the rule of
-    `activity_at_open`. `turn` is the newest turn of the session that ended with a turn-end line."""
+    `activity_at_open`. `turn` is the standing turn-end line of the session, by `standing_turn_end_line`."""
     listed = None if session_id is None else reads.sessions.get(session_id)
     turn_end_line = turn.turn_end_line if turn is not None and turn.last_response else None
     markers = reads.run.config.runner.job_command_markers
@@ -307,19 +307,19 @@ def _acted_at(reads: _Reads, session_id: str | None) -> datetime | None:
 
 
 def last_turn(leases: Sequence[Lease]) -> LastTurn | None:
-    """The last turn-end line of the work item: the newest turn that ended with one, of the session of the
+    """The standing turn-end line of the work item, by `standing_turn_end_line`, of the session of the
     newest lease whose session has a transcript."""
     return _turn_of(newest_session(leases), transcripts)
 
 
 def last_turn_of_session(session: str) -> LastTurn | None:
-    """The newest turn of the session that ended with a turn-end line, as its transcript holds it."""
+    """The standing turn-end line of the session, by `standing_turn_end_line`, as its transcript holds it."""
     return _turn_of(session, transcripts)
 
 
 def _turn_of(session: str | None, lookup: transcripts.TranscriptLookup) -> LastTurn | None:
-    """The newest turn of the session in `lookup` that ended with a turn-end line."""
-    found = None if session is None else newest_turn_end_line(lookup.response_texts(session))
+    """The standing turn-end line of the session in `lookup`, by `standing_turn_end_line`."""
+    found = None if session is None else standing_turn_end_line(lookup.response_texts(session))
     return (
         None
         if found is None

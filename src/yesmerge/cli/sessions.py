@@ -42,7 +42,7 @@ def rest_began(session: ClaudeSession, fallback: datetime) -> datetime:
 def rest_began_at_turn_end(
     session: ClaudeSession, turn_end: TurnEndLine | None, lease_started_at: datetime
 ) -> datetime:
-    """When the session's rest began, as `rest_began` says, from its newest turn-end line, or from the
+    """When the session's rest began, as `rest_began` says, from the time of `turn_end`, or from the
     start of its lease without one."""
     return rest_began(session, lease_started_at if turn_end is None else turn_end.at)
 

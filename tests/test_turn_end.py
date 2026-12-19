@@ -20,6 +20,7 @@ from yesmerge.domain.turn_end import (
     approval_pr,
     last_turn_end_line,
     newest_turn_end_line,
+    standing_turn_end_line,
     stop_verdict,
     turn_end_line,
     waited_job,
@@ -72,6 +73,49 @@ def test_the_newest_turn_end_line_and_the_last_turn_end_line_of_the_responses(
 ) -> None:
     assert newest_turn_end_line(responses) == newest
     assert last_turn_end_line(responses) == last
+
+
+#: A later time than `LATER`.
+LATEST = LATER + timedelta(minutes=5)
+REPLY = "Yes, it covers both.\nGATE: reply"
+
+
+@pytest.mark.parametrize(
+    ("earlier", "later", "standing"),
+    [
+        (["Brief.\nGATE: approval #9"], [REPLY], "GATE: approval #9"),
+        (["Brief.\nGATE: decision"], [REPLY, REPLY], "GATE: decision"),
+        (["Held.\nGATE: hold"], [REPLY], "GATE: hold"),
+        (["Merged.\nGATE: done"], [REPLY], "GATE: reply"),
+        (["GATE: waiting CI"], [REPLY], "GATE: reply"),
+        ([], [REPLY], "GATE: reply"),
+        ([REPLY], ["Brief.\nGATE: approval #9"], "GATE: approval #9"),
+    ],
+    ids=[
+        "a-reply-keeps-an-approval",
+        "replies-keep-a-decision",
+        "a-reply-keeps-a-hold",
+        "a-reply-after-done",
+        "a-reply-after-a-wait",
+        "a-reply-alone",
+        "an-approval-after-a-reply",
+    ],
+)
+def test_a_reply_keeps_an_earlier_stop_for_the_human_standing(
+    earlier: list[str], later: list[str], standing: str
+) -> None:
+    """The kept stop keeps its text, and takes `last_response` from the newest turn-end line: true when
+    the session rests after it, and false in a later turn."""
+    ended = [
+        *(ResponseText(text=text, at=AT, last_response=False) for text in earlier),
+        *(ResponseText(text=text, at=LATER, last_response=False) for text in later),
+    ]
+    resting = [*ended[:-1], ended[-1].model_copy(update={"last_response": True})]
+    in_a_turn = [*ended, ResponseText(text="Reading the log.", at=LATEST, last_response=True)]
+    for responses, last_response in ((resting, True), (in_a_turn, False)):
+        found = standing_turn_end_line(responses)
+        assert found is not None
+        assert (found.line, found.text.endswith(standing), found.last_response) == (standing, True, last_response)
 
 
 @pytest.mark.parametrize(

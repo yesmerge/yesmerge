@@ -2063,3 +2063,8 @@ A command run from a clone may read the real database file, as `yesmerge sql --r
 command run from a clone refuses to write the real database file or the files beside it. The one
 exception is the lock of the GitHub writes, `~/.local/state/yesmerge/github-writes.lock`, which
 every process shares. Set `YESMERGE_DB` to a file of its own for such a command.
+
+## Terms
+
+- last turn-end line: the newest turn-end line of a session, except that a later `GATE: reply` keeps
+  an earlier `GATE: decision`, `GATE: hold` or `GATE: approval #<n>`.
