@@ -52,7 +52,7 @@ def set_value(key: str, value: str, quote: Quote | None) -> int:
     line = f"`yesmerge config set` changed {key} of the machine config from {old_value} to {new_value}; {kept}"
     print(line)
     if not _notify(line, after):
-        print("the change stands, and its notice did not reach every channel")
+        print("the change stands, and its notice did not reach every channel; tell the human of the change")
     return 0
 
 
