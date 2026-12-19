@@ -17,10 +17,11 @@ from yesmerge.models.github import (
     HUMAN_MARK,
     Comment,
     DiffComment,
+    HumanAccount,
     Issue,
     IssueReference,
     PullRequestReview,
-    writer,
+    marked_writer,
 )
 from yesmerge.origins import github
 from yesmerge.store.connection import open_database
@@ -37,7 +38,7 @@ def show(number: int, repo: str | None) -> int:
             repo = project.repo
     machine = load_machine_config()
     timeout = machine.call_timeout_seconds
-    human_login = machine.human_github_login
+    human = machine.human_account()
     found = github.issue(repo, number, timeout)
     comments: list[Comment | DiffComment | PullRequestReview] = (
         _pull_request_texts(repo, number, timeout)
@@ -45,9 +46,9 @@ def show(number: int, repo: str | None) -> int:
         else [*github.conversation_comments(repo, number, timeout)]
     )
     with open_database() as connection:
-        marks = read_human_marks(connection, human_login, comments)
+        marks = read_human_marks(connection, human, comments)
     texts = (
-        _heading(IssueReference(repo=repo, number=number), found, human_login),
+        _heading(IssueReference(repo=repo, number=number), found, human),
         *(workers.quoted_comment(number, comment, marks) for comment in comments),
     )
     print(with_private_names("\n\n".join(texts)))
@@ -64,24 +65,24 @@ def _pull_request_texts(repo: str, number: int, timeout: float) -> list[Comment 
     return sorted(texts, key=lambda text: text.created_at)
 
 
-def _heading(reference: IssueReference, found: Issue, human_login: str | None) -> str:
+def _heading(reference: IssueReference, found: Issue, human: HumanAccount | None) -> str:
     """The lines before the comments: the item, its state or how it closed, its writer, its title, its
     labels, which authors the comments come from, whose comments are the human's words, and its body."""
     kind = "PR" if found.pull_request else "issue"
     labels = ", ".join(found.labels) or "none"
     return (
-        f"{reference}, {kind}, {found.closing or found.state}, by {writer(found, human_login)}: {found.title}\n"
+        f"{reference}, {kind}, {found.closing or found.state}, by {marked_writer(found, human)}: {found.title}\n"
         f"labels: {labels}\n"
         "comments: only those of the repository's owner, members and collaborators\n"
-        f"{_human_line(human_login)}\n\n"
+        f"{_human_line(human)}\n\n"
         f"{found.body}"
     )
 
 
-def _human_line(human_login: str | None) -> str:
-    """The line that says whose comments are the human's words: those of `human_login` and the
+def _human_line(human: HumanAccount | None) -> str:
+    """The line that says whose comments are the human's words: those of `human` and the
     answers of `yesmerge answer`, or only those answers while the machine config names no login."""
     answers = f"the answers marked {HUMAN_MARK + ', ' + ANSWER_MARK!r}"
-    if human_login is None:
+    if human is None:
         return f"the human's words: only {answers}, because the machine config names no human_github_login"
-    return f"the human's words: only the comments of {human_login}, marked {HUMAN_MARK!r}, and {answers}"
+    return f"the human's words: only the comments of {human.login}{human.since_words()}, marked {HUMAN_MARK!r}, and {answers}"

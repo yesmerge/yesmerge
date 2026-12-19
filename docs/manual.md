@@ -70,7 +70,10 @@ Take these steps on macOS. Each sign-in opens a browser, so you take the sign-in
    tells the words of the runs below from yours. Once each owner has an App, write the line
    `human_github_login = "<your GitHub login>"` at the top of `~/.config/yesmerge/config.toml`. Only
    the comments of that login count as your words for the agents, and `yesmerge comments` marks each
-   of them `the human`. Without the line, only the answers of `yesmerge answer` count as your words.
+   of them `the human`. When the agents wrote under your login before, add below it the line
+   `human_github_login_since = <the time from which only you write under the login>`, such as
+   `2026-12-19T10:00:00Z`. An older comment of the login then does not count. Without the line
+   `human_github_login`, only the answers of `yesmerge answer` count as your words.
 
 Claude Code can also take the steps for you, and fit each step to your machine. Paste this prompt
 into a Claude Code session:
@@ -275,9 +278,10 @@ usable gh, the doctor prints the bot of the GitHub App of each registered projec
 agents*, or when the App does not reach the project's repository. A project whose owner has no App
 gets a warning, because the agents then write to it under your own gh sign-in. A line `GH_TOKEN=` in
 the file gets a warning that asks for its removal. The doctor then prints `human_github_login` of the
-machine config, and exits 1 when `human_github_login` is set while the owner of a registered project
-has no App, because the agents' comments there carry your login. A machine config without
-`human_github_login` gets a warning and fails nothing. The doctor never prints a token.
+machine config, with the time of `human_github_login_since` when the config sets one. The doctor
+exits 1 when `human_github_login` is set while the owner of a registered project has no App, because
+the agents' comments there carry your login. A machine config without `human_github_login` gets a
+warning and fails nothing. The doctor never prints a token.
 
 ## Uninstall
 

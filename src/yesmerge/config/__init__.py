@@ -4,11 +4,11 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints
+from pydantic import AwareDatetime, Field, StringConstraints
 
 from yesmerge.config.files import load_toml_model
 from yesmerge.models import Project
-from yesmerge.models.github import same_repository
+from yesmerge.models.github import HumanAccount, same_repository
 from yesmerge.models.guard import GuardMode
 from yesmerge.models.human_list import HumanTiers
 from yesmerge.models.toml_file import ConfigTable, ExpandedPath, Text
@@ -151,12 +151,22 @@ class MachineConfig(ConfigTable):
     #: The human's own GitHub login, such as `alice`. Only the comments of this login count as the
     #: human's words, because the bot of each GitHub App of the agents is trusted too. None counts no comment.
     human_github_login: Text | None = None
+    #: The time from which only the human writes under `human_github_login`, such as
+    #: `2026-12-19T10:00:00Z`. An older comment of the login counts as no words of the human, because
+    #: the agents wrote under the same login before they had a GitHub App. None counts each comment.
+    human_github_login_since: AwareDatetime | None = None
     usage: UsageSettings = Field(default_factory=UsageSettings)
     supervisor: SupervisorSettings = SupervisorSettings()
     editor: EditorSettings = EditorSettings()
     notices: NoticeSettings = Field(default_factory=NoticeSettings)
     tiers: MachineTiers = MachineTiers()
     health: MachineHealthSettings = MachineHealthSettings()
+
+    def human_account(self) -> HumanAccount | None:
+        """The human's own GitHub account, or None when the config names no `human_github_login`."""
+        if self.human_github_login is None:
+            return None
+        return HumanAccount(login=self.human_github_login, since=self.human_github_login_since)
 
     def lease_bind_timeout(self) -> timedelta:
         return timedelta(minutes=self.lease_bind_timeout_minutes)

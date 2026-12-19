@@ -71,6 +71,28 @@ def test_the_comments_of_the_human_s_login_carry_the_mark_of_the_human(
 
 
 @pytest.mark.usefixtures("repository")
+def test_an_issue_and_a_comment_from_before_the_start_of_the_human_s_login_carry_no_mark(
+    fake_github: FakeGithub, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The issue of the fake is older than the start, and its author is `acme`."""
+    start = POSTED_AT + timedelta(minutes=2)
+    (tmp_path / "config.toml").write_text(
+        f'human_github_login = "acme"\nhuman_github_login_since = {start.isoformat()}\n', encoding="utf-8"
+    )
+    fake_github.issues[41] = ("Add a --dry-run flag", "")
+    fake_github.conversation[41] = [
+        comment(body, minutes).model_copy(update={"author": "acme"})
+        for body, minutes in (("[Claude] Printed each file.", 1), ("Print each file.", 2))
+    ]
+    assert main(["comments", "41"]) == 0
+    output = capsys.readouterr().out
+    assert "acme/widget#41, issue, open, by acme (OWNER): Add a --dry-run flag\n" in output
+    assert "the human's words: only the comments of acme since 2026-12-11 09:02:00 UTC, marked 'the human'" in output
+    assert "Comment on #41 by acme (OWNER) at 2026-12-11 09:01 UTC:" in output
+    assert "Comment on #41 by acme (OWNER, the human) at 2026-12-11 09:02 UTC:" in output
+
+
+@pytest.mark.usefixtures("repository")
 def test_each_alias_prints_the_private_name_that_a_public_write_replaced(
     fake_github: FakeGithub, capsys: pytest.CaptureFixture[str]
 ) -> None:

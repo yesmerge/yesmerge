@@ -495,17 +495,46 @@ class Authored(Protocol):
     def author_role(self) -> AuthorRole: ...
 
 
-#: The mark of the writer whose login is the human's own, the only writer whose comments are the human's words.
+class DatedAuthored(Authored, Protocol):
+    """A GitHub item that also names the time of its creation."""
+
+    @property
+    def created_at(self) -> AwareDatetime: ...
+
+
+#: The mark of the writer that `HumanAccount.wrote` names, the only writer whose comments are the human's words.
 HUMAN_MARK = "the human"
 
 
-def writer(item: Authored, human_login: str | None = None) -> str:
-    """The writer of `item`'s text, as an agent reads it: `<login> (<role>)`, such as `alice (CONTRIBUTOR)`.
-    The writer whose login is `human_login` reads `<login> (<role>, the human)`. GitHub reads a login
-    in any case, such as `Alice` for `alice`."""
-    if human_login is not None and item.author.casefold() == human_login.casefold():
-        return f"{item.author} ({item.author_role}, {HUMAN_MARK})"
+class HumanAccount(FrozenModel):
+    """The human's own GitHub login, and the time from which only the human writes under it. Before
+    `since`, the agents wrote under the same login. None means that they never did."""
+
+    login: str
+    since: AwareDatetime | None = None
+
+    def wrote(self, item: DatedAuthored) -> bool:
+        """Whether `item` is the human's own: its author is `login`, and it is not older than `since`.
+        GitHub reads a login in any case, such as `Alice` for `alice`."""
+        in_time = self.since is None or item.created_at >= self.since
+        return in_time and item.author.casefold() == self.login.casefold()
+
+    def since_words(self) -> str:
+        """The time `since` as the words ` since <YYYY-MM-DD HH:MM:SS> UTC` after a noun, or nothing for None."""
+        return "" if self.since is None else f" since {self.since.astimezone(UTC):%Y-%m-%d %H:%M:%S} UTC"
+
+
+def writer(item: Authored) -> str:
+    """The writer of `item`'s text, as an agent reads it: `<login> (<role>)`, such as `alice (CONTRIBUTOR)`."""
     return f"{item.author} ({item.author_role})"
+
+
+def marked_writer(item: DatedAuthored, human: HumanAccount | None) -> str:
+    """The writer of `item`'s text, as `writer` gives it. The writer of an item that `human` wrote reads
+    `<login> (<role>, the human)`."""
+    if human is not None and human.wrote(item):
+        return f"{item.author} ({item.author_role}, {HUMAN_MARK})"
+    return writer(item)
 
 
 #: The words beside `HUMAN_MARK` on a comment that `yesmerge answer` posted under the agents' login.
@@ -513,20 +542,20 @@ ANSWER_MARK = "checked by yesmerge answer"
 
 
 class HumanMarks(FrozenModel):
-    """What marks a comment as the human's words: the login `login` of the human, and each comment
-    that `yesmerge answer` posted, by its id, with its text as GitHub held it after the post."""
+    """What marks a comment as the human's words: the account `human` of the human, and each
+    comment that `yesmerge answer` posted, by its id, with its text as GitHub held it after the post."""
 
-    login: str | None
+    human: HumanAccount | None
     answers: dict[int, str]
 
 
 def comment_writer(comment: Comment | DiffComment | PullRequestReview, marks: HumanMarks) -> str:
-    """The writer of a comment, as `writer` gives it for `marks.login`. A comment of a conversation
+    """The writer of a comment, as `marked_writer` gives it for `marks.human`. A comment of a conversation
     that still holds the text of an answer of `marks` reads `<login> (<role>, the human, checked by
     yesmerge answer)`."""
     if isinstance(comment, Comment) and marks.answers.get(comment.id) == comment.body:
         return f"{comment.author} ({comment.author_role}, {HUMAN_MARK}, {ANSWER_MARK})"
-    return writer(comment, marks.login)
+    return marked_writer(comment, marks.human)
 
 
 def author_and_time(comment: Comment | DiffComment | PullRequestReview, marks: HumanMarks | None = None) -> str:

@@ -1,7 +1,7 @@
 """The settings file and the prompt templates that the tool carries for its workers."""
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -10,10 +10,12 @@ from conftest import an_open_issue, an_open_pull_request
 
 from yesmerge import workers
 from yesmerge.cli import main
-from yesmerge.models.github import Comment, DiffComment, HumanMarks, Issue, IssueReference, NamedItemState
+from yesmerge.models.github import Comment, DiffComment, HumanAccount, HumanMarks, Issue, IssueReference, NamedItemState
 from yesmerge.prompts import filled_prompt
 
-NO_MARKS = HumanMarks(login=None, answers={})
+HUMAN = HumanAccount(login="msoikis")
+COMMENTED_AT = datetime(2026, 10, 20, tzinfo=UTC)
+NO_MARKS = HumanMarks(human=None, answers={})
 
 #: The rules that end the prompt of every worker.
 HEADLESS_RULES = filled_prompt("worker/headless_rules.md").strip()
@@ -208,26 +210,34 @@ def test_the_comments_since_the_last_turn_began_go_before_the_prompt_quoted_whol
     assert workers.after_the_new_comments({}, "The task.", NO_MARKS) == "The task."
 
 
+def _marks_since(since: datetime) -> HumanMarks:
+    return HumanMarks(human=HumanAccount(login="msoikis", since=since), answers={})
+
+
 @pytest.mark.parametrize(
     ("author", "marks", "writer"),
     [
-        ("msoikis", HumanMarks(login="msoikis", answers={}), "msoikis (OWNER, the human)"),
-        ("MSoikis", HumanMarks(login="msoikis", answers={}), "MSoikis (OWNER, the human)"),
-        ("msoikis-agents", HumanMarks(login="msoikis", answers={}), "msoikis-agents (OWNER)"),
+        ("msoikis", HumanMarks(human=HUMAN, answers={}), "msoikis (OWNER, the human)"),
+        ("MSoikis", HumanMarks(human=HUMAN, answers={}), "MSoikis (OWNER, the human)"),
+        ("msoikis-agents", HumanMarks(human=HUMAN, answers={}), "msoikis-agents (OWNER)"),
         ("msoikis", NO_MARKS, "msoikis (OWNER)"),
+        ("msoikis", _marks_since(COMMENTED_AT), "msoikis (OWNER, the human)"),
+        ("msoikis", _marks_since(COMMENTED_AT + timedelta(seconds=1)), "msoikis (OWNER)"),
         (
             "msoikis-agents",
-            HumanMarks(login="msoikis", answers={1: "Keep it."}),
+            HumanMarks(human=HUMAN, answers={1: "Keep it."}),
             "msoikis-agents (OWNER, the human, checked by yesmerge answer)",
         ),
-        ("msoikis-agents", HumanMarks(login=None, answers={1: "Drop it."}), "msoikis-agents (OWNER)"),
-        ("msoikis-agents", HumanMarks(login=None, answers={2: "Keep it."}), "msoikis-agents (OWNER)"),
+        ("msoikis-agents", HumanMarks(human=None, answers={1: "Drop it."}), "msoikis-agents (OWNER)"),
+        ("msoikis-agents", HumanMarks(human=None, answers={2: "Keep it."}), "msoikis-agents (OWNER)"),
     ],
     ids=[
         "the-human",
         "the-human-in-another-case",
         "another-login",
         "no-login-set",
+        "at-the-start-of-the-login",
+        "before-the-start-of-the-login",
         "an-answer",
         "an-answer-whose-text-changed",
         "the-answer-of-another-comment",
@@ -236,9 +246,7 @@ def test_the_comments_since_the_last_turn_began_go_before_the_prompt_quoted_whol
 def test_only_a_comment_of_the_human_s_login_or_a_recorded_answer_carries_the_mark_of_the_human(
     author: str, marks: HumanMarks, writer: str
 ) -> None:
-    comment = Comment(
-        id=1, body="Keep it.", author=author, author_role="OWNER", created_at=datetime(2026, 10, 20, tzinfo=UTC)
-    )
+    comment = Comment(id=1, body="Keep it.", author=author, author_role="OWNER", created_at=COMMENTED_AT)
     prompt = workers.after_the_new_comments({647: [comment]}, "The task.", marks)
     assert f"Comment on #647 by {writer} at 2026-10-20 00:00 UTC:" in prompt
 

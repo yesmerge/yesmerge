@@ -50,7 +50,7 @@ from yesmerge.domain.runner import DAILY_CAP_REACHED
 from yesmerge.models import HEADLESS_PERMISSION_MODE, MemoryPressure, ProcessRow, YesMergeError
 from yesmerge.models.answers import NewHumanAnswer
 from yesmerge.models.approvals import ApprovedHead, HumanWords, NewHold, NewIssueDecision, NewYes
-from yesmerge.models.github import Comment, DiffComment, HumanMarks
+from yesmerge.models.github import Comment, DiffComment, HumanAccount, HumanMarks
 from yesmerge.models.launch_notes import LaunchNote
 from yesmerge.models.scheduled_jobs import JOB_NAME_VARIABLE
 from yesmerge.models.tier_changes import Tier
@@ -842,7 +842,7 @@ def test_a_resume_puts_the_comments_since_the_last_prompt_before_the_prompt(  # 
     (tmp_path / "config.toml").write_text('human_github_login = "msoikis"\n', encoding="utf-8")
     assert launch(branch) == 0
     prompt = workers.after_the_new_comments(
-        newer, PROMPT, HumanMarks(login="msoikis", answers={answer.id: answer.body})
+        newer, PROMPT, HumanMarks(human=HumanAccount(login="msoikis"), answers={answer.id: answer.body})
     )
     assert fake_claude.started[0].arguments == dispatch(branch, "--resume", "worker-1", prompt)
     assert "> > Put the line at the right end.\n> > Keep the colour." in prompt

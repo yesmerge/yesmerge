@@ -3,6 +3,7 @@ import re
 import sqlite3
 import sys
 from collections.abc import Callable, Generator, Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ from yesmerge.cli import doctor, main, session_hooks_install, standards
 from yesmerge.cli.doctor import REQUIRED_PROGRAMS, REVIEWER_PROGRAMS, platform_problem, windows_drive_problem
 from yesmerge.cli.github_app import AppReach
 from yesmerge.models import YesMergeError
+from yesmerge.models.github import HumanAccount
 from yesmerge.names import PLUGIN_ID
 from yesmerge.origins import agent_clis, github, systemd
 from yesmerge.origins.github_app import AppKey
@@ -551,7 +553,7 @@ def test_doctor_asks_for_the_removal_of_a_gh_token_of_the_worker_environment_fil
 
 
 @pytest.mark.parametrize(
-    ("human_login", "without_app", "failed", "line"),
+    ("human", "without_app", "failed", "line"),
     [
         (
             None,
@@ -560,22 +562,29 @@ def test_doctor_asks_for_the_removal_of_a_gh_token_of_the_worker_environment_fil
             "warning: the machine config names no human_github_login, so no GitHub comment counts as your words; "
             'add the line human_github_login = "<your GitHub login>" at the top of the file',
         ),
-        ("acme", [], False, "human_github_login: acme, whose comments alone count as your words"),
+        (HumanAccount(login="acme"), [], False, "human_github_login: acme, whose comments alone count as your words"),
         (
-            "acme",
+            HumanAccount(login="acme", since=datetime(2026, 12, 19, 10, 0, tzinfo=UTC)),
+            [],
+            False,
+            "human_github_login: acme, whose comments since 2026-12-19 10:00:00 UTC alone count as your words",
+        ),
+        (
+            HumanAccount(login="acme", since=datetime(2026, 12, 19, 10, 0, tzinfo=UTC)),
             ["acme/widget", "other/tool"],
             True,
-            "human_github_login: acme, but the agents write to acme/widget, other/tool under your gh sign-in, so every "
+            "human_github_login: acme since 2026-12-19 10:00:00 UTC, but the agents write to acme/widget, other/tool "
+            "under your gh sign-in, so every "
             "agent's comment there would count as your words. Register a GitHub App of each owner, or remove "
             "human_github_login.",
         ),
     ],
-    ids=["no-login", "own-login", "own-login-with-projects-without-an-app"],
+    ids=["no-login", "own-login", "own-login-since-a-time", "own-login-with-projects-without-an-app"],
 )
 def test_the_doctor_fails_a_human_login_only_beside_a_project_without_an_app(  # noqa: PLR0913 -- pytest passes each fixture and each parametrized value as a parameter of its own
-    human_login: str | None, without_app: list[str], failed: bool, line: str, capsys: pytest.CaptureFixture[str]
+    human: HumanAccount | None, without_app: list[str], failed: bool, line: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert doctor.human_login_failed(human_login, without_app) is failed
+    assert doctor.human_login_failed(human, without_app) is failed
     assert capsys.readouterr().out == f"{line}\n"
 
 

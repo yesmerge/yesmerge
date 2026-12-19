@@ -23,6 +23,7 @@ from yesmerge.domain.human_list import EffectiveItem, EffectiveList, built_in_it
 from yesmerge.domain.model_prices import MODEL_PRICES
 from yesmerge.domain.vendors import VENDORS
 from yesmerge.models import YesMergeError
+from yesmerge.models.github import HumanAccount
 from yesmerge.models.notices import NTFY_TOPIC_VARIABLE, SLACK_CHANNEL_VARIABLES
 from yesmerge.notices import missing_notice_variables, notice_files
 from yesmerge.origins import git, github, systemd
@@ -261,7 +262,7 @@ def _github_apps_failed(machine: config.MachineConfig) -> bool:
             )
         else:
             failed = _app_failed(repo, app, machine.call_timeout_seconds) or failed
-    return human_login_failed(machine.human_github_login, without_app) or failed
+    return human_login_failed(machine.human_account(), without_app) or failed
 
 
 def _app_failed(repo: str, app: RegisteredApp, timeout: float) -> bool:
@@ -296,13 +297,13 @@ def _registered_repositories() -> list[str]:
         return []
 
 
-def human_login_failed(human_login: str | None, without_app: list[str]) -> bool:
+def human_login_failed(human: HumanAccount | None, without_app: list[str]) -> bool:
     """Print the human's own GitHub login of the machine config, and return whether the agents' comments
     would carry that login and so count as the human's words. They do in each repository of
     `without_app`, whose owner has no App, because the agents write there under gh's own sign-in. A
     config without the login prints a warning and fails nothing, because no comment then counts as the
     human's words."""
-    if human_login is None:
+    if human is None:
         print(
             "warning: the machine config names no human_github_login, so no GitHub comment counts as your words; "
             'add the line human_github_login = "<your GitHub login>" at the top of the file'
@@ -310,12 +311,12 @@ def human_login_failed(human_login: str | None, without_app: list[str]) -> bool:
         return False
     if without_app:
         print(
-            f"human_github_login: {human_login}, but the agents write to {', '.join(without_app)} under your gh "
+            f"human_github_login: {human.login}{human.since_words()}, but the agents write to {', '.join(without_app)} under your gh "
             "sign-in, so every agent's comment there would count as your words. Register a GitHub App of each "
             "owner, or remove human_github_login."
         )
         return True
-    print(f"human_github_login: {human_login}, whose comments alone count as your words")
+    print(f"human_github_login: {human.login}, whose comments{human.since_words()} alone count as your words")
     return False
 
 

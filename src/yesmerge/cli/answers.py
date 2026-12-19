@@ -14,7 +14,7 @@ from yesmerge.config import load_machine_config
 from yesmerge.domain.answers import answer_text
 from yesmerge.domain.approvals import Quote
 from yesmerge.models.answers import NewHumanAnswer
-from yesmerge.models.github import Comment, DiffComment, HumanMarks, PullRequestReview
+from yesmerge.models.github import Comment, DiffComment, HumanAccount, HumanMarks, PullRequestReview
 from yesmerge.origins import github
 from yesmerge.store.connection import Connection
 from yesmerge.store.human_answers import add_answer, answers_of_comments
@@ -46,10 +46,10 @@ def answer(number: int, quote: Quote) -> int:
 
 
 def read_human_marks(
-    connection: Connection, login: str | None, comments: Iterable[Comment | DiffComment | PullRequestReview]
+    connection: Connection, human: HumanAccount | None, comments: Iterable[Comment | DiffComment | PullRequestReview]
 ) -> HumanMarks:
-    """The marks of the human's words among `comments`: the human's login `login`, and each comment of
-    a conversation that `yesmerge answer` posted."""
+    """The marks of the human's words among `comments`: the human's account `human`, and each
+    comment of a conversation that `yesmerge answer` posted."""
     ids = {comment.id for comment in comments if isinstance(comment, Comment)}
     answers = answers_of_comments(connection, ids) if ids else []
-    return HumanMarks(login=login, answers={answer.comment_id: answer.body for answer in answers})
+    return HumanMarks(human=human, answers={answer.comment_id: answer.body for answer in answers})
