@@ -235,7 +235,7 @@ def file_case(project: Project, issue: int, checkout: Path, timeout: float) -> F
     (path,) = body.paths
     with project_database() as (connection, _):
         run = new_run(connection, project, cached=False)
-        line = startable_line(run, run.read(BACKLOG_ISSUES, ""))
+        line = startable_line(run, run.read(BACKLOG_ISSUES, "")).issues
     paused = pause_of(line, {path: issue}).waiting
     waiting = tuple(backlog for backlog in line if backlog.number in paused)
     file = checkout / path

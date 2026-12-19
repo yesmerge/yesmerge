@@ -72,6 +72,7 @@ from yesmerge.models.github import BacklogIssue, Closing, ListedIssue
 from yesmerge.models.launch_notes import LaunchNote
 from yesmerge.models.usage import LaunchBlockScope, LaunchCause
 from yesmerge.models.work import Claim
+from yesmerge.origins import github
 from yesmerge.project.settings import settings_of
 from yesmerge.store.connection import open_database
 from yesmerge.store.launch_notes import put_launch_note
@@ -485,13 +486,27 @@ def test_a_backlog_issue_that_is_a_parent_and_a_sub_issue_heads_its_plan_on_its_
     assert plan_alone == {PLAN_40: ["backlog/43"]}
 
 
+def close_merged_issue_43_after_the_backlog_copy(board_github: FakeGithub, monkeypatch: pytest.MonkeyPatch) -> None:
+    """PR #77 of issue 43 merged and closed the issue, after the server read its copy of the backlog. The
+    board shows the plan of a parent only while that copy lists an open issue below the parent."""
+    board_github.add(77, "backlog/43", "MERGED", widget_opened(board_github))
+    backlog_copy = board_github.open_backlog_issues(REPO, CALL_TIMEOUT)
+
+    def read_before_the_close(_repo: str, _timeout: float) -> list[BacklogIssue]:
+        return backlog_copy
+
+    monkeypatch.setattr(github, "open_backlog_issues", read_before_the_close)
+    board_github.closed[43] = "completed"
+
+
 def test_a_nested_plan_whose_every_sub_issue_merged_starts_collapsed(
-    board_client: TestClient, board_github: FakeGithub
+    board_client: TestClient, board_github: FakeGithub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Issue 60 holds issue 40, which holds issue 48, closed as completed, and issue 43, whose PR merged."""
+    """Issue 60 holds issue 40, which holds issue 48, closed as completed, and issue 43, closed by its
+    merged PR."""
     board_github.parents |= {43: 40, 40: 60}
     add_other_issue(board_github, 60, "The goal")
-    board_github.add(77, "backlog/43", "MERGED", widget_opened(board_github))
+    close_merged_issue_43_after_the_backlog_copy(board_github, monkeypatch)
     board_github.put_issue(sub_issue(backlog_issue(48, (), 12), 40, "closed as completed"))
     rows = by_branch(board_rows(board_client, group_by="plan"))
     assert tree_attributes(rows["backlog/40"]) == (PLAN_40, "false", None, True)
@@ -532,17 +547,30 @@ def test_the_sub_issue_of_a_closed_parent_stays_on_the_parents_plan(
 
 
 def test_a_parent_issue_whose_every_sub_issue_merged_starts_collapsed(
-    board_client: TestClient, board_github: FakeGithub
+    board_client: TestClient, board_github: FakeGithub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Issue 40 holds issue 48, which closed as completed, and issue 43, which is still open while its
-    PR has merged."""
+    """Issue 40 holds issue 48, which closed as completed, and issue 43, closed by its merged PR."""
     board_github.parents[43] = 40
-    board_github.add(77, "backlog/43", "MERGED", widget_opened(board_github))
+    close_merged_issue_43_after_the_backlog_copy(board_github, monkeypatch)
     board_github.put_issue(sub_issue(backlog_issue(48, (), 12), 40, "closed as completed"))
     page = board_client.get("/board", params={"group_by": "plan"}).text
     assert group_attributes(page, "plan:acme/widget:#40") == {
         "data-open-default": "false",
         "data-merged-default": "false",
+    }
+
+
+def test_a_parent_issue_with_an_open_sub_issue_that_cannot_start_starts_expanded(
+    board_client: TestClient, board_github: FakeGithub
+) -> None:
+    """Issue 40 holds issue 43, which is still open while its PR has merged."""
+    board_github.parents[43] = 40
+    board_github.add(77, "backlog/43", "MERGED", widget_opened(board_github))
+    page = board_client.get("/board", params={"group_by": "plan"}).text
+    assert group_attributes(page, "plan:acme/widget:#40") == {
+        "data-open-default": "true",
+        "data-merged-default": "false",
+        "open": "",
     }
 
 
@@ -1383,6 +1411,58 @@ def test_each_queued_issue_reads_its_place_in_the_backlog_line_below_the_daily_c
     with dashboard_client(server.create_app()) as board_client:
         statuses = backlog_statuses(board_client)
     assert statuses == [FIRST_IN_LINE, ONE_AHEAD, TWO_AHEAD, OUT_OF_LINE.status.detail]
+
+
+def test_an_open_issue_whose_pr_merged_says_that_it_cannot_start_and_names_the_way_out(
+    board_checkout: Path, board_github: FakeGithub, board_database: sqlite3.Connection
+) -> None:
+    """The PR of issue 50 merged and closed its work item, and issue 50 is open again. Issue 51 waits
+    for issue 50, and issue 52 is first in the backlog line. The PR of issue 53 merged in a delivery that
+    still runs, so its work item is open."""
+    board_github.add(77, "backlog/50", "MERGED", widget_opened(board_github))
+    board_github.add(78, "backlog/53", "MERGED", widget_opened(board_github))
+    replace_backlog(
+        board_github,
+        [
+            backlog_issue(50, (), 9),
+            backlog_issue(51, (), 8, after=(50,)),
+            backlog_issue(52, (), 7),
+            backlog_issue(53, (), 6),
+        ],
+    )
+    change_settings(REPO, AUTO_START)
+    now = utc_text(board_github.now)
+    insert(
+        board_database,
+        "work_items",
+        {
+            "project_id": 1,
+            "branch": "backlog/50",
+            "pr_number": 77,
+            "started_at": now,
+            "closed_at": now,
+            "outcome": "completed",
+        },
+    )
+    insert(
+        board_database,
+        "work_items",
+        {"project_id": 1, "branch": "backlog/53", "pr_number": 78, "started_at": now},
+    )
+    with dashboard_client(server.create_app()) as board_client:
+        rows = by_number(backlog(board_client))
+        groups = groups_of(board_client.get("/board", params={"group_by": "next"}).text)
+    assert groups["waiting"] == ["backlog/50", "backlog/51", "backlog/53"]
+    assert [(rows[number].cells[STATUS_CELL], rows[number].cells[PR_CELL]) for number in (50, 51, 52, 53)] == [
+        (
+            "Blocked its PR #77 merged, so the issue cannot start; file the remaining steps as a new issue, then run "
+            '`yesmerge backlog drop 50 --reason "<why>" --replaced-by <the new issue>`',
+            "#77",
+        ),
+        ("Waits for #50", "—"),
+        (f"Waits {FIRST_IN_LINE}", "—"),
+        ("Waits its work opened PR #78", "#78"),
+    ]
 
 
 def test_an_issue_with_an_after_line_waits_for_its_blocking_named_items_and_then_queues_at_either_tier(

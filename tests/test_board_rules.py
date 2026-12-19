@@ -58,19 +58,28 @@ def branch(**fields: object) -> BranchFacts:
 
 
 class Setup(TypedDict, total=False):
-    """The plan around sub-issue #52: whether #51, which its After line names, merged, when #52 opened,
-    and the project's open PRs."""
+    """The plan around sub-issue #52: whether #51, which its After line names, merged and closed, when
+    #52 opened, how #52 closed, and the project's open PRs."""
 
     start_after_merged: bool
     opened: datetime
+    closing: Closing
     open_pulls: tuple[OpenPullRequest, ...]
+
+
+#: The setup of a sub-issue #52 that closed as completed.
+CLOSED: Setup = {"closing": "closed as completed"}
 
 
 def row_of(facts: BranchFacts, **setup: Unpack[Setup]) -> BoardRow:
     """The row of sub-issue #52, whose After line names #51."""
-    parent = issue_plan(sub_issue(51), sub_issue(52, 51, opened=setup.get("opened", OPENED)))
+    start_after_merged = setup.get("start_after_merged", True)
+    parent = issue_plan(
+        sub_issue(51, closing="closed as completed" if start_after_merged else None),
+        sub_issue(52, 51, opened=setup.get("opened", OPENED), closing=setup.get("closing")),
+    )
     branches = {
-        "backlog/51": branch(pull_requests=(pull(1, merged=setup.get("start_after_merged", True)),)),
+        "backlog/51": branch(pull_requests=(pull(1, merged=start_after_merged),)),
         BRANCH: facts,
     }
     facts_of_plan = board_facts(branches, setup.get("open_pulls", ()), issue_plans=[parent])
@@ -80,8 +89,24 @@ def row_of(facts: BranchFacts, **setup: Unpack[Setup]) -> BoardRow:
 @pytest.mark.parametrize(
     ("facts", "setup", "state"),
     [
-        pytest.param(branch(pull_requests=(pull(7, merged=True),), work_item=work_item("completed")), {}, "done"),
-        pytest.param(branch(pull_requests=(pull(7, merged=True),), work_item=work_item()), {}, "merged"),
+        pytest.param(
+            branch(pull_requests=(pull(7, merged=True),), work_item=work_item("completed")), CLOSED, "done", id="done"
+        ),
+        pytest.param(
+            branch(pull_requests=(pull(7, merged=True),), work_item=work_item()), CLOSED, "merged", id="merged"
+        ),
+        pytest.param(
+            branch(pull_requests=(pull(7, merged=True),), work_item=work_item("completed")),
+            {},
+            "cannot start",
+            id="reopened-after-its-delivery",
+        ),
+        pytest.param(
+            branch(pull_requests=(pull(7, merged=True),), work_item=work_item()),
+            {},
+            "cannot start",
+            id="open-after-its-merge",
+        ),
         pytest.param(branch(pull_requests=(pull(7, closed=True),)), {}, "abandoned"),
         pytest.param(branch(pull_requests=OPEN, approvals=(approval("yes"), approval("hold"))), {}, "held"),
         pytest.param(
@@ -187,11 +212,16 @@ def test_a_row_takes_the_first_state_whose_rule_holds(facts: BranchFacts, setup:
             NOW,
             "its worker waits for #734 to merge, resumed 1 of 3 times today",
         ),
-        (branch(pull_requests=(pull(7, merged=True),)), NOW, ""),
+        (
+            branch(pull_requests=(pull(7, merged=True),)),
+            NOW,
+            "its PR #7 merged, so the issue cannot start; file the remaining steps as a new issue, then run "
+            '`yesmerge backlog drop 52 --reason "<why>" --replaced-by <the new issue>`',
+        ),
     ],
-    ids=["waiting", "merged"],
+    ids=["waiting", "cannot-start"],
 )
-def test_the_row_names_since_when_and_what_a_waiting_row_waits_for(
+def test_the_row_names_since_when_and_what_a_waiting_row_waits_for_or_why_a_row_cannot_start(
     facts: BranchFacts, since: object, detail: str
 ) -> None:
     row = row_of(facts)
@@ -301,7 +331,7 @@ def test_the_bottleneck_is_the_sub_issue_waiting_for_the_human_that_blocks_the_m
 
 
 def test_every_merged_sub_issue_leaves_no_critical_path() -> None:
-    parent = issue_plan(sub_issue(51))
+    parent = issue_plan(sub_issue(51, closing="closed as completed"))
     facts = board_facts({"backlog/51": branch(pull_requests=(pull(1, merged=True),))}, issue_plans=[parent])
     result = issue_plan_board(parent, facts)
     assert (result.critical_path, result.bottleneck, result.all_merged) == (
@@ -309,6 +339,23 @@ def test_every_merged_sub_issue_leaves_no_critical_path() -> None:
         "bottleneck: every task has merged or closed",
         True,
     )
+
+
+def test_an_open_sub_issue_whose_pr_merged_cannot_start_and_holds_its_siblings_back() -> None:
+    parent = issue_plan(sub_issue(51), sub_issue(52, 51))
+    facts = board_facts({"backlog/51": branch(pull_requests=(pull(1, merged=True),))}, issue_plans=[parent])
+    result = issue_plan_board(parent, facts)
+    assert [(row.task_id, row.state, row.blocks, row.blocked_by) for row in result.rows] == [
+        ("#51", "cannot start", 1, ()),
+        ("#52", "blocked", 0, ("#51",)),
+    ]
+    assert (result.critical_path, result.all_merged) == (("#51", "#52"), False)
+
+
+def test_a_plan_whose_only_open_sub_issue_cannot_start_stays_on_the_board() -> None:
+    parent = issue_plan(sub_issue(51))
+    facts = board_facts({"backlog/51": branch(pull_requests=(pull(1, merged=True),))}, issue_plans=[parent])
+    assert [plan.plan for plan in board(facts).issue_plans] == ["#50 The parent"]
 
 
 def test_a_split_sub_issue_stands_for_its_own_plan_in_its_parents_critical_path_and_count() -> None:
@@ -515,13 +562,13 @@ def test_only_a_live_background_session_in_a_turn_without_a_wedge_runs_as_a_work
 
 
 def test_a_parent_issues_plan_counts_blocks_and_finds_the_critical_path_from_the_after_lines() -> None:
-    """#51 closed as completed and #52 merged, so neither blocks. #53 names #900, which is no sibling,
+    """#51 closed as completed and #52 merged and closed, so neither blocks. #53 names #900, which is no sibling,
     and the graph leaves it out. #56 closed as not planned, so #57 is ready from the close of #56, as
     the runner starts it. The PR of #58 closed unmerged and its issue is open, so #59 stays blocked.
     #61 closed as not planned while #60, which its After line names, is open, so #60 blocks no task."""
     parent = issue_plan(
         sub_issue(51, closing="closed as completed"),
-        sub_issue(52, 51),
+        sub_issue(52, 51, closing="closed as completed"),
         sub_issue(53, 52, 900),
         sub_issue(54, 53),
         sub_issue(55, 51),
@@ -572,10 +619,12 @@ def test_a_sub_issue_closed_as_completed_after_its_pr_closed_unmerged_is_done() 
 
 
 def test_a_sub_issue_is_ready_since_its_last_dependency_closed_as_completed() -> None:
-    """#52 merged three hours ago, and #51 closed as completed two hours ago without a PR."""
+    """#52 merged and closed three hours ago, and #51 closed as completed two hours ago without a PR."""
     two_hours_ago, three_hours_ago = NOW - timedelta(hours=2), NOW - timedelta(hours=3)
     parent = issue_plan(
-        sub_issue(51, closing="closed as completed", closed=two_hours_ago), sub_issue(52), sub_issue(53, 51, 52)
+        sub_issue(51, closing="closed as completed", closed=two_hours_ago),
+        sub_issue(52, closing="closed as completed", closed=three_hours_ago),
+        sub_issue(53, 51, 52),
     )
     merged = pull(8, merged=True).model_copy(update={"merged_at": three_hours_ago})
     facts = board_facts({"backlog/52": branch(pull_requests=(merged,))}, issue_plans=[parent])
