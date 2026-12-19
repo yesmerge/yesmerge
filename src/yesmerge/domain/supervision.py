@@ -29,12 +29,16 @@ class PullRequestField(StrEnum):
     OPEN = "open"
     MERGED = "merged"
     CLOSED = "closed"
+    #: GitHub shows no PR under the number that the work item or the delivery holds.
+    GONE = "gone"
 
 
 class BacklogField(StrEnum):
     NOT_A_BACKLOG_BRANCH = "not a backlog branch"
     ISSUE_OPEN = "issue open"
     ISSUE_CLOSED = "issue closed"
+    #: GitHub holds no issue under the branch's number.
+    ISSUE_GONE = "issue gone"
 
 
 class HolderField(StrEnum):
@@ -106,6 +110,8 @@ _LIVE_DELIVERIES = frozenset(
     }
 )
 _NO_LIVE_PULL_REQUEST = frozenset({PullRequestField.NONE, PullRequestField.CLOSED})
+#: The PRs whose branch can have an open delivery. A merged PR can be gone from GitHub.
+_MAY_HAVE_A_DELIVERY = frozenset({PullRequestField.MERGED, PullRequestField.GONE})
 
 
 def is_runner_worker(kind: SessionKind, by_runner: bool) -> bool:
@@ -182,7 +188,7 @@ def read_fields(facts: SubjectFacts) -> dict[str, bool]:
         "wedged": facts.holder in RUNNER_WORKERS,
         "note_age": note,
         "work_finished_after_note": note,
-        "delivery": facts.pull_request == PullRequestField.MERGED,
+        "delivery": facts.pull_request in _MAY_HAVE_A_DELIVERY,
         "tier": pull_open,
         "moved_within_3_hours": pull_open,
         "issue_waits": issue_open,
@@ -231,8 +237,10 @@ class State(StrEnum):
     BLOCKED_ISSUE = "blocked issue"
     NO_WORKER_STARTED = "no worker started"
     ENDED_WITHOUT_A_PR = "ended without a PR"
+    ISSUE_GONE_ITEM_OPEN = "issue gone, item open"
     IDLE_INTERACTIVE_HOLDER = "idle interactive holder"
     LONG_WAIT = "long wait"
+    PR_GONE_ITEM_OPEN = "PR gone, item open"
     IDLE_WORK = "idle work"
     THROTTLED = "throttled"
     FAILED_NOTE_WORK_ENDED = "failed note, work ended"
@@ -243,6 +251,13 @@ class State(StrEnum):
 
 def _ended_without_a_pr(facts: SubjectFacts) -> bool:
     return facts.backlog == BacklogField.ISSUE_OPEN and _unheld_without_a_pr(facts)
+
+
+def _idle_item(facts: SubjectFacts) -> bool:
+    """Whether the work item is open, and no session or a session at rest holds it."""
+    return facts.work_item == WorkItemField.OPEN and (
+        facts.holder == HolderField.NONE or facts.holder in HOLDERS_AT_REST
+    )
 
 
 def _rested_an_hour(facts: SubjectFacts) -> bool:
@@ -308,6 +323,11 @@ _TABLE: tuple[tuple[State, Callable[[SubjectFacts], bool]], ...] = (
     # A launch that failed before its worker started spends no tokens, so its ending counts toward no cap.
     (State.NO_WORKER_STARTED, lambda facts: _ended_without_a_pr(facts) and facts.worker_started == Answer.NO),
     (State.ENDED_WITHOUT_A_PR, _ended_without_a_pr),
+    # GitHub can show the issue again. The closed item then leaves the issue in the backlog line.
+    (
+        State.ISSUE_GONE_ITEM_OPEN,
+        lambda facts: facts.backlog == BacklogField.ISSUE_GONE and _unheld_without_a_pr(facts),
+    ),
     (
         State.IDLE_INTERACTIVE_HOLDER,
         lambda facts: (
@@ -318,14 +338,10 @@ _TABLE: tuple[tuple[State, Callable[[SubjectFacts], bool]], ...] = (
         ),
     ),
     (State.LONG_WAIT, lambda facts: facts.waited_90_minutes == Answer.YES),
-    (
-        State.IDLE_WORK,
-        lambda facts: (
-            facts.work_item == WorkItemField.OPEN
-            and facts.pull_request in _NO_LIVE_PULL_REQUEST
-            and (facts.holder == HolderField.NONE or facts.holder in HOLDERS_AT_REST)
-        ),
-    ),
+    # GitHub can show the PR again, and the sweep adopts no PR that a closed item carries. So the
+    # step leaves the close of the item to the human.
+    (State.PR_GONE_ITEM_OPEN, lambda facts: facts.pull_request == PullRequestField.GONE and _idle_item(facts)),
+    (State.IDLE_WORK, lambda facts: facts.pull_request in _NO_LIVE_PULL_REQUEST and _idle_item(facts)),
     (State.THROTTLED, lambda facts: facts.note == NoteField.THROTTLED),
     (
         State.FAILED_NOTE_WORK_ENDED,

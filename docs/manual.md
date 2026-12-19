@@ -1452,10 +1452,12 @@ The step reads the facts of each subject from what the pass already read: the bo
 the session list, the process table and the transcripts. The step reads three more facts from
 GitHub: the PR of a subject with no open PR, the items that an After line names and how each item
 closed, and the state of the issue of a `backlog/<n>` branch whose issue is not among the open
-issues that the pass read. The step then gives each subject the state of the first row of the table below whose condition
-holds, and runs that state's action. The rows apply in the order of the table, and the last row
-holds for every subject. A holder is the session of the branch's open lease, and the holder idles
-when it is at rest.
+issues that the pass read. An issue or a PR is gone when GitHub shows nothing under its number, such
+as a deleted issue. GitHub can hide an item for some hours and show the item again. The step then
+gives each subject the state of the first row of the table below whose condition holds, and runs
+that state's action. The rows apply in the order of the table, and the last row holds for every
+subject. A holder is the session of the branch's open lease, and the holder idles when it is at
+rest.
 
 | State | Condition | Action or notice |
 |---|---|---|
@@ -1472,8 +1474,10 @@ when it is at rest.
 | blocked issue | the backlog issue is open and its After line names an item that is open or that closed without being done, the work item is open, and no PR and no session exist | close the work item as dropped, so the issue waits in the backlog line |
 | no worker started | the backlog issue is open, the work item is open, no PR and no session exist, and each lease of the work item ended at a launch that failed before its worker started, such as a failed stage A | close the work item as dropped and keep its note, so the issue rejoins the backlog line and the next pass tries it again |
 | ended without a PR | the backlog issue is open, the work item is open, and no PR and no session exist | close the work item as dropped and settle its note, so the issue rejoins the backlog line, and at the second such ending write a capped note instead and send its notice. A work item of the row "no worker started" counts as no ending |
+| issue gone, item open | the backlog issue is gone, the work item is open, and no PR and no session exist | close the work item as dropped and settle its note, so the issue rejoins the backlog line when GitHub shows the issue again |
 | idle interactive holder | an interactive session idles for 60 minutes or more on an open tier-auto PR | end the lease of the session |
 | long wait | a live session holds the branch, and its last turn ended at `GATE: waiting` 90 minutes or more ago, with no model response since | a notice at once that names the session and the waited job |
+| PR gone, item open | the PR is gone, the work item is open, and no session or an idle one holds it | a notice that names the command that closes the work item, at the time that the row "idle work" gives |
 | idle work | the work item is open, no PR is open or merged, and no session or an idle one holds it | a notice 24 hours after the rest began, else after the newest lease ended, or began while the lease is open, or after the work item started when the item has no lease |
 | throttled | a throttled note | a notice once the note is 24 hours old |
 | failed note, work ended | a failed note, and no open work item | settle the note |

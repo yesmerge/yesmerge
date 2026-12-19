@@ -135,6 +135,8 @@ _LINE_REFUSED = re.compile(r"\bHTTP 422\b")
 #: How `gh` reports a number that GitHub holds no issue or PR under: 404 for a number never used,
 #: 410 for a deleted issue.
 _ISSUE_GONE = re.compile(r"\bHTTP (404|410)\b")
+#: How `gh` reports a number that GitHub shows no PR under, in its answer to a GraphQL query.
+_PULL_REQUEST_GONE = re.compile(r"Could not resolve to a PullRequest with the number of \d+")
 #: The PRs `branches` reads for one branch. Two PRs on one branch already make the board refuse it.
 BRANCH_PULL_REQUESTS = 10
 #: The most PRs `pull_requests_closed_since` reads, the most that GitHub's search returns. A day
@@ -256,6 +258,10 @@ class IssueGoneError(YesMergeError):
     """GitHub holds no issue or PR under the number, because none was made or the issue was deleted."""
 
 
+class PullRequestGoneError(YesMergeError):
+    """GitHub shows no PR under the number. GitHub can hide a PR for some hours and show the PR again."""
+
+
 class SecretRefusedError(YesMergeError):
     """A write to a public repository whose text holds a secret, such as a token. The message names the
     kind of each secret, never its value."""
@@ -331,8 +337,10 @@ def open_pull_requests(repo: str, timeout: float) -> OpenPullRequests:
 
 
 def pull_request(repo: str, number: int, timeout: float) -> PullRequest:
-    """One PR in any state, merged ones included, as `parse_pull_request` reads it."""
-    return _read(_graphql(repo, _PULL_REQUEST_QUERY, ["-F", f"number={number}"]), parse_pull_request, timeout)
+    """One PR in any state, merged ones included, as `parse_pull_request` reads it. A number that
+    GitHub shows no PR under raises `PullRequestGoneError`."""
+    with _reclassified(_PULL_REQUEST_GONE, PullRequestGoneError):
+        return _read(_graphql(repo, _PULL_REQUEST_QUERY, ["-F", f"number={number}"]), parse_pull_request, timeout)
 
 
 def pull_requests_closed_since(repo: str, day: date, timeout: float) -> list[ClosedPullRequestTitle]:

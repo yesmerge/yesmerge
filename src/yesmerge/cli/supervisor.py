@@ -104,7 +104,7 @@ _OBSERVATION_SOURCE = "the supervisor step"
 _IDLE_REST = timedelta(minutes=60)
 #: A launch note this old is due its notice, the row "throttled".
 _OLD_NOTE = timedelta(hours=24)
-#: Work idle this long is due its notice, the row "idle work".
+#: Work idle this long is due its notice, the rows "PR gone, item open" and "idle work".
 _IDLE_WORK = timedelta(hours=24)
 #: The states that have no action and no notice. A later task of the plan builds the action of each
 #: other state without an action or a notice.
@@ -461,7 +461,8 @@ class _SharedReads:
 
     def _pull_request(self, branch: str, items: Sequence[WorkItem]) -> tuple[PullRequestField, _ReadFields]:
         """The state of the branch's PR: the open PR, else the PR of the branch's open delivery, else
-        the newest PR that `items` names. A delivery is read only for a merged PR."""
+        the newest PR that `items` names. A delivery is read only for a merged PR and for a PR that
+        is gone from GitHub."""
         open_pull = self.open_pulls.get(branch)
         if open_pull is not None:
             moved = self.run.now - self._moved_at(branch, open_pull.updated_at) < STALLED_AFTER
@@ -472,7 +473,10 @@ class _SharedReads:
         number = self._delivered_pr(branch) or (numbered[-1] if numbered else None)
         if number is None:
             return PullRequestField.NONE, {}
-        pull = self.run.read(PULL_REQUEST, str(number))
+        try:
+            pull = self.run.read(PULL_REQUEST, str(number))
+        except github.PullRequestGoneError:
+            return PullRequestField.GONE, {"delivery": self._delivery(deliveries)}
         if pull.state == "CLOSED":
             return PullRequestField.CLOSED, {}
         if pull.state == "OPEN":
@@ -541,7 +545,10 @@ class _SharedReads:
         if listed is not None:
             body = listed.body
         else:
-            issue = github.issue(self.run.project.repo, number, self.run.timeout)
+            try:
+                issue = github.issue(self.run.project.repo, number, self.run.timeout)
+            except github.IssueGoneError:
+                return BacklogField.ISSUE_GONE, {}
             if issue.state == "closed":
                 return BacklogField.ISSUE_CLOSED, {}
             body = issue.body
@@ -670,6 +677,14 @@ def _close_as_resolved(run: GateRun, subject: _Subject) -> _Done:
     return _Done("closed its work item as resolved and settled its note, because its issue closed")
 
 
+def _close_the_item_of_the_gone_issue(run: GateRun, subject: _Subject) -> _Done:
+    """Close the work item of the gone issue as `dropped` and settle its note, so that the issue
+    rejoins the backlog line when GitHub shows the issue again."""
+    _close(run, subject.open_item, "dropped")
+    settle_launch_note(run.connection, run.project.id, subject.branch)
+    return _Done("closed its work item as dropped and settled its note, because GitHub holds no issue of the branch")
+
+
 def _close_as_completed(run: GateRun, subject: _Subject) -> _Done:
     _close(run, subject.open_item, "completed")
     return _Done("closed its work item as completed, because its PR merged")
@@ -755,7 +770,8 @@ def _file_the_observation_issue(run: GateRun, subject: _Subject) -> _Done:
     """File the production-check issue of the overdue delivery, unless a backlog issue with its
     production-check title exists. A delivery whose every issue with that title closed takes
     the state "observation issue closed, delivery open" instead, so only an open issue reaches the
-    skip. The issue quotes the PR's body as what to look for."""
+    skip. The issue quotes the PR's body as what to look for. For a PR that is gone from GitHub, the
+    issue points to the merge commit in place of the PR's title and body."""
     pr = subject.delivered_pr
     if pr is None:
         raise YesMergeError(f"{subject.branch} has no open delivery")
@@ -763,16 +779,22 @@ def _file_the_observation_issue(run: GateRun, subject: _Subject) -> _Done:
     if title in run.backlog_titles:
         # The step prints no line for this result.
         return _Done("", _NOTHING_DONE)
-    pull = run.read(PULL_REQUEST, str(pr))
-    why = (
+    owed = (
         f"The delivery of #{pr} owes a production check more than {OBSERVATION_HOURS} hours after its merge, and "
-        f"no production-check issue names it. Look in production for what the PR's body says the change does:\n\n"
-        f"{_quoted(pull.body)}"
+        "no production-check issue names it."
     )
+    try:
+        pull = run.read(PULL_REQUEST, str(pr))
+    except github.PullRequestGoneError:
+        why = f"{owed} GitHub shows no PR #{pr}, so read in its merge commit what the change does."
+        where = f"the merge commit of #{pr} on the default branch, and its change in production"
+    else:
+        why = f"{owed} Look in production for what the PR's body says the change does:\n\n{_quoted(pull.body)}"
+        where = f'the change of #{pr}, "{pull.title}", in production'
     item = BacklogItem(
         title=title,
         why=why,
-        where=f'the change of #{pr}, "{pull.title}", in production',
+        where=where,
         source=_OBSERVATION_SOURCE,
         labels=(),
         after=(),
@@ -799,6 +821,9 @@ _ACTIONS: dict[State, _Action] = {
     State.BLOCKED_ISSUE: _Action("close its work item as dropped", _close_the_blocked_item),
     State.NO_WORKER_STARTED: _Action("close its work item as dropped and keep its note", _close_the_unstarted_item),
     State.ENDED_WITHOUT_A_PR: _Action("close its work item as dropped, or cap its issue", _return_or_cap),
+    State.ISSUE_GONE_ITEM_OPEN: _Action(
+        "close its work item as dropped and settle its note", _close_the_item_of_the_gone_issue
+    ),
     State.IDLE_INTERACTIVE_HOLDER: _Action("end the lease of its interactive session", _end_the_idle_lease),
     State.FAILED_NOTE_WORK_ENDED: _Action("settle its failed note", _settle_the_failed_note),
 }
@@ -816,8 +841,9 @@ def _send_the_notice(run: GateRun, subject: _Subject) -> _Done:
 
 def _notice_text(run: GateRun, subject: _Subject) -> str:
     """The project, the branch, the state, and the one command that shows more. For a delivery whose
-    observation issue closed, the two commands that close the delivery, and for a long wait, the
-    session, the waited job and the minutes of the wait."""
+    observation issue closed, the two commands that close the delivery. For a long wait, the session,
+    the waited job and the minutes of the wait. For a PR that is gone from GitHub, the command that
+    closes the work item."""
     heading = f'{run.project.repo}: {subject.branch} is "{subject.state}".'
     if subject.state == State.LONG_WAIT:
         wait = subject.long_wait
@@ -827,6 +853,11 @@ def _notice_text(run: GateRun, subject: _Subject) -> str:
         return (
             f"{heading} Session {wait.session_id} ended its last turn {minutes} minutes ago to wait for {wait.job}, "
             "and wrote nothing since."
+        )
+    if subject.state == State.PR_GONE_ITEM_OPEN:
+        return (
+            f"{heading} GitHub shows no PR #{subject.open_item.pr_number}. When the PR does not come back, close the "
+            f"work item with yesmerge work close {subject.branch} --outcome resolved."
         )
     if subject.state == State.OBSERVATION_ISSUE_CLOSED:
         pr = subject.delivered_pr
@@ -872,11 +903,12 @@ class _NoticeRule:
 
 #: The rule of each state that sends a notice. A state that no pass ends by itself has the class
 #: Needs you, such as an open delivery whose observation issue closed. Every other state has the
-#: class Watch.
+#: class Watch, such as a PR that is gone, because GitHub can show the PR again.
 _NOTICE_RULES: dict[State, _NoticeRule] = {
     State.WEDGED_AT_A_HUMAN_STOP: _NoticeRule(_at_once, NoticeClass.NEEDS_YOU),
     State.STUCK_DELIVERY: _NoticeRule(_at_once, NoticeClass.NEEDS_YOU),
     State.OBSERVATION_ISSUE_CLOSED: _NoticeRule(_at_once, NoticeClass.NEEDS_YOU),
+    State.PR_GONE_ITEM_OPEN: _NoticeRule(_idle_for_a_day, NoticeClass.WATCH),
     State.IDLE_WORK: _NoticeRule(_idle_for_a_day, NoticeClass.WATCH),
     State.THROTTLED: _NoticeRule(_noted_a_day_ago, NoticeClass.WATCH),
     State.STALLED_PR: _NoticeRule(_at_once, NoticeClass.WATCH),
