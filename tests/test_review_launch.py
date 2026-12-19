@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import NoReturn
 
@@ -1309,6 +1309,27 @@ def test_a_killed_claude_reviewer_still_stores_the_limits_that_it_printed(
     assert arm.commands, "the launch started the reviewer run"
     assert "did not finish within 1200.0 s" in capsys.readouterr().out
     assert claude_samples() == [("claude", 51.0)] * len(arm.commands)
+
+
+@pytest.mark.usefixtures("checkout", "comments")
+def test_a_claude_reviewer_that_starts_at_the_time_of_a_stored_sample_keeps_its_run_and_the_stored_sample(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On 2026-12-19 the Claude reviewer run and the reuse reviewer run of one round started in one
+    microsecond, and the store of the second run's limits failed its launch."""
+    stored = fresh_week(40)
+
+    class OneInstant(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:  # pyright: ignore[reportIncompatibleMethodOverride]
+            return stored.at
+
+    with open_database() as connection:
+        add_usage_row(connection, "claude", stored)
+    monkeypatch.setattr(review, "datetime", OneInstant)
+    arm = FakeArm(limits_stream("done"), 0, [])
+    assert launch(monkeypatch, arm, "claude") == 0
+    assert claude_samples() == [("claude", 40.0)]
 
 
 def limits_stream(result: str | None) -> str:

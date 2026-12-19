@@ -216,6 +216,23 @@ def test_a_headless_run_stores_only_the_sample_of_its_event_at_its_start(
     assert runner_errors() == []
 
 
+@pytest.mark.parametrize(
+    "later",
+    [a_sample(NOW, percent=51.0), FailedRow(at=NOW, kind="rate_limited")],
+    ids=["sample", "failed-row"],
+)
+def test_a_row_at_the_time_of_a_stored_row_keeps_the_stored_row(
+    connection: sqlite3.Connection, later: Sample | FailedRow
+) -> None:
+    """Two Claude runs that started in one microsecond store their limits at one time."""
+    stored = a_sample(NOW, percent=40.0)
+    add_usage_row(connection, "claude", stored)
+    add_usage_row(connection, "claude", later)
+    add_usage_row(connection, "codex", a_sample(NOW, percent=87.0))
+    assert newest_sample(connection, "claude") == stored
+    assert rows(connection) == [(utc_text(NOW), 0, None)] * 2
+
+
 def test_a_codex_row_holds_no_gap_joins_no_streak_and_is_never_the_claude_sample(
     connection: sqlite3.Connection, turn: FakeTurn
 ) -> None:

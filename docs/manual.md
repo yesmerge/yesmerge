@@ -971,7 +971,9 @@ Each headless run of YesMerge on a Claude model, such as a reviewer run, a chall
 of a rule test, prints with `--output-format stream-json --verbose` too. The sign-in check of the
 agent CLIs prints in the text format and gives no reading. After the run, YesMerge writes the sample
 of the run's newest `rate_limit_event` line, at the time when the run started, as the sampler
-writes its own. A run without the line, or with a line that YesMerge cannot read, writes no row. The
+writes its own. A run without the line, or with a line that YesMerge cannot read, writes no row.
+Two runs can start in one microsecond, such as the two Claude reviewer runs of a round. Then the
+run that ends first writes its row, and the other run writes none. The
 report of a Claude challenger is the text of its `result` line. A Claude reviewer run hands in its
 findings in its findings file, and YesMerge reads the `result` text only for the end of a failed
 run. The shortest gap below counts from the time of the row, so a long run spares no turn.

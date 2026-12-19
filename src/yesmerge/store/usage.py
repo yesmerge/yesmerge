@@ -97,18 +97,23 @@ _SAMPLE_COLUMNS = (
     "at, seven_day_percent, seven_day_resets_at, window_started_at, five_hour_percent, five_hour_resets_at, "
     "fable_percent, model_group"
 )
+#: The clause of an insert into `usage_samples` that keeps the stored row of the same vendor, group and time.
+_KEEP_THE_STORED_ROW = 'ON CONFLICT (vendor, model_group, "at") DO NOTHING'
 #: The samples of the vendor of the one placeholder, without the failed rows.
 _SAMPLES = f"SELECT {_SAMPLE_COLUMNS} FROM usage_samples WHERE vendor = ? AND failed = 0"
 
 
 def add_usage_row(connection: sqlite3.Connection, vendor: SampledVendor, row: Sample | FailedRow) -> None:
-    """Write the sample, or the failed row, of `vendor`."""
+    """Write the sample, or the failed row, of `vendor`, as `add_usage_rows` says."""
     add_usage_rows(connection, vendor, (row,))
 
 
 def add_usage_rows(connection: sqlite3.Connection, vendor: SampledVendor, rows: Sequence[Sample | FailedRow]) -> None:
     """Write the samples and the failed rows of `vendor` in one transaction, such as the sample of
-    each group of one Gemini reading."""
+    each group of one Gemini reading. A row whose group and time a stored row of `vendor` already
+    holds writes nothing, and the stored row stays. Two Claude runs that start in one microsecond,
+    such as the two Claude reviewer runs of a round, store their limits at one time, so the run that
+    ends second writes no row."""
     with write_transaction(connection):
         for row in rows:
             connection.execute(*_insert_of(vendor, row))
@@ -117,8 +122,12 @@ def add_usage_rows(connection: sqlite3.Connection, vendor: SampledVendor, rows: 
 def _insert_of(vendor: SampledVendor, row: Sample | FailedRow) -> tuple[str, tuple[object, ...]]:
     """The statement and the values that write `row` of `vendor`."""
     if isinstance(row, FailedRow):
-        return "INSERT INTO usage_samples (vendor, at, failed, kind) VALUES (?, ?, 1, ?)", (vendor, row.at, row.kind)
-    sql = f"INSERT INTO usage_samples (vendor, {_SAMPLE_COLUMNS}, failed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)"
+        sql = f"INSERT INTO usage_samples (vendor, at, failed, kind) VALUES (?, ?, 1, ?) {_KEEP_THE_STORED_ROW}"
+        return sql, (vendor, row.at, row.kind)
+    sql = (
+        f"INSERT INTO usage_samples (vendor, {_SAMPLE_COLUMNS}, failed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0) "
+        f"{_KEEP_THE_STORED_ROW}"
+    )
     return sql, (
         vendor,
         row.at,
