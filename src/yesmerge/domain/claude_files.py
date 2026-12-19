@@ -8,11 +8,14 @@ import yaml
 
 from yesmerge.models import YesMergeError
 
-#: The folders of a worktree, relative to its top folder, below which the command writes a file. A
-#: settings file, such as `.claude/settings.json`, lies outside them: it holds the hooks and the
-#: permission rules of each session that starts in the worktree, which loads the file before the
-#: human reads the PR.
-WRITABLE_FOLDERS = (".claude/skills/", ".claude/commands/", ".claude/agents/")
+#: The folders of a worktree, relative to its top folder, whose Markdown files Claude Code loads as a
+#: skill, a command or a subagent, with their front matter.
+CLAUDE_CODE_FOLDERS = (".claude/skills/", ".claude/commands/", ".claude/agents/")
+#: The folders below which the command writes a file, and the single files that it writes. A settings
+#: file, such as `.claude/settings.json`, is in neither: it holds the hooks and the permission rules of
+#: each session that starts in the worktree, which loads the file before the human reads the PR.
+WRITABLE_FOLDERS = (*CLAUDE_CODE_FOLDERS, ".github/")
+WRITABLE_FILES = (".pre-commit-config.yaml",)
 #: The front-matter keys that give a skill, a command or a subagent permissions, hooks or programs of
 #: its own, as the settings files give them to a session.
 REFUSED_KEYS = ("allowed-tools", "hooks", "permissionMode", "mcpServers")
@@ -24,20 +27,20 @@ _BYTE_ORDER_MARK = "\ufeff"
 
 
 def check_path(relative: str) -> None:
-    """Raise unless `relative`, a path below the top folder of the worktree, names a file below a
-    folder of `WRITABLE_FOLDERS`."""
-    if not relative.startswith(WRITABLE_FOLDERS):
+    """Raise unless `relative`, a path below the top folder of the worktree, is a file of
+    `WRITABLE_FILES` or lies below a folder of `WRITABLE_FOLDERS`."""
+    if relative not in WRITABLE_FILES and not relative.startswith(WRITABLE_FOLDERS):
         raise YesMergeError(
-            f"{relative} lies outside {', '.join(WRITABLE_FOLDERS)}; the command writes only a skill, a command "
-            "or a subagent, never a settings file"
+            f"{relative} lies outside {', '.join((*WRITABLE_FOLDERS, *WRITABLE_FILES))}; the command writes no "
+            "other file, such as a settings file"
         )
 
 
 def check_front_matter(relative: str, text: str) -> None:
     """Raise when `text`, the content of the Markdown file at `relative`, holds front matter that does
-    not parse or that sets a key of `REFUSED_KEYS`. A file that is not Markdown holds no front matter
-    that Claude Code reads."""
-    if not relative.lower().endswith(_MARKDOWN_SUFFIX):
+    not parse or that sets a key of `REFUSED_KEYS`. Claude Code reads no front matter of a file that
+    is not Markdown or that lies outside `CLAUDE_CODE_FOLDERS`, such as an issue template."""
+    if not relative.startswith(CLAUDE_CODE_FOLDERS) or not relative.lower().endswith(_MARKDOWN_SUFFIX):
         return
     lines = text.removeprefix(_BYTE_ORDER_MARK).splitlines()
     if not lines or lines[0].rstrip() != FRONT_MATTER_FENCE:
