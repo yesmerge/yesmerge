@@ -896,9 +896,9 @@ A second click on the row closes the detail. A card of the graph opens the detai
 
 The rows sit in five groups by their next step: Needs you, Running, Up next, Waiting and Done. Needs
 you lists first the row that unblocks the most rows, then the row that has waited longest. An issue
-with the label `human-action` reads Your step there. The Group by switch shows a section per plan and
-one backlog section per project instead. A plan is a parent issue with its sub-issues, and a sub-issue
-waits for the siblings that its After line names. A plan's section names its critical path and its
+with the label `human-action` reads Your step there. While its After line names an open item, the issue
+reads Waits or Blocked in Waiting instead. The Group by switch shows a section per plan and one backlog
+section per project instead. A plan is a parent issue with its sub-issues, and a sub-issue waits for the siblings that its After line names. A plan's section names its critical path and its
 bottleneck, hides its merged rows behind a Show merged button, and starts collapsed once every
 sub-issue has merged. The View switch draws the open rows as a graph instead: one band per plan and
 one band for the backlogs of every project, with an arrow from each row to each row that waits on it,
@@ -2121,7 +2121,7 @@ means.
 
 - The runner never starts an issue that carries the label `hold`.
 - The runner never starts an issue that carries the label `human-action`. The Tasks tab lists that
-  issue in Needs you as `Your step`.
+  issue in Needs you as `Your step`, once no item of the issue's After line is still open.
 - The runner never starts an issue whose body has a line `Not before: YYYY-MM-DD` before 00:00 of
   that local date. The runner never starts an issue whose line reads `Not before: YYYY-MM-DD HH:MM`
   before that local time. The runner reads the line with Python's `datetime.fromisoformat`, which
