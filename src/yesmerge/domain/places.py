@@ -18,7 +18,8 @@ PACKAGE_BELOW_CHECKOUT = Path("src") / TOOL_NAME
 #: The folder below a checkout of YesMerge's repository that holds the skills. The package's folder
 #: `skills` is a link to it, which git and GitHub show as one file.
 SKILLS_BELOW_CHECKOUT = Path("plugin") / "skills"
-#: The pattern of each prompt of each add-on below a checkout of YesMerge's repository.
+#: The pattern of each prompt of each add-on below a checkout of the maintainer's private repository,
+#: whose checks run `scripts/check_sentence_words.py` on these prompts.
 ADDON_PROMPTS_BELOW_CHECKOUT = "addons/*/src/*/prompts/**/*.md"
 #: The ref of a GitHub file URL that names the repository's default branch.
 DEFAULT_BRANCH_REF = "HEAD"

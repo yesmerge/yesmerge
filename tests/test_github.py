@@ -1479,12 +1479,13 @@ def test_the_backlog_issues_match_the_rest_list_of_the_trusted_authors() -> None
 
 @pytest.mark.contract
 def test_the_changed_texts_hold_the_newest_issue_conversation_comment_and_review_comment() -> None:
+    register_app()
     lists = ("issues?state=all&", "issues/comments?", "pulls/comments?")
     newest = [
         next(
             item
             for item in json.loads(gh("api", f"repos/{LIVE_REPO}/{path}sort=updated&direction=desc&per_page=100"))
-            if item["author_association"] in github.TRUSTED_AUTHOR_ROLES
+            if github.trusted_author(item["author_association"], item["user"]["login"])
         )
         for path in lists
     ]

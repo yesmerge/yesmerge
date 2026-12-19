@@ -47,7 +47,7 @@ from yesmerge import config
 from yesmerge.cli import machine_reading, main, runner, runner_pass
 from yesmerge.cli.backup import COPY_NAME, backup_folder
 from yesmerge.cli.board_facts import SeenProcesses, board_facts
-from yesmerge.cli.error_log import GITHUB_SIGNED_OUT, GITHUB_UNREACHABLE
+from yesmerge.cli.error_log import GITHUB_SERVER_FAILURE, GITHUB_SIGNED_OUT, GITHUB_UNREACHABLE
 from yesmerge.cli.gate import GateRun
 from yesmerge.cli.machine_reading import WorkerFootprintLine
 from yesmerge.cli.runner_lock import LOCK_FILE_NAME, runner_lock
@@ -209,14 +209,21 @@ def test_a_pass_whose_gh_is_signed_out_logs_one_critical_line_and_sends_one_noti
     ]
     assert fake_desktop.banners == [GITHUB_SIGNED_OUT]
 
-    def unreachable(repo: str, timeout: float) -> OpenPullRequests:
-        raise YesMergeError("`gh api graphql` exited 1: error connecting to api.github.com")
+    for failure_text, message in [
+        ("error connecting to api.github.com", GITHUB_UNREACHABLE),
+        ("gh: Service Unavailable (HTTP 503)", GITHUB_SERVER_FAILURE),
+    ]:
 
-    monkeypatch.setattr(github, "open_pull_requests", unreachable)
-    main(["runner", "pass"])
-    monkeypatch.setattr(github, "open_pull_requests", signed_out)
-    main(["runner", "pass"])
-    assert fake_desktop.banners == [GITHUB_SIGNED_OUT]
+        def failing(repo: str, timeout: float, failure_text: str = failure_text) -> OpenPullRequests:
+            raise YesMergeError(f"`gh api graphql --paginate --slurp` exited 1: {failure_text}")
+
+        monkeypatch.setattr(github, "open_pull_requests", failing)
+        main(["runner", "pass"])
+        line = runner_error_fields()[-1]
+        assert (line["project"], line["error"], line["level"]) == (None, message, "WARNING")
+        monkeypatch.setattr(github, "open_pull_requests", signed_out)
+        main(["runner", "pass"])
+        assert fake_desktop.banners == [GITHUB_SIGNED_OUT]
     monkeypatch.setattr(github, "open_pull_requests", signed_in)
     main(["runner", "pass"])
     monkeypatch.setattr(github, "open_pull_requests", signed_out)
