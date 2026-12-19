@@ -72,7 +72,7 @@ def test_the_human_gets_a_notice_of_each_change(
     for days in ("14", "15"):
         assert main(["config", "set", "history_days", days]) == 0
     assert len(fake_desktop.banners) == len(fake_slack.lines) == 2
-    assert f"changed history_days of {machine_file} from 14 to 15" in fake_slack.lines[1]
+    assert "changed history_days of the machine config from 14 to 15" in fake_slack.lines[1]
     assert str(backup_of(machine_file)) in fake_slack.lines[1]
 
 

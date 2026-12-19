@@ -49,8 +49,8 @@ def set_value(key: str, value: str, quote: Quote | None) -> int:
             print(f"only the human's yes changes {' and '.join(guarded)}")
             human_words(quote)
         backup = _replace(path, new_text)
-    kept = "the file did not exist before" if backup is None else f"the file from before the change is {backup}"
-    line = f"`yesmerge config set` changed {key} of {path} from {old_value} to {new_value}; {kept}"
+    kept = "there was no file before" if backup is None else f"the file before the change: {backup}"
+    line = f"`yesmerge config set` changed {key} of the machine config from {old_value} to {new_value}; {kept}"
     print(line)
     if not _notify(line, after):
         print("the change stands, and its notice did not reach every channel")
