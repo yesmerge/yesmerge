@@ -61,6 +61,16 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
 
+def _add_backup_command(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--to",
+        type=Path,
+        metavar="FILE",
+        help="write the copy to this new file instead, and leave the backups folder as it is",
+    )
+    set_run(parser, lambda arguments: backup.backup() if arguments.to is None else backup.backup_to(arguments.to))
+
+
 def _add_github_app_actions(parser: argparse.ArgumentParser) -> None:
     actions = parser.add_subparsers(dest="action", required=True)
     add_parser = actions.add_parser(
@@ -182,12 +192,11 @@ def command_parser() -> argparse.ArgumentParser:
         ),
         lambda _arguments: terms.terms(),
     )
-    set_run(
+    _add_backup_command(
         commands.add_parser(
             "backup",
             help=f"copy the database into the backups folder beside it, keeping the newest {backup.KEPT_COPIES}",
-        ),
-        lambda _arguments: backup.backup(),
+        )
     )
     _add_github_app_actions(
         commands.add_parser("github-app", help="the GitHub Apps of this machine, under whose names the agents write")
