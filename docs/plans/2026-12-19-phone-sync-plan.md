@@ -37,9 +37,10 @@ tasks:
 4. Describe the sync in the paragraph of `docs/manual.md` that describes `/yesmerge:needs-me`: the
    words that start the sync, the boxes, the titles, the sections and the memory. Name the sync in
    the sentence of `docs/architecture.md` that names the skill.
-5. At stage G, after the merge, file the first sync as a backlog issue under the parent #22, with the
-   label `human-action`, because only the human can press the boxes. Ask in the issue for these steps,
-   at the computer and with the phone beside the human:
+5. File the first sync as a backlog issue under the parent #22, with the label `human-action`, because
+   only the human can press the boxes. Write the command in the section "After the merge" of the PR
+   body, so that it runs before `yesmerge complete`, which can close #22. Ask in the issue for these
+   steps, at the computer and with the phone beside the human:
    1. Say "sync my tasks to my phone". Note whether the app connected each session, or refused a
       session that had no process.
    2. Read on the phone whether it shows the new titles.

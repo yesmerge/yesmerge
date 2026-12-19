@@ -15,8 +15,8 @@
 ### Proposal
 
 You sit at the computer, say "sync my tasks to my phone" in a session of the Claude desktop app, and
-press one box per new connection. Then your phone holds each waiting task whose session the app can
-connect. The sync reports every other task with the reason.
+press one box per new connection. Then your phone holds the waiting tasks, and the sync reports each
+task that it left out, with the reason.
 
 - The skill `needs-me` does the sync with the app's own tools. YesMerge gets no command
   `yesmerge inbox sync`, because only a session of the app can call these tools.
@@ -47,7 +47,7 @@ flowchart LR
 
 ### New parts
 
-The name prefix `Needs me · ` of a sidebar section marks the sessions that the sync put on the phone.
+The name prefix `Needs me · ` of a sidebar section marks the sessions that the sync manages.
 The archive mark of a session comes closest, but it does not say whether the sync connected the
 session. A lock folder in `/tmp` keeps two syncs apart. `runner_lock` comes closest, but it lasts
 only as long as one process.
@@ -218,8 +218,8 @@ The human answers a synced task in its own session, on the phone or at the compu
 records the answer, and carries the task on. The runner launches no worker on the branch while that
 session lives.
 
-The report of S9 is the only new line for a reader in normal operation. The skill writes it once per
-sync.
+In normal operation, the skill writes two texts per sync: before step 1, the notice that the app asks
+in one box per new connection, and after step 6, the report of S9.
 
 #### 3.5 Failures
 
@@ -250,8 +250,8 @@ then presses the box, and the session is connected outside every sync section, w
 finds it. So one sync runs at a time for each user of the computer:
 
 - **The lock**: The skill runs `mkdir "/tmp/yesmerge-phone-sync-$(id -u)"` before step 1 of section
-  3.4. It removes the folder with `rmdir` after step 6, and also when the sync stops early. The
-  operating system lets only one `mkdir` create the folder.
+  3.4. The operating system lets only one `mkdir` create the folder. The sync that made the folder
+  removes it with `rmdir` after step 6, and also when that sync stops early.
 - **A held lock**: When the folder exists, the sync changes nothing. It tells the human the time at
   which the folder was made, and asks whether that sync still runs.
 - **A lock left behind**: When the human says that no other sync runs, the skill removes the folder,
