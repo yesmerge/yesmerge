@@ -3,11 +3,11 @@ YesMerge's own `yesmerge.toml`. The health monitor runs the command on every pas
 the source's last line. A day after that line, the command runs the contract tests in the current
 folder, prints one ERROR line for each test that failed, or for a run that pytest could not finish,
 and prints one INFO line that the tests ran. A test that failed on a command that could not reach
-GitHub, or that GitHub refused for its rate limit or its sign-in, prints a WARNING line in place of
-the ERROR line. A run that wrote no report because a request found the machine without network
-prints a WARNING line in place of the ERROR line too. The INFO line moves the source's cursor, so
-the tests run once a day. A release of Claude Code, Codex or GitHub that breaks an interface
-YesMerge reads becomes an issue that way."""
+GitHub, or that GitHub refused for its rate limit or its sign-in, or on a read that GitHub answered
+with a server failure, prints a WARNING line in place of the ERROR line. A run that wrote no report
+because a request found the machine without network prints a WARNING line in place of the ERROR line
+too. The INFO line moves the source's cursor, so the tests run once a day. A release of Claude Code,
+Codex or GitHub that breaks an interface YesMerge reads becomes an issue that way."""
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -46,9 +46,9 @@ def contract_test_lines(since: datetime) -> int:
 def _failed_test_line(at: datetime, failed: contract_tests.FailedTest) -> CommandLine:
     """The line of a failed test. A test that failed on a GitHub cause of `yesmerge.cli.error_log`,
     such as a gh command that reached no server, is a WARNING, because the runner's error log logs
-    the cause in its own line: at WARNING for a lost connection and a rate limit, which a later run
-    repairs, and at CRITICAL for a missing sign-in, which only the human repairs. Every other failure
-    is an ERROR."""
+    the cause in its own line: at WARNING for a lost connection, a rate limit and a server failure on
+    a read, which a later run repairs, and at CRITICAL for a missing sign-in, which only the human
+    repairs. Every other failure is an ERROR."""
     level: LogLevel = "WARNING" if has_github_cause(failed.message) else "ERROR"
     return _line(at, level, f"contract test {failed.name} failed: {failed.message}")
 
