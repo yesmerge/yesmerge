@@ -1492,8 +1492,7 @@ whether the lease moves back to the session.
 
 Each notice of the step names the project, the branch, the state and one command that shows more.
 The notice of a long wait names the session, the waited job and the minutes of the wait in place of
-the command. The production-check issue of an overdue delivery whose PR is gone points to the merge
-commit in place of the PR's body.
+the command.
 The step sends a notice once per branch and state, under the attention item
 `supervisor:<state>:<branch>`. At the end of the step, the step deletes the item of each state that
 its branch left, so a later return of the branch to that state sends a new notice.
