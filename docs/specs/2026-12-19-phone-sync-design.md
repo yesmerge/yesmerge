@@ -26,7 +26,8 @@ connect. The sync reports every other task with the reason.
   leaves a session that is in the middle of a turn or asks you something. It never takes off a
   session outside these sections, such as one that you connected yourself.
 - A `Your step` task has no session, so it stays in the list that "what needs me" shows.
-- Nothing syncs on a schedule. You run the sync again when you want a fresh phone.
+- Nothing syncs on a schedule. You run the sync again when you want a fresh phone. A second sync at
+  the same time changes nothing, and asks you whether the first one still runs.
 - Each synced session keeps a process of 80 to 145 MB on the computer. The sync of the 4 sessions
   above keeps 320 to 580 MB.
 - One check needs you after the merge: the first sync, at the computer, with the phone beside you.
@@ -48,7 +49,8 @@ flowchart LR
 
 The name prefix `Needs me · ` of a sidebar section marks the sessions that the sync put on the phone.
 The archive mark of a session comes closest, but it does not say whether the sync connected the
-session.
+session. A lock folder in `/tmp` keeps two syncs apart. `runner_lock` comes closest, but it lasts
+only as long as one process.
 
 The design reuses these existing parts in place of the command of "`yesmerge inbox sync` keeps one
 phone session per waiting task":
@@ -98,7 +100,8 @@ None.
 | S5 | The sync changes no session of a project that `problems` of the JSON names. |
 | S6 | The sync passes no `--interrupt` and archives no session. It stops a worker only as `yesmerge inbox open` does, when the worker rests. |
 | S7 | In a session without the tool `set_remote_control`, the skill says that the sync needs a session of the Claude desktop app, and changes nothing. |
-| S8 | The sync ends with one report: each task on the phone, each session taken off, and each task left out with its reason. |
+| S8 | One sync runs at a time for each user of the computer. A second sync changes nothing, and asks the human whether the first one still runs. |
+| S9 | The sync ends with one report: each task on the phone, each session taken off, and each task left out with its reason. |
 
 ### 2. Parts
 
@@ -180,7 +183,7 @@ session its title and its section. The report names each of these tasks.
 
 #### 3.4 The steps of the sync
 
-The skill runs the steps in this order:
+The skill runs the steps in this order, under the lock of section 3.6, *One sync at a time*:
 
 1. **Read**: Run `yesmerge inbox --all --json`. List the sync sections with `list_sections`, and the
    sessions of each with the parameter `group` of `list_sessions`. Without that parameter, the read
@@ -195,7 +198,7 @@ The skill runs the steps in this order:
    one call of `move_sessions`. `create_section` returns the existing section when one has the name.
 5. **Connect**: Call `set_remote_control` for each session without a Remote Control link. The human
    presses the box of each.
-6. **Report**: Read each session that step 5 connected with `get_session`, and write the report of S8.
+6. **Report**: Read each session that step 5 connected with `get_session`, and write the report of S9.
 
 Step 4 comes before step 5, so that an interrupted sync leaves no connected session outside the sync
 sections.
@@ -215,13 +218,15 @@ The human answers a synced task in its own session, on the phone or at the compu
 records the answer, and carries the task on. The runner launches no worker on the branch while that
 session lives.
 
-The report of S8 is the only new line for a reader. The skill writes it once per sync.
+The report of S9 is the only new line for a reader in normal operation. The skill writes it once per
+sync.
 
 #### 3.5 Failures
 
 | What fails | What the sync does |
 |---|---|
 | the board read of a project, or another read that `problems` names | changes no session of that project at steps 2 to 5, and reports the problem |
+| the `mkdir` of the lock, for another reason than an existing folder | changes nothing, and shows the error |
 | `yesmerge inbox --all --json` itself, or the read of the sections | changes nothing, and shows the error |
 | the open, the title or the filing of one session | does not connect that session, reports the error, and goes on with the next task |
 | the box, which the human closes or leaves alone, or a refusal of `set_remote_control` | reports the answer of the tool, and goes on with the next task |
@@ -237,19 +242,26 @@ the open. When the tool refuses such a session, the report tells the human to se
 that session at the computer, which starts the process, and then to sync again. The first sync
 checks this.
 
-#### 3.6 Two syncs at once
+#### 3.6 One sync at a time
 
-The sync takes no lock. Each sync starts from a word of the human, and the human presses each box at one
-computer. YesMerge stores no state of the sync, and the app applies each tool call by itself. Two
-syncs that run at once repeat the same changes:
+Two syncs at once could leave a session on the phone for good. An example is a sync that waits at a
+box while a second sync, which read a newer list, moves the same session out of its section. The human
+then presses the box, and the session is connected outside every sync section, where no later sync
+finds it. So one sync runs at a time for each user of the computer:
 
-- a second "on", a second title and a second filing leave the session as the first call left it
-- a second `create_section` returns the section of the first
-- `yesmerge inbox open` opens the same session, and the app shows that session once
+- **The lock**: The skill runs `mkdir "/tmp/yesmerge-phone-sync-$(id -u)"` before step 1 of section
+  3.4. It removes the folder with `rmdir` after step 6, and also when the sync stops early. The
+  operating system lets only one `mkdir` create the folder.
+- **A held lock**: When the folder exists, the sync changes nothing. It tells the human the time at
+  which the folder was made, and asks whether that sync still runs.
+- **A lock left behind**: When the human says that no other sync runs, the skill removes the folder,
+  and starts again at the `mkdir`.
 
-When the two syncs read different lists, one can connect a session that the other took off. The next
-sync takes that session off again. So neither a lock beside `database_path()` nor `runner_lock` is
-needed, which settles issue #26.
+The lock settles issue #26. It stands outside the folder of `database_path()` for two reasons. The
+guard refuses a session that writes in `~/.local/state/yesmerge/`. The sidebar is also one per user,
+whatever database `YESMERGE_DB` names, so two syncs with two databases need one lock. `runner_lock`
+cannot do the job, because it lasts only as long as one process, and a skill makes many separate calls.
+It would also make each runner pass skip while the human presses the boxes.
 
 #### 3.7 No schedule
 

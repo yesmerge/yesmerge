@@ -8,7 +8,7 @@
 
 | Task | Builds | Exposes | Consumes |
 |---|---|---|---|
-| T1 | S1 to S8; all of section 3, *Design* | the sync of the skill `needs-me` | the JSON of `yesmerge inbox --all --json`, `yesmerge inbox open`, the session and sidebar tools of the Claude desktop app |
+| T1 | S1 to S9; all of section 3, *Design* | the sync of the skill `needs-me` | the JSON of `yesmerge inbox --all --json`, `yesmerge inbox open`, the session and sidebar tools of the Claude desktop app |
 
 ## Tasks
 
@@ -27,16 +27,16 @@ tasks:
 
 1. Add a section *Sync the tasks to the phone* to `plugin/skills/needs-me/SKILL.md`, after *Open the
    session of a task*. Write the steps of section 3.4, *The steps of the sync*, with the title and the
-   section names of section 3.2, *The title and the section*, and the lookup of section 3.3, *The
-   app's session of a task*. Write what each failure of section 3.5,
-   *Failures*, asks of the session.
+   section names of section 3.2, *The title and the section*, the lookup of section 3.3, *The app's
+   session of a task*, and the lock of section 3.6, *One sync at a time*. Write what each failure of
+   section 3.5, *Failures*, asks of the session.
 2. Start the section with the check of S7: without the tool `set_remote_control`, say what the sync
-   needs, and stop. Then tell the human that the app asks in one box per task.
+   needs, and stop. Then tell the human that the app asks in one box per new connection.
 3. Add to the description of the skill the words that start the sync, such as "sync my tasks to my
    phone".
 4. Describe the sync in the paragraph of `docs/manual.md` that describes `/yesmerge:needs-me`: the
-   words that start the sync, the boxes, the titles, the sections and the memory. Name the sync in the sentence
-   of `docs/architecture.md` that names the skill.
+   words that start the sync, the boxes, the titles, the sections and the memory. Name the sync in
+   the sentence of `docs/architecture.md` that names the skill.
 5. At stage G, after the merge, file the first sync as a backlog issue under the parent #22, with the
    label `human-action`, because only the human can press the boxes. Ask in the issue for these steps,
    at the computer and with the phone beside the human:
