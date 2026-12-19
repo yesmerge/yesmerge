@@ -382,7 +382,7 @@ Commands of the runner and the jobs:
   private name, the home folder and a secret. With `--replace`, it writes a mask in their place, and
   files the list of the old versions for the human in the private issue repository.
 - `yesmerge backup`: the daily copy of the database, which also trims the output logs of the
-  scheduled jobs.
+  scheduled jobs. With `--to`, it writes one copy to a file that the caller names, and nothing else.
 - `yesmerge dashboard`: `serve` serves the dashboard.
 - `yesmerge service`: `service install` and `service uninstall` load and remove the scheduled jobs.
 

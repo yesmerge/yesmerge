@@ -814,6 +814,11 @@ enabled.
 newest 7. SQLite writes the copy with `VACUUM INTO`, so a write in progress never reaches the
 copy half done. The name of each copy holds its time in UTC.
 
+`yesmerge backup --to <file>` writes the copy to a new file instead, such as a copy on which an agent
+tries a change, and leaves the `backups` folder and the logs as they are. The command refuses a file
+that exists. It works whether or not another process has the database open. The `sqlite3 -readonly`
+of macOS cannot open the database after the last connection closed and removed the `-wal` file.
+
 Every log is one file per month in the `logs` folder beside the database,
 `<log>-<year>-<month>.jsonl`. Each line is one JSON object whose `at` field holds its time in UTC.
 

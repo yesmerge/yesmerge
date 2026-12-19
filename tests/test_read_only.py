@@ -114,6 +114,40 @@ def test_a_copy_that_stops_part_way_leaves_no_file(
     assert runner_errors() == [(None, "the backup failed: No space left on device", "ERROR")]
 
 
+def test_a_copy_to_a_named_file_works_while_no_process_has_the_database_open(
+    connection: sqlite3.Connection, temporary_state: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    expected = state(connection)
+    kept = [backup(capsys) for _ in range(KEPT_COPIES)]
+    connection.close()
+    # The last close removes the WAL file, without which `sqlite3 -readonly` of macOS opens no database.
+    assert not temporary_state.with_name(f"{temporary_state.name}-wal").exists()
+    copy = temporary_state.parent / "new folder" / "copy.db"
+    assert run(capsys, "backup", "--to", str(copy)) == [f"wrote {copy}"]
+    with closing(sqlite3.connect(copy)) as copied:
+        assert state(copied) == expected
+    assert sorted((temporary_state.parent / "backups").iterdir()) == kept
+
+
+@pytest.mark.usefixtures("connection")
+def test_a_copy_to_a_file_that_exists_is_refused_and_the_file_stays(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    existing = tmp_path / "copy.db"
+    existing.write_text("the rows of an earlier check")
+    error = f"yesmerge: {existing} exists already, so name a new file for the copy\n"
+    assert refusal(capsys, "backup", "--to", str(existing)) == error
+    assert existing.read_text() == "the rows of an earlier check"
+
+
+@pytest.mark.usefixtures("connection")
+def test_a_copy_to_a_file_that_cannot_be_written_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / "no-folder").write_text("a file")
+    copy = tmp_path / "no-folder" / "copy.db"
+    assert refusal(capsys, "backup", "--to", str(copy)).startswith(f"yesmerge: the copy to {copy} failed: ")
+    assert runner_errors() == []
+
+
 def write_a_damaged_copy(target: Path) -> None:
     """Write a whole copy, then overwrite the header of its last page, so that SQLite still opens
     the copy and `quick_check` reports the damage."""

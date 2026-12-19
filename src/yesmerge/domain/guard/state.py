@@ -135,8 +135,7 @@ _LIVE_DATABASE = RuleText(
     consequence="A changed row of `guard_confirmations` forges a confirmation, and any other changed row "
     "misleads every session that reads it.",
     route="`sqlite3 -readonly` or `yesmerge sql --readonly <query>` for a read, "
-    "`sqlite3 -readonly <database> \"VACUUM INTO '<copy>'\"` for a copy, since `-readonly` refuses `.backup`, "
-    "and the `yesmerge` command of the record for a write",
+    "`yesmerge backup --to <copy>` for a copy, and the `yesmerge` command of the record for a write",
 )
 _TOOL_VERBS = frozenset({"install", "upgrade", "uninstall"})
 _RELEASE_TAG = re.compile(r"v\d+(\.\d+)*")
