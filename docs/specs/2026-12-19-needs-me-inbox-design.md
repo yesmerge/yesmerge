@@ -168,8 +168,9 @@ two runs at once write the same entries one after another. It prints its lines o
 409, and `YesMergeError` in place of the 502. The server maps each error to its old answer.
 
 The command reads the board of the project that the task id names, and finds the task among its rows
-by either form of the id. It takes the newest session of the branch's newest work item, stops the live
-worker, and then:
+by either form of the id. It takes the newest session of the branch's newest work item. When another
+interactive session works in the task's worktree at that moment, the command refuses, stops nothing,
+and names that session and its Remote Control link. Otherwise it stops the live worker, and then:
 
 - on macOS: runs `open_in_app(session_id)`, which opens the link of `resume_url` with `open`, and
   prints one line that names the session
