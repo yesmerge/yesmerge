@@ -12,8 +12,8 @@ prints why. Each other hook prints the reason and does nothing more.
 
 ## What the plugin holds
 
-- 9 skills, such as `yesmerge:clean-code-review`. Claude Code loads a skill when a step of the
-  development cycle names it.
+- 10 skills, such as `yesmerge:clean-code-review`. Claude Code loads a skill when a step of the
+  development cycle names it. It loads `yesmerge:needs-me` when you ask what needs you.
 - 3 output styles: `yesmerge:yesmerge-standards` holds the three standards of YesMerge,
   `yesmerge:yesmerge-reader` holds the writing standard and the coding standard, and
   `yesmerge:plain-writing` holds the writing standard.
