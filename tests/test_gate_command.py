@@ -607,6 +607,34 @@ def test_the_pr_of_a_backlog_issue_with_a_repair_label_needs_an_escape_line(  # 
     assert escape_line_detail(capsys, 9) == "PASS introduced by #8, stage D, cause no-test, review missed"
 
 
+@pytest.mark.parametrize(
+    ("subject", "passes"),
+    [
+        ("Merge pull request #3160 from acme/widget-marks", True),
+        ("Mark the widgets (#3160)", True),
+        ("Merge pull request #31605 from acme/widget-marks", False),
+        ("Undo the marks of #3160 in the widget", False),
+    ],
+    ids=["merge commit", "squashed commit", "longer number", "mention"],
+)
+def test_the_history_of_the_default_branch_proves_the_merge_of_a_pr_that_github_hides(  # noqa: PLR0913 -- pytest gives each fixture as its own parameter
+    database: sqlite3.Connection,
+    fake: FakeGithub,
+    checkout: Path,
+    capsys: pytest.CaptureFixture[str],
+    subject: str,
+    *,
+    passes: bool,
+) -> None:
+    assert database
+    fake.failing_pull_requests.add(3160)
+    fake.bodies[7] = f"{REPAIR_LINE.replace('PR 8', 'PR #3160')}\n{fake.bodies[7]}"
+    assert escape_line_detail(capsys, 7).startswith("FAIL")
+    git(checkout, "commit", "--quiet", "--allow-empty", "--message", subject)
+    git(checkout, "push", "--quiet", "origin", "main")
+    assert escape_line_detail(capsys, 7).startswith("PASS introduced by #3160" if passes else "FAIL")
+
+
 def test_a_yes_on_an_issue_above_the_pr_passes_approval_and_reads_the_other_checks_at_tier_auto(
     fake: FakeGithub, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
 ) -> None:

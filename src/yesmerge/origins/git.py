@@ -425,6 +425,13 @@ def subjects_of_file(folder: Path, path: str, since: datetime, timeout: float) -
     return _git(folder, arguments, timeout).splitlines()
 
 
+def subjects_naming(folder: Path, ref: str, text: str, timeout: float) -> list[str]:  # noqa: PLR0913 -- a bundle of `ref` and `text` would serve this one read, and every git read here takes the folder and the timeout
+    """The subject of each commit whose message holds `text`, the newest first. The read takes only the
+    commits made on the branch `ref` itself, so it leaves out the commits that a merge brought."""
+    command = ["log", "--first-parent", "--format=%s", "--fixed-strings", f"--grep={text}", ref]
+    return _git(folder, command, timeout).splitlines()
+
+
 def log_of_file(folder: Path, path: str, since: datetime, timeout: float) -> str:  # noqa: PLR0913
     """The commits on the first-parent line of `HEAD` since `since` that changed the file or folder at
     `path`, newest first: for each commit a heading with its short hash, its date and its subject, then

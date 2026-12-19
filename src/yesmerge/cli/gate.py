@@ -24,7 +24,7 @@ from yesmerge.cli.work_items import project_human_list, work_item_of_pr_or_branc
 from yesmerge.config import load_machine_config
 from yesmerge.domain import gate
 from yesmerge.domain.approvals import IssueRead
-from yesmerge.domain.direction import DIRECTION_CHECK_SIGNALS, SignalEvent
+from yesmerge.domain.direction import DIRECTION_CHECK_SIGNALS, SignalEvent, pull_requests_of_subjects
 from yesmerge.domain.escapes import EscapeFacts, RepairFacts, escape_line_check, repair_reason
 from yesmerge.domain.human_list import EffectiveList
 from yesmerge.domain.intake import first_line
@@ -314,8 +314,7 @@ class PullRequestFacts:
 
     @property
     def escape_facts(self) -> EscapeFacts:
-        """The facts of the check `escape_line`. The named PR's state comes from the read that gives
-        the gate the PR under check."""
+        """The facts of the check `escape_line`. `_state_of` reads the named PR's state."""
         run = self.run
         repair = RepairFacts(
             branch=self.pull_request.head_branch,
@@ -330,7 +329,21 @@ class PullRequestFacts:
         )
 
     def _state_of(self, number: int) -> PullRequestState:
-        return self.run.read(MERGEABILITY, str(number)).state
+        """The state of the PR `number` on GitHub. When GitHub gives no answer, such as for a PR whose
+        author's account GitHub hides, a merge of the PR in the history of the default branch proves the
+        state. Without such a merge, the failed read raises."""
+        try:
+            return self.run.read(MERGEABILITY, str(number)).state
+        except YesMergeError:
+            if self._merged_in_history(number):
+                return "MERGED"
+            raise
+
+    def _merged_in_history(self, number: int) -> bool:
+        run = self.run
+        ref = f"origin/{run.default_branch}"
+        subjects = git.subjects_naming(run.project.primary_checkout, ref, f"#{number}", run.timeout)
+        return number in pull_requests_of_subjects(subjects)
 
     @property
     def approval_facts(self) -> gate.ApprovalFacts:
