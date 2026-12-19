@@ -1,8 +1,6 @@
 # Each pull request and each push to main runs the test suite and the phases of scripts/platform_check.py
 # that need no model on Linux, Windows and macOS. Each job runs only when the repository's owner is yesmerge,
-# because GitHub's test machines are free only for a public repository. In the private repository of
-# the maintainer, the workflow therefore runs nowhere, and `[checks] tests` of yesmerge.toml runs the
-# suite on the maintainer's Mac.
+# because GitHub's test machines are free only for a public repository.
 name: Tests
 
 on:
@@ -49,8 +47,8 @@ jobs:
           python-version: "3.14"
           # setup-uv caches the packages by default, and the Python download only with this input.
           cache-python: true
-      - name: Run the tests of the core without an add-on
-        run: uv run --exact --package yesmerge pytest -n auto
+      - name: Run the tests
+        run: uv run pytest -n auto
 
   # A hosted runner ends with its job, so no scheduled job can run a second pass and no restart can
   # happen. The job therefore leaves out the phases jobs and after-restart, which the test days run.

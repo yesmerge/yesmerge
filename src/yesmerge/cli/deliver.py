@@ -290,11 +290,11 @@ class _Sequence:
 
     def _merge_result(self, facts: gate.PullRequestFacts) -> str:
         """The two checks on the merge result. Returns the line that says whether the checks ran and
-        passed. Decision D27 of `docs/history/investigations/2026-10-30-project-review.md`: when the
-        head already contains the default branch, the merge result has the head's tree, which
-        `yesmerge evidence run` tested at the head, so the checks run only when the default branch
-        moved past the head. A documentation-only PR runs no checks, as the gate's `evidence` check
-        needs no test run of such a PR."""
+        passed. Decision D27 of the dated report `2026-10-30-project-review.md` in the maintainer's
+        private repository: when the head already contains the default branch, the merge result has the
+        head's tree, which `yesmerge evidence run` tested at the head, so the checks run only when the
+        default branch moved past the head. A documentation-only PR runs no checks, as the gate's
+        `evidence` check needs no test run of such a PR."""
         if is_documentation_only(facts.files, self.config.checks):
             return f"#{self.pr} is {documentation_only_detail(facts.files)}, so the merge result runs no checks"
         default_branch = facts.run.default_branch
