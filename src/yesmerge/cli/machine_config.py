@@ -20,7 +20,6 @@ from yesmerge.config.machine_edit import (
     value_text,
 )
 from yesmerge.domain.approvals import Quote
-from yesmerge.models import YesMergeError
 from yesmerge.models.notices import Notice, NoticeClass
 from yesmerge.notices import send_notice
 from yesmerge.store.connection import open_database
@@ -70,14 +69,14 @@ def _replace(path: Path, text: str) -> Path | None:
 
 def _notify(line: str, machine: config.MachineConfig) -> bool:
     """Send the notice of the change through the project that gets the notices of the whole machine.
-    Return False when a send failed, when no project is registered, or when the settings of that project
-    cannot be read."""
+    Return False when a send failed, when no project is registered, or when any other error stops the
+    notice, such as a database that another process locks."""
     key = f"machine-config:{datetime.now(UTC).isoformat()}"
     notice = Notice(item_key=key, text=line, notice_class=NoticeClass.WATCH)
     try:
         with open_database() as connection:
             project = find_notice_project(connection, machine.supervisor.home_repository)
             return project is not None and send_notice(connection, project, notice, machine.call_timeout_seconds)
-    except (YesMergeError, OSError) as error:
-        print(f"the notice failed: {error}", file=sys.stderr)
+    except Exception as error:  # noqa: BLE001 - the change stands whatever stops its notice
+        print(f"the notice failed: {type(error).__name__}: {error}", file=sys.stderr)
         return False

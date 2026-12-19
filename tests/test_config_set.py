@@ -2,6 +2,7 @@
 was, the backup, the human's message that a guarded key needs, and the notice. A fake stands in for the
 banner and for Slack."""
 
+import sqlite3
 import tomllib
 from pathlib import Path
 
@@ -94,6 +95,20 @@ def test_a_broken_project_file_keeps_the_change(
     assert load_machine_config(machine_file).history_days == 14
     output = capsys.readouterr()
     assert "the notice failed" in output.err
+    assert "the change stands" in output.out
+
+
+def test_a_locked_database_keeps_the_change(
+    machine_file: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def locked() -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr("yesmerge.cli.machine_config.open_database", locked)
+    assert main(["config", "set", "history_days", "14"]) == 0
+    assert load_machine_config(machine_file).history_days == 14
+    output = capsys.readouterr()
+    assert "the notice failed: OperationalError: database is locked" in output.err
     assert "the change stands" in output.out
 
 
