@@ -352,9 +352,9 @@ def _notify_signed_out(connection: Connection, machine: MachineConfig) -> str:
 
 def _settle_signed_out(connection: Connection, machine: MachineConfig) -> str:
     """Delete the row of the notice that gh is not signed in, after a pass that logged no failure of a
-    GitHub cause. The next sign-out then sends a new notice. A pass without a connection to GitHub
-    or under its rate limit cannot tell whether gh is signed in, so it keeps the row. A machine with
-    no registered project has no such row."""
+    GitHub cause. The next sign-out then sends a new notice. A pass without a connection to GitHub,
+    under its rate limit or with a server failure on a read cannot tell whether gh is signed in, so it
+    keeps the row. A machine with no registered project has no such row."""
     project = find_notice_project(connection, machine.supervisor.home_repository)
     if project is not None:
         delete_notice_clocks(connection, project.id, [SIGNED_OUT_NOTICE_KEY])

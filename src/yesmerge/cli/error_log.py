@@ -8,17 +8,21 @@ reads the line of every pass as one signature, whichever project's step failed f
 tries GitHub again and repairs the failure once the connection comes back, with no change by a
 person, so the section *Log levels* gives the failure the level WARNING. A gh command that GitHub's
 rate limit refused is one more cause of the same kind, with its own fixed message at level WARNING,
-because the limit resets without a person. A gh command that GitHub refused for a missing or expired
-sign-in is one more cause, with its own fixed message at level CRITICAL, because only the human
-repairs the sign-in, and the pass sends the human a notice of it. GitHub sometimes
-refuses a valid sign-in for a few seconds. So a gh read of `yesmerge.origins.github` asks again
-first, and only a refusal on every try of the read reaches this line. The supervisor log logs a failure
-of each of these three causes at level WARNING, and keeps the failure's subject and text in its
-line. During one pass, every failure of the Claude CLI's session list is one cause too, and the pass
-logs only the first such failure, at level ERROR. A worker that failed on its sign-in token gets one
-line with a fixed message and no project, at level CRITICAL, because only the human renews the token,
-and every worker of every project fails until then. The pass logs the line when it opens the launch
-block of the cause, so one stretch of failed sign-ins logs one line."""
+because the limit resets without a person. A gh read that GitHub answered with the status of a server
+failure, such as HTTP 503, on every try of the read is one more cause, with its own fixed message at
+level WARNING, because the next pass reads again. A gh write that got such a status stays an ERROR,
+because GitHub may have made the write, so the code cannot tell whether a later run repairs the
+failure. A gh command that GitHub refused for a missing or expired sign-in is one more cause, with
+its own fixed message at level CRITICAL, because only the human repairs the sign-in, and the pass
+sends the human a notice of it. GitHub sometimes refuses a valid sign-in for a few seconds. So a gh
+read of `yesmerge.origins.github` asks again first, and only a refusal on every try of the read
+reaches this line. The supervisor log logs a failure of each of these four causes at level WARNING,
+and keeps the failure's subject and text in its line. During one pass, every failure of the Claude
+CLI's session list is one cause too, and the pass logs only the first such failure, at level ERROR.
+A worker that failed on its sign-in token gets one line with a fixed message and no project, at
+level CRITICAL, because only the human renews the token, and every worker of every project fails
+until then. The pass logs the line when it opens the launch block of the cause, so one stretch of
+failed sign-ins logs one line."""
 
 import re
 from dataclasses import dataclass, field
@@ -26,6 +30,7 @@ from dataclasses import dataclass, field
 from yesmerge.domain.runner import WORKER_SIGNED_OUT
 from yesmerge.origins.claude import SESSION_LIST
 from yesmerge.origins.command import shown_command
+from yesmerge.origins.github import SERVER_FAILURE_STATUS
 from yesmerge.store.logs import LogLevel
 from yesmerge.store.runner_errors import RunnerErrorLine, append_runner_error_line, log_runner_error
 
@@ -40,6 +45,9 @@ _FAILED_COMMAND = re.compile(r"`(?P<command>[^`]+)` (?P<failure>.+)", re.DOTALL)
 _GITHUB_COMMAND = re.compile(r"^(?:gh |git (?:-C .+? )?(?:fetch|ls-remote|push|pull)\b)")
 #: The gh commands, the only commands that print gh's rate limit and gh's sign-in failures.
 _GH_COMMAND = re.compile(r"^gh ")
+#: The gh reads of `yesmerge.origins.github`, which ask again after a server failure. A command of any
+#: other form, such as a write, matches nothing here.
+_GH_READ = re.compile(r"^gh (?:api (?:repos/|--method GET |graphql --paginate )|pr diff |repo view )")
 #: The failures of a command that found no connection to GitHub, or lost the connection before the
 #: answer ended, as git, ssh and gh print them, and the timeout of `yesmerge.origins.command`. gh
 #: prints a lost connection as the quoted URL, then `: unexpected EOF`. The quote keeps out the
@@ -62,6 +70,8 @@ _RATE_LIMITED = re.compile(
     r"\bHTTP (?:403|429)\b.*rate limit|rate limit.*\(HTTP (?:403|429)\)|API rate limit exceeded",
     re.IGNORECASE | re.DOTALL,
 )
+#: The message of the one line of a pass whose gh reads GitHub answered with a server failure.
+GITHUB_SERVER_FAILURE = "GitHub answers the gh reads with a server failure"
 #: The message of the one line of a pass whose gh commands GitHub refused for the sign-in.
 GITHUB_SIGNED_OUT = "gh is not signed in to GitHub, and only the human can sign in again with `gh auth login`"
 #: How gh prints a missing or expired sign-in: the status 401, or its advice to sign in.
@@ -73,7 +83,7 @@ _SESSION_LIST_FAILURE = f"`{shown_command(SESSION_LIST)}` "
 
 @dataclass(frozen=True)
 class _GithubCause:
-    """A cause that fails every command of a pass that talks to GitHub: the fixed message and the level
+    """A cause that fails the commands of a pass that talk to GitHub: the fixed message and the level
     of its one line, the commands that the cause fails, and how a failed command prints the cause."""
 
     message: str
@@ -85,6 +95,7 @@ class _GithubCause:
 _GITHUB_CAUSES = (
     _GithubCause(GITHUB_SIGNED_OUT, "CRITICAL", _GH_COMMAND, _SIGNED_OUT),
     _GithubCause(GITHUB_RATE_LIMITED, "WARNING", _GH_COMMAND, _RATE_LIMITED),
+    _GithubCause(GITHUB_SERVER_FAILURE, "WARNING", _GH_READ, SERVER_FAILURE_STATUS),
     _GithubCause(GITHUB_UNREACHABLE, "WARNING", _GITHUB_COMMAND, _NO_CONNECTION),
 )
 
