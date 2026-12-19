@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from yesmerge.domain.approvals import is_held
-from yesmerge.domain.backlog import DONE_STATES, open_sub_issues_text, parse_body
+from yesmerge.domain.backlog import DONE_STATES, merged_pull_request_text, open_sub_issues_text, parse_body
 from yesmerge.domain.kinds import backlog_branch
 from yesmerge.domain.runner import RELAUNCHES_PER_DAY
 from yesmerge.domain.turn_end import (
@@ -106,16 +106,15 @@ def issue_plan_board(plan: IssuePlanFacts, facts: BoardFacts) -> PlanBoard:
     `#<n>` is a task on the branch `backlog/<n>`, and waits for the sibling sub-issues that its After line
     names. A sub-issue with a plan of its own stands in the critical path for the critical path of that
     plan. A sub-issue has closed when the issue closed, also as not planned, since the runner starts an
-    issue once no item of its After line is open. A sub-issue whose branch's PR merged has closed too,
-    also while the issue stays open and the runner still waits for it. An open sub-issue that has a
-    sub-issue of its own has not closed. A branch with several PRs and a cycle of After lines refuse the
-    board."""
+    issue once no item of its After line is open. An open sub-issue whose branch's PR merged has not
+    closed, because the runner still waits for the issue. A branch with several PRs and a cycle of After
+    lines refuse the board."""
     issues = {f"#{issue.number}": issue for issue in plan.sub_issues}
     graph = {task_id: _sibling_ids(issue, issues) for task_id, issue in issues.items()}
     names = {task_id: backlog_branch(issue.number) for task_id, issue in issues.items()}
     branches = {task_id: facts.branches[name] for task_id, name in names.items()}
     pulls = {task_id: _the_pull_request(task_id, names[task_id], branches[task_id]) for task_id in issues}
-    closed_at = {task_id: _closed_at(issue, pulls[task_id]) for task_id, issue in issues.items()}
+    closed_at = {task_id: issue.closed_at for task_id, issue in issues.items()}
     plans = {one.parent: one for one in facts.issue_plans}
     paths = {
         task_id: _nested_path(issue, plans, facts) or (() if closed_at[task_id] else (task_id,))
@@ -164,15 +163,6 @@ def _task_count(issue: ListedIssue, plans: Mapping[int, IssuePlanFacts]) -> SubI
     if issue.sub_issues.total > 0:
         return issue.sub_issues
     return SubIssueCount(total=1, closed=int(issue.closing is not None))
-
-
-def _closed_at(issue: ListedIssue, pull: BranchPullRequest | None) -> datetime | None:
-    """When the sub-issue closed: when its PR merged, or else when the issue closed, as completed or
-    not. A sub-issue with a sub-issue of its own closes only with its issue. None while the sub-issue has
-    not closed."""
-    if pull is not None and pull.merged_at is not None and _parent_count(issue) is None:
-        return pull.merged_at
-    return issue.closed_at
 
 
 def _sibling_ids(issue: ListedIssue, siblings: Mapping[str, ListedIssue]) -> tuple[str, ...]:
@@ -326,17 +316,21 @@ def _state(subject: _Subject) -> BoardState:
 
 def _settled_state(subject: _Subject) -> BoardState | None:
     """The states that no worker changes. An open sub-issue whose own work ended, such as by the merge
-    of its spec PR, is blocked while it has a sub-issue of its own. A closed sub-issue is done when the
-    issue closed as completed, and abandoned otherwise. A PR is held by its own hold, or by a hold of
-    an issue above it that the gate's last run of the PR found."""
+    of its spec PR, is blocked while it has a sub-issue of its own. Every other open sub-issue whose PR
+    merged cannot start, because the runner starts no worker on the branch of a merged PR. A closed
+    sub-issue is done when the issue closed as completed, and abandoned otherwise. A PR is held by its
+    own hold, or by a hold of an issue above it that the gate's last run of the PR found."""
     facts, pull = subject.facts, subject.pull
     if _work_ended(subject) and _is_open_parent(subject.issue):
         return "blocked"
+    issue = subject.issue
+    merged = pull is not None and pull.merged_at is not None
+    if merged and issue is not None and issue.closing is None:
+        return "cannot start"
     if facts.work_item is not None and facts.work_item.outcome == "completed":
         return "done"
-    if pull is not None and pull.merged_at is not None:
+    if merged:
         return "merged"
-    issue = subject.issue
     if issue is not None and issue.closing is not None:
         return "done" if issue.closing in DONE_STATES else "abandoned"
     if pull is not None and pull.closed_at is not None:
@@ -408,7 +402,7 @@ def _since(state: BoardState, subject: _Subject) -> datetime | None:
             return issue.closed_at
         case "done" if facts.work_item is not None:
             return facts.work_item.closed_at
-        case "merged" if pull is not None:
+        case "merged" | "cannot start" if pull is not None:
             return pull.merged_at
         case "abandoned" if pull is not None:
             return pull.closed_at
@@ -459,6 +453,8 @@ def _detail(state: BoardState, subject: _Subject) -> str:
         return f"its worker waits for {what}, resumed {facts.relaunches_today} of {RELAUNCHES_PER_DAY} times today"
     if state == "blocked" and parent_count is not None:
         return f"{PARENT_WAIT_PREFIX}{open_sub_issues_text(parent_count)}"
+    if state == "cannot start" and subject.issue is not None and subject.pull is not None:
+        return merged_pull_request_text(subject.issue.number, subject.pull.number)
     return ""
 
 

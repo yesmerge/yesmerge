@@ -990,8 +990,8 @@ age old.
   then the open PRs on no plan, and each other branch on no plan whose worker stopped at
   `GATE: decision` before it opened a PR. A row names the sub-issue or the PR, its title, its tier,
   its state, its PR, how long the state has lasted and how many open sub-issues wait on it. A
-  throttled launch note follows the state. An approved row and a waiting row carry their detail on
-  the next line. Each plan ends with its critical path and its bottleneck.
+  throttled launch note follows the state. An approved row, a waiting row and a row that cannot start
+  carry their detail on the next line. Each plan ends with its critical path and its bottleneck.
 - `yesmerge board <n>` prints the board of the plan of parent issue n.
 - `yesmerge inbox` prints each item that waits for the human, one line each: a PR that waits for the human's yes, a PR without a tier, a tier-auto PR
   that stopped moving, and a branch whose worker stopped at `GATE: decision`. When you answered
@@ -1407,8 +1407,8 @@ The relaunch cap refuses the fourth relaunch of a branch in one local day. The f
 a day also appends one ERROR line to the runner's error log, so that the health step files an issue
 for the branch.
 A skipped note stays until a `settle` or a `clear`, or until the next launch settles it.
-A pass settles the throttled note of a backlog issue that no pass tries, such as a held issue or an
-issue whose PR closed, whose only launch is Start now.
+A pass settles the throttled note of a backlog issue that no pass tries. Examples are a held issue,
+whose only launch is Start now, and an issue whose PR closed, which no launch starts.
 A pass also settles the failed note of a branch that has no open work item and that the pass did not
 try.
 
@@ -2092,6 +2092,16 @@ once no item that the line names is still open. The worker's prompt names each i
 closed, and marks `undone` an item that ended without its work, such as an issue closed as not
 planned. The worker then builds the issue or drops it. The Tasks tab reads `Waits for #125` while
 #125 is open.
+
+The runner starts no worker on a branch whose PR merged. So an open issue without sub-issues whose
+PR merged, such as an issue that a worker opened again after the merge, cannot start. While the
+backlog switch is on, each runner pass prints one line for such an issue. `yesmerge board` prints
+the state of such a sub-issue as `cannot start`, and the Tasks tab reads `Blocked`. Each of the
+three names the way out: file the remaining steps as a new issue, then run
+`yesmerge backlog drop <issue> --reason "<why>" --replaced-by <the new issue>`. The drop closes the
+issue, and each issue that waited for it then waits for the new issue. The pass and the Tasks tab
+say so only while the branch has no open work item, and while no label, `Not before:` line,
+sub-issue or After line holds the issue.
 
 The list "GitHub issues and labels" of *The records* of `docs/architecture.md` says what each label
 means.
