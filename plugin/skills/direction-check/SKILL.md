@@ -53,6 +53,9 @@ note only when the human asked for its fix, or when a session ran the spelling o
 Search for such a run in the session transcripts under `~/.claude/projects/` and in the excerpts
 of the guard's log (`~/.local/state/yesmerge/logs/guard-*.jsonl`).
 
+The last printed line can name a row of this table. Act on the row that the line names, also when
+the command printed another answer above the line.
+
 | Printed | What you do |
 |---|---|
 | `keep` | Read the notes of the challenger's report under the heading `## Notes for the implementer`, act on each note by your own judgment, such as by a backlog issue, and continue the cycle. |
