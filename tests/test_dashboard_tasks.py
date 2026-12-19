@@ -175,7 +175,7 @@ def test_the_times_of_a_row_read_from_the_earliest_to_the_latest_with_each_missi
 
 
 @pytest.mark.parametrize(
-    ("status", "kept", "expected"),
+    ("status", "launch_refused", "expected"),
     [
         pytest.param(Status(label="Waits", group="waiting"), False, ("start", "hold", "drop"), id="waits"),
         pytest.param(Status(label="Running", group="running"), False, ("drop",), id="runs"),
@@ -185,8 +185,8 @@ def test_the_times_of_a_row_read_from_the_earliest_to_the_latest_with_each_missi
         ),
     ],
 )
-def test_the_bulk_actions_of_an_issue_follow_its_status_and_whether_a_holder_keeps_its_branch(
-    status: Status, kept: bool, expected: tuple[BulkAction, ...]
+def test_the_bulk_actions_of_an_issue_follow_its_status_and_whether_a_launch_is_refused(
+    status: Status, launch_refused: bool, expected: tuple[BulkAction, ...]
 ) -> None:
     issue = BacklogIssue(
         number=5,
@@ -201,7 +201,7 @@ def test_the_bulk_actions_of_an_issue_follow_its_status_and_whether_a_holder_kee
     )
     item = BacklogEntry(issue=issue, body=parse_body(""))
 
-    assert _actions(item, status, kept=kept) == expected
+    assert _actions(item, status, launch_refused=launch_refused) == expected
 
 
 @pytest.mark.parametrize(

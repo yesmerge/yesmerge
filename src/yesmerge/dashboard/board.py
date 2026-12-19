@@ -401,11 +401,17 @@ def _backlog_statuses(
         merged = board.merged.get(number)
         if merged is not None:
             detail = merged_pull_request_text(number, merged)
-            return BacklogStatus(status=Status(label="Blocked", group="waiting", detail=detail), pr=merged)
+            return BacklogStatus(
+                status=Status(label="Blocked", group="waiting", detail=detail), pr=merged, launch_refused=True
+            )
         pr = prs.get(branch)
         if pr is not None:
+            # This PR merged or closed, or it opened after the board's last read. The next read gives the
+            # branch of an open PR a row on the board, with the actions of that row.
             return BacklogStatus(
-                status=Status(label="Waits", group="waiting", detail=f"its work opened PR #{pr}"), pr=pr
+                status=Status(label="Waits", group="waiting", detail=f"its work opened PR #{pr}"),
+                pr=pr,
+                launch_refused=True,
             )
         facts = board.facts.branches.get(branch) or board.facts.other_work_branches.get(branch)
         lease = _lease_status(leases.get(branch), facts)
@@ -479,7 +485,7 @@ def _lease_status(lease: BranchLease | None, facts: BranchFacts | None) -> Backl
     detail = idle_session_words(facts)
     if facts.holder.wedge is not None:
         detail = f"{detail} · wedged: {facts.holder.wedge}"
-    return BacklogStatus(status=Status(label="Waits", group="waiting", detail=detail), kept=facts.kept)
+    return BacklogStatus(status=Status(label="Waits", group="waiting", detail=detail), launch_refused=facts.kept)
 
 
 def _launch_note_status(note: LaunchNote | None) -> BacklogStatus | None:
