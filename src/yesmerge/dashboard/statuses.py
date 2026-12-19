@@ -84,6 +84,8 @@ ASK_STATUSES: dict[AskWords, tuple[StatusLabel, str]] = {
 STATE_STATUSES: dict[BoardState, Status] = {
     "done": Status(label="Merged", group="done"),
     "merged": Status(label="Merged", group="done"),
+    # Only an issue that the backlog does not list, such as one that the human just dropped, shows this state.
+    "cannot start": Status(label="Merged", group="done"),
     "abandoned": Status(label="Closed", group="done", detail="its PR closed without a merge"),
     "held": Status(label="Held", group="waiting", detail="you said hold"),
     "orphaned": Status(label="Waits", group="up-next", detail="the next runner pass resumes its worker"),
