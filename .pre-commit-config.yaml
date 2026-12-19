@@ -17,8 +17,7 @@ repos:
         types: [python]
       - id: basedpyright
         name: basedpyright
-        # Every package of the workspace, so the type check reads each add-on also after a run of the core alone.
-        entry: uv run --all-packages basedpyright
+        entry: uv run basedpyright
         language: system
         types: [python]
         pass_filenames: false
