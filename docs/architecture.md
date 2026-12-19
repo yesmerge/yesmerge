@@ -398,12 +398,14 @@ Commands that read, print or set up:
   reads the current project's board with `project_board`, or with `--all` every board with
   `every_project_board`, both of `src/yesmerge/dashboard/board.py`. Then it calls `with_page_reads`
   of the same file, and `project_rows` and `board_page` of `src/yesmerge/dashboard/tasks.py`.
+  `src/yesmerge/cli/inbox_tree.py` writes the same tasks as the markdown tree of
+  `yesmerge inbox --tree`, and one task as the text of `yesmerge inbox show <task>`.
   `yesmerge inbox open <task>` opens the session of one task in the Claude app, or prints its
   `claude --resume` command. The command and the dashboard's server share
   `src/yesmerge/cli/session_open.py`, which finds the newest session of a branch, refuses the open
   while another interactive session works in the branch's worktree, and stops a session's live worker.
-  The skill `needs-me` reads the JSON, shows the tasks to the human in a session, and opens the
-  session of the task that the human picks.
+  The skill `needs-me` shows the tree to the human in a session, opens the session of the task that the
+  human picks, and turns on its Remote Control with a tool of the Claude desktop app.
 - `yesmerge awaiting` and `yesmerge deliveries`: print the delivery that blocks the next merge, and
   every delivery of the project.
 - `yesmerge history`, `yesmerge escapes`, `yesmerge confirmations` and `yesmerge sessions`: closed

@@ -3,7 +3,8 @@ them, of the project whose repository holds the current folder, or of every regi
 `--all`. Each task holds the dashboard's row, its task id, its session, its whole ask and the Remote
 Control links. The command changes no task and no GitHub state. It writes only the GitHub cache, and
 the log of a tool run that fails. It exits 0 also when a read fails, and names each failure under
-`problems`. `yesmerge inbox open <task>` opens the session of one task."""
+`problems`. `yesmerge inbox --tree` prints the same tasks as a markdown tree, `yesmerge inbox show
+<task>` prints one task, and `yesmerge inbox open <task>` opens its session."""
 
 import os
 import re
@@ -72,6 +73,12 @@ class WaitingTask(FrozenModel):
     remote_control_url: str | None
     interactive_session: InteractiveSession | None
 
+    @property
+    def phone_link(self) -> str | None:
+        """The Remote Control link of the session in which the human answers the task: the live
+        interactive session, else the task's own session."""
+        return (self.interactive_session or self).remote_control_url
+
 
 class InboxProblem(FrozenModel):
     """One read that failed, with its project."""
@@ -89,11 +96,38 @@ class InboxJson(FrozenModel):
 
 def inbox_json(*, every_project: bool) -> int:
     """Print the waiting tasks as JSON, of every registered project with `every_project`."""
+    print(read_inbox(every_project=every_project).model_dump_json())
+    return 0
+
+
+def read_inbox(*, every_project: bool) -> InboxJson:
+    """The waiting tasks of the current project, or of every registered project with `every_project`."""
     boards = every_project_board() if every_project else (_current_board(),)
     with open_database() as connection:
-        shown = waiting_tasks(connection, boards)
-    print(shown.model_dump_json())
-    return 0
+        return waiting_tasks(connection, boards)
+
+
+def read_task(task: str) -> WaitingTask:
+    """The waiting task with the task id `task`, of any registered project."""
+    with open_database() as connection:
+        project = project_of_repo(connection, _repository(task))
+        shown = waiting_tasks(connection, (project_board(connection, project),))
+    wanted = _task_of_project(project, task)
+    found = next((waiting for waiting in shown.tasks if waiting.task == wanted), None)
+    if found is None:
+        problems = "".join(f"; {problem.problem}" for problem in shown.problems)
+        raise YesMergeError(f"no task {wanted} waits for the human{problems}")
+    return found
+
+
+def _repository(task: str) -> str:
+    """The repository of a task id."""
+    return _REPOSITORY_END.split(task, maxsplit=1)[0]
+
+
+def _task_of_project(project: Project, task: str) -> str:
+    """The task id with the repository as the project spells it."""
+    return project.repo + task[len(_repository(task)) :]
 
 
 def open_task(task: str, *, interrupt: bool) -> int:
@@ -102,13 +136,12 @@ def open_task(task: str, *, interrupt: bool) -> int:
     session is the task's own session, also after the human answered the task in another session, such as
     the session in which the skill `needs-me` listed the tasks. A task in whose worktree another
     interactive session works is refused."""
-    repo = _REPOSITORY_END.split(task, maxsplit=1)[0]
     with open_database() as connection:
-        project = project_of_repo(connection, repo)
+        project = project_of_repo(connection, _repository(task))
         board = with_page_reads(connection, project_board(connection, project), {})
     if board.problem is not None:
         raise YesMergeError(f"the tasks of {project.repo} could not be read: {board.problem}")
-    wanted = project.repo + task[len(repo) :]
+    wanted = _task_of_project(project, task)
     row = next((row for row in task_rows(board, datetime.now(UTC)) if task_id(row) == wanted), None)
     if row is None:
         raise YesMergeError(f"no task {wanted} is listed; `yesmerge inbox --all --json` lists the tasks with their ids")

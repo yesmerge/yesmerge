@@ -310,32 +310,52 @@ def add_board_command(board_parser: argparse.ArgumentParser) -> None:
     set_run(board_parser, lambda arguments: board.board(arguments.plan))
 
 
+_TASK_ID_HELP = "the task id of `yesmerge inbox --json`: <owner>/<repo>#<number>, or <owner>/<repo>:<branch>"
+
+
 def add_inbox_command(inbox_parser: argparse.ArgumentParser) -> None:
-    inbox_parser.add_argument(
+    output = inbox_parser.add_mutually_exclusive_group()
+    output.add_argument(
         "--json",
         action="store_true",
         help="print as JSON each task of the dashboard's group Needs you, with its task id, its session, its whole "
         "ask and its Remote Control links",
     )
+    output.add_argument(
+        "--tree",
+        action="store_true",
+        help="print the same tasks as a markdown tree of projects, plans and numbered tasks",
+    )
     inbox_parser.add_argument(
-        "--all", action="store_true", help="with --json, list the tasks of every registered project"
+        "--all", action="store_true", help="with --json or --tree, list the tasks of every registered project"
     )
     set_run(inbox_parser, partial(_run_inbox, inbox_parser))
-    open_parser = inbox_parser.add_subparsers(dest="action").add_parser(
+    actions = inbox_parser.add_subparsers(dest="action")
+    show_parser = actions.add_parser(
+        "show", help="print one waiting task with its whole ask and its Remote Control link"
+    )
+    show_parser.add_argument("task", help=_TASK_ID_HELP)
+    set_run(show_parser, _show_task)
+    open_parser = actions.add_parser(
         "open",
         help="open the session of one task: in the Claude app on macOS, and elsewhere as a printed "
         "`claude --resume` command",
     )
-    open_parser.add_argument(
-        "task",
-        help="the task id of `yesmerge inbox --json`: <owner>/<repo>#<number>, or <owner>/<repo>:<branch>",
-    )
+    open_parser.add_argument("task", help=_TASK_ID_HELP)
     open_parser.add_argument(
         "--interrupt",
         action="store_true",
         help="stop the task's worker also in the middle of a turn or of a job, which ends both",
     )
     set_run(open_parser, _open_task)
+
+
+def _show_task(arguments: argparse.Namespace) -> int:
+    # `cli/inbox.py` loads the web libraries, as `_run_inbox` says.
+    from yesmerge.cli import inbox, inbox_tree
+
+    print(inbox_tree.task_text(inbox.read_task(arguments.task)))
+    return 0
 
 
 def _open_task(arguments: argparse.Namespace) -> int:
@@ -346,15 +366,18 @@ def _open_task(arguments: argparse.Namespace) -> int:
 
 
 def _run_inbox(inbox_parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> int:
-    """Run `yesmerge inbox` as its flags say. Refuses `--all` without `--json`."""
-    if arguments.json:
+    """Run `yesmerge inbox` as its flags say. Refuses `--all` without `--json` or `--tree`."""
+    if arguments.json or arguments.tree:
         # `cli/inbox.py` imports `yesmerge.dashboard`, which loads the web libraries, so only this run
         # imports it.
-        from yesmerge.cli import inbox
+        from yesmerge.cli import inbox, inbox_tree
 
-        return inbox.inbox_json(every_project=arguments.all)
+        if arguments.json:
+            return inbox.inbox_json(every_project=arguments.all)
+        print(inbox_tree.inbox_tree(inbox.read_inbox(every_project=arguments.all)))
+        return 0
     if arguments.all:
-        inbox_parser.error("--all needs --json")
+        inbox_parser.error("--all needs --json or --tree")
     return board.inbox()
 
 

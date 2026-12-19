@@ -191,10 +191,39 @@ def test_every_project_lists_its_tasks_in_the_order_of_needs_you_and_a_failed_re
 
 
 @pytest.mark.usefixtures("board_database")
-def test_all_without_json_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
+def test_all_without_json_or_tree_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         main(["inbox", "--all"])
-    assert "--all needs --json" in capsys.readouterr().err
+    assert "--all needs --json or --tree" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("board_database", "gadget")
+def test_the_tree_numbers_the_tasks_of_every_project_in_one_sequence(capsys: pytest.CaptureFixture[str]) -> None:
+    capsys.readouterr()
+    assert main(["inbox", "--tree", "--all"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if line.startswith("**")] == ["**acme/gadget**", "**acme/widget**"]
+    numbered = [line.split()[1:3] for line in lines if line.startswith("  - ")]
+    assert [number for number, _ in numbered] == ["`1`", "`2`", "`3`", "`4`"]
+    assert [name.split("]")[0] for _, name in numbered] == ["[#2", "[#9", "[#2", "[#9"]
+
+
+@pytest.mark.usefixtures("board_database")
+def test_show_prints_the_whole_ask_and_the_link_of_one_task(
+    claude_sessions_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    claude_sessions_root.mkdir()
+    (claude_sessions_root / "1.json").write_text(session_file_text("session-new", REMOTE_CONTROL_ID))
+    assert main(["inbox", "show", "acme/widget#2"]) == 0
+    shown = capsys.readouterr().out
+    assert f"Remote Control link: {SESSION_LINK.url}" in shown
+    assert shown.endswith(f"{PULL_REQUEST_BODY}\n")
+
+
+@pytest.mark.usefixtures("board_database")
+def test_show_refuses_a_task_that_does_not_wait(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["inbox", "show", "acme/widget#999"]) == 1
+    assert "no task acme/widget#999 waits for the human" in capsys.readouterr().err
 
 
 def row(label: str, ask: AskWords | None, detail: str = "the detail") -> TaskRow:
