@@ -3,9 +3,10 @@ them, of the project whose repository holds the current folder, or of every regi
 `--all`. Each task holds the dashboard's row, its task id, its session, its whole ask and the Remote
 Control links. The command changes no task and no GitHub state. It writes only the GitHub cache, and
 the log of a tool run that fails. It exits 0 also when a read fails, and names each failure under
-`problems`."""
+`problems`. `yesmerge inbox open <task>` opens the session of one task."""
 
 import os
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -16,23 +17,28 @@ from yesmerge.cli.board_facts import SeenProcesses
 from yesmerge.cli.gate import GateRun, new_run
 from yesmerge.cli.note import project_database
 from yesmerge.cli.runner import InteractiveSearch, interactive_session_in_the_worktree
+from yesmerge.cli.session_open import WorkerInATurnError, newest_session_of_branch, stop_the_live_worker
 from yesmerge.config import load_machine_config
 from yesmerge.dashboard.board import ProjectBoard, every_project_board, project_board, with_page_reads
-from yesmerge.dashboard.tasks import Filters, TaskRow, board_page, project_rows
+from yesmerge.dashboard.tasks import Filters, TaskRow, board_page, project_rows, task_rows
 from yesmerge.domain.leases import CALLER_SESSION_VARIABLE
 from yesmerge.domain.stop_notices import session_link
 from yesmerge.domain.turn_end import approval_pr
 from yesmerge.models import FrozenModel, YesMergeError
 from yesmerge.models.board import BranchFacts, NeedsYouRow
-from yesmerge.origins import claude
+from yesmerge.origins import claude, desktop
+from yesmerge.platform import current_platform
 from yesmerge.services.github_cache import PULL_REQUEST
 from yesmerge.store.connection import Connection, open_database
+from yesmerge.store.projects import project_of_repo
 from yesmerge.store.work import leases_of
 
 #: The filters of the dashboard's group Needs you, which give that one group in its order.
 NEEDS_YOU = Filters(show="needs-you", group_by="next")
 #: What stands between two parts of a whole ask.
 _PART_BREAK = "\n\n"
+#: What ends the repository in a task id. No name of a repository holds one of the two characters.
+_REPOSITORY_END = re.compile("[#:]")
 
 
 class InteractiveSession(FrozenModel):
@@ -82,6 +88,47 @@ def inbox_json(*, every_project: bool) -> int:
         shown = waiting_tasks(connection, boards)
     print(shown.model_dump_json())
     return 0
+
+
+def open_task(task: str, *, interrupt: bool) -> int:
+    """`yesmerge inbox open`: stop the live worker of the task's session, then open the session in the
+    Claude desktop app on macOS, and print the command that resumes it on every other platform. The
+    session is the task's own session, also after the human answered the task in another session. The skill
+    `needs-me` records such an answer in its own session, and opens the task's session with this command."""
+    repo = _REPOSITORY_END.split(task, maxsplit=1)[0]
+    with open_database() as connection:
+        project = project_of_repo(connection, repo)
+        board = with_page_reads(connection, project_board(connection, project), {})
+    if board.problem is not None:
+        raise YesMergeError(f"the tasks of {project.repo} could not be read: {board.problem}")
+    wanted = project.repo + task[len(repo) :]
+    row = next((row for row in task_rows(board, datetime.now(UTC)) if task_id(row) == wanted), None)
+    if row is None:
+        raise YesMergeError(f"no task {wanted} is listed; `yesmerge inbox --all --json` lists the tasks with their ids")
+    session_id = newest_session_of_branch(project, row.branch)
+    if session_id is None:
+        page = f"; its page is {row.status_url}" if row.status_url else ""
+        raise YesMergeError(f"{wanted} has no session to open{page}")
+    try:
+        stopped = stop_the_live_worker(project, session_id, interrupt=interrupt)
+    except WorkerInATurnError as error:
+        raise YesMergeError(f"{error}; `yesmerge inbox open {wanted} --interrupt` stops it") from error
+    _show_session(session_id, "its worker is stopped" if stopped else "no worker ran")
+    return 0
+
+
+def _show_session(session_id: str, worker_note: str) -> None:
+    """Open the session in the app on macOS, and print its resume command on every other platform. A
+    failed open names that command too. The line of macOS ends with `worker_note`."""
+    resume_command = f"claude --resume {session_id}"
+    if current_platform() != "macos":
+        print(resume_command)
+        return
+    try:
+        desktop.open_in_app(session_id, load_machine_config().call_timeout_seconds)
+    except YesMergeError as error:
+        raise YesMergeError(f"{error}; `{resume_command}` opens the session in a terminal") from error
+    print(f"opened session {session_id} in the Claude app; {worker_note}")
 
 
 def _current_board() -> ProjectBoard:

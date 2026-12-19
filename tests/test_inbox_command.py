@@ -1,5 +1,6 @@
 """`yesmerge inbox --json` and `yesmerge inbox --all --json`, from the command line to the printed
-JSON, over the project of `widget_board`, and the whole ask of each kind of row."""
+JSON, over the project of `widget_board`, and the whole ask of each kind of row. `yesmerge inbox open`,
+from the command line to the program that opens the session."""
 
 import os
 import sqlite3
@@ -8,7 +9,14 @@ from pathlib import Path
 
 import pytest
 from conftest import REMOTE_CONTROL_ID, SESSION_LINK, FakeClaude, FakeGithub, git, session_file_text
-from widget_board import PULL_REQUEST_BODY, open_lease, respond
+from widget_board import (
+    PULL_REQUEST_BODY,
+    a_stop_ends_the_process,
+    answer_in_another_session,
+    hold_by_a_live_worker,
+    open_lease,
+    respond,
+)
 
 from yesmerge.cli import inbox, main
 from yesmerge.cli.board_facts import SeenProcesses
@@ -20,6 +28,9 @@ from yesmerge.domain.leases import CALLER_SESSION_VARIABLE
 from yesmerge.models import YesMergeError
 from yesmerge.models.board import AskWords, BranchFacts, LastTurn, NeedsYouRow
 from yesmerge.models.tier_changes import TierState
+from yesmerge.models.work import Closing, LeaseEnd
+from yesmerge.origins import desktop
+from yesmerge.store.work import close_work_item, find_open_work_item, set_pr_number, work_items_of_branch
 
 pytestmark = pytest.mark.usefixtures("claude_home", "own_process_table", "midday_time")
 
@@ -287,3 +298,137 @@ def test_a_failed_read_of_the_session_list_still_prints_the_json(  # noqa: PLR09
     assert shown.tasks == ()
     board_problem = InboxProblem(repo="acme/widget", problem="`claude agents --json` exited 1: not logged in")
     assert shown.problems == (board_problem, interactive_session_problem)
+
+
+T2_TASK = "acme/widget#2"
+T2_OPEN = ("open", "claude://resume?session=session-new")
+
+
+@pytest.fixture
+def opened(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
+    """The commands that `yesmerge inbox open` runs on macOS to open a session in the app."""
+    commands: list[tuple[str, ...]] = []
+
+    def run(command: tuple[str, ...], timeout: float) -> str:
+        commands.append(command)
+        return ""
+
+    monkeypatch.setattr(inbox, "current_platform", lambda: "macos")
+    monkeypatch.setattr(desktop, "run", run)
+    return commands
+
+
+@pytest.mark.parametrize("task", [T2_TASK, "ACME/Widget#2"], ids=["as-listed", "another-case-of-the-repository"])
+@pytest.mark.usefixtures("board_database")
+def test_open_stops_the_resting_worker_then_opens_the_session_in_the_app(  # noqa: PLR0913 -- pytest gives each fixture and each case value as its own argument
+    fake_claude: FakeClaude, opened: list[tuple[str, ...]], capsys: pytest.CaptureFixture[str], task: str
+) -> None:
+    hold_by_a_live_worker(fake_claude, "session-new", "idle")
+    a_stop_ends_the_process(fake_claude)
+    assert main(["inbox", "open", task]) == 0
+    assert fake_claude.stopped == ["short-session-new"]
+    assert opened == [T2_OPEN]
+    assert capsys.readouterr().out == "opened session session-new in the Claude app; its worker is stopped\n"
+
+
+def test_open_takes_the_id_of_a_branch_and_stops_nothing_without_a_live_worker(  # noqa: PLR0913 -- pytest gives each fixture as its own argument
+    fake_github: FakeGithub,
+    board_database: sqlite3.Connection,
+    claude_home: Path,
+    fake_claude: FakeClaude,
+    opened: list[tuple[str, ...]],
+) -> None:
+    open_lease(board_database, "widget/T4", "worker-4", "runner", fake_github.now - timedelta(hours=1))
+    respond(claude_home, "worker-4", "Pick A or B.\n\nGATE: decision", fake_github.now - timedelta(minutes=5))
+    assert main(["inbox", "open", "acme/widget:widget/T4"]) == 0
+    assert opened == [("open", "claude://resume?session=worker-4")]
+    assert fake_claude.stopped == []
+
+
+def test_open_finds_the_session_of_a_closed_work_item_whose_issue_is_still_open(  # noqa: PLR0913 -- pytest gives each fixture as its own argument
+    fake_github: FakeGithub, board_database: sqlite3.Connection, claude_home: Path, opened: list[tuple[str, ...]]
+) -> None:
+    """The board reads no facts of the branch, and its row stays listed with the issue."""
+    lease = open_lease(board_database, "backlog/40", "worker-40", "runner", fake_github.now - timedelta(hours=1))
+    respond(claude_home, "worker-40", "Done.\n\nGATE: done", fake_github.now - timedelta(minutes=5))
+    item = find_open_work_item(board_database, 1, "backlog/40")
+    assert item is not None
+    ends = LeaseEnd(lease=lease, reason="complete")
+    closing = Closing(work_item=item, outcome="resolved", usage={}, at=fake_github.now, ends=ends)
+    close_work_item(board_database, closing)
+    assert main(["inbox", "open", "acme/widget#40"]) == 0
+    assert opened == [("open", "claude://resume?session=worker-40")]
+
+
+def test_open_opens_the_task_s_own_session_after_an_answer_in_another_session(
+    fake_github: FakeGithub, board_database: sqlite3.Connection, opened: list[tuple[str, ...]]
+) -> None:
+    """The worker of T2 ended its last turn two hours ago, and the human answered PR #2 after that."""
+    set_pr_number(board_database, work_items_of_branch(board_database, 1, "widget/T2")[-1], 2)
+    answer_in_another_session(board_database, fake_github.now - timedelta(hours=1))
+    assert main(["inbox", "open", T2_TASK]) == 0
+    assert opened == [T2_OPEN]
+
+
+@pytest.mark.usefixtures("board_database")
+def test_open_stops_a_worker_in_a_turn_only_with_interrupt(
+    fake_claude: FakeClaude, opened: list[tuple[str, ...]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    hold_by_a_live_worker(fake_claude, "session-new", "busy")
+    a_stop_ends_the_process(fake_claude)
+    assert main(["inbox", "open", T2_TASK]) == 1
+    assert "`yesmerge inbox open acme/widget#2 --interrupt` stops it" in capsys.readouterr().err
+    assert (fake_claude.stopped, opened) == ([], [])
+    assert main(["inbox", "open", T2_TASK, "--interrupt"]) == 0
+    assert (fake_claude.stopped, opened) == (["short-session-new"], [T2_OPEN])
+
+
+@pytest.mark.parametrize("platform", ["linux", "wsl", "windows"])
+@pytest.mark.usefixtures("board_database")
+def test_open_prints_the_resume_command_on_every_platform_but_macos(  # noqa: PLR0913 -- pytest gives each fixture and each case value as its own argument
+    opened: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], platform: str
+) -> None:
+    monkeypatch.setattr(inbox, "current_platform", lambda: platform)
+    assert main(["inbox", "open", T2_TASK]) == 0
+    assert capsys.readouterr().out == "claude --resume session-new\n"
+    assert opened == []
+
+
+@pytest.mark.usefixtures("board_database", "opened")
+def test_a_failed_open_of_the_app_names_the_resume_command(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fail(command: tuple[str, ...], timeout: float) -> str:
+        raise YesMergeError("`open` exited 1: no application")
+
+    monkeypatch.setattr(desktop, "run", fail)
+    assert main(["inbox", "open", T2_TASK]) == 1
+    assert "no application; `claude --resume session-new` opens the session" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("task", "refusal"),
+    [
+        ("acme/widget#9", "acme/widget#9 has no session to open; its page is https://github.com/acme/widget/pull/9"),
+        ("acme/widget#77", "no task acme/widget#77 is listed"),
+        ("acme/absent#2", "no project is registered for acme/absent"),
+    ],
+    ids=["no-session", "no-task", "no-project"],
+)
+@pytest.mark.usefixtures("board_database")
+def test_open_refuses_a_task_that_it_cannot_open(  # noqa: PLR0913 -- pytest gives each fixture and each case value as its own argument
+    opened: list[tuple[str, ...]], capsys: pytest.CaptureFixture[str], task: str, refusal: str
+) -> None:
+    assert main(["inbox", "open", task]) == 1
+    assert refusal in capsys.readouterr().err
+    assert opened == []
+
+
+@pytest.mark.usefixtures("board_database")
+def test_open_names_the_read_of_the_board_that_failed(
+    fake_claude: FakeClaude, opened: list[tuple[str, ...]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_claude.list_fails = True
+    assert main(["inbox", "open", T2_TASK]) == 1
+    assert "the tasks of acme/widget could not be read: " in capsys.readouterr().err
+    assert opened == []

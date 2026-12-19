@@ -29,11 +29,13 @@ from fastapi.testclient import TestClient
 from yesmerge.dashboard import server
 from yesmerge.domain.backlog import ItemText, item_body
 from yesmerge.domain.clock import local_day_start
+from yesmerge.models.answers import NewHumanAnswer
 from yesmerge.models.github import BACKLOG_LABEL, NO_SUB_ISSUES, BacklogIssue, PullRequestState
 from yesmerge.models.launch_notes import LaunchNote
 from yesmerge.models.tier_changes import Tier
 from yesmerge.models.usage import TokenCounts
 from yesmerge.models.work import AcquiredBy, Claim, Intake, Lease
+from yesmerge.store.human_answers import add_answer
 from yesmerge.store.launch_notes import put_launch_note
 from yesmerge.store.work import claim, end_lease
 
@@ -134,6 +136,31 @@ def hold_by_a_live_worker(fake_claude: FakeClaude, session: str, status: str) ->
     """`session` is listed as a background session of this test's own process, at `status`."""
     fake_claude.list_session(session, "background", os.getpid(), f"short-{session}")
     fake_claude.sessions[-1] |= {"status": status, "waitingFor": "permission prompt"}
+
+
+def a_stop_ends_the_process(fake_claude: FakeClaude) -> None:
+    """`claude stop` lists the stopped session without a process, as the CLI does."""
+
+    def exit_the_process(short_id: str) -> None:
+        stopped = next(session for session in fake_claude.sessions if session["id"] == short_id)
+        stopped |= {"pid": None, "status": None}
+
+    fake_claude.on_stop = exit_the_process
+
+
+def answer_in_another_session(connection: sqlite3.Connection, said_at: datetime) -> None:
+    """Record the human's answer on PR #2, said at `said_at` in the session `session-answer`."""
+    answer = NewHumanAnswer(
+        project_id=1,
+        number=2,
+        comment_id=1,
+        said_at=said_at,
+        words="Leave the switches out.",
+        said_in_session="session-answer",
+        body="The human answered with this message:\n\n> Leave the switches out.",
+        recorded_at=said_at,
+    )
+    add_answer(connection, answer)
 
 
 def backlog_issue(  # noqa: PLR0913

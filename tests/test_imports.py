@@ -58,6 +58,7 @@ CLI_EDGES: set[tuple[str, str]] = {
     ("dashboard/server.py", "cli.board_facts"),
     ("dashboard/server.py", "cli.dashboard"),
     ("dashboard/server.py", "cli.runner"),
+    ("dashboard/server.py", "cli.session_open"),
     ("entry.py", "cli"),
 }
 
