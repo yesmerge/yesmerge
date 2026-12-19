@@ -33,6 +33,7 @@ uv records the add-ons of the tool, each with its repository and its ref, in the
 Each install reads them there, so this repository names no add-on. An add-on whose ref is a branch
 comes at the newest commit of the branch. uv fetches and builds every package before it removes one,
 so an add-on that uv cannot fetch or build fails the install and leaves the installed tool as it was.
+uv fetches with the git sign-in of the machine's user, also when a worker runs the deploy.
 
 `reinstall` installs the installed release again with its add-ons, such as after a merge in the
 repository of an add-on. It checks the tool and rolls back as `deploy` does, then restarts the
@@ -60,6 +61,7 @@ from yesmerge.cli import service
 from yesmerge.cli.plugin_check import committed_settings_enable
 from yesmerge.cli.service import DASHBOARD_LABEL, RUNNER_LABEL, move_locked
 from yesmerge.config import load_machine_config
+from yesmerge.config.github_apps import without_app
 from yesmerge.domain.guard.state import TOOL_COMMAND, uv_tool_folder
 from yesmerge.entry import install_marker
 from yesmerge.models import YesMergeError
@@ -131,9 +133,13 @@ Run = Callable[[Sequence[str], str | None], Result]
 
 def run_command(command: Sequence[str], stdin: str | None = None) -> Result:
     """The exit code and the output of the command. A program that `PATH` lacks exits with
-    `PROGRAM_MISSING`, so that `_required` names it."""
+    `PROGRAM_MISSING`, so that `_required` names it. An install runs without the GitHub App of a worker,
+    because the App of this repository's owner cannot read a private repository of another owner, which
+    can hold an add-on. Every other command, such as the push of the tag, keeps the environment."""
+    is_install = tuple(command[: len(TOOL_INSTALL)]) == TOOL_INSTALL
+    environment = without_app(os.environ) if is_install else None
     try:
-        done = subprocess.run(command, input=stdin, capture_output=True, text=True, check=False)
+        done = subprocess.run(command, input=stdin, capture_output=True, text=True, check=False, env=environment)
     except FileNotFoundError:
         return Result(PROGRAM_MISSING, "", f"the program {command[0]} is not on PATH")
     return Result(done.returncode, done.stdout, done.stderr)

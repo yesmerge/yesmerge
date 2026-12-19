@@ -20,6 +20,7 @@ from release import Result
 
 from yesmerge.cli import service
 from yesmerge.config import MachineConfig
+from yesmerge.config.github_apps import app_variables, apps_folder
 from yesmerge.entry import install_marker
 from yesmerge.models import YesMergeError
 from yesmerge.store.connection import open_database, open_read_only, take_lock
@@ -316,6 +317,22 @@ def test_a_program_that_path_lacks_exits_with_the_code_of_a_missing_program(tmp_
     assert release.run_command([missing, "plugin"]) == Result(
         release.PROGRAM_MISSING, "", f"the program {missing} is not on PATH"
     )
+
+
+def test_only_an_install_runs_without_the_github_app_of_a_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The App of this repository's owner cannot read a private repository of another owner, and the
+    push of the tag needs the App."""
+    uv = tmp_path / "uv"
+    uv.write_text('#!/bin/sh\necho "${GH_CONFIG_DIR:-none} ${GIT_CONFIG_COUNT:-none}"\n')
+    uv.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+    gh_folder = apps_folder() / "acme/gh"
+    for name, value in app_variables(gh_folder).items():
+        monkeypatch.setenv(name, value)
+    assert release.run_command([*release.TOOL_INSTALL, "git+x"]).stdout == "none none\n"
+    assert release.run_command(["uv", "run"]).stdout == f"{gh_folder} {os.environ['GIT_CONFIG_COUNT']}\n"
 
 
 def test_a_failed_plugin_step_stops_the_deploy_and_keeps_the_new_package(checkout: Path) -> None:
