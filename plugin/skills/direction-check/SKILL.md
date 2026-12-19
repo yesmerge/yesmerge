@@ -53,8 +53,10 @@ note only when the human asked for its fix, or when a session ran the spelling o
 Search for such a run in the session transcripts under `~/.claude/projects/` and in the excerpts
 of the guard's log (`~/.local/state/yesmerge/logs/guard-*.jsonl`).
 
-The last printed line can name a row of this table. Act on the row that the line names, also when
-the command printed another answer above the line.
+One command can run the challenger on several events. The result of each event starts at a line
+`signal <the signal> fired`. Act on each result. When a line of the result names a row of this
+table, act on that row, also when the result gives another answer. Stop for the human when one of
+the rows says so.
 
 | Printed | What you do |
 |---|---|
