@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import AwareDatetime
 
 from yesmerge.models import FrozenModel
+from yesmerge.models.answers import HumanAnswer
 from yesmerge.models.approvals import Approval
 from yesmerge.models.challenges import Signal
 from yesmerge.models.deliveries import DeliveryFacts
@@ -34,9 +35,14 @@ BoardState = Literal[
 #: The states of a task whose branch has merged.
 MERGED_STATES: frozenset[BoardState] = frozenset({"merged", "done"})
 #: The kind of an item that asks the human.
-ItemKind = Literal["waiting", "untiered", "stalled", "decision"]
+ItemKind = Literal["waiting", "untiered", "stalled", "decision", "answered"]
 AskWords = Literal[
-    "Approve the spec", "Approve the implementation", "Decide a demoted PR", "Decide", "Look — nobody is driving it"
+    "Approve the spec",
+    "Approve the implementation",
+    "Decide a demoted PR",
+    "Decide",
+    "Look — nobody is driving it",
+    "Look — you answered it in another session",
 ]
 
 
@@ -121,12 +127,18 @@ class BranchFacts(FrozenModel):
     #: What the live background process of `session` does. None when `session` has none, which also
     #: holds after the branch's lease ended, since a worker's process outlives its lease.
     worker_activity: WorkerActivity | None = None
-    #: What a stop of that process interrupts when the human opens `session`, by `activity_at_open`.
+    #: What a stop of the live background process of `session_to_open` interrupts when the human opens
+    #: that session, by `activity_at_open`.
     open_activity: WorkerActivity | None = None
     #: When `session` last acted: the last record of its transcript, or its last job progress when
     #: that came later.
     acted_at: AwareDatetime | None = None
     last_turn: LastTurn | None = None
+    #: The newest answer that `yesmerge answer` recorded on the branch's backlog issue or on the PR of
+    #: its work item, when the human said it after `last_turn`, after the work item started, and after
+    #: the start of each lease of the work item that a session took. No worker has read such an answer,
+    #: so the worker's last ask is stale. None otherwise.
+    newer_answer: HumanAnswer | None = None
     #: The relaunches of the work item since local midnight.
     relaunches_today: int = 0
     launch_note: LaunchNote | None = None
@@ -134,6 +146,12 @@ class BranchFacts(FrozenModel):
     @property
     def last_turn_end_line(self) -> str | None:
         return None if self.last_turn is None else self.last_turn.turn_end_line
+
+    @property
+    def session_to_open(self) -> str | None:
+        """The session that the dashboard opens for the branch: the session of `newer_answer`, where
+        the human answered the worker's ask, or else `session`."""
+        return self.session if self.newer_answer is None else self.newer_answer.said_in_session
 
     @property
     def kept(self) -> bool:

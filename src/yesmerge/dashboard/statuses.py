@@ -78,6 +78,7 @@ ASK_STATUSES: dict[AskWords, tuple[StatusLabel, str]] = {
     "Decide a demoted PR": ("Decide", "a demoted PR"),
     "Decide": ("Decide", ""),
     "Look — nobody is driving it": ("Look", "nobody is driving it"),
+    "Look — you answered it in another session": ("Look", "you answered it in another session"),
 }
 #: The status of each state of a board row whose status names no fact of the row.
 STATE_STATUSES: dict[BoardState, Status] = {

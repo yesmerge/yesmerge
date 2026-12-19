@@ -39,11 +39,13 @@ from yesmerge.dashboard import server
 from yesmerge.dashboard.statuses import RUNNER_OFF
 from yesmerge.domain.backlog import HOLD_LABEL, HUMAN_ACTION_LABEL
 from yesmerge.models import ProcessRow, YesMergeError
+from yesmerge.models.answers import NewHumanAnswer
 from yesmerge.models.github import OpenPullRequests
 from yesmerge.origins import desktop, github, processes
 from yesmerge.store.approvals import newest_issue_row
+from yesmerge.store.human_answers import add_answer
 from yesmerge.store.projects import project_of_repo
-from yesmerge.store.work import end_lease
+from yesmerge.store.work import end_lease, set_pr_number, work_items_of_branch
 
 pytestmark = pytest.mark.usefixtures("claude_home", "own_process_table", "machine", "midday_time")
 
@@ -442,6 +444,45 @@ def test_opening_a_session_of_a_branch_without_one_or_of_an_unknown_repository_a
 ) -> None:
     answer = board_client.post("/api/session/open", json=OPEN_T2 | unknown)
     assert (answer.status_code, answer.json()) == (404, {"detail": detail})
+
+
+@pytest.mark.parametrize(
+    ("hours_ago", "session", "status"),
+    [
+        # The worker of T2 ended its last turn two hours ago.
+        (1, "session-answer", "you answered it in another session · 1 check fails"),
+        (3, "session-new", "the implementation · 1 check fails"),
+    ],
+)
+def test_an_answer_after_the_worker_s_last_turn_replaces_the_ask_and_opens_the_answer_s_session(  # noqa: PLR0913 -- pytest gives each fixture and each case value as its own parameter
+    board_client: TestClient,
+    board_database: sqlite3.Connection,
+    board_github: FakeGithub,
+    monkeypatch: pytest.MonkeyPatch,
+    hours_ago: int,
+    session: str,
+    status: str,
+) -> None:
+    """The human answered on PR #2 in another session. An answer said after the worker's last turn
+    replaces the worker's ask for the yes. An answer said before that turn changes nothing."""
+    item = work_items_of_branch(board_database, 1, "widget/T2")[-1]
+    set_pr_number(board_database, item, 2)
+    said_at = board_github.now - timedelta(hours=hours_ago)
+    answer = NewHumanAnswer(
+        project_id=1,
+        number=2,
+        comment_id=1,
+        said_at=said_at,
+        words="Leave the switches out.",
+        said_in_session="session-answer",
+        body="The human answered with this message:\n\n> Leave the switches out.",
+        recorded_at=said_at,
+    )
+    add_answer(board_database, answer)
+    build_again(board_client, monkeypatch)
+    assert status_detail(by_branch(board_rows(board_client))["widget/T2"]) == status
+    opened = board_client.post("/api/session/open", json=OPEN_T2)
+    assert opened.json() == {"status": "not running", "url": f"claude://resume?session={session}"}
 
 
 def test_opening_a_session_stops_its_resting_worker_and_waits_for_the_exit(

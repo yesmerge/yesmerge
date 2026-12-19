@@ -35,6 +35,9 @@ STALLED_AFTER = timedelta(hours=3)
 #: A standing approval joins the approved-and-undelivered list at this age, question Q1.
 UNDELIVERED_AFTER = timedelta(hours=1)
 
+#: The ask of an item whose worker's ask the human answered in another session.
+ANSWERED_ASK: AskWords = "Look — you answered it in another session"
+
 _InboxList = Literal["waiting_for_human", "untiered", "approved_undelivered", "stalled_autonomous"]
 
 
@@ -63,7 +66,8 @@ def inbox(facts: BoardFacts, board: Board) -> Inbox:
 def needs_you(facts: BoardFacts, board: Board, listed: Inbox) -> tuple[NeedsYouRow, ...]:
     """The items that ask the human, ranked by `blocks`, then by age. A PR item whose PR a holder works
     on is left out, unless the PR is held or its board row waits for the human. A branch whose PR is
-    on an inbox list gets no decision item."""
+    on an inbox list gets no decision item. The item of a branch with a `newer_answer` sends the human
+    to the session of the answer, as `_after_the_answer` says."""
     board_rows = _rows_by_branch(board)
     kinds: tuple[tuple[ItemKind, tuple[InboxRow, ...]], ...] = (
         ("waiting", listed.waiting_for_human),
@@ -83,7 +87,7 @@ def needs_you(facts: BoardFacts, board: Board, listed: Inbox) -> tuple[NeedsYouR
         *listed.stalled_autonomous,
     )
     items += _decision_items(facts, board, {row.branch for row in listed_rows})
-    return _ranked(items)
+    return _ranked(_after_the_answer(item, facts.branches[item.branch]) for item in items)
 
 
 def awaiting_the_human(listed: Inbox) -> frozenset[int]:
@@ -205,12 +209,23 @@ def _decision_items(facts: BoardFacts, board: Board, listed_branches: set[str]) 
     return items
 
 
+def _after_the_answer(item: NeedsYouRow, branch: BranchFacts) -> NeedsYouRow:
+    """The item, or for a branch with a `newer_answer` an item of the kind `answered` from the moment
+    of the answer. The human answered the worker's ask in another session, and that session may ask
+    a newer question."""
+    answer = branch.newer_answer
+    if answer is None:
+        return item
+    return item.model_copy(update={"kind": "answered", "ask": ANSWERED_ASK, "waiting_since": answer.said_at})
+
+
 #: What each kind of item that asks the human waits for.
 WAIT_PHRASES: dict[ItemKind, str] = {
     "waiting": "waits for your yes",
     "untiered": "has no tier",
     "stalled": "has not moved",
     "decision": "waits for your decision",
+    "answered": "waits in the session where you answered",
 }
 
 

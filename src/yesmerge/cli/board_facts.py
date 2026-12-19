@@ -18,6 +18,7 @@ from yesmerge.domain.tiers import moving_answer, tier_state
 from yesmerge.domain.turn_end import standing_turn_end_line
 from yesmerge.domain.wedge import activity_at_open, in_turn, wedge_verdict, worker_activity
 from yesmerge.models import ClaudeSession, ProcessRow
+from yesmerge.models.answers import HumanAnswer
 from yesmerge.models.board import BoardFacts, BranchFacts, Holder, IssuePlanFacts, LastTurn, WorkerActivity
 from yesmerge.models.challenges import Signal
 from yesmerge.models.gate import GateResult
@@ -44,6 +45,7 @@ from yesmerge.services.github_cache import (
 from yesmerge.store.approvals import approvals_of
 from yesmerge.store.challenges import challenge_of_id
 from yesmerge.store.connection import Connection
+from yesmerge.store.human_answers import newest_answer
 from yesmerge.store.launch_notes import launch_notes_of_project
 from yesmerge.store.reviews import review_status
 from yesmerge.store.tier_changes import tier_changes_of
@@ -204,6 +206,9 @@ def _branch_facts(reads: _Reads, name: str, task_branch: Branch | None) -> Branc
     open_lease = next((lease for lease in leases if lease.ended_at is None), None)
     session = newest_session(leases, reads.transcript_scan)
     turn = _turn_of(session, reads.transcript_scan)
+    answer = None if item is None else newer_answer(connection, item, leases, turn)
+    opened = session if answer is None else answer.said_in_session
+    opened_turn = turn if answer is None else _turn_of(opened, reads.transcript_scan)
     holder_turn = turn if open_lease is not None and open_lease.session_id == session else None
     pull = reads.open_pull_requests.get(name)
     facts = None if pull is None else PullRequestFacts(reads.run, pull.number)
@@ -225,12 +230,29 @@ def _branch_facts(reads: _Reads, name: str, task_branch: Branch | None) -> Branc
         held_since=None if open_lease is None else open_lease.started_at,
         session=session,
         worker_activity=_worker_activity(reads, session),
-        open_activity=_open_activity(reads, session, turn),
+        open_activity=_open_activity(reads, opened, opened_turn),
         acted_at=_acted_at(reads, session),
         last_turn=turn,
+        newer_answer=answer,
         relaunches_today=len(relaunches_today(leases, reads.run.now)),
         launch_note=reads.launch_notes.get(name),
     )
+
+
+def newer_answer(  # noqa: PLR0913 -- one model of the leases and the turn would serve only the two callers
+    connection: Connection, item: WorkItem, leases: Sequence[Lease], turn: LastTurn | None
+) -> HumanAnswer | None:
+    """The newest answer of `yesmerge answer` on the issue of the item's `backlog/<n>` branch or on
+    the item's PR, when the human said it after the item started, after the start of each lease of
+    `leases` that a session took, and after `turn`, the item's last turn. A worker that a lease started
+    after the answer reads the answer in its prompt. A launch that failed before its worker started
+    leaves a lease that no session took. None otherwise."""
+    numbers = [number for number in (backlog_issue(item.branch), item.pr_number) if number is not None]
+    answer = newest_answer(connection, item.project_id, numbers) if numbers else None
+    moments = [item.started_at, *(lease.started_at for lease in leases if lease.session_id is not None)]
+    if turn is not None:
+        moments.append(turn.at)
+    return answer if answer is not None and answer.said_at > max(moments) else None
 
 
 def _tier(connection: Connection, item: WorkItem) -> TierState | None:

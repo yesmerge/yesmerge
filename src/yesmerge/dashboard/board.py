@@ -319,9 +319,9 @@ def _backlog(issues: Iterable[BacklogIssue]) -> tuple[BacklogEntry, ...]:
 
 
 def open_session_label(branch: BranchFacts) -> str | None:
-    """The words of the control that opens the branch's session, which name what the control does to
-    a live worker first. None for a branch without a session."""
-    return None if branch.session is None else OPEN_SESSION_LABELS[branch.open_activity]
+    """The words of the control that opens the branch's `session_to_open`, which name what the control
+    does to a live worker first. None for a branch without a session."""
+    return None if branch.session_to_open is None else OPEN_SESSION_LABELS[branch.open_activity]
 
 
 def _worker(branch: BranchFacts) -> Look | None:

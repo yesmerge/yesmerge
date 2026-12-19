@@ -28,13 +28,15 @@ from yesmerge.cli import main
 from yesmerge.domain.display import local_clock
 from yesmerge.domain.leases import SESSION_END
 from yesmerge.domain.tiers import CHALLENGE_REASON_PREFIX, answer_reason_words
+from yesmerge.models.answers import NewHumanAnswer
 from yesmerge.models.challenges import NewChallenge, PullRequestSignal
 from yesmerge.models.tier_changes import NewTierChange
 from yesmerge.origins import github
 from yesmerge.store.challenges import add_challenge
+from yesmerge.store.human_answers import add_answer
 from yesmerge.store.rows import utc_text
 from yesmerge.store.tier_changes import add_tier_change
-from yesmerge.store.work import end_lease, leases_of
+from yesmerge.store.work import end_lease, leases_of, set_pr_number, work_items_of_branch
 
 pytestmark = pytest.mark.usefixtures("claude_home", "own_process_table", "midday_time")
 
@@ -151,6 +153,35 @@ def test_the_asks_show_a_decision_with_its_time(  # noqa: PLR0913
         f"#2  tier human  waits for your yes since {local_clock(widget_opened(fake), fake.now)}  Approve the implementation",
         f"#9  tier -  has no tier since {local_clock(widget_opened(fake), fake.now)}  Approve the implementation",
         f"widget/T4  waits for your decision since {local_clock(decided, fake.now)}  Decide",
+    ]
+
+
+def test_the_asks_send_the_human_to_the_session_where_the_human_answered(
+    fake: FakeGithub, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The runner's worker of T2 ended its last turn two hours ago. The human answered on PR #2 an
+    hour ago in another session."""
+    set_pr_number(database, work_items_of_branch(database, 1, "widget/T2")[-1], 2)
+    answered = fake.now - timedelta(hours=1)
+    words = "Leave the switches out."
+    body = f"The human answered with this message:\n\n> {words}"
+    add_answer(
+        database,
+        NewHumanAnswer(
+            project_id=1,
+            number=2,
+            comment_id=1,
+            said_at=answered,
+            words=words,
+            said_in_session="session-answer",
+            body=body,
+            recorded_at=answered,
+        ),
+    )
+    assert asks(capsys) == [
+        f"#9  tier -  has no tier since {local_clock(widget_opened(fake), fake.now)}  Approve the implementation",
+        f"#2  tier human  waits in the session where you answered since {local_clock(answered, fake.now)}  "
+        "Look — you answered it in another session",
     ]
 
 

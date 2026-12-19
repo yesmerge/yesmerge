@@ -25,6 +25,7 @@ from board_samples import (
 from yesmerge.domain.board import board
 from yesmerge.domain.inbox import inbox, is_stale, needs_you
 from yesmerge.domain.tiers import SPEC_ITEM
+from yesmerge.models.answers import HumanAnswer
 from yesmerge.models.board import BoardFacts, BranchFacts, NeedsYouRow
 from yesmerge.models.deliveries import DeliveryFacts, DeliveryStep
 from yesmerge.models.tier_changes import Tier
@@ -314,6 +315,35 @@ def test_a_branch_that_a_live_holder_drives_asks_no_decision() -> None:
         }
     )
     assert [key_of(item) for item in items_of(facts)] == ["decision:pr/3"]
+
+
+def test_a_branch_whose_ask_the_human_answered_in_another_session_sends_the_human_there() -> None:
+    """The answer on the branches `pr/1` and `pr/2` is newer than the worker's ask, so their PR item and
+    their decision item wait from the answer in its session. `pr/3` keeps its ask."""
+    answered = HumanAnswer(
+        id=1,
+        project_id=1,
+        number=1,
+        comment_id=1,
+        said_at=NOW,
+        words="Leave it.",
+        said_in_session="session-answer",
+        body="The human answered with this message:\n\n> Leave it.",
+        recorded_at=NOW,
+    )
+    decision = turn("GATE: decision", NOW - timedelta(hours=1))
+    facts = facts_of(
+        {
+            "pr/1": tiered("human", newer_answer=answered),
+            "pr/2": tiered("auto", last_turn=decision, newer_answer=answered),
+            "pr/3": tiered("auto", last_turn=decision),
+        }
+    )
+    assert [(key_of(item), item.kind, item.ask, item.waiting_since) for item in items_of(facts)] == [
+        ("decision:pr/3", "decision", "Decide", NOW - timedelta(hours=1)),
+        ("pr:1", "answered", "Look — you answered it in another session", NOW),
+        ("decision:pr/2", "answered", "Look — you answered it in another session", NOW),
+    ]
 
 
 def test_a_tier_auto_pr_on_no_plan_whose_worker_asks_a_decision_asks_the_decision() -> None:

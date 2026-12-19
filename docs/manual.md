@@ -862,7 +862,12 @@ rows that wait on it, its PR with a raised hand when the PR is at tier human, an
 column after the PR, such as the strips of agent blocks of the add-on `insights`. The status is a short label, such as
 Approve, Your step, Running, Blocked, Waits or Merged, with one line of detail. A status that waits for the
 human is a button that opens the row's session in Claude Code, or the row's PR or issue on GitHub
-when the row has no session.
+when the row has no session. When `yesmerge answer` recorded your answer on the row's issue or PR
+after the worker's last turn and after the start of each lease that a worker's session took, the
+row reads Look, `you answered it in another session`, in place of the worker's ask. Its button then
+opens the session where you answered. A worker that starts after the answer reads the answer, so
+the row then shows that worker again. A launch that failed before its worker started changes
+nothing.
 
 A click on a row opens its detail in a row under it,
 across the table: the title, the status, then the other sections.
@@ -967,7 +972,9 @@ at most the board's maximum age old.
   the next line. Each plan ends with its critical path and its bottleneck.
 - `yesmerge board <n>` prints the board of the plan of parent issue n.
 - `yesmerge inbox` prints each item that waits for the human, one line each: a PR that waits for the human's yes, a PR without a tier, a tier-auto PR
-  that stopped moving, and a branch whose worker stopped at `GATE: decision`. The command then
+  that stopped moving, and a branch whose worker stopped at `GATE: decision`. When you answered
+  such an item in another session, as the Tasks tab reads the answer, its line says that it waits
+  in the session where you answered. The command then
   prints the PRs approved and not delivered. It then prints what
   `yesmerge awaiting` prints, and exits with its exit code. Last, it prints the number of the
   project's guard confirmations of the last 24 hours, the line of the guard's failures, and the
