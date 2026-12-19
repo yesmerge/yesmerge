@@ -577,7 +577,7 @@ def _manual_answers(sentence: str) -> set[Answer]:
     ("sentence", "answers"),
     [
         ("The answer … moves a tier-auto PR to tier human.", HUMAN_ANSWERS),
-        ("The answer … keeps the tier.", frozenset(ANSWER_OF_TEXT.values()) - HUMAN_ANSWERS),
+        ("The stored answer … keeps the tier.", frozenset(ANSWER_OF_TEXT.values()) - HUMAN_ANSWERS),
         ("check `escalations_answered` fails while an escalated finding holds ….", MERGING_ANSWERS["escalation"]),
     ],
     ids=["moves-the-tier", "keeps-the-tier", "escalations-answered"],
