@@ -82,7 +82,7 @@ None: your yes on the issue accepted each recommended answer.
 | S4 | The task id is `<repository>#<number>` for a row with an issue or a PR, and `<repository>:<branch>` for every other row. |
 | S5 | The JSON lists each problem with its project: a board read that failed, a PR body that the whole ask could not read, and a Remote Control link that could not be read. The command still exits 0. |
 | S6 | `yesmerge inbox` without flags prints what it prints today. |
-| S7 | `yesmerge inbox open <task>` takes either form of the task id, and stops a live worker of the task's session first. A worker in a turn stops only with `--interrupt`. |
+| S7 | `yesmerge inbox open <task>` takes either form of the task id, and stops a live worker of the task's session first. A worker in a turn stops only with `--interrupt`. The command refuses a task while another interactive session works in its worktree. |
 | S8 | On macOS, `yesmerge inbox open` opens `claude://resume?session=<id>`, the dashboard's link. On every other platform, it prints `claude --resume <id>`. A task without a session gets a refusal with the task's status address. |
 | S9 | The dashboard's route `/api/session/open` keeps its answers: 404, 409, 502 and the `claude://resume` link. It stops the worker with the code of S7. |
 | S10 | `yesmerge answer` takes `<owner>/<repo>#<number>` of another registered project. It finds the quote in the checkouts of the current project and of that project, as `yesmerge approve` does. |
@@ -110,7 +110,7 @@ None: your yes on the issue accepted each recommended answer.
 | `answer` of `src/yesmerge/cli/answers.py` | takes a number of another registered project | S10; today it finds the quote only in the target project's checkouts |
 | `finish_step` of `src/yesmerge/cli/backlog.py` | reuses in `yesmerge backlog done` | S11; only the dashboard calls it today |
 | `is_human_stop` of `src/yesmerge/domain/board.py`, as `_end_of_the_holder` of `src/yesmerge/cli/runner.py` calls it | reads a recorded answer at a decision or an approval stop, by the `said_at` of the answer | S10a; today a launch after `yesmerge answer` is refused while the worker rests at `GATE: decision` |
-| `_refuse_an_interactive_session_in_the_worktree` of `cli/runner.py` | moves its search into a function that returns the session, which the refusal and the JSON call | S3 uses the runner's own test |
+| `_refuse_an_interactive_session_in_the_worktree` of `cli/runner.py` | moves its search into a function that returns the session, which the refusal, the JSON and `yesmerge inbox open` call | S3 and S7 use the runner's own test |
 | `remote_control_id` of `src/yesmerge/origins/claude.py` and `session_link` of `src/yesmerge/domain/stop_notices.py` | reuse | the Remote Control link of S3 |
 | `~/.claude/skills/needs-you/` | removes | S16 |
 
@@ -170,7 +170,8 @@ two runs at once write the same entries one after another. It prints its lines o
 The command reads the board of the project that the task id names, and finds the task among its rows
 by either form of the id. It takes the newest session of the branch's newest work item. When another
 interactive session works in the task's worktree at that moment, the command refuses, stops nothing,
-and names that session and its Remote Control link. Otherwise it stops the live worker, and then:
+and names that session and its Remote Control link. When that session runs the command itself, the
+refusal only says to answer the task there. Otherwise the command stops the live worker, and then:
 
 - on macOS: runs `open_in_app(session_id)`, which opens the link of `resume_url` with `open`, and
   prints one line that names the session
@@ -181,7 +182,9 @@ command still opens the task's own session, because that session knows the task.
 
 The command prints its lines only when the human or the skill calls it.
 
-Failure path: a failed `open` prints its error and the `claude --resume` line, and exits 1.
+Failure path: a failed `open` prints its error and the `claude --resume` line, and exits 1. A failed
+read of the session list or the process table stops nothing, opens nothing, and exits 1. A failed
+read of the Remote Control link leaves the link out of the refusal, and adds the error.
 Two opens at once: the second finds no live worker and opens the same session. The app shows that
 session once.
 

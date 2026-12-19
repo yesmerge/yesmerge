@@ -1033,7 +1033,8 @@ age old.
   worker of the session, because the app cannot resume a session whose worker lives. It stops a worker
   in the middle of a turn or of a job only with `--interrupt`. While another interactive session works in
   the task's worktree, the command refuses the task, stops nothing, and names that session with its
-  Remote Control link. The command refuses a task without a
+  Remote Control link. When that session runs the command itself, the refusal says to answer the task
+  there. The command refuses a task without a
   session, and names the address of the task's PR or issue. When the app does not open, the command
   exits 1 and names the `claude --resume` command.
 

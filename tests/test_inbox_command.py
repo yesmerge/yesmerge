@@ -434,6 +434,22 @@ def test_open_refuses_a_second_session_beside_a_live_one_and_stops_nothing(  # n
 
 
 @pytest.mark.usefixtures("board_database")
+def test_open_names_the_live_session_of_a_task_without_a_session_of_its_own(  # noqa: PLR0913 -- pytest gives each fixture as its own argument
+    tmp_path: Path,
+    board_checkout: Path,
+    fake_claude: FakeClaude,
+    opened: list[tuple[str, ...]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    worktree = tmp_path / "worktrees" / "typo"
+    git(board_checkout, "worktree", "add", "-b", "fix/typo", str(worktree))
+    fake_claude.list_session("human-1", "interactive", os.getpid(), place=("desktop", worktree))
+    assert main(["inbox", "open", "acme/widget#9"]) == 1
+    assert "the interactive session human-1 works in the worktree of acme/widget#9" in capsys.readouterr().err
+    assert opened == []
+
+
+@pytest.mark.usefixtures("board_database")
 def test_open_opens_the_task_s_own_session_again_while_it_is_live(
     worktree_of_t2: Path, fake_claude: FakeClaude, opened: list[tuple[str, ...]]
 ) -> None:
