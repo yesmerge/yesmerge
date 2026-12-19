@@ -283,19 +283,21 @@ def backlog_wait(  # noqa: PLR0913
     may start it: the issue carries the hold label or the label of an issue that only the human can
     finish, its not-before line holds neither a day nor a time, its not-before time has not come, it
     has a sub-issue, open or closed, because a parent holds no work of its own, or an item that its `after` line names
-    is among `blocking`, the numbers of the open items."""
+    is among `blocking`, the numbers of the open items. An issue that only the human can finish waits
+    for the open items of its `after` line first, because the human's step needs their result."""
+    waited = [number for number in body.after if number in blocking]
+    after = BacklogWait(kind="after", reason=numbers_text(waited)) if waited else None
     if HOLD_LABEL in issue.labels:
         return BacklogWait(kind="held", reason=f"the issue carries the label {HOLD_LABEL}")
     if HUMAN_ACTION_LABEL in issue.labels:
-        return BacklogWait(kind="human action", reason=f"the issue carries the label {HUMAN_ACTION_LABEL}")
+        return after or BacklogWait(kind="human action", reason=f"the issue carries the label {HUMAN_ACTION_LABEL}")
     if body.not_before_problem is not None:
         return BacklogWait(kind="held", reason=body.not_before_problem)
     if body.not_before is not None and now < body.not_before:
         return BacklogWait(kind="not before", reason=not_before_text(body.not_before))
     if issue.sub_issues.total > 0:
         return BacklogWait(kind="sub-issues", reason=open_sub_issues_text(issue.sub_issues))
-    waited = [number for number in body.after if number in blocking]
-    return BacklogWait(kind="after", reason=numbers_text(waited)) if waited else None
+    return after
 
 
 def open_sub_issues_text(count: SubIssueCount) -> str:
