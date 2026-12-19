@@ -1,9 +1,9 @@
 """The skip of a round-1 reviewer run whose vendor's week is full, or whose five-hour window reached
 its ceiling. Round 1 leaves out such a run, so that the run does not end with a usage limit. Round 1
 skips no Codex run at the pace line, because the Codex round-1 runs fit the week, as
-`docs/history/investigations/2026-11-27-codex-week-spend.md` measured. The human dropped the pace
-line of the Gemini round-1 runs too, on 2026-11-27, without a measure of the Gemini week. The reserve of the
-week stays for round 1, as `yesmerge.domain.later_reviewer` says, so the ceiling of a later round's
+the dated report `2026-11-27-codex-week-spend.md` in the maintainer's private repository measured. The
+human dropped the pace line of the Gemini round-1 runs too, on 2026-11-27, without a
+measure of the Gemini week. The reserve of the week stays for round 1, as `yesmerge.domain.later_reviewer` says, so the ceiling of a later round's
 reviewer limits no round-1 run."""
 
 from datetime import datetime, timedelta
