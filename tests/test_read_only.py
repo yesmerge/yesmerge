@@ -183,6 +183,14 @@ def test_a_copy_that_fails_its_check_replaces_no_older_copy(  # noqa: PLR0913
 
 
 @pytest.mark.usefixtures("connection")
+def test_a_copy_below_a_file_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / "no-folder").touch()
+    copy = tmp_path / "no-folder" / "copy.db"
+    assert refusal(capsys, "backup", "--to", str(copy)).startswith(f"yesmerge: cannot create the copy {copy}: ")
+    assert runner_errors() == []
+
+
+@pytest.mark.usefixtures("connection")
 def test_a_copy_to_a_named_file_that_fails_its_check_leaves_no_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
