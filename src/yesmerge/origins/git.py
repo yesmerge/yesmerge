@@ -141,14 +141,14 @@ def has_remote_branch(folder: Path, branch: str, timeout: float) -> bool:
     """Whether the `origin` remote has `branch`, asked of the remote itself, so a branch pushed
     after the last fetch counts."""
     ref = f"refs/heads/{branch}"
-    listed = _git(folder, ["ls-remote", "--heads", "origin", ref], timeout).splitlines()
+    listed = _ask_origin(folder, ["ls-remote", "--heads", "origin", ref], timeout).splitlines()
     return any(line.split("\t")[-1] == ref for line in listed)
 
 
 def default_branch(folder: Path, timeout: float) -> str:
     """The branch the `HEAD` of the `origin` remote names, asked of the remote itself."""
     command = ["ls-remote", "--symref", "origin", "HEAD"]
-    printed = _git(folder, command, timeout)
+    printed = _ask_origin(folder, command, timeout)
     match = _SYMBOLIC_HEAD.search(printed)
     if match is None:
         raise unreadable(["git", "-C", str(folder), *command], printed)
@@ -173,7 +173,7 @@ def fetched_default_branch(folder: Path, timeout: float) -> str:
     if named is not None:
         return named
     try:
-        _git(folder, ["remote", "set-head", "origin", "--auto"], timeout)
+        _ask_origin(folder, ["remote", "set-head", "origin", "--auto"], timeout)
     except YesMergeError:
         if origin_head(folder, timeout) is None:
             raise
@@ -576,7 +576,7 @@ def commit_of_prefix(folder: Path, prefix: str, timeout: float) -> str | None:
 def fetch(folder: Path, branch: str, timeout: float) -> None:
     """Bring `origin/<branch>` level with the `origin` remote, so a later read of that ref sees
     what was pushed after the last fetch."""
-    _git(folder, ["fetch", "origin", branch], timeout)
+    _ask_origin(folder, ["fetch", "origin", branch], timeout)
 
 
 def fetch_commit(folder: Path, commit: str, timeout: float) -> None:
@@ -585,7 +585,7 @@ def fetch_commit(folder: Path, commit: str, timeout: float) -> None:
     repository already holds is not fetched, because its id fixes its content."""
     if commit_of_prefix(folder, commit, timeout) == commit:
         return
-    _git(folder, ["fetch", "--quiet", "origin", commit], timeout)
+    _ask_origin(folder, ["fetch", "--quiet", "origin", commit], timeout)
 
 
 def add_worktree(folder: Path, path: Path, branch: str, timeout: float) -> None:  # noqa: PLR0913
@@ -658,6 +658,13 @@ def delete_branch(folder: Path, branch: str, timeout: float) -> None:
 
 def _git(folder: Path, arguments: list[str], timeout: float) -> str:
     return run(["git", "-C", str(folder), *arguments], timeout)
+
+
+def _ask_origin(folder: Path, arguments: list[str], timeout: float) -> str:
+    """The output of a git command that reads the `origin` remote. The command runs in this process's
+    environment without every App, so that git signs in as the human, who reaches the repositories of
+    every owner. The App of a session reaches only the repositories of its own owner."""
+    return run(["git", "-C", str(folder), *arguments], timeout, environment=without_app(os.environ))
 
 
 def _paths(folder: Path, arguments: list[str], timeout: float) -> list[str]:

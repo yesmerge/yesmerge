@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from conftest import CALL_TIMEOUT, WORKTREE_CALL_TIMED_OUT, MakeRepository, git, timed_out_worktree_call
 
+from yesmerge.config.github_apps import app_variables
 from yesmerge.domain import gate
 from yesmerge.domain.direction import changed_lines
 from yesmerge.models import YesMergeError
@@ -651,11 +652,11 @@ def test_a_set_head_that_loses_the_lock_to_a_second_writer_still_reads_the_ref(
     writer, _ = writer_and_reader
     git(writer, "push", "--quiet", "--set-upstream", "origin", "main")
 
-    def locked_out(command: list[str], timeout: float) -> str:
+    def locked_out(command: list[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
         if "set-head" in command:
             git(writer, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
             raise YesMergeError("cannot lock ref 'refs/remotes/origin/HEAD'")
-        return run(command, timeout)
+        return run(command, timeout, environment=environment)
 
     monkeypatch.setattr(origin_git, "run", locked_out)
     assert origin_git.fetched_default_branch(writer, CALL_TIMEOUT) == "main"
@@ -772,3 +773,41 @@ def test_a_push_runs_as_the_app_of_the_owner_of_the_origin_remote(  # noqa: PLR0
     assert environment is not None
     assert (environment.get("GH_CONFIG_DIR") == str(gh_folder)) is by_the_app
     assert (environment.get("GIT_CONFIG_KEY_0") == "url.https://github.com/.insteadOf") is by_the_app
+
+
+#: Each read of `origins.git` that asks the `origin` remote, by its test id.
+ORIGIN_READS: dict[str, Callable[[Path], object]] = {
+    "has-remote-branch": lambda folder: origin_git.has_remote_branch(folder, "main", CALL_TIMEOUT),
+    "default-branch": lambda folder: origin_git.default_branch(folder, CALL_TIMEOUT),
+    "fetched-default-branch": lambda folder: origin_git.fetched_default_branch(folder, CALL_TIMEOUT),
+    "fetch": lambda folder: origin_git.fetch(folder, "main", CALL_TIMEOUT),
+    "fetch-commit": lambda folder: origin_git.fetch_commit(folder, "0" * 40, CALL_TIMEOUT),
+}
+
+
+@pytest.mark.parametrize("read", ORIGIN_READS.values(), ids=ORIGIN_READS.keys())
+def test_a_read_of_the_origin_remote_drops_the_app_of_the_session(  # noqa: PLR0913 -- the fixtures and the case
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    register_app: Callable[[str], Path],
+    read: Callable[[Path], object],
+) -> None:
+    """A session of `acme` reads a private repository of `other`, which the App of `acme` cannot reach.
+    The stand-in refuses each command that asks the remote as GitHub refuses that App."""
+    for name, value in app_variables(register_app("acme")).items():
+        monkeypatch.setenv(name, value)
+    git(tmp_path, "init", "--quiet")
+    git(tmp_path, "remote", "add", "origin", "git@github.com:other/widget.git")
+    environments: list[Mapping[str, str] | None] = []
+
+    def refused(command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
+        environments.append(environment)
+        raise YesMergeError("remote: Repository not found.")
+
+    monkeypatch.setattr(origin_git, "run", refused)
+    with pytest.raises(YesMergeError, match="Repository not found"):
+        read(tmp_path)
+    (environment,) = environments
+    assert environment is not None
+    assert "GH_CONFIG_DIR" not in environment
+    assert "GIT_CONFIG_KEY_0" not in environment

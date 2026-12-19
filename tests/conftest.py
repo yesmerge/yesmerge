@@ -761,14 +761,14 @@ def git(folder: Path, *arguments: str) -> str:
 WORKTREE_CALL_TIMED_OUT = "did not finish within 30.0 s"
 
 
-def timed_out_worktree_call(subcommand: str) -> Callable[[Sequence[str], float], str]:
+def timed_out_worktree_call(subcommand: str) -> Callable[..., str]:
     """A stand-in for `yesmerge.origins.git.run` whose `git worktree <subcommand>` raises the error
     of a call past its timeout, and which runs every other command."""
 
-    def call(command: Sequence[str], timeout: float) -> str:
+    def call(command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
         if "worktree" in command and subcommand in command:
             raise YesMergeError(f"worktree {subcommand} {WORKTREE_CALL_TIMED_OUT}")
-        return run_command(command, timeout)
+        return run_command(command, timeout, environment=environment)
 
     return call
 

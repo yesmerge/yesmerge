@@ -60,7 +60,8 @@ standard, a skill or a prompt gives to `--label`.
   It gives the environment of an owner: `GH_CONFIG_DIR` of the App's `gh` folder and the git settings
   that push with its token, or, without an App of the owner, the environment without both. Each write
   of `src/yesmerge/origins/github.py` and each push of `src/yesmerge/origins/git.py` runs in the
-  environment of the repository's owner, and each read runs under gh's own sign-in. A worker and a
+  environment of the repository's owner. Each read of the two files runs without every App, under the
+  human's own sign-in of gh or git. A worker and a
   headless run get the App of their project's owner from `src/yesmerge/cli/worker_start.py`, and a
   session that the human opens gets it from the SessionStart hook. The runner pass renews each token
   among its machine steps.
