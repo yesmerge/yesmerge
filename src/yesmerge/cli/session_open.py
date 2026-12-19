@@ -29,7 +29,7 @@ class SecondSessionError(YesMergeError):
             f'the interactive session "{session.name}" ({session.session_id}) works in the worktree of {branch}; '
             f"answer the task there{_link_note(session)}"
         )
-        self.session_id = session.session_id
+        self.session_id: str = session.session_id
 
 
 def newest_session_of_branch(project: Project, branch: str) -> str | None:
