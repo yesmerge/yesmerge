@@ -96,7 +96,7 @@ None.
 | S1 | When the human asks to sync the waiting tasks to the phone, the skill `needs-me` runs the sync of section 3. |
 | S2 | The sync connects the session of each waiting task that has a session, except the tasks that section 3.4 leaves out. |
 | S3 | Each session that the sync connects gets the title and the section of section 3.2. Each later sync corrects the title and the section of a synced session whose task still waits. |
-| S4 | The sync turns Remote Control off for each synced session that belongs to no waiting task, and takes the session out of its section. It changes no session outside the sync sections, except a session that it names, files and connects under S2. |
+| S4 | The sync turns Remote Control off for each synced session that belongs to no waiting task, and takes the session out of its section. It changes no session outside the sync sections, except the session of a task of S2. It opens, names and files such a session before it tries to connect the session. |
 | S5 | The sync changes no session of a project that `problems` of the JSON names. |
 | S6 | The sync passes no `--interrupt` and archives no session. It stops a worker only as `yesmerge inbox open` does, when the worker rests. |
 | S7 | In a session without the tool `set_remote_control`, the skill says that the sync needs a session of the Claude desktop app, and changes nothing. |
