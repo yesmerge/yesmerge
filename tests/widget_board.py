@@ -19,6 +19,7 @@ from conftest import (
     FakeGithub,
     MakeRepository,
     RegisteredCheckout,
+    git,
     registered,
     response_line,
     write_transcript,
@@ -218,6 +219,14 @@ def board_registration(
 @pytest.fixture
 def board_checkout(board_registration: RegisteredCheckout) -> Path:
     return board_registration.folder
+
+
+@pytest.fixture
+def worktree_of_t2(tmp_path: Path, board_checkout: Path) -> Path:
+    """The worktree of the branch of T2, outside the primary checkout."""
+    worktree = tmp_path / "worktrees" / "T2"
+    git(board_checkout, "worktree", "add", "-b", "widget/T2", str(worktree))
+    return worktree
 
 
 @pytest.fixture

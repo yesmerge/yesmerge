@@ -9,7 +9,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from conftest import FakeClaude, FakeGithub
+from conftest import REMOTE_CONTROL_ID, SESSION_LINK, FakeClaude, FakeGithub, git, session_file_text
 from dashboard_pages import (
     STATUS_CELL,
     TablePage,
@@ -43,6 +43,7 @@ from yesmerge.domain.backlog import HOLD_LABEL, HUMAN_ACTION_LABEL
 from yesmerge.models import ProcessRow, YesMergeError
 from yesmerge.models.github import OpenPullRequests
 from yesmerge.origins import desktop, github, processes
+from yesmerge.origins import git as git_origin
 from yesmerge.store.approvals import newest_issue_row
 from yesmerge.store.projects import project_of_repo
 from yesmerge.store.work import end_lease, set_pr_number, work_items_of_branch
@@ -474,6 +475,65 @@ def test_opening_a_session_stops_its_resting_worker_and_waits_for_the_exit(
     assert fake_claude.stopped == ["short-session-new"]
     # A stop starts a build of the board, which must end before the fixtures remove the database.
     join_builds()
+
+
+@pytest.mark.parametrize("interrupt", [False, True])
+@pytest.mark.parametrize(
+    ("session_file", "ending"),
+    [
+        (session_file_text("human-1", REMOTE_CONTROL_ID), f"answer the task there: {SESSION_LINK.url}"),
+        (None, "answer the task there"),
+        ('{"sessionId": "human-1", "bridgeSessionId": 7}', "answer the task there (no Remote Control link: "),
+    ],
+    ids=["with-a-link", "without-a-link", "with-an-unreadable-link"],
+)
+def test_opening_a_session_beside_a_live_one_is_refused_and_stops_nothing(  # noqa: PLR0913 -- pytest gives each fixture and each case value as its own parameter
+    board_client: TestClient,
+    worktree_of_t2: Path,
+    fake_claude: FakeClaude,
+    claude_sessions_root: Path,
+    interrupt: bool,
+    session_file: str | None,
+    ending: str,
+) -> None:
+    """The confirmed stop of the worker confirms no second session."""
+    hold_by_a_live_worker(fake_claude, "session-new", "idle")
+    fake_claude.list_session("human-1", "interactive", os.getpid(), place=("my fix", worktree_of_t2))
+    claude_sessions_root.mkdir()
+    if session_file is not None:
+        (claude_sessions_root / "1.json").write_text(session_file)
+    answer = board_client.post("/api/session/open", json=OPEN_T2 | {"interrupt": interrupt})
+    assert answer.status_code == 423
+    refusal = f'the interactive session "my fix" (human-1) works in the worktree of widget/T2; {ending}'
+    assert answer.json()["detail"].startswith(refusal)
+    assert fake_claude.stopped == []
+
+
+def test_the_branch_s_own_session_opens_again_while_it_is_live(
+    board_client: TestClient, worktree_of_t2: Path, fake_claude: FakeClaude
+) -> None:
+    fake_claude.list_session("session-new", "interactive", os.getpid(), place=("desktop", worktree_of_t2))
+    answer = board_client.post("/api/session/open", json=OPEN_T2)
+    assert (answer.status_code, answer.json()) == (200, {"status": "not running", "url": T2_ADDRESS})
+
+
+def test_a_session_in_the_primary_checkout_refuses_no_open_of_a_branch_checked_out_there(
+    board_client: TestClient, board_checkout: Path, fake_claude: FakeClaude
+) -> None:
+    git(board_checkout, "switch", "-c", "widget/T2")
+    fake_claude.list_session("human-1", "interactive", os.getpid(), place=("desktop", board_checkout))
+    assert board_client.post("/api/session/open", json=OPEN_T2).status_code == 200
+
+
+def test_a_failed_search_for_a_live_session_answers_no_address(
+    board_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(folder: Path, branch: str, timeout: float) -> Path | None:
+        raise YesMergeError("`git worktree list` exited 128")
+
+    monkeypatch.setattr(git_origin, "worktree_of_branch", fail)
+    answer = board_client.post("/api/session/open", json=OPEN_T2)
+    assert (answer.status_code, answer.json()) == (502, {"detail": "`git worktree list` exited 128"})
 
 
 def test_a_worker_in_a_turn_is_stopped_only_once_the_human_confirmed(

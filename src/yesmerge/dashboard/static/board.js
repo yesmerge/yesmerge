@@ -559,7 +559,7 @@
   function showToast(message) {
     toast.innerHTML = "";
     const text = document.createElement("span");
-    text.textContent = message;
+    setLinkedText(text, message);
     toast.appendChild(text);
     toast.hidden = false;
     window.clearTimeout(showToast.timer);
@@ -592,7 +592,8 @@
   // The desktop app cannot resume a session while the session's background worker lives. So the
   // server stops a live worker first, and answers the address only once the worker has exited. The
   // server answers 409 for a worker in the middle of a turn, with a question. The stop runs only
-  // after the human confirms that question.
+  // after the human confirms that question. While another interactive session works in the branch's
+  // worktree, the server answers 423, and the toast names that session.
   async function openSession(repository, branch, interrupt = false) {
     showToast("Opening the session…");
     // The toast stays until the answer arrives, however long the stop takes.
