@@ -168,10 +168,10 @@ of its sync section.
 #### 3.3 The app's session of a task
 
 The app names a session that it imports `local_<session id>`, with the session id of the CLI. On
-2026-12-19, this held for 342 of the 345 app sessions in a `backlog/` worktree. The session of a task is its
-`interactive_session` when that field is set, and the session of its `session_id` otherwise. For a
-session that step 3 of section 3.4 opened, take the id that `yesmerge inbox open` prints, because the
-command reads the newest session again.
+2026-12-19, this held for 342 of the 345 app sessions in a `backlog/` worktree. The session of a task
+is its `interactive_session` when that field is set, and the session of its `session_id` otherwise.
+For a session that step 3 of section 3.4 opened, take the id that `yesmerge inbox open` prints,
+because the command reads the newest session again.
 
 The sync looks the session up with `get_session` after step 3, because the open imports the session.
 When the app holds no such session, the sync leaves the task out and reports it, such as for a
@@ -189,9 +189,9 @@ The skill runs the steps in this order, under the lock of section 3.6, *One sync
    sessions of each with the parameter `group` of `list_sessions`. Without that parameter, the read
    covers every session outside the archive, 102 on 2026-12-19.
 2. **Take off**: For each synced session that is the session of no waiting task, turn Remote Control
-   off. Then move the session to `sessions`, the app's list of the sessions in no section. Leave a session whose `state` is
-   `working` or `needs_input`, because the human can be at work in it. Then delete each sync section
-   that became empty.
+   off. Then move the session to `sessions`, the app's list of the sessions in no section. Leave a
+   session whose `state` is `working` or `needs_input`, because the human can be at work in it. Then
+   delete each sync section that became empty.
 3. **Open**: For each waiting task that stays in the sync, in the order of the JSON, run
    `yesmerge inbox open <task>` when the task has no `interactive_session`.
 4. **Name and file**: Give each session its title, and then file the sessions of each section with
