@@ -304,6 +304,14 @@ def open_sub_issues_text(count: SubIssueCount) -> str:
     return f"{count.open} open {noun} of {count.total}"
 
 
+def merged_pull_request_text(issue: int, pr: int) -> str:
+    """Why no pass starts the open issue `issue`, whose PR `pr` merged, and the way out."""
+    return (
+        f"its PR #{pr} merged, so the issue cannot start; file the remaining steps as a new issue, then run "
+        f'`yesmerge backlog drop {issue} --reason "<why>" --replaced-by <the new issue>`'
+    )
+
+
 def not_before_text(not_before: datetime) -> str:
     """The not-before time in local time: the day alone at 00:00, else the day and the minute."""
     local = not_before.astimezone()

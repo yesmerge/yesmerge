@@ -79,6 +79,13 @@ def held_ask() -> ShownAsk:
             id="blocked",
         ),
         pytest.param(
+            view("cannot start", detail="its PR #5 merged"),
+            BranchFacts(branch="widget/T5"),
+            None,
+            ("Merged", "done", ""),
+            id="cannot-start-outside-the-backlog",
+        ),
+        pytest.param(
             view("working"),
             BranchFacts(branch="widget/T5", holder=RUNS),
             None,

@@ -47,7 +47,7 @@ from yesmerge import config
 from yesmerge.cli import machine_reading, main, runner, runner_pass
 from yesmerge.cli.backup import COPY_NAME, backup_folder
 from yesmerge.cli.board_facts import SeenProcesses, board_facts
-from yesmerge.cli.error_log import GITHUB_SIGNED_OUT, GITHUB_UNREACHABLE
+from yesmerge.cli.error_log import GITHUB_SERVER_FAILURE, GITHUB_SIGNED_OUT, GITHUB_UNREACHABLE
 from yesmerge.cli.gate import GateRun
 from yesmerge.cli.machine_reading import WorkerFootprintLine
 from yesmerge.cli.runner_lock import LOCK_FILE_NAME, runner_lock
@@ -209,14 +209,21 @@ def test_a_pass_whose_gh_is_signed_out_logs_one_critical_line_and_sends_one_noti
     ]
     assert fake_desktop.banners == [GITHUB_SIGNED_OUT]
 
-    def unreachable(repo: str, timeout: float) -> OpenPullRequests:
-        raise YesMergeError("`gh api graphql` exited 1: error connecting to api.github.com")
+    for failure_text, message in [
+        ("error connecting to api.github.com", GITHUB_UNREACHABLE),
+        ("gh: Service Unavailable (HTTP 503)", GITHUB_SERVER_FAILURE),
+    ]:
 
-    monkeypatch.setattr(github, "open_pull_requests", unreachable)
-    main(["runner", "pass"])
-    monkeypatch.setattr(github, "open_pull_requests", signed_out)
-    main(["runner", "pass"])
-    assert fake_desktop.banners == [GITHUB_SIGNED_OUT]
+        def failing(repo: str, timeout: float, failure_text: str = failure_text) -> OpenPullRequests:
+            raise YesMergeError(f"`gh api graphql --paginate --slurp` exited 1: {failure_text}")
+
+        monkeypatch.setattr(github, "open_pull_requests", failing)
+        main(["runner", "pass"])
+        line = runner_error_fields()[-1]
+        assert (line["project"], line["error"], line["level"]) == (None, message, "WARNING")
+        monkeypatch.setattr(github, "open_pull_requests", signed_out)
+        main(["runner", "pass"])
+        assert fake_desktop.banners == [GITHUB_SIGNED_OUT]
     monkeypatch.setattr(github, "open_pull_requests", signed_in)
     main(["runner", "pass"])
     monkeypatch.setattr(github, "open_pull_requests", signed_out)
@@ -1208,7 +1215,7 @@ def test_a_pass_stops_the_runner_s_stalled_worker_and_relaunches_its_branch_unde
 def test_the_backlog_auto_start_starts_the_oldest_issue_comments_on_it_and_stops_at_the_daily_cap(
     scene: Scene, fake_desktop: FakeDesktop, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The PR of issue #40 merged, a human works on #41, #42 carries the hold label, and #43 and #44
+    """The PR of issue #40 merged and #40 is still open, so each pass says that #40 cannot start. A human works on #41, #42 carries the hold label, and #43 and #44
     wait, one with each tier label. A human's start counts toward no daily cap. At the cap, the pass
     passes over every backlog issue in one line."""
     change_settings("acme/widget", {"daily_cap": 2})
@@ -1218,15 +1225,20 @@ def test_the_backlog_auto_start_starts_the_oldest_issue_comments_on_it_and_stops
     scene.github.add(90, "backlog/40", "MERGED")
     scene.lease("backlog/41", "human-41", "human", ended=False)
     scene.claude.list_session("human-41", "interactive", os.getpid())
-    assert passed(capsys) == ["backlog/43: launched worker 00000001 in lease 2"]
+    cannot_start = (
+        "backlog/40: its PR #90 merged, so the issue cannot start; file the remaining steps as a new issue, then run "
+        '`yesmerge backlog drop 40 --reason "<why>" --replaced-by <the new issue>`'
+    )
+    assert passed(capsys) == ["backlog/43: launched worker 00000001 in lease 2", cannot_start]
     assert scene.github.comments == [(43, "Started automatically: worker on branch backlog/43.")]
-    assert passed(capsys) == ["backlog/44: launched worker 00000002 in lease 3"]
+    assert passed(capsys) == ["backlog/44: launched worker 00000002 in lease 3", cannot_start]
     scene.file_issue(46)
     scene.file_issue(47, after=(90,))
     midnight = local_time(next_local_day_start(datetime.now(UTC)))
     assert passed(capsys) == [
         f"the pass: passes over the backlog issues: {DAILY_CAP_REACHED}: 2 of 2 starts today opened a PR or still run, next after {midnight}",
         "the pass: no branch waits",
+        cannot_start,
     ]
     assert [number for number, _ in scene.github.comments] == [43, 44]
     untiered = (

@@ -1,11 +1,13 @@
 """The `[deliver]` commands of this repository in `scripts/release.py`, over a fake of git, uv, launchctl
-and the installed tool."""
+and the installed tool. The tests of the add-ons that end in `with_real_uv` run uv itself."""
 
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
-from collections.abc import Callable, Sequence
+import sys
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -18,6 +20,7 @@ from release import Result
 
 from yesmerge.cli import service
 from yesmerge.config import MachineConfig
+from yesmerge.config.github_apps import app_variables, apps_folder
 from yesmerge.entry import install_marker
 from yesmerge.models import YesMergeError
 from yesmerge.store.connection import open_database, open_read_only, take_lock
@@ -28,7 +31,8 @@ HEAD = "a" * 40
 BASE = "c" * 40
 ALLOW = json.dumps({"decision": "allow"})
 #: The install command of a release, without the tag. The window is the one of `pyproject.toml`.
-INSTALL = f"uv tool install --force --exclude-newer 7 days git+{release.REPOSITORY}@"
+INSTALL_OPTIONS = "uv tool install --force --no-sources --exclude-newer 7 days"
+INSTALL = f"{INSTALL_OPTIONS} git+{release.REPOSITORY}@"
 RUNNER_PLIST = "/Users/someone/Library/LaunchAgents/com.yesmerge.runner.plist"
 #: The commands of the plugin step that add and update the marketplace of the home repository.
 HOME_REPOSITORY = MachineConfig().supervisor.home_repository
@@ -234,7 +238,7 @@ def test_deploy_tags_the_next_version_of_a_package_change_installs_it_and_restar
 ) -> None:
     machine = FakeMachine()
     assert release.deploy(machine, checkout, HEAD) == 0
-    assert f"git -C {checkout} diff --name-only v0.97.0 HEAD -- src/ pyproject.toml addons/ plugin/" in machine.commands
+    assert f"git -C {checkout} diff --name-only v0.97.0 HEAD -- src/ pyproject.toml plugin/" in machine.commands
     assert machine.tags == {"v0.97.0": BASE, "v0.98.0": HEAD}
     assert "git push origin v0.98.0" in machine.commands
     assert installs(machine) == ["v0.98.0"]
@@ -313,6 +317,22 @@ def test_a_program_that_path_lacks_exits_with_the_code_of_a_missing_program(tmp_
     assert release.run_command([missing, "plugin"]) == Result(
         release.PROGRAM_MISSING, "", f"the program {missing} is not on PATH"
     )
+
+
+def test_only_an_install_runs_without_the_github_app_of_a_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The App of this repository's owner cannot read a private repository of another owner, and the
+    push of the tag needs the App."""
+    uv = tmp_path / "uv"
+    uv.write_text('#!/bin/sh\necho "${GH_CONFIG_DIR:-none} ${GIT_CONFIG_COUNT:-none}"\n')
+    uv.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+    gh_folder = apps_folder() / "acme/gh"
+    for name, value in app_variables(gh_folder).items():
+        monkeypatch.setenv(name, value)
+    assert release.run_command([*release.TOOL_INSTALL, "git+x"]).stdout == "none none\n"
+    assert release.run_command(["uv", "run"]).stdout == f"{gh_folder} {os.environ['GIT_CONFIG_COUNT']}\n"
 
 
 def test_a_failed_plugin_step_stops_the_deploy_and_keeps_the_new_package(checkout: Path) -> None:
@@ -521,11 +541,16 @@ def test_main_gives_the_deploy_the_merge_commit_of_its_environment(monkeypatch: 
         calls.append(("verify",))
         return 0
 
+    def fake_reinstall(run: release.Run, folder: Path) -> int:
+        calls.append(("reinstall",))
+        return 0
+
     monkeypatch.setenv("YESMERGE_MERGE_SHA", HEAD)
     monkeypatch.setattr(release, "deploy", fake_deploy)
     monkeypatch.setattr(release, "verify", fake_verify)
-    assert (release.main(["deploy"]), release.main(["verify"])) == (0, 0)
-    assert calls == [("deploy", HEAD), ("verify",)]
+    monkeypatch.setattr(release, "reinstall", fake_reinstall)
+    assert [release.main([command]) for command in ("deploy", "verify", "reinstall")] == [0, 0, 0]
+    assert calls == [("deploy", HEAD), ("verify",), ("reinstall",)]
 
 
 def test_deploy_stops_when_the_dashboard_restart_fails(checkout: Path) -> None:
@@ -692,23 +717,282 @@ def test_deploy_stops_when_launchctl_print_fails_for_another_reason(checkout: Pa
     assert installs(machine) == []
 
 
-def test_deploy_installs_each_addon_folder_of_the_tag_with_the_tool(
-    tmp_path: Path, make_repository: MakeRepository
+ADDON_REPOSITORY = "https://github.com/acme/parts"
+#: The receipt of a tool with two add-ons, as uv writes it: one at a branch in a subdirectory, and one
+#: without a ref.
+RECEIPT = f"""[tool]
+requirements = [
+    {{ name = "yesmerge", git = "{release.REPOSITORY}?rev=v0.97.0" }},
+    {{ name = "yesmerge-alpha", git = "{ADDON_REPOSITORY}?subdirectory=addons%2Falpha&rev=feat%2Fnew" }},
+    {{ name = "yesmerge-beta", git = "ssh://git@github.com/acme/beta" }},
+]
+entrypoints = [
+    {{ name = "yesmerge", install-path = "/bin/yesmerge", from = "yesmerge" }},
+]
+
+[tool.options]
+exclude-newer = "2026-12-12T14:05:01.767894Z"
+no-sources = true
+"""
+FOLLOWED = f"--with git+{ADDON_REPOSITORY}@feat/new#subdirectory=addons/alpha --with git+ssh://git@github.com/acme/beta"
+COMMITS = (
+    f"git+{ADDON_REPOSITORY}@{'1' * 40}#subdirectory=addons/alpha",
+    f"git+ssh://git@github.com/acme/beta@{'2' * 40}",
+)
+FROZEN = f"""pydantic==2.12.0
+yesmerge @ git+{release.REPOSITORY}@{"3" * 40}
+yesmerge-alpha @ {COMMITS[0]}
+yesmerge-beta @ {COMMITS[1]}
+"""
+
+
+@pytest.fixture
+def tool_folder() -> Iterator[Path]:
+    """The folder of the installed tool below the test's home folder, empty, and removed after the test."""
+    release.TOOL_FOLDER.mkdir(parents=True)
+    yield release.TOOL_FOLDER
+    shutil.rmtree(release.TOOL_FOLDER)
+
+
+@dataclass
+class AddonMachine(FakeMachine):
+    """The fake machine, where `uv pip freeze` prints `frozen`, and where each install writes a receipt
+    that names the installed release."""
+
+    frozen: str = FROZEN
+
+    def __call__(self, command: Sequence[str], stdin: str | None) -> Result:
+        done = super().__call__(command, stdin)
+        if command[:3] == ["uv", "tool", "install"] and done.returncode == 0:
+            release.RECEIPT.write_text(f"the receipt of {self.installed}")
+        if command[:3] == ["uv", "pip", "freeze"]:
+            return Result(0, self.frozen)
+        return done
+
+
+def install_lines(machine: FakeMachine) -> list[str]:
+    return [line for line in machine.commands if line.startswith("uv tool install")]
+
+
+def test_deploy_installs_the_addons_of_the_receipt_with_the_new_release(
+    checkout: Path, tool_folder: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A change under `addons/` makes a release. The install takes each folder of `addons/` that holds a
-    `pyproject.toml` at the tag, and leaves out a deeper `pyproject.toml` and a folder without one."""
-    checkout = clone_with_a_package_change(tmp_path, make_repository)
-    machine = GitMachine(checkout=checkout)
-    assert deploy_head(machine)[3] == ["v0.98.0"]
-    for path in ("addons/zeta/pyproject.toml", "addons/alpha/pyproject.toml", "addons/alpha/tests/pyproject.toml"):
-        (checkout / path).parent.mkdir(parents=True, exist_ok=True)
-        (checkout / path).write_text('[project]\nname = "addon"\n')
-    (checkout / "addons/notes").mkdir()
-    commit_and_push(checkout, "addons/notes/README.md", "no package\n")
-    assert deploy_head(machine)[3] == ["v0.99.0"]
-    install = next(line for line in machine.commands if line.startswith("uv tool install"))
-    source = f"git+{release.REPOSITORY}@v0.99.0"
-    assert install == (
-        f"{INSTALL}v0.99.0".replace(source, "")
-        + f"--with {source}#subdirectory=addons/alpha --with {source}#subdirectory=addons/zeta {source}"
+    release.RECEIPT.write_text(RECEIPT)
+    machine = AddonMachine()
+    assert release.deploy(machine, checkout, HEAD) == 0
+    assert install_lines(machine) == [f"{INSTALL_OPTIONS} {FOLLOWED} git+{release.REPOSITORY}@v0.98.0"]
+    assert "installed v0.98.0 with 2 add-ons" in capsys.readouterr().out
+
+
+def test_a_roll_back_installs_the_commits_of_the_addons_and_keeps_the_refs_in_the_receipt(
+    checkout: Path, tool_folder: Path
+) -> None:
+    release.RECEIPT.write_text(RECEIPT)
+    machine = AddonMachine(broken={"0.98.0"})
+    assert release.deploy(machine, checkout, HEAD) == 1
+    at_commits = " ".join(f"--with {commit}" for commit in COMMITS)
+    assert install_lines(machine)[1:] == [f"{INSTALL_OPTIONS} {at_commits} git+{release.REPOSITORY}@v0.97.0"]
+    assert release.RECEIPT.read_text() == RECEIPT
+
+
+@pytest.mark.parametrize(
+    ("receipt", "frozen", "message"),
+    [
+        (RECEIPT, "yesmerge-alpha @ git+x\n", "names add-ons that .* does not hold: yesmerge-beta"),
+        (
+            '[tool]\nrequirements = [{ name = "gamma", specifier = ">=2" }]\n',
+            FROZEN,
+            "names the add-on gamma in a form",
+        ),
+        (
+            '[tool]\nrequirements = [{ name = "gamma", git = "https://x/y?lfs=true" }]\n',
+            FROZEN,
+            "names the add-on gamma in a form",
+        ),
+    ],
+    ids=["an add-on that the tool lacks", "an add-on of a package index", "an unknown part of a git URL"],
+)
+def test_deploy_installs_nothing_when_it_cannot_keep_each_addon(  # noqa: PLR0913 -- the fixtures and the case
+    checkout: Path, tool_folder: Path, receipt: str, frozen: str, message: str
+) -> None:
+    release.RECEIPT.write_text(receipt)
+    machine = AddonMachine(frozen=frozen)
+    with pytest.raises(SystemExit, match=message):
+        release.deploy(machine, checkout, HEAD)
+    assert install_lines(machine) == []
+
+
+def test_reinstall_installs_the_installed_release_again_and_restarts_the_dashboard(
+    checkout: Path, tool_folder: Path
+) -> None:
+    release.RECEIPT.write_text(RECEIPT)
+    machine = AddonMachine()
+    assert release.reinstall(machine, checkout) == 0
+    install = f"{INSTALL_OPTIONS} {FOLLOWED} git+{release.REPOSITORY}@v0.97.0"
+    assert install_lines(machine) == [install]
+    assert install in machine.marked_commands
+    assert DASHBOARD_RESTART in machine.commands
+    assert machine.commands[-1] == f"launchctl kickstart {GUI_DOMAIN}/{release.RUNNER_LABEL}"
+    assert not any(line.startswith("git ") for line in machine.commands)
+
+
+def test_reinstall_rolls_back_and_restarts_nothing_when_a_probe_fails(checkout: Path) -> None:
+    machine = FakeMachine(broken={"0.97.0"})
+    assert release.reinstall(machine, checkout) == 1
+    assert installs(machine) == ["v0.97.0", "v0.97.0"]
+    assert not any(line.startswith("launchctl kickstart") for line in machine.commands)
+
+
+def test_reinstall_stops_on_a_machine_without_the_tool(checkout: Path) -> None:
+    machine = FakeMachine(installed="")
+    with pytest.raises(SystemExit, match="names no installed release"):
+        release.reinstall(machine, checkout)
+    assert installs(machine) == []
+
+
+def test_reinstall_reads_the_installed_release_only_under_the_lock(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A deploy that ends while a reinstall waits can install a newer release, which the reinstall keeps."""
+    monkeypatch.setattr(release, "RUNNER_PASS_WAIT_SECONDS", 0.2)
+    machine = FakeMachine()
+    with service.MOVE_LOCK.open("a") as handle:
+        take_lock(handle, 0)
+        with pytest.raises(YesMergeError, match="another run holds"):
+            release.reinstall(machine, checkout)
+    assert machine.commands == []
+
+
+#: A build backend without a requirement, so that uv builds a package without a network. The wheel holds
+#: the module `<the package>.py`, and the command `yesmerge` when the package is the core.
+BUILD_BACKEND = """
+import pathlib, tomllib, zipfile
+
+def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
+    name = tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["name"]
+    module = name.replace("-", "_")
+    info = f"{module}-1.0.dist-info"
+    files = {
+        f"{module}.py": pathlib.Path("module.py").read_text(),
+        f"{info}/METADATA": f"Metadata-Version: 2.1\\nName: {name}\\nVersion: 1.0\\n",
+        f"{info}/WHEEL": "Wheel-Version: 1.0\\nRoot-Is-Purelib: true\\nTag: py3-none-any\\n",
+    }
+    if name == "yesmerge":
+        files[f"{info}/entry_points.txt"] = "[console_scripts]\\nyesmerge = yesmerge:main\\n"
+    files[f"{info}/RECORD"] = "".join(f"{path},,\\n" for path in [*files, f"{info}/RECORD"])
+    wheel = f"{module}-1.0-py3-none-any.whl"
+    with zipfile.ZipFile(pathlib.Path(wheel_directory) / wheel, "w") as archive:
+        for path, text in files.items():
+            archive.writestr(path, text)
+    return wheel
+"""
+#: The core of the tests with the real uv. Its guard fails when the add-on says so.
+CORE_MODULE = """
+import sys
+
+def main():
+    import yesmerge_alpha
+    if "version" in sys.argv:
+        print("0.97.0")
+    elif "guard" in sys.argv:
+        print('{"decision": "%s"}' % yesmerge_alpha.DECISION)
+"""
+
+
+def write_package(folder: Path, name: str, module: str) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "pyproject.toml").write_text(
+        f'[project]\nname = "{name}"\nversion = "1.0"\n'
+        '[build-system]\nrequires = []\nbuild-backend = "backend"\nbackend-path = ["."]\n'
     )
+    (folder / "backend.py").write_text(BUILD_BACKEND)
+    (folder / "module.py").write_text(module)
+
+
+def commit_all(repository: Path) -> str:
+    git(repository, "add", "--all")
+    git(repository, "commit", "--quiet", "--message", "change")
+    return git(repository, "rev-parse", "HEAD")
+
+
+@dataclass
+class UvMachine(FakeMachine):
+    """The fake machine, except that uv and the installed tool run for real."""
+
+    def _tool(self, line: str) -> Result:
+        raise AssertionError(f"the fake ran {line}")
+
+    def __call__(self, command: Sequence[str], stdin: str | None) -> Result:
+        if command[0] in ("uv", str(release.TOOL)):
+            self._record(command)
+            return release.run_command(command, stdin)
+        return super().__call__(command, stdin)
+
+
+@pytest.fixture
+def addon_repository(
+    tmp_path: Path, make_repository: MakeRepository, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Path]:
+    """The repository of one add-on on a branch, whose add-on the real uv installed beside a core v0.97.0."""
+    core = make_repository(tmp_path / "core", None)
+    write_package(core, "yesmerge", CORE_MODULE)
+    commit_all(core)
+    git(core, "tag", "v0.97.0")
+    addons = make_repository(tmp_path / "addons", None)
+    write_package(addons / "addons/alpha", "yesmerge-alpha", "DECISION = 'allow'\n")
+    commit_all(addons)
+    git(addons, "checkout", "--quiet", "-b", "feat/new")
+    monkeypatch.setattr(release, "REPOSITORY", core.as_uri())
+    monkeypatch.setenv("UV_TOOL_DIR", str(release.TOOL_FOLDER.parent))
+    monkeypatch.setenv("UV_TOOL_BIN_DIR", str(release.TOOL.parent))
+    monkeypatch.setenv("UV_PYTHON", sys.executable)
+    addon = f"git+{addons.as_uri()}@feat/new#subdirectory=addons/alpha"
+    installed = release.run_command([*release.TOOL_INSTALL, "--with", addon, f"git+{core.as_uri()}@v0.97.0"])
+    assert installed.returncode == 0, installed.stderr
+    yield addons
+    shutil.rmtree(release.TOOL_FOLDER)
+    release.TOOL.unlink()
+
+
+def installed_addon_commit() -> str:
+    """The commit of the installed add-on, as the real uv prints it."""
+    frozen = release.run_command(["uv", "pip", "freeze", "--python", str(release.TOOL_FOLDER)]).stdout
+    addon = next(line for line in frozen.splitlines() if line.startswith("yesmerge-alpha @ "))
+    return addon.rsplit("@", 1)[1].split("#")[0]
+
+
+def change_addon(addons: Path, module: str) -> str:
+    (addons / "addons/alpha/module.py").write_text(module)
+    return commit_all(addons)
+
+
+def test_reinstall_brings_the_newest_commit_of_the_addon_branch_with_real_uv(
+    addon_repository: Path, checkout: Path
+) -> None:
+    newest = change_addon(addon_repository, "DECISION = 'allow'  # newer\n")
+    assert installed_addon_commit() != newest
+    assert release.reinstall(UvMachine(), checkout) == 0
+    assert installed_addon_commit() == newest
+
+
+def test_a_roll_back_returns_to_the_commit_before_and_the_next_install_follows_the_branch_with_real_uv(
+    addon_repository: Path, checkout: Path
+) -> None:
+    before = installed_addon_commit()
+    change_addon(addon_repository, "DECISION = 'refuse'\n")
+    assert release.reinstall(UvMachine(), checkout) == 1
+    assert installed_addon_commit() == before
+    repaired = change_addon(addon_repository, "DECISION = 'allow'  # repaired\n")
+    assert release.reinstall(UvMachine(), checkout) == 0
+    assert installed_addon_commit() == repaired
+
+
+def test_an_addon_that_uv_cannot_fetch_leaves_the_installed_tool_as_it_was_with_real_uv(
+    addon_repository: Path, checkout: Path
+) -> None:
+    before = (installed_addon_commit(), release.RECEIPT.read_text())
+    addon_repository.rename(addon_repository.with_name("gone"))
+    with pytest.raises(SystemExit, match="uv tool install .* exited"):
+        release.reinstall(UvMachine(), checkout)
+    assert (installed_addon_commit(), release.RECEIPT.read_text()) == before
+    assert release.run_command([str(release.TOOL), "version"]).stdout == "0.97.0\n"

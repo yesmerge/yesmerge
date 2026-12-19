@@ -172,10 +172,33 @@ reports a development version, such as `0.108.1.dev3+g1a2b3c4`.
 
 The maintainer builds YesMerge in the public repository `yesmerge/yesmerge`. The module docstring of
 `scripts/leak_check.py` says what the leak check of each commit refuses. The `deploy` command of
-`scripts/release.py` tags each merge that changes `src/`, `pyproject.toml`, `addons/` or `plugin/`
-with the next version, pushes the tag, and installs it on the maintainer's machine, with each add-on
-folder of `addons/`. The next version raises the middle number of the newest tag by one and sets the
-last number to 0. Such a tag publishes nothing while `CHANGELOG.md` has no section of its version.
+`scripts/release.py` tags each merge that changes `src/`, `pyproject.toml` or `plugin/` with the
+next version, pushes the tag, and installs it on the maintainer's machine. The next version raises
+the middle number of the newest tag by one and sets the last number to 0. Such a tag publishes
+nothing while `CHANGELOG.md` has no section of its version.
+
+The `deploy` command keeps each add-on that the machine's tool holds, when the add-on came from a git
+URL. uv records the repository and the ref of each add-on in the file `uv-receipt.toml` of the tool's
+folder, and `deploy` reads them there. An add-on whose ref is a branch comes at the newest commit of
+the branch. To add the first add-on, run `uv tool install` once by hand, with one `--with` per add-on:
+
+```bash
+uv tool install --force --no-sources --exclude-newer "7 days" \
+  --with "git+<the repository of the add-on>@<the ref>#subdirectory=<the folder of the add-on>" \
+  "git+https://github.com/yesmerge/yesmerge@v$(yesmerge version)"
+```
+
+After a merge in the repository of an add-on, install the same release again with the newest commit
+of each add-on. Run the command in the primary checkout:
+
+```bash
+uv run python scripts/release.py reinstall
+```
+
+When the new install fails a check, both commands go back to the release and the add-on commits that
+were installed before. They keep the new release when it migrated the database, because the release
+before refuses a newer database. When uv cannot fetch or build an add-on, both commands stop, and the
+installed tool stays as it was.
 
 A release on PyPI is a tag `vX.Y.Z` whose version has a section in `CHANGELOG.md`. The new version is
 the version of the newest tag with its last number raised by one, because `deploy` never makes such a
@@ -805,7 +828,7 @@ a tab and a newline inside a value print as `\\`, `\t` and `\n`.
 loads them. Run it from a terminal of the desktop login session, not over SSH. `com.yesmerge.backup`
 runs `yesmerge backup` every day at 03:00 local time. `com.yesmerge.dashboard` runs `yesmerge dashboard serve` from its load on, and launchd starts it
 again whenever it exits. `com.yesmerge.runner` runs `yesmerge runner pass` every 300 seconds. While
-the deploy of `scripts/release.py` installs a release, the install and `service uninstall` wait up to
+`scripts/release.py` installs and checks a release, the install and `service uninstall` wait up to
 `call_timeout_seconds` of the machine config, and then exit 1. One
 pass covers each registered project whose runner switch is on, in the order of their
 repository names, and a refusal about the machine ends the launches of every later project. Before
@@ -967,8 +990,8 @@ age old.
   then the open PRs on no plan, and each other branch on no plan whose worker stopped at
   `GATE: decision` before it opened a PR. A row names the sub-issue or the PR, its title, its tier,
   its state, its PR, how long the state has lasted and how many open sub-issues wait on it. A
-  throttled launch note follows the state. An approved row and a waiting row carry their detail on
-  the next line. Each plan ends with its critical path and its bottleneck.
+  throttled launch note follows the state. An approved row, a waiting row and a row that cannot start
+  carry their detail on the next line. Each plan ends with its critical path and its bottleneck.
 - `yesmerge board <n>` prints the board of the plan of parent issue n.
 - `yesmerge inbox` prints each item that waits for the human, one line each: a PR that waits for the human's yes, a PR without a tier, a tier-auto PR
   that stopped moving, and a branch whose worker stopped at `GATE: decision`. When you answered
@@ -1390,8 +1413,8 @@ The relaunch cap refuses the fourth relaunch of a branch in one local day. The f
 a day also appends one ERROR line to the runner's error log, so that the health step files an issue
 for the branch.
 A skipped note stays until a `settle` or a `clear`, or until the next launch settles it.
-A pass settles the throttled note of a backlog issue that no pass tries, such as a held issue or an
-issue whose PR closed, whose only launch is Start now.
+A pass settles the throttled note of a backlog issue that no pass tries. Examples are a held issue,
+whose only launch is Start now, and an issue whose PR closed, which no launch starts.
 A pass also settles the failed note of a branch that has no open work item and that the pass did not
 try.
 
@@ -1435,10 +1458,12 @@ The step reads the facts of each subject from what the pass already read: the bo
 the session list, the process table and the transcripts. The step reads three more facts from
 GitHub: the PR of a subject with no open PR, the items that an After line names and how each item
 closed, and the state of the issue of a `backlog/<n>` branch whose issue is not among the open
-issues that the pass read. The step then gives each subject the state of the first row of the table below whose condition
-holds, and runs that state's action. The rows apply in the order of the table, and the last row
-holds for every subject. A holder is the session of the branch's open lease, and the holder idles
-when it is at rest.
+issues that the pass read. An issue or a PR is gone when GitHub shows nothing under its number, such
+as a deleted issue. GitHub can hide an item for some hours and show the item again. The step then
+gives each subject the state of the first row of the table below whose condition holds, and runs
+that state's action. The rows apply in the order of the table, and the last row holds for every
+subject. A holder is the session of the branch's open lease, and the holder idles when it is at
+rest.
 
 | State | Condition | Action or notice |
 |---|---|---|
@@ -1455,8 +1480,10 @@ when it is at rest.
 | blocked issue | the backlog issue is open and its After line names an item that is open or that closed without being done, the work item is open, and no PR and no session exist | close the work item as dropped, so the issue waits in the backlog line |
 | no worker started | the backlog issue is open, the work item is open, no PR and no session exist, and each lease of the work item ended at a launch that failed before its worker started, such as a failed stage A | close the work item as dropped and keep its note, so the issue rejoins the backlog line and the next pass tries it again |
 | ended without a PR | the backlog issue is open, the work item is open, and no PR and no session exist | close the work item as dropped and settle its note, so the issue rejoins the backlog line, and at the second such ending write a capped note instead and send its notice. A work item of the row "no worker started" counts as no ending |
+| issue gone, item open | the backlog issue is gone, the work item is open, and no PR and no session exist | close the work item as dropped and settle its note, so the issue rejoins the backlog line when GitHub shows the issue again |
 | idle interactive holder | an interactive session idles for 60 minutes or more on an open tier-auto PR | end the lease of the session |
 | long wait | a live session holds the branch, and its last turn ended at `GATE: waiting` 90 minutes or more ago, with no model response since | a notice at once that names the session and the waited job |
+| PR gone, item open | the PR is gone, the work item is open, and no session or an idle one holds it | a notice that names the command that closes the work item, at the time that the row "idle work" gives |
 | idle work | the work item is open, no PR is open or merged, and no session or an idle one holds it | a notice 24 hours after the rest began, else after the newest lease ended, or began while the lease is open, or after the work item started when the item has no lease |
 | throttled | a throttled note | a notice once the note is 24 hours old |
 | failed note, work ended | a failed note, and no open work item | settle the note |
@@ -2075,6 +2102,16 @@ once no item that the line names is still open. The worker's prompt names each i
 closed, and marks `undone` an item that ended without its work, such as an issue closed as not
 planned. The worker then builds the issue or drops it. The Tasks tab reads `Waits for #125` while
 #125 is open.
+
+The runner starts no worker on a branch whose PR merged. So an open issue without sub-issues whose
+PR merged, such as an issue that a worker opened again after the merge, cannot start. While the
+backlog switch is on, each runner pass prints one line for such an issue. `yesmerge board` prints
+the state of such a sub-issue as `cannot start`, and the Tasks tab reads `Blocked`. Each of the
+three names the way out: file the remaining steps as a new issue, then run
+`yesmerge backlog drop <issue> --reason "<why>" --replaced-by <the new issue>`. The drop closes the
+issue, and each issue that waited for it then waits for the new issue. The pass and the Tasks tab
+say so only while the branch has no open work item, and while no label, `Not before:` line,
+sub-issue or After line holds the issue.
 
 The list "GitHub issues and labels" of *The records* of `docs/architecture.md` says what each label
 means.

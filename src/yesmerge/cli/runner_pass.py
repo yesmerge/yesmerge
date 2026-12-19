@@ -72,7 +72,7 @@ from yesmerge.cli.watchdog import write_heartbeat
 from yesmerge.cli.worker_start import WorkerStart, worker_start
 from yesmerge.config import MachineConfig, load_machine_config
 from yesmerge.domain import board as board_rules
-from yesmerge.domain.backlog import URGENT_LABEL, numbers_text, parse_body
+from yesmerge.domain.backlog import URGENT_LABEL, merged_pull_request_text, numbers_text, parse_body
 from yesmerge.domain.display import local_time, pass_line, took_text
 from yesmerge.domain.kinds import backlog_branch, backlog_issue
 from yesmerge.domain.launch_notes import FINISHED_OUTCOMES, closed_after_note
@@ -139,14 +139,16 @@ STALE_BLOCK = LaunchBlockScope(cause="stale", project_id=None, branch=None)
 class _Candidates:
     """The branches a pass tries, in order, the backlog issue among them, every row of the board, the
     branches of the backlog line, which later passes try once their turn comes, among them the
-    branches that the pause of a direction issue holds, the reason of each held branch, and the open
-    issues that carry the label `backlog`."""
+    branches that the pause of a direction issue holds, the reason of each held branch, the merged PR
+    of each open issue that cannot start because of that PR, and the open issues that carry the label
+    `backlog`."""
 
     branches: tuple[str, ...]
     issue: int | None
     rows: tuple[BoardRow, ...]
     backlog_line: frozenset[str]
     waiting: Mapping[str, str]
+    merged: Mapping[int, int]
     issues: tuple[BacklogIssue, ...]
 
 
@@ -350,9 +352,9 @@ def _notify_signed_out(connection: Connection, machine: MachineConfig) -> str:
 
 def _settle_signed_out(connection: Connection, machine: MachineConfig) -> str:
     """Delete the row of the notice that gh is not signed in, after a pass that logged no failure of a
-    GitHub cause. The next sign-out then sends a new notice. A pass without a connection to GitHub
-    or under its rate limit cannot tell whether gh is signed in, so it keeps the row. A machine with
-    no registered project has no such row."""
+    GitHub cause. The next sign-out then sends a new notice. A pass without a connection to GitHub,
+    under its rate limit or with a server failure on a read cannot tell whether gh is signed in, so it
+    keeps the row. A machine with no registered project has no such row."""
     project = find_notice_project(connection, machine.supervisor.home_repository)
     if project is not None:
         delete_notice_clocks(connection, project.id, [SIGNED_OUT_NOTICE_KEY])
@@ -540,6 +542,8 @@ def _launch_and_supervise(scope: _Scope, run: GateRun, runner: RunnerSection) ->
         launched = set[str]()
         pass_line("the pass", "launches nothing, because the machine refused a launch earlier in this pass")
     _note_the_waiting(the_pass, candidates.waiting, dry_run=dry_run)
+    for issue, pr in candidates.merged.items():
+        pass_line(backlog_branch(issue), merged_pull_request_text(issue, pr))
     if not dry_run:
         _comment_on_the_started_issue(the_pass, candidates.issue, launched)
         _settle_the_notes(the_pass, candidates)
@@ -798,7 +802,7 @@ def _candidates(the_pass: _Pass) -> _Candidates:
     resumed = sorted(resumable, key=lambda row: row.pr or 0)
     issues = tuple(run.read(BACKLOG_ISSUES, ""))
     auto_start = settings_of(run.connection, run.project).backlog_auto_start
-    line = backlog_line_of(run, issues) if auto_start else BacklogLine(issues=[], waiting={})
+    line = backlog_line_of(run, issues) if auto_start else BacklogLine(issues=[])
     issue = _backlog_issue_to_start(the_pass, line.issues)
     backlog = [] if issue is None else [backlog_branch(issue)]
     listed = [row.branch for row in resumed] + backlog
@@ -809,6 +813,7 @@ def _candidates(the_pass: _Pass) -> _Candidates:
         rows=tuple(rows),
         backlog_line=frozenset(backlog_branch(issue.number) for issue in line.issues).union(line.waiting),
         waiting=line.waiting,
+        merged=line.merged,
         issues=issues,
     )
 

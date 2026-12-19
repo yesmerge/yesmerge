@@ -38,9 +38,9 @@ from yesmerge.domain.supervision import (
 YES_OR_NO = (Answer.NO, Answer.YES)
 #: The number of valid combinations of the facts, with the delivery values `observation overdue` and
 #: `observation issue closed`, the field `has_worktree` of the row "no PR, no lease, no worktree", the
-#: field `worker_started` of the row "no worker started", and the field `waited_90_minutes` of the row
-#: "long wait".
-VALID_COMBINATIONS = 136_152
+#: field `worker_started` of the row "no worker started", the field `waited_90_minutes` of the row
+#: "long wait", and the values `gone` of a PR and `issue gone` of a backlog issue.
+VALID_COMBINATIONS = 236_362
 #: How much CPU time the enumeration may take.
 TIME_LIMIT_SECONDS = 5
 #: How long the test of `timed` sleeps, as a process waits for the CPU on a loaded machine.
@@ -65,7 +65,7 @@ def valid_combinations() -> Iterator[SubjectFacts]:
         for holder, turn_end_line, delivery, tier, moved, after, before, note_age, finished in product(
             read_values(HolderField, item_open),
             read_values(TurnEndLineField, item_open),
-            read_values(DeliveryField, pull == PullRequestField.MERGED),
+            read_values(DeliveryField, pull in {PullRequestField.MERGED, PullRequestField.GONE}),
             read_values(TierField, pull == PullRequestField.OPEN),
             read_values(Answer, pull == PullRequestField.OPEN),
             read_values(Answer, issue_open),
@@ -141,6 +141,13 @@ ENDED = SubjectFacts(
     ended_without_a_pr_before=Answer.NO,
     has_worktree=Answer.YES,
     worker_started=Answer.YES,
+)
+#: The item of `ENDED`, whose issue GitHub no longer holds.
+GONE_ISSUE = replace(
+    ENDED,
+    backlog=BacklogField.ISSUE_GONE,
+    issue_waits=Answer.NOT_READ,
+    ended_without_a_pr_before=Answer.NOT_READ,
 )
 #: An open tier-auto PR of an ad hoc branch, whose interactive holder rests.
 PULL_REQUEST = SubjectFacts(
@@ -231,6 +238,23 @@ MERGED = replace(
             State.CAPPED,
         ),
         (replace(ENDED, issue_waits=Answer.YES), State.BLOCKED_ISSUE),
+        (GONE_ISSUE, State.ISSUE_GONE_ITEM_OPEN),
+        (replace(GONE_ISSUE, has_worktree=Answer.NO), State.NO_PR_NO_LEASE_NO_WORKTREE),
+        (replace(GONE_ISSUE, turn_end_line=TurnEndLineField.DECISION_OR_HOLD), State.WAITS_FOR_THE_HUMAN),
+        (replace(MERGED, pull_request=PullRequestField.GONE), State.PR_GONE_ITEM_OPEN),
+        (
+            replace(MERGED, pull_request=PullRequestField.GONE, delivery=DeliveryField.OVERDUE),
+            State.OBSERVATION_OVERDUE,
+        ),
+        (
+            replace(
+                MERGED,
+                pull_request=PullRequestField.GONE,
+                holder=HolderField.WORKER_IN_TURN,
+                wedged=Answer.NO,
+            ),
+            State.MOVING,
+        ),
         (replace(ENDED, worker_started=Answer.NO), State.NO_WORKER_STARTED),
         (replace(ENDED, ended_without_a_pr_before=Answer.YES), State.ENDED_WITHOUT_A_PR),
         (replace(PULL_REQUEST, rested_for=RestedFor.SIXTY_MINUTES_OR_MORE), State.IDLE_INTERACTIVE_HOLDER),

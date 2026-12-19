@@ -97,7 +97,7 @@ Six tasks, about +820 net source lines, and no new table or service. The moves c
 | S7 | No module of `src/yesmerge` imports an add-on, and a test fails when one does. No add-on imports another add-on. |
 | S8 | The core's tests run with no add-on installed. Each add-on has its own tests in its folder. A sample add-on in `tests/` uses every extension point. |
 | S9 | The checks of the private repository run the core's tests, then the tests of each add-on. The workspace and the checks also work in a copy without `addons/`, as the public repository is. |
-| S10 | The release installs the core with each add-on of `addons/` by `uv tool install --with`. A change under `addons/` starts a release, as a change under `src/` does. The release script of a merge before the first add-on already installs the add-ons. |
+| S10 | The release installs the core with each add-on that the receipt of the installed tool names, by `uv tool install --with`. A change under `addons/` starts no release. |
 | S11 | `insights` holds the strips of the Tasks rows and of their detail pane, and the strips of the Usage tab. It holds the tables by role, by plan and by phase, the History tab with its detail pane, and the Reviews drill-down: triage, escapes by class, the reviewer comparison, cost and failures, and inventors. By question 1, it also holds the exchange rate tile and the table by time bucket. |
 | S12 | `weekly-report` holds the filing of the weekly issue, its prompt, the command `yesmerge weekly-report numbers`, the report pages and the report notice. It files an issue only for a project with a `[health]` section, as today. |
 | S13 | The core keeps the Tasks tab, the usage chart with the launch limit and the lanes of the refusal reasons, the category chips and the five score tiles, and the Terms tab. It keeps the health step, which files the `log-error` issues and opens the weekly direction checks of `repeated-problems`. It keeps every other command, such as `usage show`, `history` and `escapes`. |
@@ -129,7 +129,7 @@ Six tasks, about +820 net source lines, and no new table or service. The moves c
 | `repeated_problems_firings` and `_open_check_of` of `src/yesmerge/cli/direction.py` | kept in the core; `weekly-report` calls both, and `_open_check_of` loses its underscore | S18 |
 | `src/yesmerge/prompts/health/weekly_report.md` | moves to `weekly-report`, with its text unchanged except the command name | S12 |
 | `[guard] protected_paths` and `[tiers] small_change_paths` of `yesmerge.toml` | add the prompt folder of `weekly-report` | the moved prompt stays a process document |
-| `_install` and `PACKAGE` of `scripts/release.py` | install each add-on with `--with`; add `addons/` | S10 |
+| `_install` of `scripts/release.py` | install each add-on of the receipt with `--with` | S10 |
 | `[setup]` and `[checks] tests` of `yesmerge.toml` | sync every package; run the core's tests, then each add-on's tests | S8, S9 |
 | the store, origins, models and shared domain modules | kept in the core, also where only an add-on calls them, such as `rows_of_project` of `store/health.py` | S15; both add-ons share `domain/inventor_numbers.py` and `domain/review_numbers.py` |
 
@@ -388,12 +388,10 @@ uses it.
 
 #### 3.11 The release
 
-The deploy of a merge runs the release script of the commit before the merge. So task 2 changes
-the release script, before task 4 adds the first add-on.
-
-`_install` of `scripts/release.py` adds `--with git+<repository>@<tag>#subdirectory=addons/<name>`
-for each folder under `addons/` that holds a `pyproject.toml` at the tag. `PACKAGE` adds
-`addons/`. The public repository has no `addons/`, so its release installs the core alone.
+`_install` of `scripts/release.py` adds one `--with` for each requirement of `uv-receipt.toml` other
+than the core, with the repository, the ref and the subdirectory that uv recorded there. The install
+stops at a requirement that is not from git. `PACKAGE` leaves out `addons/`. The command
+`release.py reinstall` brings a change of an add-on to the machine.
 
 When an add-on fails to build, `uv tool install` fails before it changes the installed tool. A test
 on 2026-12-14 showed this with uv 0.9.30 and a `--with` package whose build raised. `_required`

@@ -111,10 +111,12 @@ READ_WAIT_SECONDS = 2.0
 #: independently of the call before, so three empty answers in a row mean that no issue carries the
 #: label.
 LABEL_LIST_TRIES = 3
+#: The status of a server failure, as gh prints it.
+SERVER_FAILURE_STATUS = re.compile(r"\bHTTP (?:500|502|503|504)\b")
 #: A server failure as gh prints it: the status, or `unexpected end of JSON input` when GitHub
 #: answered a failure with a JSON body that ends early, which gh fails to parse before it prints the
 #: status, as for the read of one issue on 2026-11-03.
-_SERVER_FAILURE = re.compile(r"\bHTTP (500|502|503|504)\b|unexpected end of JSON input")
+_SERVER_FAILURE = re.compile(rf"{SERVER_FAILURE_STATUS.pattern}|unexpected end of JSON input")
 #: A refused sign-in as gh prints it. GitHub sometimes refuses a valid sign-in for a few seconds. On
 #: 2026-11-24 at 23:20 UTC, one read of the runner's pass got `Bad credentials (HTTP 401)`.
 #: The next read of the same pass passed a second later, with no new sign-in. A read asks
@@ -133,6 +135,8 @@ _LINE_REFUSED = re.compile(r"\bHTTP 422\b")
 #: How `gh` reports a number that GitHub holds no issue or PR under: 404 for a number never used,
 #: 410 for a deleted issue.
 _ISSUE_GONE = re.compile(r"\bHTTP (404|410)\b")
+#: How `gh` reports a number that GitHub shows no PR under, in its answer to a GraphQL query.
+_PULL_REQUEST_GONE = re.compile(r"Could not resolve to a PullRequest with the number of \d+")
 #: The PRs `branches` reads for one branch. Two PRs on one branch already make the board refuse it.
 BRANCH_PULL_REQUESTS = 10
 #: The most PRs `pull_requests_closed_since` reads, the most that GitHub's search returns. A day
@@ -254,6 +258,10 @@ class IssueGoneError(YesMergeError):
     """GitHub holds no issue or PR under the number, because none was made or the issue was deleted."""
 
 
+class PullRequestGoneError(YesMergeError):
+    """GitHub shows no PR under the number. GitHub can hide a PR for some hours and show the PR again."""
+
+
 class SecretRefusedError(YesMergeError):
     """A write to a public repository whose text holds a secret, such as a token. The message names the
     kind of each secret, never its value."""
@@ -329,8 +337,10 @@ def open_pull_requests(repo: str, timeout: float) -> OpenPullRequests:
 
 
 def pull_request(repo: str, number: int, timeout: float) -> PullRequest:
-    """One PR in any state, merged ones included, as `parse_pull_request` reads it."""
-    return _read(_graphql(repo, _PULL_REQUEST_QUERY, ["-F", f"number={number}"]), parse_pull_request, timeout)
+    """One PR in any state, merged ones included, as `parse_pull_request` reads it. A number that
+    GitHub shows no PR under raises `PullRequestGoneError`."""
+    with _reclassified(_PULL_REQUEST_GONE, PullRequestGoneError):
+        return _read(_graphql(repo, _PULL_REQUEST_QUERY, ["-F", f"number={number}"]), parse_pull_request, timeout)
 
 
 def pull_requests_closed_since(repo: str, day: date, timeout: float) -> list[ClosedPullRequestTitle]:

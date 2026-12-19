@@ -31,9 +31,10 @@ BoardState = Literal[
     "orphaned",
     "working",
     "ready",
+    "cannot start",
 ]
-#: The states of a task whose branch has merged.
-MERGED_STATES: frozenset[BoardState] = frozenset({"merged", "done"})
+#: The states of a task whose branch has merged. The issue of a task that cannot start is still open.
+MERGED_STATES: frozenset[BoardState] = frozenset({"merged", "done", "cannot start"})
 #: The kind of an item that asks the human.
 ItemKind = Literal["waiting", "untiered", "stalled", "decision", "answered"]
 AskWords = Literal[
@@ -205,11 +206,11 @@ class BoardRow(FrozenModel):
     pr: int | None
     #: When the row entered its state. None when no fact dates the entry.
     since: datetime | None
-    #: What a waiting row, or a blocked sub-issue that has sub-issues of its own, waits for. Empty on
-    #: every other row.
+    #: What a waiting row, or a blocked sub-issue that has sub-issues of its own, waits for, or why a
+    #: sub-issue cannot start. Empty on every other row.
     detail: str = ""
     #: The open sub-issues that wait on the sub-issue, over the After lines of open sub-issues. A
-    #: sub-issue is open while the issue is open and its PR has not merged. A closed sub-issue blocks 0.
+    #: closed sub-issue blocks 0.
     blocks: int = 0
     #: The task's own open dependencies, direct ones only, in plan order.
     blocked_by: tuple[str, ...] = ()
@@ -237,7 +238,8 @@ class PlanBoard(FrozenModel):
 
     @property
     def all_merged(self) -> bool:
-        """Whether every row merged and no task of a sub-issue's own plan is left on the critical path."""
+        """Whether every row merged and no open sub-issue, at any level of sub-issues, is left on the
+        critical path."""
         return not self.critical_path and all(row.state in MERGED_STATES for row in self.rows)
 
 
