@@ -134,18 +134,10 @@ def test_a_copy_to_a_file_that_exists_is_refused_and_the_file_stays(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     existing = tmp_path / "copy.db"
-    existing.write_text("the rows of an earlier check")
-    error = f"yesmerge: {existing} exists already, so name a new file for the copy\n"
-    assert refusal(capsys, "backup", "--to", str(existing)) == error
-    assert existing.read_text() == "the rows of an earlier check"
-
-
-@pytest.mark.usefixtures("connection")
-def test_a_copy_to_a_file_that_cannot_be_written_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    (tmp_path / "no-folder").write_text("a file")
-    copy = tmp_path / "no-folder" / "copy.db"
-    assert refusal(capsys, "backup", "--to", str(copy)).startswith(f"yesmerge: the copy to {copy} failed: ")
-    assert runner_errors() == []
+    existing.touch()
+    error = refusal(capsys, "backup", "--to", str(existing))
+    assert error.startswith(f"yesmerge: cannot create the copy {existing}: ")
+    assert existing.read_bytes() == b""
 
 
 def write_a_damaged_copy(target: Path) -> None:
@@ -188,6 +180,18 @@ def test_a_copy_that_fails_its_check_replaces_no_older_copy(  # noqa: PLR0913
     [(project, message, level)] = runner_errors()
     assert (project, level) == (None, "ERROR")
     assert re.match(f"the backup failed: {error}", message)
+
+
+@pytest.mark.usefixtures("connection")
+def test_a_copy_to_a_named_file_that_fails_its_check_leaves_no_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("yesmerge.cli.backup.write_copy", write_a_file_that_is_no_database)
+    copy = tmp_path / "copy.db"
+    error = f"yesmerge: the copy to {copy} failed: the copy {copy} failed its check: file is not a database\n"
+    assert refusal(capsys, "backup", "--to", str(copy)) == error
+    assert not copy.exists()
+    assert runner_errors() == []
 
 
 def test_a_select_prints_the_columns_then_the_rows(

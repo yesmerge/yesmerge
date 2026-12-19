@@ -44,12 +44,20 @@ def backup() -> int:
 def backup_to(copy: Path) -> int:
     """Write a new copy to `copy`, such as the copy that an agent tries a change on. The copies of the
     `backups` folder stay as they are, so a session's copy never pushes a daily copy out."""
-    if copy.exists():
-        raise YesMergeError(f"{copy} exists already, so name a new file for the copy")
     try:
-        _write_checked_copy(copy)
-    except (OSError, DatabaseError) as error:
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        # The file system refuses a file that exists, so of two runs on one name only one writes the
+        # copy. `VACUUM INTO` accepts the empty file.
+        copy.touch(exist_ok=False)
+    except OSError as error:
+        raise YesMergeError(f"cannot create the copy {copy}: {error}") from error
+    try:
+        write_copy(copy)
+        check_copy(copy)
+    except (YesMergeError, OSError, DatabaseError) as error:
+        copy.unlink(missing_ok=True)
         raise YesMergeError(f"the copy to {copy} failed: {error}") from error
+    print(f"wrote {copy}")
     return 0
 
 
@@ -57,16 +65,8 @@ def _write_a_copy_and_prune() -> None:
     """Write a new copy, then remove the oldest copies past the newest `KEPT_COPIES`. A file of
     another name in the folder is not a copy and stays."""
     folder = backup_folder()
-    _write_checked_copy(folder / datetime.now(UTC).strftime(COPY_NAME))
-    for old_copy in _copies_oldest_first(folder)[:-KEPT_COPIES]:
-        # A backup running at the same time may have removed the copy already.
-        old_copy.unlink(missing_ok=True)
-        print(f"removed {old_copy}")
-
-
-def _write_checked_copy(copy: Path) -> None:
-    """Write a copy of the database to `copy`, in a folder that is made when missing, and check it."""
-    copy.parent.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    copy = folder / datetime.now(UTC).strftime(COPY_NAME)
     # A copy takes its name only once it is whole and passed its check, so a copy that fails or
     # stops part way never counts as one of the kept copies, and never pushes a good copy out.
     partial = copy.with_name(f"{copy.name}.partial")
@@ -78,6 +78,10 @@ def _write_checked_copy(copy: Path) -> None:
         # The prune matches no partial file, so a failed copy would stay for good.
         partial.unlink(missing_ok=True)
     print(f"wrote {copy}")
+    for old_copy in _copies_oldest_first(folder)[:-KEPT_COPIES]:
+        # A backup running at the same time may have removed the copy already.
+        old_copy.unlink(missing_ok=True)
+        print(f"removed {old_copy}")
 
 
 def backup_folder() -> Path:
