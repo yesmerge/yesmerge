@@ -1262,6 +1262,8 @@ class FakeGithub:
         self.public_repositories: set[str] = set()
         #: The PRs whose read fails, as GitHub's answer of HTTP 502 makes it fail.
         self.failing_pull_requests: set[int] = set()
+        #: The PRs that GitHub does not show, whose read by number finds no PR.
+        self.gone_pull_requests: set[int] = set()
         #: The open PRs that are drafts.
         self.drafts: set[int] = set()
         #: Whether GitHub can merge each PR into the default branch.
@@ -1692,6 +1694,10 @@ class FakeGithub:
     def pull_request(self, repo: str, number: int, timeout: float) -> PullRequest:
         if number in self.failing_pull_requests:
             raise YesMergeError(f"`gh pr view {number}` exited 1: HTTP 502")
+        if number in self.gone_pull_requests:
+            raise github.PullRequestGoneError(
+                f"`gh api graphql` exited 1: gh: Could not resolve to a PullRequest with the number of {number}."
+            )
         branch, state, opened = self.pull_requests[number]
         merged = state == "MERGED"
         return PullRequest(
