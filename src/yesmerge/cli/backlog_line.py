@@ -14,7 +14,7 @@ from yesmerge.domain.display import local_time
 from yesmerge.domain.kinds import backlog_branch
 from yesmerge.domain.runner import DAILY_CAP_REACHED
 from yesmerge.models import Project
-from yesmerge.models.github import BacklogIssue
+from yesmerge.models.github import BacklogIssue, Branch
 from yesmerge.project.settings import settings_of
 from yesmerge.services.github_cache import BRANCHES
 from yesmerge.store.connection import Connection
@@ -25,11 +25,14 @@ from yesmerge.store.work import count_runner_starts, open_work_items
 @dataclass(frozen=True)
 class BacklogLine:
     """The backlog issues that a pass may start, in order, the reason of each backlog branch that the
-    pause of an open direction issue holds back, and that direction issue by the held issue's number."""
+    pause of an open direction issue holds back, and that direction issue by the held issue's number.
+    `merged` holds the merged PR of each open issue that nothing but that PR keeps from a start, by the
+    issue's number."""
 
     issues: list[BacklogIssue]
-    waiting: dict[str, str]
+    waiting: dict[str, str] = field(default_factory=dict[str, str])
     held_by: dict[int, int] = field(default_factory=dict[int, int])
+    merged: dict[int, int] = field(default_factory=dict[int, int])
 
 
 def backlog_line_of(run: GateRun, every_issue: Sequence[BacklogIssue]) -> BacklogLine:
@@ -38,26 +41,42 @@ def backlog_line_of(run: GateRun, every_issue: Sequence[BacklogIssue]) -> Backlo
     that names the file of an open direction issue waits. A direction issue whose file has an open
     direction issue with a lower number is skipped."""
     line = startable_line(run, every_issue)
-    pause = pause_of(line, open_checks(every_issue))
+    pause = pause_of(line.issues, open_checks(every_issue))
     return BacklogLine(
-        issues=[issue for issue in line if issue.number not in pause.skipped and issue.number not in pause.waiting],
+        issues=[
+            issue for issue in line.issues if issue.number not in pause.skipped and issue.number not in pause.waiting
+        ],
         waiting={backlog_branch(number): hold.reason for number, hold in pause.waiting.items()},
         held_by={number: hold.issue for number, hold in pause.waiting.items()},
+        merged=line.merged,
     )
 
 
-def startable_line(run: GateRun, every_issue: Sequence[BacklogIssue]) -> list[BacklogIssue]:
+def startable_line(run: GateRun, every_issue: Sequence[BacklogIssue]) -> BacklogLine:
     """The issues of `every_issue`, the project's open backlog, that a pass may start before the
     pause, in order. A branch with a PR, an open work item or a capped note is taken. A branch whose
-    PR merged or closed is taken too, because its launch is refused."""
+    PR merged or closed is taken too, because its launch is refused. The line's `merged` names each
+    such issue whose PR merged."""
     blocking = blocking_named_items(run, every_issue)
     issues = [issue for issue in every_issue if backlog_wait(issue, parse_body(issue.body), blocking, run.now) is None]
     if not issues:
-        return []
+        return BacklogLine(issues=[])
     branches = run.read(BRANCHES, " ".join(backlog_branch(issue.number) for issue in issues))
     with_a_pr = {branch for branch, facts in branches.items() if facts.pull_requests}
     working = {item.branch for item in open_work_items(run.connection, run.project.id)}
-    return backlog_line(issues, with_a_pr | working | capped_branches(run.connection, run.project.id))
+    merged = {issue.number: _merged_pull_request(branches[backlog_branch(issue.number)]) for issue in issues}
+    return BacklogLine(
+        issues=backlog_line(issues, with_a_pr | working | capped_branches(run.connection, run.project.id)),
+        merged={number: pr for number, pr in merged.items() if pr is not None},
+    )
+
+
+def _merged_pull_request(branch: Branch) -> int | None:
+    """The newest merged PR of a branch, or None for a branch with an open PR, whose worker a pass
+    resumes, and for a branch without a merged PR."""
+    if any(pull.closed_at is None for pull in branch.pull_requests):
+        return None
+    return max((pull.number for pull in branch.pull_requests if pull.merged_at is not None), default=None)
 
 
 def blocking_named_items(run: GateRun, issues: Sequence[BacklogIssue]) -> frozenset[int]:

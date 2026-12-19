@@ -36,7 +36,7 @@ from yesmerge.dashboard.statuses import (
 )
 from yesmerge.domain import board as board_rules
 from yesmerge.domain import inbox as inbox_rules
-from yesmerge.domain.backlog import BacklogBody, backlog_wait, parse_body
+from yesmerge.domain.backlog import BacklogBody, backlog_wait, merged_pull_request_text, parse_body
 from yesmerge.domain.display import local_time
 from yesmerge.domain.kinds import backlog_branch
 from yesmerge.domain.runner import PASS_INTERVAL
@@ -189,6 +189,8 @@ class ProjectBoard(FrozenModel):
     blocking_named_items: frozenset[int] = frozenset()
     #: The open direction issue that holds each backlog issue back, by the held issue's number.
     held_by: dict[int, int] = {}
+    #: The merged PR of each open backlog issue that cannot start because of that PR, by issue number.
+    merged: dict[int, int] = {}
     #: The project's `yesmerge.toml`, None when a read refused the board.
     config: ProjectConfig | None = None
     problem: str | None = None
@@ -221,6 +223,7 @@ def project_board(connection: Connection, project: Project) -> ProjectBoard:
             "backlog_line": tuple(issue.number for issue in line.issues),
             "blocking_named_items": blocking_named_items(run, issues),
             "held_by": line.held_by,
+            "merged": line.merged,
         }
         return board.model_copy(update=update)
     except (YesMergeError, DatabaseOperationalError) as error:
@@ -378,9 +381,10 @@ def _ask(item: NeedsYouRow, facts: BoardFacts) -> ShownAsk:
 def _backlog_statuses(
     connection: Connection, board: ProjectBoard, starts: Mapping[int, BacklogStatus]
 ) -> Callable[[BacklogEntry], BacklogStatus]:
-    """The status of the work on a backlog issue: the PR the work opened, the open lease, a Start now
-    of the server, or the launch note, the first that exists. An issue with none of them reads what
-    it waits for, its own wait of `_waiting` first, then its wait in the backlog line."""
+    """The status of the work on a backlog issue: the merged PR that keeps the issue from a start, the
+    PR the work opened, the open lease, a Start now of the server, or the launch note, the first that
+    exists. An issue with none of them reads what it waits for, its own wait of `_waiting` first, then
+    its wait in the backlog line."""
     project_id = board.project.id
     blocked_by = {view.row.branch: view.row.blocked_by for plan in board.issue_plans for view in plan.rows}
     prs = {item.branch: item.pr_number for item in work_items_with_pr_numbers(connection, project_id)}
@@ -394,6 +398,10 @@ def _backlog_statuses(
     def status(item: BacklogEntry) -> BacklogStatus:
         number = item.issue.number
         branch = backlog_branch(number)
+        merged = board.merged.get(number)
+        if merged is not None:
+            detail = merged_pull_request_text(number, merged)
+            return BacklogStatus(status=Status(label="Blocked", group="waiting", detail=detail), pr=merged)
         pr = prs.get(branch)
         if pr is not None:
             return BacklogStatus(
