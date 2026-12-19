@@ -13,7 +13,7 @@ from widget_board import PULL_REQUEST_BODY, a_stop_ends_the_process, hold_by_a_l
 
 from yesmerge.cli import inbox, main
 from yesmerge.cli.board_facts import SeenProcesses
-from yesmerge.cli.inbox import AskSources, InboxJson, whole_ask
+from yesmerge.cli.inbox import AskSources, InboxJson, InboxProblem, whole_ask
 from yesmerge.dashboard.board import ShownAsk
 from yesmerge.dashboard.statuses import Status
 from yesmerge.dashboard.tasks import Activity, TaskRow
@@ -272,21 +272,24 @@ def test_a_failed_read_of_the_session_list_still_prints_the_json(  # noqa: PLR09
     fake_claude: FakeClaude, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """After the boards, a failed read keeps the tasks without an interactive session. A read that
-    fails for the boards too leaves each project's problem and no task."""
+    fails for the boards too leaves the problems of both reads and no task."""
     monkeypatch.setattr(inbox, "SeenProcesses", _FailingSessionList)
     shown = inbox_command(capsys)
     assert [(task.task, task.interactive_session) for task in shown.tasks] == [
         ("acme/widget#2", None),
         ("acme/widget#9", None),
     ]
-    assert [problem.problem for problem in shown.problems] == [
-        "the session list or the process table: no task names its interactive session: `claude agents --json` did "
-        "not finish within 30 seconds"
-    ]
+    interactive_session_problem = InboxProblem(
+        repo="acme/widget",
+        problem="the session list or the process table: no task names its interactive session: `claude agents --json` "
+        "did not finish within 30 seconds",
+    )
+    assert shown.problems == (interactive_session_problem,)
     fake_claude.list_fails = True
     shown = inbox_command(capsys)
     assert shown.tasks == ()
-    assert {problem.repo for problem in shown.problems} == {"acme/widget"}
+    board_problem = InboxProblem(repo="acme/widget", problem="`claude agents --json` exited 1: not logged in")
+    assert shown.problems == (board_problem, interactive_session_problem)
 
 
 T2_TASK = "acme/widget#2"
