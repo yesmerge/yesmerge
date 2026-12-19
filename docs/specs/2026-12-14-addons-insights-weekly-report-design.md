@@ -24,7 +24,8 @@ Move the analysis views into two add-ons, and keep every view on your machine.
 - Without add-ons, the dashboard shows Tasks, the usage chart, the five score tiles and
   Terms, and the runner files no weekly report issue.
 - `yesmerge doctor` lists each add-on with its version, or with its load error.
-- The repository becomes a uv workspace, with `addons/insights/` and `addons/weekly-report/`.
+- The maintainer's private repository is a uv workspace, with `addons/insights/` and
+  `addons/weekly-report/`. The public repository holds the core.
 - The documented module `yesmerge.addons` defines an add-on: tabs, routes, four page slots,
   commands and last pass steps. The core finds add-ons through the entry point group
   `yesmerge.addons`.
@@ -49,8 +50,8 @@ flowchart LR
   outside extension.
 - The add-ons `insights` and `weekly-report`, named in the agreed split: the core package ships in
   public, and the health step stays free.
-- The key `[tool.uv.workspace]` of `pyproject.toml`, "a uv workspace": the one package of today
-  cannot leave the add-ons out of the export.
+- The key `[tool.uv.workspace]` of `pyproject.toml` of the private repository, "a uv workspace": the
+  one package of today cannot leave the add-ons out of the public repository.
 - The command `yesmerge confirmations`, in place of "a free page": `yesmerge inbox` comes closest,
   but it prints only the count of the last 24 hours.
 - The command `yesmerge weekly-report numbers` replaces `yesmerge health numbers`, because the
@@ -88,7 +89,7 @@ Six tasks, about +820 net source lines, and no new table or service. The moves c
 
 | Id | Requirement |
 |---|---|
-| S1 | The repository is a uv workspace. The core `yesmerge` stays at the root. `addons/insights/` holds the distribution `yesmerge-insights` with the module `yesmerge_insights`. `addons/weekly-report/` holds `yesmerge-weekly-report` with `yesmerge_weekly_report`. Each folder holds a `pyproject.toml`, a `src/` folder, a `tests/` folder and a `README.md`. |
+| S1 | The public repository holds the core `yesmerge` at its root, and no add-on. The private repository is a uv workspace of the add-ons. Its folder `addons/insights/` holds the distribution `yesmerge-insights` with the module `yesmerge_insights`. `addons/weekly-report/` holds `yesmerge-weekly-report` with `yesmerge_weekly_report`. Each folder holds a `pyproject.toml`, a `src/` folder, a `tests/` folder and a `README.md`. |
 | S2 | An add-on names one entry point in the group `yesmerge.addons`. The entry point's name is the add-on's name. Its object is a function without arguments that returns an `Addon` of `yesmerge.addons`. |
 | S3 | The core searches the group in four places: at the start of `yesmerge dashboard serve`, in each runner pass, in `yesmerge doctor`, and in a command line whose first word names no core command, such as `--help` or `weekly-report`. No other command searches, and no hook. |
 | S4 | An add-on extends four things: tabs and routes of the dashboard, the four page slots of section 3.5, commands, and the last steps of a runner pass. |
@@ -96,7 +97,7 @@ Six tasks, about +820 net source lines, and no new table or service. The moves c
 | S6 | `yesmerge doctor` prints one line per add-on: its name and version, or its name and load error. The add-ons change no exit status of the doctor. |
 | S7 | No module of `src/yesmerge` imports an add-on, and a test fails when one does. No add-on imports another add-on. |
 | S8 | The core's tests run with no add-on installed. Each add-on has its own tests in its folder. A sample add-on in `tests/` uses every extension point. |
-| S9 | The checks of the private repository run the core's tests, then the tests of each add-on. The workspace and the checks also work in a copy without `addons/`, as the public repository is. |
+| S9 | The checks of the public repository run the core's tests. The checks of the private repository run the tests of each add-on against a release of the core. |
 | S10 | The release installs the core with each add-on of `addons/` by `uv tool install --with`. A change under `addons/` starts a release, as a change under `src/` does. The release script of a merge before the first add-on already installs the add-ons. |
 | S11 | `insights` holds the strips of the Tasks rows and of their detail pane, and the strips of the Usage tab. It holds the tables by role, by plan and by phase, the History tab with its detail pane, and the Reviews drill-down: triage, escapes by class, the reviewer comparison, cost and failures, and inventors. By question 1, it also holds the exchange rate tile and the table by time bucket. |
 | S12 | `weekly-report` holds the filing of the weekly issue, its prompt, the command `yesmerge weekly-report numbers`, the report pages and the report notice. It files an issue only for a project with a `[health]` section, as today. |
@@ -128,30 +129,27 @@ Six tasks, about +820 net source lines, and no new table or service. The moves c
 | `file_weekly_issue` of `src/yesmerge/cli/weekly_issue.py` | kept in the core; `weekly-report` calls it | the vendor step also calls it |
 | `repeated_problems_firings` and `_open_check_of` of `src/yesmerge/cli/direction.py` | kept in the core; `weekly-report` calls both, and `_open_check_of` loses its underscore | S18 |
 | `src/yesmerge/prompts/health/weekly_report.md` | moves to `weekly-report`, with its text unchanged except the command name | S12 |
-| `[guard] protected_paths` and `[tiers] small_change_paths` of `yesmerge.toml` | add the prompt folder of `weekly-report` | the moved prompt stays a process document |
+| `[guard] protected_paths` and `[tiers] small_change_paths` of `yesmerge.toml` of the private repository | add the prompt folder of `weekly-report` | the moved prompt stays a process document |
 | `_install` and `PACKAGE` of `scripts/release.py` | install each add-on with `--with`; add `addons/` | S10 |
-| `[setup]` and `[checks] tests` of `yesmerge.toml` | sync every package; run the core's tests, then each add-on's tests | S8, S9 |
+| `[setup]` and `[checks] tests` of `yesmerge.toml` of the private repository | sync every add-on with a release of the core; run each add-on's tests | S8, S9 |
 | the store, origins, models and shared domain modules | kept in the core, also where only an add-on calls them, such as `rows_of_project` of `store/health.py` | S15; both add-ons share `domain/inventor_numbers.py` and `domain/review_numbers.py` |
 
 ### 3. Design
 
 #### 3.1 The workspace and the packages
 
-The root `pyproject.toml` gets `[tool.uv.workspace] members = ["addons/*"]`. A test run on
-2026-12-14 showed that uv 0.9.30 locks such a workspace when the glob matches no folder. So the
-public repository needs no other packaging file.
+The root `pyproject.toml` of the private repository holds `[tool.uv.workspace] members = ["addons/*"]`.
+The public repository has no workspace.
 
 Each add-on's `pyproject.toml` names its distribution and its entry point. It takes its version
-from the same git tags, by hatch-vcs with the repository root as `root`. It depends on `yesmerge`,
-with `[tool.uv.sources] yesmerge = { workspace = true }`.
+from the git tags of the private repository, by hatch-vcs with the repository root as `root`. It
+depends on `yesmerge`. `[tool.uv.sources]` of the root `pyproject.toml` names the release of the
+public repository that the checks use.
 
 Each add-on's `README.md` describes the add-on's parts and moves the README text of its views,
 such as the section on the History tab. `docs/architecture.md` names `yesmerge.addons` as the one
 public extension interface, its four extension points, and the core's check module
 `src/yesmerge/cli/addons.py`. It names no add-on, because the public repository holds the file.
-
-The export of #2732 must drop the add-on entries of `uv.lock`. The worker of task 4 adds this to
-#2732 with `yesmerge backlog seen`.
 
 #### 3.2 The module `yesmerge.addons`
 
@@ -382,9 +380,9 @@ uses it.
 - The sample add-on lives in `tests/sample_addon/`. It has one tab, one route, one script, all four
   page slots, one command and one pass step, and its tests cover each one. A second sample fails
   to load, to cover S5.
-- `[setup]` runs `uv sync --all-packages`. `[checks] tests` first runs the core's tests with
-  `uv run --exact --package yesmerge`, which removes the add-ons from the environment. It then runs
-  each add-on's tests with `uv run --all-packages`, and appends the coverage.
+- In the public repository, `[setup]` runs `uv sync`, and `[checks] tests` runs the core's tests. In
+  the private repository, `[setup]` runs `uv sync --all-packages` and checks out the core's release
+  for its test helpers. Its `[checks] tests` runs each add-on's tests, and appends the coverage.
 
 #### 3.11 The release
 
