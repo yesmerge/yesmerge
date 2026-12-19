@@ -69,9 +69,6 @@ standard, a skill or a prompt gives to `--label`.
   of a worker.
 - `src/yesmerge/standards/`, `plugin/skills/` and `src/yesmerge/prompts/`: the instructions
   that *The instructions of a session* lists.
-- `addons/`: one folder per add-on, each a member of the uv workspace of the root `pyproject.toml`,
-  with its own `pyproject.toml`, `src/` folder, `tests/` folder and `README.md`. The core's checks run
-  in a copy without the folder too.
 - `plugin/`: the Claude Code plugin `yesmerge`, with its skills, its output styles, its hooks and
   the launcher `plugin/hooks/yesmerge-hook`, which finds the `yesmerge` program for each hook.
   `.claude-plugin/marketplace.json` makes this repository the marketplace `yesmerge`. The package's
@@ -364,9 +361,10 @@ Commands a worker calls:
 - `yesmerge config`: `set` changes one key of the machine config, in place of a write of the file,
   which the guard refuses. The command validates the change, keeps a backup of the file and sends the
   human a notice.
-- `yesmerge claude-file`: `write` writes a skill, a command or a subagent below `.claude/` in the
-  worktree of a feature branch, for a worker whose own write Claude Code refuses. The rules of the
-  write live in `src/yesmerge/domain/claude_files.py`.
+- `yesmerge claude-file`: `write` writes `.pre-commit-config.yaml`, a file below `.github/`, or a
+  skill, a command or a subagent below `.claude/` in the worktree of a feature branch, for a worker
+  whose own write Claude Code refuses. The rules of the write live in
+  `src/yesmerge/domain/claude_files.py`.
 - `yesmerge note`: `put` writes a launch note, and `show` and `list` print the launch notes.
   `settle` and `clear` remove launch notes, and only the human runs `clear`.
 - `yesmerge attention`: `notify` sends the notice of an item that waits for the human.

@@ -44,19 +44,13 @@ requires = ["hatchling>=1.27,<2", "hatch-vcs>=0.5,<1"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.sdist]
-# The source archive holds the package and the files that describe it. The other folders, such as
-# docs/history, hold private records, and a published archive must not carry them.
+# The source archive holds only the package and the files that describe it.
 only-include = ["src", "README.md", "CHANGELOG.md"]
 
 [tool.hatch.version]
 # The version is the newest tag `vX.Y.Z` that `git describe` finds. The deploy step of
 # scripts/release.py tags each merge that changes the package.
 source = "vcs"
-
-[tool.uv.workspace]
-# Each folder of `addons/` holds one add-on, with its own `pyproject.toml`. A copy without `addons/`
-# still locks, because uv accepts a glob that matches no folder.
-members = ["addons/*"]
 
 [tool.uv]
 # `uv sync` and `uv run` build yesmerge on every call, so the version follows the commit and the tags.
@@ -90,9 +84,6 @@ dev = [
 [tool.ruff]
 line-length = 120
 target-version = "py314"
-# The source folders of the core and of each add-on, so that the imports of an add-on's package sort
-# as first-party imports in every file.
-src = [".", "src", "addons/*/src"]
 
 [tool.ruff.lint]
 select = [
@@ -109,16 +100,13 @@ max-args = 3
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["PLR2004", "ARG"]
-"addons/*/tests/**" = ["PLR2004", "ARG"]
 
 [tool.basedpyright]
 pythonVersion = "3.14"
 venvPath = "."
 venv = ".venv"
 typeCheckingMode = "strict"
-# The scripts under docs/history run only at the commit of their dated record, so a later rename in
-# src/yesmerge must not fail the type check on them.
-exclude = ["**/.*", "**/__pycache__", "build", "dist", "docs/history"]
+exclude = ["**/.*", "**/__pycache__", "build", "dist"]
 # The sample project of `yesmerge sample create` holds its own package `tasklist`, which its tests import.
 extraPaths = ["tests", "scripts", "src/yesmerge/project/templates/sample/src"]
 

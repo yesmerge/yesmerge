@@ -326,7 +326,7 @@ Invoke the `writing-design-specs` skill, and follow its section *B. The steps of
      destructive or irreversible operation with `(destructive)`, such as a `DROP TABLE`. Write a
      change of the machine config, `~/.config/yesmerge/config.toml`, as
      `yesmerge config set <key> <value>`, without the mark `(human)`. When the command asks for the
-     human's message at stage G, add `--quote "<the human's whole yes on the PR>"`.
+     human's message at stage G, add `--quote` with the whole message that holds the human's yes.
 6. Record the evidence and the complexity:
    1. Push, then run `yesmerge evidence run <pr>` from the worktree. The command merges the default
       branch into your branch when the merge has no conflict, and pushes the merge. It then runs

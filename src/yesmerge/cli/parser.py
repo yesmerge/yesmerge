@@ -63,7 +63,7 @@ from yesmerge.cli import (
 )
 from yesmerge.domain.approvals import DEFAULT_ITEMS, NAMED_ITEM_FLAGS, Quote
 from yesmerge.domain.backlog import HUMAN_WORDS_HEADING, not_before_time
-from yesmerge.domain.claude_files import WRITABLE_FOLDERS
+from yesmerge.domain.claude_files import WRITABLE_FILES, WRITABLE_FOLDERS
 from yesmerge.domain.failed_launch import EarlierLaunches, FailedEnd
 from yesmerge.domain.human_list import built_in_item
 from yesmerge.domain.review_launch import LaunchRequest
@@ -511,12 +511,12 @@ def add_session_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> 
     links_check_parser.add_argument("message", type=Path, help="the file that holds the message")
     set_run(links_check_parser, lambda arguments: links.check(arguments.message))
     _add_config_actions(add_parser("config", help="the machine config, ~/.config/yesmerge/config.toml"))
-    claude_file_parser = add_parser("claude-file", help="the files of Claude Code that a worker writes")
+    claude_file_parser = add_parser("claude-file", help="the files that Claude Code protects from a worker's own write")
     claude_file_actions = claude_file_parser.add_subparsers(dest="action", required=True)
     claude_file_write_parser = claude_file_actions.add_parser(
         "write",
-        help="copy a draft to a skill, a command or a subagent below "
-        f"{', '.join(WRITABLE_FOLDERS)} in the worktree of a feature branch, when Claude Code refuses the write",
+        help=f"copy a draft to {' or '.join(WRITABLE_FILES)}, or to a file below {', '.join(WRITABLE_FOLDERS)}, "
+        "in the worktree of a feature branch, when Claude Code refuses the write",
     )
     claude_file_write_parser.add_argument(
         "path", type=Path, help="the file to write, such as .claude/skills/<the skill>/SKILL.md"
