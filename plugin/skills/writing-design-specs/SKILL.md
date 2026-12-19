@@ -155,6 +155,8 @@ sections and this order.
 - **Line frequency**: For each new or changed line for a reader, say how often the code writes the
   line in normal operation, such as once at each deploy. Such a line is a log line, a notice or an
   issue, for example.
+- **Forecast count**: Count in *Size forecast* each docstring, comment and blank line that a task
+  adds, besides its code.
 - **Terms of the spec**: Write *Terms* only when two or more sections of the design spec use a term,
   such as the name that the design gives a new table.
 
