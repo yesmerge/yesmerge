@@ -354,7 +354,7 @@ def _show_task(arguments: argparse.Namespace) -> int:
     # `cli/inbox.py` loads the web libraries, as `_run_inbox` says.
     from yesmerge.cli import inbox, inbox_tree
 
-    print(inbox_tree.task_text(inbox.read_task(arguments.task)))
+    inbox_tree.print_markdown(inbox_tree.task_text(inbox.read_task(arguments.task)))
     return 0
 
 
@@ -374,7 +374,7 @@ def _run_inbox(inbox_parser: argparse.ArgumentParser, arguments: argparse.Namesp
 
         if arguments.json:
             return inbox.inbox_json(every_project=arguments.all)
-        print(inbox_tree.inbox_tree(inbox.read_inbox(every_project=arguments.all)))
+        inbox_tree.print_markdown(inbox_tree.inbox_tree(inbox.read_inbox(every_project=arguments.all)))
         return 0
     if arguments.all:
         inbox_parser.error("--all needs --json or --tree")

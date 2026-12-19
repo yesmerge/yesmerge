@@ -1,10 +1,14 @@
 """The markdown of `yesmerge inbox --tree`, from the waiting tasks to the text."""
 
+import sys
 from datetime import UTC, datetime
+from io import BytesIO, TextIOWrapper
 from pathlib import Path
 
+import pytest
+
 from yesmerge.cli.inbox import InboxJson, InboxProblem, InteractiveSession, WaitingTask
-from yesmerge.cli.inbox_tree import inbox_tree
+from yesmerge.cli.inbox_tree import inbox_tree, print_markdown
 from yesmerge.dashboard.board import ShownAsk
 from yesmerge.dashboard.statuses import Status
 from yesmerge.dashboard.tasks import Activity, TaskRow, Unblocked
@@ -80,3 +84,12 @@ def test_a_line_shows_the_hold_the_waiting_tasks_the_link_and_a_short_title() ->
 def test_no_task_and_a_problem_are_both_said() -> None:
     shown = InboxJson(tasks=(), problems=(InboxProblem(repo="acme/widget", problem="no read"),))
     assert inbox_tree(shown) == "No task waits for you.\n\nThe list can lack tasks:\n\n- acme/widget: no read"
+
+
+def test_the_phone_symbol_prints_on_a_windows_code_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    written = BytesIO()
+    output = TextIOWrapper(written, encoding="cp1252", newline="\n")
+    monkeypatch.setattr(sys, "stdout", output)
+    print_markdown("📱 open")
+    output.flush()
+    assert written.getvalue().decode("utf-8") == "📱 open\n"
