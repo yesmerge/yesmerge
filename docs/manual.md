@@ -2070,11 +2070,11 @@ closed, and marks `undone` an item that ended without its work, such as an issue
 planned. The worker then builds the issue or drops it. The Tasks tab reads `Waits for #125` while
 #125 is open.
 
-The runner starts no worker on a branch whose PR merged. So an open issue whose PR merged, such as
-an issue that a worker opened again after the merge, cannot start. While the backlog switch is on,
-each runner pass prints one line for such an issue. `yesmerge board` prints the state of such a
-sub-issue as `cannot start`, and the Tasks tab reads `Blocked`. Each of the three names the way out:
-file the remaining steps as a new issue, then run
+The runner starts no worker on a branch whose PR merged. So an open issue without sub-issues whose
+PR merged, such as an issue that a worker opened again after the merge, cannot start. While the
+backlog switch is on, each runner pass prints one line for such an issue. `yesmerge board` prints
+the state of such a sub-issue as `cannot start`, and the Tasks tab reads `Blocked`. Each of the
+three names the way out: file the remaining steps as a new issue, then run
 `yesmerge backlog drop <issue> --reason "<why>" --replaced-by <the new issue>`. The drop closes the
 issue, and each issue that waited for it then waits for the new issue. The pass and the Tasks tab
 say so only while the branch has no open work item, and while no label, `Not before:` line,
