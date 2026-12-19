@@ -13,6 +13,7 @@ from widget_board import (
     PULL_REQUEST_BODY,
     a_stop_ends_the_process,
     answer_in_another_session,
+    backlog_issue,
     hold_by_a_live_worker,
     open_lease,
     respond,
@@ -24,6 +25,7 @@ from yesmerge.cli.inbox import AskSources, InboxJson, InboxProblem, whole_ask
 from yesmerge.dashboard.board import ShownAsk
 from yesmerge.dashboard.statuses import Status
 from yesmerge.dashboard.tasks import Activity, TaskRow
+from yesmerge.domain.backlog import HUMAN_ACTION_LABEL
 from yesmerge.domain.leases import CALLER_SESSION_VARIABLE
 from yesmerge.models import YesMergeError
 from yesmerge.models.board import AskWords, BranchFacts, LastTurn, NeedsYouRow
@@ -79,6 +81,17 @@ def test_a_decision_before_a_pr_takes_the_id_of_its_branch_and_the_worker_s_text
     [decision] = [task for task in inbox_command(capsys).tasks if task.row.branch == "widget/T4"]
     assert (decision.task, decision.session_id) == ("acme/widget:widget/T4", "worker-4")
     assert decision.whole_ask == "Pick A or B.\n\nGATE: decision"
+
+
+@pytest.mark.usefixtures("board_database")
+def test_the_json_lists_a_step_of_the_human_only_once_no_item_of_its_after_line_is_open(
+    fake_github: FakeGithub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """PR #2 is open, and PR #1 merged."""
+    fake_github.put_issue(backlog_issue(44, (HUMAN_ACTION_LABEL,), 3, after=(1, 2)))
+    fake_github.put_issue(backlog_issue(45, (HUMAN_ACTION_LABEL,), 3, after=(1,)))
+    steps = [task for task in tasks(inbox_command(capsys)) if task[1] == "Your step"]
+    assert steps == [("acme/widget#45", "Your step", None)]
 
 
 @pytest.mark.usefixtures("board_database")

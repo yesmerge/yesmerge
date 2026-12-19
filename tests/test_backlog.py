@@ -1088,6 +1088,24 @@ PASS_TIME = datetime(2026, 10, 7, 6, 30, tzinfo=JERUSALEM)
             id="only-the-human-can-finish",
         ),
         pytest.param(
+            ("backlog", HUMAN_ACTION_LABEL),
+            BacklogBody(recurrences=(), after=(20, 30)),
+            "after: #30",
+            id="only-the-human-can-finish-after-an-open-named-item",
+        ),
+        pytest.param(
+            ("backlog", HUMAN_ACTION_LABEL),
+            BacklogBody(recurrences=(), after=(20, 40)),
+            "human action: the issue carries the label human-action",
+            id="only-the-human-can-finish-after-closed-named-items",
+        ),
+        pytest.param(
+            ("backlog", HOLD_LABEL, HUMAN_ACTION_LABEL),
+            BacklogBody(recurrences=(), after=(30,)),
+            "held: the issue carries the label hold",
+            id="held-before-an-open-named-item",
+        ),
+        pytest.param(
             ("backlog",),
             BacklogBody(recurrences=(), not_before=datetime(2026, 10, 8, tzinfo=JERUSALEM)),
             "not before: 2026-10-08",

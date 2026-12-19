@@ -32,7 +32,7 @@ from yesmerge.dashboard.statuses import (
     idle_session_words,
 )
 from yesmerge.domain import inbox as inbox_rules
-from yesmerge.domain.backlog import HOLD_LABEL, URGENT_LABEL
+from yesmerge.domain.backlog import HOLD_LABEL, HUMAN_ACTION_LABEL, URGENT_LABEL
 from yesmerge.domain.board import PARENT_WAIT_PREFIX, asks_before_a_pull_request
 from yesmerge.domain.display import span_text
 from yesmerge.domain.kinds import backlog_branch, backlog_issue
@@ -598,17 +598,17 @@ def _with_detail(status: Status, more: str) -> Status:
 
 
 def _actions(item: BacklogEntry, status: Status, launch_refused: bool) -> tuple[BulkAction, ...]:
-    """The bulk actions that the issue takes: Start now unless the issue waits for the human, runs,
-    starts or is `launch_refused`, Mark my step done for a step that only the human can do, Hold unless
-    the issue runs, starts or is held, and Drop."""
+    """The bulk actions that the issue takes: Start now unless the issue runs, starts or is
+    `launch_refused`, with Mark my step done in its place on an unheld step that only the human can do,
+    also while the step waits for its After line. Then Hold unless the issue runs, starts or is held,
+    and Drop."""
     starting = item.status is not None and item.status.starting
     running = status.group == "running" or starting
     actions: list[BulkAction] = []
-    if status.label == "Your step":
-        actions.append("step")
-    elif not running and not launch_refused:
-        actions.append("start")
-    if not running and HOLD_LABEL not in item.issue.labels:
+    held = HOLD_LABEL in item.issue.labels
+    if not running and not launch_refused:
+        actions.append("step" if HUMAN_ACTION_LABEL in item.issue.labels and not held else "start")
+    if not running and not held:
         actions.append("hold")
     return (*actions, "drop")
 

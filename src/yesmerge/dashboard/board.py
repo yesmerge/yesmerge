@@ -424,9 +424,9 @@ def _backlog_statuses(
 
 def _waiting(item: BacklogEntry, blocking: Collection[int], blocked_by: Sequence[str]) -> BacklogStatus | None:
     """What an issue with no work waits for before a runner pass may start it, as `backlog_wait` says.
-    An issue that only the human can finish reads `YOUR_STEP`. A sub-issue that waits for its After line
-    reads Blocked while `blocked_by`, the ids of its open sibling sub-issues, holds one,
-    and names every item of the line that holds it back.
+    An issue that only the human can finish reads `YOUR_STEP` once its After line holds it back no more.
+    A sub-issue that waits for its After line reads Blocked while `blocked_by`, the ids of its open
+    sibling sub-issues, holds one, and names every item of the line that holds it back.
     None for an issue that a pass may start."""
     wait = backlog_wait(item.issue, item.body, blocking, datetime.now(UTC))
     if wait is None:
