@@ -56,7 +56,11 @@ def one_line(document: Path) -> str:
         (RUBRIC, r"\| \*\*(\d+)–\d+\*\* \| a real bug or a contract violation", SERIOUS_SCORE),
         # The answer "keep, leave the fix out" that `stored_answer` sends to the human.
         (MANUAL, r"`keep, leave the fix out` on a finding that scores (\d+) or 10", HUMAN_SCORE),
-        (DIRECTION_CHECK, r"When the finding scores (\d+) or 10, act on the row `change`", HUMAN_SCORE),
+        (
+            DIRECTION_CHECK,
+            r"`keep, leave the fix out`, on a finding that scores (\d+) or 10, ask the human",
+            HUMAN_SCORE,
+        ),
         (ESCALATION_PROMPT, r"On a finding that scores (\d+) or 10, this answer stops", HUMAN_SCORE),
     ],
 )
