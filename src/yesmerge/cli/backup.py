@@ -1,11 +1,13 @@
-"""`yesmerge backup`: a copy of the database in the `backups` folder beside it.
+"""`yesmerge backup`: a copy of the database in the `backups` folder beside it, or with `--to` in a
+file that the caller names.
 The folder moves with `YESMERGE_DB`, so the real database's copies sit in
-`~/.local/state/yesmerge/backups/`. The backup also trims the output logs of the scheduled jobs, which
-nothing else rotates."""
+`~/.local/state/yesmerge/backups/`. The backup without `--to` also trims the output logs of the
+scheduled jobs, which nothing else rotates."""
 
 import re
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from yesmerge.models import YesMergeError
 from yesmerge.names import TOOL_NAME
@@ -37,6 +39,24 @@ def backup() -> int:
     except (YesMergeError, OSError, DatabaseError) as error:
         log_runner_error(None, f"the backup failed: {error}")
         raise
+    return 0
+
+
+def backup_to(copy: Path) -> int:
+    """Write a new copy to `copy`, such as the copy that an agent tries a change on. The copies of the
+    `backups` folder stay as they are, so a session's copy never pushes a daily copy out."""
+    try:
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        # The copy takes its name only once it is whole. A hard link, unlike a rename, refuses a name
+        # that exists, so no run replaces the file of another run.
+        with TemporaryDirectory(prefix=f".{TOOL_NAME}-copy-", dir=copy.parent) as folder:
+            whole_copy = Path(folder) / copy.name
+            write_copy(whole_copy)
+            check_copy(whole_copy)
+            copy.hardlink_to(whole_copy)
+    except (YesMergeError, OSError, DatabaseError) as error:
+        raise YesMergeError(f"the copy to {copy} failed: {error}") from error
+    print(f"wrote {copy}")
     return 0
 
 
