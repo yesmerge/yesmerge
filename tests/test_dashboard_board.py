@@ -55,7 +55,7 @@ def test_an_open_lease_reads_running_unless_the_board_read_that_its_session_driv
 ) -> None:
     status = _lease_status(LEASE, branch_facts)
     assert status is not None
-    assert (status.status.label, status.status.detail, status.kept) == expected
+    assert (status.status.label, status.status.detail, status.launch_refused) == expected
 
 
 def test_a_branch_without_an_open_lease_takes_no_lease_status() -> None:

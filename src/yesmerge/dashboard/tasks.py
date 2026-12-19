@@ -423,7 +423,7 @@ class _RowBuilder:
         update = {
             "tier": tier,
             "issue": item.issue.number,
-            "actions": _actions(item, joined.status, kept=facts.kept),
+            "actions": _actions(item, joined.status, launch_refused=facts.kept),
             "marks": joined.marks | _issue_marks(item),
         }
         return joined.model_copy(update=update | self._issue_plan(item)), self._blocking_after(item)
@@ -453,7 +453,7 @@ class _RowBuilder:
             has_work=item.launched_at is not None,
             status_url=issue_url(self.repo, issue.number),
             marks=frozenset[Mark]({"throttled"} if item.status.throttled else ()) | _issue_marks(item),
-            actions=_actions(item, status, kept=item.status.kept),
+            actions=_actions(item, status, launch_refused=item.status.launch_refused),
             starting=item.status.starting,
         ).model_copy(update=self._issue_plan(item)), self._blocking_after(item)
 
@@ -597,17 +597,16 @@ def _with_detail(status: Status, more: str) -> Status:
     return status.model_copy(update={"detail": " · ".join(part for part in (status.detail, more) if part)})
 
 
-def _actions(item: BacklogEntry, status: Status, kept: bool) -> tuple[BulkAction, ...]:
+def _actions(item: BacklogEntry, status: Status, launch_refused: bool) -> tuple[BulkAction, ...]:
     """The bulk actions that the issue takes: Start now unless the issue waits for the human, runs,
-    starts or is `kept` by a holder of its branch, since `yesmerge runner launch` refuses a branch that
-    an interactive session works on, Mark my step done for a step that only the human can do, Hold
-    unless the issue runs, starts or is held, and Drop."""
+    starts or is `launch_refused`, since `yesmerge runner launch` refuses its branch, Mark my step done
+    for a step that only the human can do, Hold unless the issue runs, starts or is held, and Drop."""
     starting = item.status is not None and item.status.starting
     running = status.group == "running" or starting
     actions: list[BulkAction] = []
     if status.label == "Your step":
         actions.append("step")
-    elif not running and not kept:
+    elif not running and not launch_refused:
         actions.append("start")
     if not running and HOLD_LABEL not in item.issue.labels:
         actions.append("hold")
