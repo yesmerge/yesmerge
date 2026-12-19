@@ -236,7 +236,7 @@ def test_the_edge_reader_reads_each_yesmerge_import(tmp_path: Path) -> None:
     assert package_of("config.paths") == "config"
 
 
-def test_only_the_serve_command_imports_the_dashboard() -> None:
+def test_only_the_serve_command_and_the_inbox_json_import_the_dashboard() -> None:
     """The test searches the code of each file without its comments and docstrings. So a change that
     `same_code` accepts, and over which `yesmerge evidence run` carries passed tests, cannot fail the
     test. The code still holds each string, such as the name in
@@ -247,7 +247,7 @@ def test_only_the_serve_command_imports_the_dashboard() -> None:
         if "yesmerge.dashboard" in code_tree(path.read_text(encoding="utf-8"))
         and not path.is_relative_to(PACKAGE / "dashboard")
     ]
-    assert dashboard_importers == ["cli/dashboard.py"]
+    assert dashboard_importers == ["cli/dashboard.py", "cli/inbox.py"]
 
 
 HOOK_MODULES = [f"yesmerge.hooks.{path.stem}" for path in sorted((PACKAGE / "hooks").glob("*.py"))]

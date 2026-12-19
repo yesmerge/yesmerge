@@ -307,38 +307,62 @@ def _refuse_the_primary_checkout(run: Launch, worktree: Path | None) -> None:
         )
 
 
-def _refuse_an_interactive_session_in_the_worktree(  # noqa: PLR0913
-    run: Launch, worktree: Path | None, seen: SeenProcesses, leases: Sequence[Lease]
-) -> None:
-    """Refuse the branch while a live interactive session other than the caller works in its
-    worktree. An interactive session that holds no lease shows only in the session list and in its
-    transcript. A print session, such as a reviewer that a worker starts, lists as interactive too,
-    and counts for nothing. So does a session at rest whose newest lease of the work item's `leases`
-    the supervisor step ended as an idle interactive holder."""
-    if worktree is None:
-        return
+@dataclass(frozen=True)
+class InteractiveSearch:
+    """What the search for an interactive session in a worktree reads, beside the worktree and the
+    leases of its work item."""
+
+    seen: SeenProcesses
+    now: datetime
+    #: The `[runner] job_command_markers` of the project.
+    markers: Sequence[str]
+    #: The session that the search leaves out, such as the session that calls a launch. None leaves
+    #: out no session.
+    left_out: str | None
+
+
+def interactive_session_in_the_worktree(
+    worktree: Path, leases: Sequence[Lease], search: InteractiveSearch
+) -> ClaudeSession | None:
+    """The live interactive session other than `search.left_out` that works in the worktree, or None.
+    An interactive session that holds no lease shows only in the session list and in its transcript.
+    A print session, such as a reviewer that a worker starts, lists as interactive too, and counts for
+    nothing. So does a session at rest whose newest lease of the work item's `leases` the supervisor
+    step ended as an idle interactive holder."""
     worktree = worktree.resolve()
-    since = run.now - transcripts.RECENT_WORK_WINDOW
-    caller = os.environ.get(CALLER_SESSION_VARIABLE)
+    since = search.now - transcripts.RECENT_WORK_WINDOW
+    seen = search.seen
     commands = {row.pid: row.command for row in seen.table}
     left_idle = _left_idle_by_the_supervisor(leases)
-    markers = run.config.runner.job_command_markers
-    working = next(
+    return next(
         (
             session
             for session in seen.sessions
             if session.kind == "interactive"
-            and session.session_id != caller
+            and session.session_id != search.left_out
             and claude.has_live_process(session)
             and not _is_print_session(session, commands)
-            and not (session.session_id in left_idle and at_rest(session, seen.table, markers))
+            and not (session.session_id in left_idle and at_rest(session, seen.table, search.markers))
             and _works_in(session, worktree, since)
         ),
         None,
     )
+
+
+def _refuse_an_interactive_session_in_the_worktree(  # noqa: PLR0913
+    run: Launch, worktree: Path | None, seen: SeenProcesses, leases: Sequence[Lease]
+) -> None:
+    """Refuse the branch while a live interactive session other than the caller works in its
+    worktree, as `interactive_session_in_the_worktree` finds it."""
+    if worktree is None:
+        return
+    search = InteractiveSearch(
+        seen, run.now, run.config.runner.job_command_markers, os.environ.get(CALLER_SESSION_VARIABLE)
+    )
+    working = interactive_session_in_the_worktree(worktree, leases, search)
     if working is not None:
         raise YesMergeError(
-            f"{run.branch}: the interactive session {working.session_id} works in the worktree {worktree}\n"
+            f"{run.branch}: the interactive session {working.session_id} works in the worktree {worktree.resolve()}\n"
             f"  that session claims the branch with  yesmerge work start {run.branch}, or it ends, before a worker "
             "can start"
         )

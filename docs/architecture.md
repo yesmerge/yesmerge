@@ -394,7 +394,12 @@ Commands of the runner and the jobs:
 Commands that read, print or set up:
 
 - `yesmerge board` and `yesmerge inbox`: `yesmerge board` prints the state of every task and PR,
-  and `yesmerge inbox` prints what waits for the human.
+  and `yesmerge inbox` prints what waits for the human. `yesmerge inbox --json` of
+  `src/yesmerge/cli/inbox.py` prints the tasks of the dashboard's group Needs you as JSON, of one
+  project or with `--all` of every project. It builds them by the dashboard's own functions. It
+  reads the current project's board with `project_board`, or with `--all` every board with
+  `every_project_board`, both of `src/yesmerge/dashboard/board.py`. Then it calls `with_page_reads`
+  of the same file, and `project_rows` and `board_page` of `src/yesmerge/dashboard/tasks.py`.
 - `yesmerge awaiting` and `yesmerge deliveries`: print the delivery that blocks the next merge, and
   every delivery of the project.
 - `yesmerge history`, `yesmerge escapes`, `yesmerge confirmations` and `yesmerge sessions`: closed

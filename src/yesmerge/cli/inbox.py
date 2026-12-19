@@ -1,0 +1,253 @@
+"""`yesmerge inbox --json`: the tasks that wait for the human, as the dashboard's group Needs you lists
+them, of the project whose repository holds the current folder, or of every registered project with
+`--all`. Each task holds the dashboard's row, its task id, its session, its whole ask and the Remote
+Control links. The command changes no task and no GitHub state. It writes only the GitHub cache, and
+the log of a tool run that fails. It exits 0 also when a read fails, and names each failure under
+`problems`."""
+
+import os
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
+
+from yesmerge.cli.board_facts import SeenProcesses
+from yesmerge.cli.gate import GateRun, new_run
+from yesmerge.cli.note import project_database
+from yesmerge.cli.runner import InteractiveSearch, interactive_session_in_the_worktree
+from yesmerge.config import load_machine_config
+from yesmerge.dashboard.board import ProjectBoard, every_project_board, project_board, with_page_reads
+from yesmerge.dashboard.tasks import Filters, TaskRow, board_page, project_rows
+from yesmerge.domain.leases import CALLER_SESSION_VARIABLE
+from yesmerge.domain.stop_notices import session_link
+from yesmerge.domain.turn_end import approval_pr
+from yesmerge.models import FrozenModel, YesMergeError
+from yesmerge.models.board import BranchFacts, NeedsYouRow
+from yesmerge.origins import claude
+from yesmerge.services.github_cache import PULL_REQUEST
+from yesmerge.store.connection import Connection, open_database
+from yesmerge.store.work import leases_of
+
+#: The filters of the dashboard's group Needs you, which give that one group in its order.
+NEEDS_YOU = Filters(show="needs-you", group_by="next")
+#: What stands between two parts of a whole ask.
+_PART_BREAK = "\n\n"
+
+
+class InteractiveSession(FrozenModel):
+    """The live interactive session that works in a task's worktree, as the runner finds it."""
+
+    session_id: str
+    #: The session is the one that runs the command.
+    calling: bool
+    remote_control_url: str | None
+
+
+class WaitingTask(FrozenModel):
+    """One task that waits for the human, with what the human needs to answer it."""
+
+    #: `<repository>#<number>` for a row with an issue or a PR, the issue first, and
+    #: `<repository>:<branch>` for every other row.
+    task: str
+    row: TaskRow
+    primary_checkout: Path
+    #: The session of the branch's newest lease whose session has a transcript.
+    session_id: str | None
+    #: The text that tells the human what the task asks.
+    whole_ask: str
+    #: The Remote Control link of `session_id`.
+    remote_control_url: str | None
+    interactive_session: InteractiveSession | None
+
+
+class InboxProblem(FrozenModel):
+    """One read that failed, with its project."""
+
+    repo: str
+    problem: str
+
+
+class InboxJson(FrozenModel):
+    """The whole output of `yesmerge inbox --json`."""
+
+    tasks: tuple[WaitingTask, ...]
+    problems: tuple[InboxProblem, ...]
+
+
+def inbox_json(*, every_project: bool) -> int:
+    """Print the waiting tasks as JSON, of every registered project with `every_project`."""
+    boards = every_project_board() if every_project else (_current_board(),)
+    with open_database() as connection:
+        shown = waiting_tasks(connection, boards)
+    print(shown.model_dump_json())
+    return 0
+
+
+def _current_board() -> ProjectBoard:
+    with project_database() as (connection, project):
+        return project_board(connection, project)
+
+
+def waiting_tasks(connection: Connection, boards: tuple[ProjectBoard, ...]) -> InboxJson:
+    """The rows of the group Needs you over `boards`, as `board_page` selects and orders them, each
+    with its reads, and the problems of the boards and of the reads."""
+    now = datetime.now(UTC)
+    read = [with_page_reads(connection, board, {}) for board in boards]
+    page = board_page(project_rows(read, now), NEEDS_YOU)
+    (group,) = page.groups
+    seen, seen_problems = _seen_processes(read)
+    reads = _TaskReads(connection, seen, now)
+    by_repo = {board.project.repo: board for board in read}
+    tasks = tuple(reads.task(by_repo[row.repo], row) for row in group.rows)
+    board_problems = (InboxProblem(repo=repo, problem=problem) for repo, problem in page.problems)
+    return InboxJson(tasks=tasks, problems=(*board_problems, *seen_problems, *reads.problems))
+
+
+def _seen_processes(boards: Sequence[ProjectBoard]) -> tuple[SeenProcesses, tuple[InboxProblem, ...]]:
+    """The session list and the process table, which the search for an interactive session reads. When
+    the read fails, no session and no process, and the failure as a problem of each project."""
+    timeout = load_machine_config().call_timeout_seconds
+    try:
+        return SeenProcesses.read(timeout), ()
+    except YesMergeError as error:
+        problem = f"the session list or the process table: no task names its interactive session: {error}"
+        return SeenProcesses(sessions=(), table=()), tuple(
+            InboxProblem(repo=board.project.repo, problem=problem) for board in boards
+        )
+
+
+def task_id(row: TaskRow) -> str:
+    """The task id of the row: its issue, else its PR, else its branch. No issue and no PR has the
+    number 0."""
+    number = row.issue or row.pr
+    return f"{row.repo}:{row.branch}" if number is None else f"{row.repo}#{number}"
+
+
+@dataclass(frozen=True)
+class AskSources:
+    """What the whole ask of one row reads beside the row."""
+
+    #: The facts of the row's branch, and empty facts for a branch that the board did not read.
+    facts: BranchFacts
+    #: The body of a PR, or empty when the read fails.
+    pull_body: Callable[[int | None], str]
+    #: The body of the row's backlog issue, or empty without one.
+    issue_body: str
+
+
+def whole_ask(row: TaskRow, sources: AskSources) -> str:
+    """The whole ask by the ask of the row's highest-ranked item, or by its status label when the row
+    has no ask."""
+    if not row.asks:
+        return _joined(sources.issue_body) if row.status.label == "Your step" else _look(row, sources.facts)
+    item = row.asks[0].item
+    match item.ask:
+        case "Approve the spec" | "Approve the implementation":
+            return _approval(item, sources)
+        case "Decide a demoted PR":
+            return _joined(_tier_reason(sources.facts), sources.pull_body(item.pr))
+        case "Decide":
+            return _joined(item.text)
+        case _:
+            return _look(row, sources.facts)
+
+
+def _approval(item: NeedsYouRow, sources: AskSources) -> str:
+    """The worker's last response when its turn ended at the approval stop of the item's PR, and
+    otherwise the body of the PR."""
+    last = sources.facts.last_turn
+    if last is not None and approval_pr(last.turn_end_line) == item.pr:
+        return _joined(last.text)
+    return _joined(sources.pull_body(item.pr))
+
+
+def _look(row: TaskRow, facts: BranchFacts) -> str:
+    """The row's detail, then the worker's last response."""
+    return _joined(row.status.detail, "" if facts.last_turn is None else facts.last_turn.text)
+
+
+def _tier_reason(facts: BranchFacts) -> str:
+    """The reason of the branch's newest tier change."""
+    return "" if facts.tier is None else facts.tier.reason
+
+
+def _issue_body(board: ProjectBoard, row: TaskRow) -> str:
+    return next((item.issue.body for item in board.backlog if item.issue.number == row.issue), "")
+
+
+class _TaskReads:
+    """The reads of each task of one run, with the problems that they found. A failed read leaves its
+    part out of the task, and keeps the task."""
+
+    def __init__(self, connection: Connection, seen: SeenProcesses, now: datetime) -> None:
+        self.connection, self.seen, self.now = connection, seen, now
+        self.problems: list[InboxProblem] = []
+        self._runs: dict[str, GateRun] = {}
+        self._caller = os.environ.get(CALLER_SESSION_VARIABLE)
+
+    def task(self, board: ProjectBoard, row: TaskRow) -> WaitingTask:
+        branches = board.facts.branches | board.facts.other_work_branches
+        facts = branches.get(row.branch, BranchFacts(branch=row.branch))
+        return WaitingTask(
+            task=task_id(row),
+            row=row,
+            primary_checkout=board.project.primary_checkout,
+            session_id=facts.session,
+            whole_ask=whole_ask(row, AskSources(facts, partial(self._pull_body, board), _issue_body(board, row))),
+            remote_control_url=self._remote_control_url(board.project.repo, facts.session),
+            interactive_session=self._interactive_session(board, row, facts),
+        )
+
+    def _pull_body(self, board: ProjectBoard, pr: int | None) -> str:
+        """The body of the PR through the GitHub cache, or empty when the read fails."""
+        if pr is None:
+            return ""
+        try:
+            return self._run(board).read(PULL_REQUEST, str(pr)).body
+        except YesMergeError as error:
+            problem = f"PR #{pr}: the whole ask lacks the body: {error}"
+            self.problems.append(InboxProblem(repo=board.project.repo, problem=problem))
+            return ""
+
+    def _run(self, board: ProjectBoard) -> GateRun:
+        """The run that reads GitHub for the project of `board`, made at its first use."""
+        repo = board.project.repo
+        if repo not in self._runs:
+            self._runs[repo] = new_run(self.connection, board.project, cached=True)
+        return self._runs[repo]
+
+    def _remote_control_url(self, repo: str, session_id: str | None) -> str | None:
+        """The Remote Control link of the session, or None without a session, when the session has no
+        link, or when its file cannot be read."""
+        if session_id is None:
+            return None
+        try:
+            found = claude.remote_control_id(session_id)
+        except (YesMergeError, OSError, UnicodeError) as error:
+            self.problems.append(
+                InboxProblem(repo=repo, problem=f"session {session_id}: no Remote Control link: {error}")
+            )
+            return None
+        return None if found is None else session_link(found).url
+
+    def _interactive_session(self, board: ProjectBoard, row: TaskRow, facts: BranchFacts) -> InteractiveSession | None:
+        """The interactive session that works in the row's worktree, the calling session among them, as
+        the runner's search finds it."""
+        if row.worktree is None or board.config is None:
+            return None
+        leases = [] if facts.work_item is None else leases_of(self.connection, facts.work_item.id)
+        search = InteractiveSearch(self.seen, self.now, board.config.runner.job_command_markers, left_out=None)
+        found = interactive_session_in_the_worktree(row.worktree, leases, search)
+        if found is None:
+            return None
+        return InteractiveSession(
+            session_id=found.session_id,
+            calling=found.session_id == self._caller,
+            remote_control_url=self._remote_control_url(board.project.repo, found.session_id),
+        )
+
+
+def _joined(*parts: str) -> str:
+    """The parts that hold text, each without its outer blank lines, a blank line between two."""
+    return _PART_BREAK.join(filter(None, map(str.strip, parts)))

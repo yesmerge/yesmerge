@@ -28,6 +28,7 @@ from fastapi.testclient import TestClient
 from yesmerge.cli import dashboard, main
 from yesmerge.cli.service import DASHBOARD_LABEL, RUNNER_LABEL
 from yesmerge.config import MachineConfig
+from yesmerge.dashboard import board as dashboard_board
 from yesmerge.dashboard import limits, server
 from yesmerge.dashboard.board import ProjectBoard, project_board
 from yesmerge.dashboard.reviews import ReviewsView, reviews_view
@@ -242,7 +243,7 @@ def test_a_warm_app_builds_the_board_the_usage_week_and_the_reviews_before_any_r
         built.append("reviews")
         return view
 
-    monkeypatch.setattr(server, "project_board", counted_board)
+    monkeypatch.setattr(dashboard_board, "project_board", counted_board)
     monkeypatch.setattr(server, "usage_week_view", counted_usage)
     monkeypatch.setattr(server, "reviews_view", counted_reviews)
     app = dashboard_client(server.create_app(warm=True))

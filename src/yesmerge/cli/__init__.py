@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import get_args
 
 from yesmerge import tool_version
-from yesmerge.cli import backup, board, deliveries, doctor, github_app, sessions, sql, terms
+from yesmerge.cli import backup, deliveries, doctor, github_app, sessions, sql, terms
 from yesmerge.cli.addons import add_addon_commands, command_names
 from yesmerge.cli.parser import (
     add_answer_command,
@@ -25,6 +25,7 @@ from yesmerge.cli.parser import (
     add_health_actions,
     add_hold_command,
     add_hook_actions,
+    add_inbox_command,
     add_json_output,
     add_lease_actions,
     add_note_actions,
@@ -156,13 +157,12 @@ def command_parser() -> argparse.ArgumentParser:
             "bottleneck",
         )
     )
-    set_run(
+    add_inbox_command(
         commands.add_parser(
             "inbox",
             help="print what waits for the human, then the delivery that blocks the next merge and the deliveries owed "
-            "an observation",
-        ),
-        lambda _arguments: board.inbox(),
+            "an observation; with --json, the tasks of the dashboard's group Needs you",
+        )
     )
     add_delivery_commands(commands.add_parser)
     add_runner_actions(commands.add_parser("runner", help="the runner, which starts the workers"))

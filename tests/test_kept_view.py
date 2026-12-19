@@ -15,6 +15,7 @@ from dashboard_pages import TablePage, build_again, read_github_again
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from yesmerge.dashboard import board as dashboard_board
 from yesmerge.dashboard import server
 from yesmerge.dashboard.board import ProjectBoard, project_board
 from yesmerge.dashboard.kept_view import BUILD_THREAD_PREFIX, KeptPoll, KeptView, KeptWeeks
@@ -356,7 +357,7 @@ def test_a_poll_reads_the_kept_boards_age_and_whether_a_newer_board_builds(
     assert (kept["updating"], kept["stale"]) == (False, False)
     assert 0 <= kept["age_seconds"] < server.VIEW_SECONDS
     assert f'data-passes="{kept["passes"]}"' in board_client.get("/board/fragment").text
-    monkeypatch.setattr(server, "project_board", held)
+    monkeypatch.setattr(dashboard_board, "project_board", held)
     kept_seconds = server.VIEW_SECONDS
     monkeypatch.setattr(server, "VIEW_SECONDS", 0.0)
     building = board_client.get("/api/passes").json()

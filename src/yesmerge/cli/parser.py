@@ -3,6 +3,7 @@
 import argparse
 from collections.abc import Callable
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import get_args
 
@@ -306,6 +307,32 @@ def add_board_command(board_parser: argparse.ArgumentParser) -> None:
         "unmerged sub-issue and the rows on no plan",
     )
     set_run(board_parser, lambda arguments: board.board(arguments.plan))
+
+
+def add_inbox_command(inbox_parser: argparse.ArgumentParser) -> None:
+    inbox_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="print as JSON each task of the dashboard's group Needs you, with its task id, its session, its whole "
+        "ask and its Remote Control links",
+    )
+    inbox_parser.add_argument(
+        "--all", action="store_true", help="with --json, list the tasks of every registered project"
+    )
+    set_run(inbox_parser, partial(_run_inbox, inbox_parser))
+
+
+def _run_inbox(inbox_parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> int:
+    """Run `yesmerge inbox` as its flags say. Refuses `--all` without `--json`."""
+    if arguments.json:
+        # `cli/inbox.py` imports `yesmerge.dashboard`, which loads the web libraries, so only this run
+        # imports it.
+        from yesmerge.cli import inbox
+
+        return inbox.inbox_json(every_project=arguments.all)
+    if arguments.all:
+        inbox_parser.error("--all needs --json")
+    return board.inbox()
 
 
 def add_setup_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> None:

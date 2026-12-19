@@ -6,7 +6,6 @@ import logging
 import socket
 import threading
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -33,8 +32,8 @@ from yesmerge.cli.runner import launch_in
 from yesmerge.config import load_machine_config
 from yesmerge.dashboard.board import (
     ProjectBoard,
+    every_project_board,
     kept_through_refusal,
-    project_board,
     with_backlog,
     with_page_reads,
 )
@@ -365,22 +364,10 @@ class ChoiceLink(FrozenModel):
 
 
 def _all_boards(kept: Sequence[ProjectBoard]) -> tuple[ProjectBoard, ...]:
-    """The board of every project. Each board waits mostly on git and GitHub, so each project's board
-    builds in its own thread, over its own connection. A project whose new board names a problem keeps
-    its board of `kept`, as `kept_through_refusal` says."""
-    with open_database() as connection:
-        projects = list_projects(connection)
-    if not projects:
-        return ()
-    with ThreadPoolExecutor(max_workers=len(projects), thread_name_prefix="board") as pool:
-        new = tuple(pool.map(_one_board, projects))
+    """The board of every project, as `every_project_board` reads it. A project whose new board names a
+    problem keeps its board of `kept`, as `kept_through_refusal` says."""
     kept_by_project = {board.project.id: board for board in kept}
-    return tuple(kept_through_refusal(kept_by_project.get(board.project.id), board) for board in new)
-
-
-def _one_board(project: Project) -> ProjectBoard:
-    with open_database() as connection:
-        return project_board(connection, project)
+    return tuple(kept_through_refusal(kept_by_project.get(board.project.id), board) for board in every_project_board())
 
 
 class _Starts:

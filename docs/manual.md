@@ -965,9 +965,9 @@ stay.
 
 ## The board and the inbox
 
-Both commands act on the project whose repository holds the current folder. They read the
-database, the session list, the process table and the transcripts, and read GitHub through copies
-at most the board's maximum age old.
+Both commands act on the project whose repository holds the current folder, except
+`yesmerge inbox --all --json`. They read the database, the session list, the process table and the
+transcripts, and read GitHub through copies at most the board's maximum age old.
 
 - `yesmerge board` prints the board of each parent issue's plan that has an unmerged sub-issue,
   then the open PRs on no plan, and each other branch on no plan whose worker stopped at
@@ -985,6 +985,29 @@ at most the board's maximum age old.
   project's guard confirmations of the last 24 hours, the line of the guard's failures, and the
   number of rows that the list of keeps of the direction check gained in the last 24 hours. Each
   of the three lines is absent while its count is 0.
+- `yesmerge inbox --json` prints as JSON each task of the dashboard's group Needs you, in that
+  group's order: the task that unblocks the most rows first, then the longest wait. The tasks are
+  the same rows as on the dashboard, except for two inputs. After a failed read, the command lists
+  the project's problem with no tasks, where the dashboard keeps the board of an earlier read. The
+  command also shows no status of a Start now, which only the dashboard's server runs.
+  `yesmerge inbox --all --json` lists the tasks of every registered project. Each task holds the
+  dashboard's row, its task id, its primary checkout, its session, its whole ask and the Remote
+  Control link of the session. It also holds the live interactive session that works in its
+  worktree, as `yesmerge runner launch` finds it, the calling session among them, with that
+  session's Remote Control link. The task id is `<repository>#<number>` of the row's issue, else of
+  its PR, and `<repository>:<branch>` for a row with neither. The whole ask is the text that tells
+  the human what the task asks:
+  - `Approve the spec` and `Approve the implementation`: the worker's last response when its turn
+    ended with `GATE: approval #<pr>` of the task's PR, and otherwise the body of the PR.
+  - `Decide a demoted PR`: the reason of the branch's newest tier change, then the body of the PR.
+  - `Decide`: the worker's response that asks the decision.
+  - `Look`: the row's detail, then the worker's last response.
+  - `Your step`: the body of the issue.
+
+  The JSON lists under `problems` each board read, each read of a PR body, each read of a session
+  file and a read of the session list or the process table that failed, with its project. A failed read of one task leaves that part of the task
+  empty, and keeps the task. The command still exits 0. The command refuses `--all` without
+  `--json`.
 
 The last turn-end line of a work item comes from the transcript of the session of its newest lease
 that has a session. The command refuses a sub-issue whose branch carries two PRs, a cycle of After

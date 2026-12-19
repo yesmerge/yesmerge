@@ -13,6 +13,7 @@ its `backlog/<n>` branch, when the backlog lists that issue. Each `BacklogEntry`
 `TaskRow` from a `RowView` becomes a `TaskRow` of its own, with the status of `BacklogEntry.status`."""
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from pathlib import Path
@@ -58,8 +59,9 @@ from yesmerge.origins import git
 from yesmerge.project import ProjectConfig
 from yesmerge.project.settings import settings_of
 from yesmerge.services.github_cache import BACKLOG_ISSUES
-from yesmerge.store.connection import Connection, DatabaseOperationalError
+from yesmerge.store.connection import Connection, DatabaseOperationalError, open_database
 from yesmerge.store.launch_notes import launch_notes_of_project
+from yesmerge.store.projects import list_projects
 from yesmerge.store.tier_changes import tier_changes_of_open_work_items
 from yesmerge.store.usage import open_launch_blocks
 from yesmerge.store.work import open_leases_of_project, open_work_items, work_items_with_pr_numbers
@@ -224,6 +226,23 @@ def project_board(connection: Connection, project: Project) -> ProjectBoard:
     except (YesMergeError, DatabaseOperationalError) as error:
         empty = BoardFacts(now=datetime.now(UTC), open_pull_requests=(), branches={})
         return _board(project, empty, [], {}).model_copy(update={"problem": str(error)})
+
+
+def every_project_board() -> tuple[ProjectBoard, ...]:
+    """The board of every registered project, in the order of the repositories' names. Each board waits
+    mostly on git and GitHub, so each project's board builds in its own thread, over its own
+    connection."""
+    with open_database() as connection:
+        projects = list_projects(connection)
+    if not projects:
+        return ()
+    with ThreadPoolExecutor(max_workers=len(projects), thread_name_prefix="board") as pool:
+        return tuple(pool.map(_one_board, projects))
+
+
+def _one_board(project: Project) -> ProjectBoard:
+    with open_database() as connection:
+        return project_board(connection, project)
 
 
 def kept_through_refusal(kept: ProjectBoard | None, new: ProjectBoard) -> ProjectBoard:

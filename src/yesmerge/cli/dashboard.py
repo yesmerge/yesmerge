@@ -1,6 +1,6 @@
-"""`yesmerge dashboard serve`: the dashboard server on 127.0.0.1. Only `serve` imports
-`yesmerge.dashboard`, the one package that imports the web libraries, so no other command and no
-hook loads them."""
+"""`yesmerge dashboard serve`: the dashboard server on 127.0.0.1. Only `serve` and
+`yesmerge inbox --json` import `yesmerge.dashboard`, the one package that imports the web libraries,
+each at its run. So no other command and no hook loads them."""
 
 import contextlib
 import errno
