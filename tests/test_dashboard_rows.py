@@ -1455,6 +1455,7 @@ def test_an_open_issue_whose_pr_merged_needs_the_human_until_a_hold_and_takes_no
         page = board_client.get("/board", params={"group_by": "next"}).text
         hold = board_client.post("/api/backlog/hold", json={"repository": REPO, "numbers": [50]})
         held = groups_of(board_client.get("/board", params={"group_by": "next"}).text)
+        held_row = by_number(backlog(board_client))[50]
     groups = groups_of(page)
     assert "backlog/50" in groups["needs-you"]
     assert groups["waiting"] == ["backlog/51", "backlog/53"]
@@ -1464,6 +1465,7 @@ def test_an_open_issue_whose_pr_merged_needs_the_human_until_a_hold_and_takes_no
     assert hold.status_code == 200
     assert "backlog/50" not in held["needs-you"]
     assert "backlog/50" in held["waiting"]
+    assert held_row.attributes["data-actions"] == "approve drop"
     assert [(rows[number].cells[STATUS_CELL], rows[number].cells[PR_CELL]) for number in (50, 51, 52, 53)] == [
         (
             "Look its PR #77 merged, so the issue cannot start; file the remaining steps as a new issue, then run "

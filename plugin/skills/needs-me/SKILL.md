@@ -49,7 +49,8 @@ the folder `primary_checkout` of the task.
 
 1. Read the issue with `yesmerge comments <issue>`, and find the steps that are still to do.
 2. File these steps as one new issue with `yesmerge backlog file`. When `row.plan` is not empty, add
-   `--parent` with the issue number at its start.
+   `--parent <the number that row.plan starts with>`, such as `--parent 41` for the plan
+   `#41 Move the shop`.
 3. Run the `yesmerge backlog drop` command that `row.status.detail` names, with the number of the new
    issue.
 4. Give the human the link of the new issue.
