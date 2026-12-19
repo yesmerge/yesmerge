@@ -30,8 +30,8 @@ STAGE_E_RERUN_NET_LINES = 50
 ESCALATION_COGNITIVE_GROWTH = 5
 
 #: The source cognitive delta of the newest feature row at which a PR is high-risk. A high-risk PR
-#: escaped in 25.3% of the cases, against 7.0% of all PRs, by section 2.7 of
-#: `docs/history/investigations/2026-11-14-review-improvement.md`.
+#: escaped in 25.3% of the cases, against 7.0% of all PRs, by section 2.7 of the dated
+#: report `2026-11-14-review-improvement.md` in the maintainer's private repository.
 HIGH_RISK_FEATURE_DELTA = 10
 
 #: The end of the label of the review_round checkpoint after a simplification pass over the review fixes.

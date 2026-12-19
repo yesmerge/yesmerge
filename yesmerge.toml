@@ -7,18 +7,14 @@ plans_dir = "docs/plans"
 
 [setup]
 # `yesmerge work start` runs these steps in order in the branch's worktree. A rerun runs every step again.
-# `--all-packages` installs the core with each add-on of the workspace.
 steps = [
-    { name = "sync", run = "uv sync --all-packages", timeout = "10m" },
+    { name = "sync", run = "uv sync", timeout = "10m" },
 ]
 
 [checks]
 # The whole-suite commands whose results the gate's `evidence` check demands for every PR.
 precommit = "uv run pre-commit run --all-files"
-# The core's tests run with no add-on installed, because `--exact --package yesmerge` removes the
-# add-ons. Then each add-on's tests run with every add-on installed, and add their coverage to the
-# report. A copy without `addons/` runs the core's tests alone.
-tests = "uv run --exact --package yesmerge pytest -n auto --cov=yesmerge --cov=scripts --cov-report=xml:coverage.xml && for tests in addons/*/tests; do [ -d \"$tests\" ] || continue; uv run --all-packages pytest -n auto \"$tests\" --cov=\"${tests%/tests}/src\" --cov-append --cov-report=xml:coverage.xml || exit 1; done"
+tests = "uv run pytest -n auto --cov=yesmerge --cov=scripts --cov-report=xml:coverage.xml"
 coverage = "uv run diff-cover coverage.xml --compare-branch=origin/main"
 # tests/test_architecture.py and tests/test_instruction_documents.py read docs/architecture.md, and
 # tests/test_challenge.py and tests/test_document_thresholds.py read docs/manual.md, so a PR that
@@ -37,8 +33,8 @@ verify = { run = "uv run python scripts/release.py verify", timeout = "2m" }
 setup = ["sync"]
 
 [guard]
-# The files the human reviews: the standards, the skills, the prompts, also the prompts of an add-on,
-# and the Claude Code settings that hold the hooks of every session. Item 8 of the tier-human list of *Task tiers* of
+# The files the human reviews: the standards, the skills, the prompts, and the Claude
+# Code settings that hold the hooks of every session. Item 8 of the tier-human list of *Task tiers* of
 # cycle-standards.md says when a PR that changes them, or this file, is tier human.
 protected_paths = [
     ".claude/settings",
@@ -47,7 +43,6 @@ protected_paths = [
     "src/yesmerge/standards/",
     "plugin/skills/",
     "src/yesmerge/prompts/",
-    "addons/weekly-report/src/yesmerge_weekly_report/prompts/",
 ]
 # YesMerge reads this file live from the primary checkout, so a session writes it in a worktree.
 primary_checkout_live_paths = ["yesmerge.toml"]
@@ -59,12 +54,11 @@ primary_checkout_live_paths = ["yesmerge.toml"]
 # The multiple of a task's forecast at which the complexity checkpoint fires the signal `forecast`.
 forecast_overrun_multiple = 2
 # The protected markdown files that a tier-auto PR may change by a small change: the standards, the
-# skills and the prompts, also the prompts of an add-on.
+# skills and the prompts.
 small_change_paths = [
     "src/yesmerge/standards/",
     "plugin/skills/",
     "src/yesmerge/prompts/",
-    "addons/weekly-report/src/yesmerge_weekly_report/prompts/",
 ]
 small_change_max_growth_bytes = 300
 
