@@ -1,7 +1,8 @@
-"""`yesmerge claude-file write <path> --from <the draft>`: write a skill, a command or a subagent of
-Claude Code into the worktree of a feature branch. Claude Code refuses a headless worker's own write of
-such a file, and a program that a Bash call starts writes the file without the refusal. Each write
-adds a line to the log `claude-files`, which the health step counts in the weekly health report."""
+"""`yesmerge claude-file write <path> --from <the draft>`: write a file that Claude Code protects, such
+as a skill or `.pre-commit-config.yaml`, into the worktree of a feature branch. Claude Code refuses a
+headless worker's own write of such a file, and a program that a Bash call starts writes the file
+without the refusal. Each write adds a line to the log `claude-files`, which the health step counts in
+the weekly health report."""
 
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,9 +26,9 @@ class ClaudeFileLine(FrozenModel):
 
 
 def write(target: Path, draft: Path) -> int:
-    """Copy the text of `draft` to `target`, a path below a folder of `WRITABLE_FOLDERS` of the
-    worktree that holds the current folder, and log the write. Refuses the primary checkout, a
-    detached HEAD, the default branch, every other path and refused front matter."""
+    """Copy the text of `draft` to `target`, a path that `check_path` allows in the worktree that
+    holds the current folder, and log the write. Refuses the primary checkout, a detached HEAD, the
+    default branch, every other path and refused front matter."""
     timeout = load_machine_config().call_timeout_seconds
     tree = git.top_folder(Path.cwd(), timeout)
     branch = _feature_branch(tree, timeout)

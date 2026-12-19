@@ -357,9 +357,10 @@ Commands a worker calls:
   when the log stayed unchanged for two heartbeats.
 - `yesmerge links`: `check` prints each markdown link of a message that leads nowhere in the Claude
   app, such as a file only on a branch or a path that starts with `~`.
-- `yesmerge claude-file`: `write` writes a skill, a command or a subagent below `.claude/` in the
-  worktree of a feature branch, for a worker whose own write Claude Code refuses. The rules of the
-  write live in `src/yesmerge/domain/claude_files.py`.
+- `yesmerge claude-file`: `write` writes `.pre-commit-config.yaml`, a file below `.github/`, or a
+  skill, a command or a subagent below `.claude/` in the worktree of a feature branch, for a worker
+  whose own write Claude Code refuses. The rules of the write live in
+  `src/yesmerge/domain/claude_files.py`.
 - `yesmerge note`: `put` writes a launch note, and `show` and `list` print the launch notes.
   `settle` and `clear` remove launch notes, and only the human runs `clear`.
 - `yesmerge attention`: `notify` sends the notice of an item that waits for the human.
