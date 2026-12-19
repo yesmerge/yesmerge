@@ -17,14 +17,20 @@ from yesmerge.cli.board_facts import SeenProcesses
 from yesmerge.cli.gate import GateRun, new_run
 from yesmerge.cli.note import project_database
 from yesmerge.cli.runner import InteractiveSearch, interactive_session_in_the_worktree
-from yesmerge.cli.session_open import WorkerInATurnError, newest_session_of_branch, stop_the_live_worker
+from yesmerge.cli.session_open import (
+    SecondSessionError,
+    WorkerInATurnError,
+    newest_session_of_branch,
+    refuse_a_second_session,
+    stop_the_live_worker,
+)
 from yesmerge.config import load_machine_config
 from yesmerge.dashboard.board import ProjectBoard, every_project_board, project_board, with_page_reads
 from yesmerge.dashboard.tasks import Filters, TaskRow, board_page, project_rows, task_rows
 from yesmerge.domain.leases import CALLER_SESSION_VARIABLE
 from yesmerge.domain.stop_notices import session_link
 from yesmerge.domain.turn_end import approval_pr
-from yesmerge.models import FrozenModel, YesMergeError
+from yesmerge.models import FrozenModel, Project, YesMergeError
 from yesmerge.models.board import BranchFacts, NeedsYouRow
 from yesmerge.origins import claude, desktop
 from yesmerge.platform import current_platform
@@ -107,7 +113,7 @@ def open_task(task: str, *, interrupt: bool) -> int:
     if row is None:
         raise YesMergeError(f"no task {wanted} is listed; `yesmerge inbox --all --json` lists the tasks with their ids")
     session_id = newest_session_of_branch(project, row.branch)
-    _refuse_a_second_session(board, row, session_id)
+    _refuse_a_second_session(project, row, session_id)
     if session_id is None:
         page = f"; its page is {row.status_url}" if row.status_url else ""
         raise YesMergeError(f"{wanted} has no session to open{page}")
@@ -119,24 +125,17 @@ def open_task(task: str, *, interrupt: bool) -> int:
     return 0
 
 
-def _refuse_a_second_session(board: ProjectBoard, row: TaskRow, session_id: str | None) -> None:
-    """Refuse the open while a live interactive session other than `session_id`, the task's own session,
-    works in the row's worktree, as the session list reads at this moment. The refusal names the live
-    session, its Remote Control link, and a failed read of that link."""
-    seen = SeenProcesses.read(load_machine_config().call_timeout_seconds)
-    with open_database() as connection:
-        reads = _TaskReads(connection, seen, datetime.now(UTC))
-        live = reads.interactive_session(board, row, left_out=session_id)
-    if live is None:
-        return
-    if live.calling:
-        raise YesMergeError(f"this session works in the worktree of {task_id(row)}; answer the task here")
-    link = "" if live.remote_control_url is None else f": {live.remote_control_url}"
-    failed_reads = "".join(f"\n  {problem.problem}" for problem in reads.problems)
-    raise YesMergeError(
-        f"the interactive session {live.session_id} works in the worktree of {task_id(row)}; "
-        f"answer the task there{link}{failed_reads}"
-    )
+def _refuse_a_second_session(project: Project, row: TaskRow, session_id: str | None) -> None:
+    """Refuse as `refuse_a_second_session` does. When the live session is the one that runs the command,
+    the refusal says to answer the task there."""
+    try:
+        refuse_a_second_session(project, row.branch, session_id)
+    except SecondSessionError as error:
+        if error.session_id == os.environ.get(CALLER_SESSION_VARIABLE):
+            raise YesMergeError(
+                f"this session works in the worktree of {task_id(row)}; answer the task here"
+            ) from error
+        raise
 
 
 def _show_session(session_id: str, worker_note: str) -> None:
@@ -270,7 +269,7 @@ class _TaskReads:
             session_id=facts.session,
             whole_ask=whole_ask(row, AskSources(facts, partial(self._pull_body, board), _issue_body(board, row))),
             remote_control_url=self._remote_control_url(board.project.repo, facts.session),
-            interactive_session=self.interactive_session(board, row, left_out=None),
+            interactive_session=self._interactive_session(board, row),
         )
 
     def _pull_body(self, board: ProjectBoard, pr: int | None) -> str:
@@ -305,16 +304,14 @@ class _TaskReads:
             return None
         return None if found is None else session_link(found).url
 
-    def interactive_session(
-        self, board: ProjectBoard, row: TaskRow, *, left_out: str | None
-    ) -> InteractiveSession | None:
-        """The interactive session other than `left_out` that works in the row's worktree, the calling
-        session among them, as the runner's search finds it."""
+    def _interactive_session(self, board: ProjectBoard, row: TaskRow) -> InteractiveSession | None:
+        """The interactive session that works in the row's worktree, the calling session among them, as
+        the runner's search finds it."""
         if row.worktree is None or board.config is None:
             return None
         work_item = _facts_of(board, row).work_item
         leases = [] if work_item is None else leases_of(self.connection, work_item.id)
-        search = InteractiveSearch(self.seen, self.now, board.config.runner.job_command_markers, left_out)
+        search = InteractiveSearch(self.seen, self.now, board.config.runner.job_command_markers, left_out=None)
         found = interactive_session_in_the_worktree(row.worktree, leases, search)
         if found is None:
             return None

@@ -18,7 +18,7 @@ from widget_board import (
     respond,
 )
 
-from yesmerge.cli import inbox, main
+from yesmerge.cli import inbox, main, session_open
 from yesmerge.cli.board_facts import SeenProcesses
 from yesmerge.cli.inbox import AskSources, InboxJson, InboxProblem, whole_ask
 from yesmerge.dashboard.board import ShownAsk
@@ -121,13 +121,6 @@ def test_a_session_file_that_cannot_be_read_leaves_the_task_without_a_link_and_n
     assert shown.tasks[0].remote_control_url is None
     [problem] = shown.problems
     assert problem.problem.startswith("session session-new: no Remote Control link: ")
-
-
-@pytest.fixture
-def worktree_of_t2(tmp_path: Path, board_checkout: Path) -> Path:
-    worktree = tmp_path / "worktrees" / "T2"
-    git(board_checkout, "worktree", "add", "-b", "widget/T2", str(worktree))
-    return worktree
 
 
 @pytest.mark.parametrize("calling", [True, False], ids=["the-calling-session", "another-session"])
@@ -272,7 +265,7 @@ def test_the_whole_ask_leaves_out_the_parts_of_a_branch_that_the_board_did_not_r
 
 
 class _FailingSessionList(SeenProcesses):
-    """`SeenProcesses` of `cli/inbox.py` whose read fails, while the boards read the session list."""
+    """A `SeenProcesses` whose read fails, while the boards read the session list."""
 
     @classmethod
     def read(cls, timeout: float) -> SeenProcesses:
@@ -393,18 +386,18 @@ def test_open_stops_a_worker_in_a_turn_only_with_interrupt(
         (
             "another",
             session_file_text("human-1", REMOTE_CONTROL_ID),
-            "the interactive session human-1 works in the worktree of acme/widget#2; answer the task there: "
+            'the interactive session "desktop" (human-1) works in the worktree of widget/T2; answer the task there: '
             f"{SESSION_LINK.url}\n",
         ),
         (
             "another",
             None,
-            "the interactive session human-1 works in the worktree of acme/widget#2; answer the task there\n",
+            'the interactive session "desktop" (human-1) works in the worktree of widget/T2; answer the task there\n',
         ),
         (
             "another",
             '{"sessionId": "human-1", "bridgeSessionId": 7}',
-            "answer the task there\n  session human-1: no Remote Control link: ",
+            "answer the task there (no Remote Control link: ",
         ),
         ("human-1", None, "this session works in the worktree of acme/widget#2; answer the task here\n"),
     ],
@@ -445,7 +438,8 @@ def test_open_names_the_live_session_of_a_task_without_a_session_of_its_own(  # 
     git(board_checkout, "worktree", "add", "-b", "fix/typo", str(worktree))
     fake_claude.list_session("human-1", "interactive", os.getpid(), place=("desktop", worktree))
     assert main(["inbox", "open", "acme/widget#9"]) == 1
-    assert "the interactive session human-1 works in the worktree of acme/widget#9" in capsys.readouterr().err
+    refusal = 'the interactive session "desktop" (human-1) works in the worktree of fix/typo; answer the task there'
+    assert refusal in capsys.readouterr().err
     assert opened == []
 
 
@@ -459,11 +453,11 @@ def test_open_opens_the_task_s_own_session_again_while_it_is_live(
     assert opened == [T2_OPEN]
 
 
-@pytest.mark.usefixtures("board_database")
+@pytest.mark.usefixtures("board_database", "worktree_of_t2")
 def test_open_opens_nothing_when_the_search_for_a_live_session_fails(
     opened: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(inbox, "SeenProcesses", _FailingSessionList)
+    monkeypatch.setattr(session_open, "SeenProcesses", _FailingSessionList)
     assert main(["inbox", "open", T2_TASK]) == 1
     assert "`claude agents --json` did not finish within 30 seconds" in capsys.readouterr().err
     assert opened == []

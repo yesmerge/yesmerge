@@ -477,13 +477,6 @@ def test_opening_a_session_stops_its_resting_worker_and_waits_for_the_exit(
     join_builds()
 
 
-@pytest.fixture
-def worktree_of_t2(tmp_path: Path, board_checkout: Path) -> Path:
-    worktree = tmp_path / "worktrees" / "T2"
-    git(board_checkout, "worktree", "add", "-b", "widget/T2", str(worktree))
-    return worktree
-
-
 @pytest.mark.parametrize("interrupt", [False, True])
 @pytest.mark.parametrize(
     ("session_file", "ending"),

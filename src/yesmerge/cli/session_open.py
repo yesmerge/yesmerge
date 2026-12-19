@@ -1,6 +1,6 @@
-"""The newest session of a branch, the search for a live session beside the one that the human opens, and
-the stop of a session's live background worker before the human opens the session. The dashboard's
-server calls all three, and `yesmerge inbox open` calls the first and the last."""
+"""The newest session of a branch, the refusal of a second session beside a live one, and the stop of a
+session's live background worker before the human opens the session. The dashboard's server and
+`yesmerge inbox open` both call this module."""
 
 from datetime import UTC, datetime
 
@@ -24,6 +24,13 @@ class WorkerInATurnError(YesMergeError):
 class SecondSessionError(YesMergeError):
     """Another live interactive session works in the worktree of the branch."""
 
+    def __init__(self, session: ClaudeSession, branch: str) -> None:
+        super().__init__(
+            f'the interactive session "{session.name}" ({session.session_id}) works in the worktree of {branch}; '
+            f"answer the task there{_link_note(session)}"
+        )
+        self.session_id = session.session_id
+
 
 def newest_session_of_branch(project: Project, branch: str) -> str | None:
     """The session of the newest lease whose session has a transcript, of the branch's newest work item."""
@@ -32,9 +39,9 @@ def newest_session_of_branch(project: Project, branch: str) -> str | None:
         return newest_session(leases_of(connection, items[-1].id)) if items else None
 
 
-def refuse_a_second_session(project: Project, branch: str, session_id: str) -> None:
-    """Raise `SecondSessionError` while a live interactive session other than `session_id` works in the
-    worktree of the branch. The session list and the process table are read at this moment. The primary
+def refuse_a_second_session(project: Project, branch: str, session_id: str | None) -> None:
+    """Raise `SecondSessionError` while a live interactive session other than `session_id`, the session to
+    open, works in the worktree of the branch. The session list and the process table are read at this moment. The primary
     checkout counts as no worktree of a branch, because sessions on any work run there. A read that
     fails raises `YesMergeError`."""
     timeout = load_machine_config().call_timeout_seconds
@@ -49,10 +56,7 @@ def refuse_a_second_session(project: Project, branch: str, session_id: str) -> N
     search = InteractiveSearch(SeenProcesses.read(timeout), datetime.now(UTC), markers, left_out=session_id)
     live = interactive_session_in_the_worktree(worktree, leases, search)
     if live is not None:
-        raise SecondSessionError(
-            f'the interactive session "{live.name}" ({live.session_id}) works in the worktree of {branch}; '
-            f"answer the task there{_link_note(live)}"
-        )
+        raise SecondSessionError(live, branch)
 
 
 def _link_note(session: ClaudeSession) -> str:
