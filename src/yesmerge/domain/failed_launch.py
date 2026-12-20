@@ -19,8 +19,8 @@ from yesmerge.platform import current_platform
 #: How one failed launch of a reviewer run ended: the agent CLI failed the start check before the run,
 #: YesMerge killed the run at its time limit, YesMerge killed the run because its log was still empty
 #: at its first-output limit, the kernel killed the run under memory pressure, the reviewer's settings
-#: file denied a call, the vendor's CLI stopped at the usage limit of the subscription, a run whose
-#: settings deny every command changed the files of the checkout, or the run failed in another way, such
+#: file denied a call, the vendor's CLI stopped at the usage limit of the subscription, the files of the
+#: checkout changed during a run whose settings deny every command, or the run failed in another way, such
 #: as an exit status 1 or a missing findings file.
 FailedEnd = Literal["start", "timeout", "no-output", "memory", "denied", "quota", "changed-checkout", "error"]
 #: The signal by which macOS kills a process under memory pressure. YesMerge sends the same signal at
@@ -122,7 +122,7 @@ def _ends_launched_again(run: FailedRun) -> frozenset[FailedEnd]:
     A usage limit gets none, because the limit stands until the subscription's window resets.
     A failed start check gets none, because a CLI that cannot start fails the next launch too.
     A run without first output gets none, because a CLI that hangs at its start hangs at the next start too.
-    A changed checkout gets none, because the second launch would review the files that the first launch changed."""
+    A changed checkout gets none, because the second launch would review files that changed during the first one."""
     first_round_required = run.review_number == 1 and VENDORS[run.vendor].round1_required
     if run.reuse or first_round_required or run.review_number > SECOND_ROUND:
         return frozenset({"timeout", "error"})

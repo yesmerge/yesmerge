@@ -27,7 +27,7 @@ class VendorRules:
     start of the last line of the log, before a token count, when the vendor's CLI stopped at the usage limit of the
     subscription, or None when YesMerge knows no such line. `commands_denied` marks a run
     whose settings deny every command and every file write, in place of a sandbox. The launch gives
-    such a run the PR's diff as a file, and checks after the run that the checkout is unchanged.
+    such a run the PR's diff as a file, and drops its findings when the checkout changed during the run.
     `substitute` is the vendor whose run substitutes a failed run of round 2. `round1_required` marks the run that round 1 cannot
     go without: its failed launch gets a second launch after an error, and its last failed launch ends
     in a decision brief. `inventor_role` is the model role of the vendor's inventor of

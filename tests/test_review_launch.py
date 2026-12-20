@@ -67,6 +67,7 @@ from yesmerge.domain.review_launch import (
 from yesmerge.entry import install_marker
 from yesmerge.models import Project, YesMergeError
 from yesmerge.models.challenges import Answer, NewChallenge, second_review_key
+from yesmerge.models.evidence import CheckName, EvidenceCheck
 from yesmerge.models.github import (
     ChangedFile,
     Comment,
@@ -79,7 +80,7 @@ from yesmerge.models.github import (
 from yesmerge.models.human_list import HumanTiers
 from yesmerge.models.reviews import FixDisposition, NewReviewFinding, NewReviewRun, RunRole, Vendor
 from yesmerge.models.usage import FailedRow, Sample
-from yesmerge.models.work import NewWorkItem
+from yesmerge.models.work import Intake, NewWorkItem
 from yesmerge.origins import agent_clis, antigravity, claude, codex, command, git, github, processes
 from yesmerge.origins.command import KILLED_EXIT_STATUS
 from yesmerge.origins.command import run_to_log as real_run_to_log
@@ -88,6 +89,7 @@ from yesmerge.prompts import PACKAGE_PROMPTS, filled_prompt
 from yesmerge.store.challenges import add_challenge
 from yesmerge.store.complexity import add_checkpoint
 from yesmerge.store.connection import Connection, open_database
+from yesmerge.store.evidence import put_evidence_check
 from yesmerge.store.reviews import add_review_run
 from yesmerge.store.tool_runs import RunPurpose
 from yesmerge.store.usage import add_usage_row, add_usage_rows
@@ -2501,17 +2503,21 @@ def test_a_round_launched_again_at_the_same_head_waits_for_a_launch_that_runs_an
         text=True,
     )
     real_holders = processes.holders
+    sightings: list[Path] = []
 
-    def release_once_seen(file: Path, timeout: float) -> set[int]:
-        """The holders of the file. Once a check sees the earlier launch hold the file, the earlier
-        launch may end, so that the round's check finds the launch running however late it runs."""
+    def release_once_seen_twice(file: Path, timeout: float) -> set[int]:
+        """The holders of the file. The evidence check and the start of the run each look once. Once both
+        saw the earlier launch hold the file, the earlier launch may end, so that each of the two finds the
+        launch running however late it runs."""
         found = real_holders(file, timeout)
         if earlier.pid in found:
+            sightings.append(file)
+        if len(sightings) == 2:  # noqa: PLR2004 -- the evidence check and the start
             assert earlier.stdin is not None
             earlier.stdin.close()
         return found
 
-    monkeypatch.setattr(processes, "holders", release_once_seen)
+    monkeypatch.setattr(processes, "holders", release_once_seen_twice)
     try:
         assert earlier.stdout is not None
         assert earlier.stdout.readline() == "held\n"
@@ -3032,13 +3038,17 @@ def test_a_spec_pr_neon_run_starts_on_the_fast_role_while_the_week_holds_less_th
     assert json.loads((launch_files() / "gemini_launch.json").read_text())["model"] == model
 
 
+#: What a launch prints of a run during which `made.txt` came into the checkout.
+CHANGED_MADE_TXT = "changed during the reviewer run: made.txt; the run, the implementer or another process changed them"
+
+
 @pytest.mark.parametrize(
     ("arm", "printed", "end"),
     [
-        (FakeGeminiArm("SUCCESS", [], written="made.txt"), "the reviewer run changed the files of", "changed-checkout"),
+        (FakeGeminiArm("SUCCESS", [], written="made.txt"), CHANGED_MADE_TXT, "changed-checkout"),
         (
             FakeGeminiArm("SUCCESS", [], written="made.txt", exit_status=SIGKILL_EXIT_STATUS),
-            "the reviewer run changed the files of",
+            CHANGED_MADE_TXT,
             "changed-checkout",
         ),
         (FakeGeminiArm("ERROR", []), f"the agy run {SESSION} ended with the status ERROR", "error"),
@@ -3074,3 +3084,157 @@ def test_a_gemini_arm_of_review_3_that_wrote_in_the_checkout_gets_no_second_laun
     assert len(arm.commands) == 1
     [spent] = [line for line in tool_runs() if line["level"] == "ERROR"]
     assert str(spent["message"]).endswith("the runs ended: changed-checkout")
+
+
+class ArmBesideAnEdit(FakeArm):
+    """A reviewer run during which the implementer writes `made.txt` into the checkout."""
+
+    def __call__(  # noqa: PLR0913 -- the signature of `run_to_log`
+        self,
+        started: Sequence[str],
+        folder: Path,
+        environment: Mapping[str, str],
+        log: Path,
+        *,
+        purpose: RunPurpose,
+        time_limit: float | None = None,
+        first_output_limit: float | None = None,
+        inherited_descriptors: Sequence[int] = (),
+    ) -> int:
+        (folder / "made.txt").write_text("written by the implementer\n")
+        return super().__call__(
+            started,
+            folder,
+            environment,
+            log,
+            purpose=purpose,
+            time_limit=time_limit,
+            first_output_limit=first_output_limit,
+            inherited_descriptors=inherited_descriptors,
+        )
+
+
+@pytest.mark.parametrize(("arm_type", "edited"), [(ArmBesideAnEdit, True), (FakeArm, False)], ids=["edit", "no-edit"])
+@pytest.mark.usefixtures("checkout")
+def test_a_claude_arm_during_which_the_checkout_changed_posts_its_findings_with_a_warning(  # noqa: PLR0913 -- the fixtures and the parametrized case
+    comments: FakeComments,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    arm_type: type[FakeArm],
+    edited: bool,
+) -> None:
+    arm = arm_type("", 0, [{"path": "src/a.py", "line": 12, "body": "x"}])
+    assert launch(monkeypatch, arm, "claude") == 0
+    assert len(comments.lines) == 1
+    printed = capsys.readouterr().out
+    assert (CHANGED_MADE_TXT in printed, "check each finding that it posts" in printed) == (edited, edited)
+
+
+def passed_check(work_item_id: int, head: str, check: CheckName) -> EvidenceCheck:
+    """The passed result of `check` at `head`."""
+    return EvidenceCheck(
+        check=check,
+        passed=True,
+        detail="ok",
+        test_command="make test" if check == "tests" else None,
+        changed_line_coverage=100.0 if check == "tests" else None,
+        exercised="the widget page" if check == "stage_d" else None,
+        work_item_id=work_item_id,
+        head_sha=head,
+        at=NOW,
+    )
+
+
+REFUSED_WITHOUT_EVIDENCE = "starts only after the gate's check `evidence` passes"
+
+
+def checked_pr(checkout: Path, vendors: str = '["claude"]') -> int:
+    """Give the project of `checkout` a `[checks]` section, and a round 1 of the TOML list `vendors`. Return
+    the id of a new work item of the PR."""
+    with (checkout / "yesmerge.toml").open("a") as config:
+        config.write(
+            '[checks]\nprecommit = "true"\ntests = "make test"\ncoverage = "true"\n'
+            f"[review.round1]\nall = {vendors}\ncode = {vendors}\n"
+        )
+    with open_database() as connection:
+        intake = Intake(tier="auto", criterion="")
+        item = add_work_item(connection, NewWorkItem(project_id=1, branch="backlog/1", intake=intake, at=NOW))
+        assert item is not None
+        set_pr_number(connection, item, PR)
+    return item.id
+
+
+@pytest.mark.parametrize(
+    ("checks", "path", "refusal"),
+    [
+        ({"stage_d": True}, "src/a.py", "missing: precommit, tests"),
+        ({"precommit": True, "tests": False, "stage_d": True}, "src/a.py", "failed: tests"),
+        ({"precommit": True, "tests": True, "stage_d": True}, "src/a.py", None),
+        ({}, "docs/specs/a.md", None),
+    ],
+    ids=["evidence-run-still-runs", "tests-failed", "every-check-passed", "documentation-only"],
+)
+@pytest.mark.usefixtures("comments")
+def test_a_round_starts_only_after_the_evidence_passed_at_the_head(  # noqa: PLR0913 -- the fixtures and the parametrized case
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    launches_in_process: list[Sequence[str]],
+    checks: dict[CheckName, bool],
+    path: str,
+    refusal: str | None,
+) -> None:
+    """Issue #93. The implementer fixed a failed check of an open evidence run while the reviewer runs read."""
+    work_item_id = checked_pr(checkout)
+    pr_changes(monkeypatch, [changed(path)])
+    with open_database() as connection:
+        for check, passed in checks.items():
+            row = passed_check(work_item_id, local_head(checkout), check).model_copy(update={"passed": passed})
+            put_evidence_check(connection, row)
+    assert launch(monkeypatch, FakeArm("", 0, []), None) == (0 if refusal is None else 1)
+    assert len(launches_in_process) == (1 if refusal is None else 0)
+    error = capsys.readouterr().err
+    assert (refusal or "") in error
+    assert (REFUSED_WITHOUT_EVIDENCE in error) is (refusal is not None)
+
+
+@pytest.mark.parametrize(
+    ("vendors", "refused"),
+    [('["claude"]', False), ('["claude", "codex"]', True)],
+    ids=["only-waits", "starts-codex-too"],
+)
+@pytest.mark.usefixtures("comments")
+def test_a_round_launched_again_needs_the_evidence_only_for_a_reviewer_run_that_it_starts(  # noqa: PLR0913 -- the fixtures and the parametrized case
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    launches_in_process: list[Sequence[str]],
+    vendors: str,
+    refused: bool,
+) -> None:
+    """The claude launch runs, no codex launch started, and the head has no evidence."""
+    checked_pr(checkout, vendors)
+    launch_files().mkdir(parents=True)
+    output = launch_files() / f"claude{review.OUTPUT_SUFFIX}"
+    output.write_text(f"{command.DETACHED_EXIT_LINE} 0\n")
+    # The launch runs at the evidence check and at the start of the run, and ends before the wait.
+    readings = [{1}, {1}]
+
+    def holders(file: Path, timeout: float) -> set[int]:
+        return readings.pop() if readings else set()
+
+    monkeypatch.setattr(processes, "holders", holders)
+    assert launch(monkeypatch, FakeArm("", 0, []), None) == int(refused)
+    assert (REFUSED_WITHOUT_EVIDENCE in capsys.readouterr().err) is refused
+    assert launches_in_process == []
+
+
+@pytest.mark.usefixtures("comments")
+def test_a_launch_of_one_reviewer_run_that_ended_at_the_head_needs_the_evidence_to_run_it_again(
+    checkout: Path, capsys: pytest.CaptureFixture[str], launches_in_process: list[Sequence[str]]
+) -> None:
+    checked_pr(checkout)
+    ended_launch(launch_files(), "claude", local_head(checkout))
+    assert main([*ROUND_1_ARGUMENTS, "--vendor", "claude"]) == 1
+    assert REFUSED_WITHOUT_EVIDENCE in capsys.readouterr().err
+    assert launches_in_process == []

@@ -54,6 +54,8 @@ path of each run's log and of its launch file, `<vendor>_launch.json`.
 
 - **Long job**: Run the launch as a long job. When the timeout of the call passes before the launch
   ends, run the same command again, which waits for the same reviewer runs.
+- **Unchanged worktree**: Leave every file of the worktree as it is until the launch ends, also when
+  you would commit or push the edit later. The reviewer runs read the files of the worktree.
 - **Spec PR**: At a spec PR of stage B, add `--spec-pr` to every launch. Round 1 then also runs
   the reuse reviewer.
 - **The human's round**: When the human authorizes a round, such as by the option "authorize
