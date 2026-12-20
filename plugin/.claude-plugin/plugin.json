@@ -1,0 +1,31 @@
+{
+  "name": "yesmerge",
+  "displayName": "YesMerge",
+  "description": "The development cycle of YesMerge for Claude Code: its skills, its output styles, and the hooks that run the guard, the turn-end check, the GitHub sign-in of the agents and the message time stamp. It needs the yesmerge program.",
+  "author": {
+    "name": "YesMerge",
+    "email": "hello@yesmerge.dev"
+  },
+  "homepage": "https://github.com/yesmerge/yesmerge",
+  "repository": "https://github.com/yesmerge/yesmerge",
+  "license": "Apache-2.0",
+  "keywords": [
+    "code-review",
+    "merge-gate",
+    "development-cycle",
+    "github",
+    "guard"
+  ],
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md",
+  "supportUrl": "https://github.com/yesmerge/yesmerge/issues",
+  "privacyPolicyUrl": "https://github.com/yesmerge/yesmerge/blob/main/plugin/README.md#privacy",
+  "network": {
+    "hosts": [
+      "api.github.com",
+      "hooks.slack.com",
+      "ntfy.sh"
+    ]
+  },
+  "version": "0.1188.1"
+}

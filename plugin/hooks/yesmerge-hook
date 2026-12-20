@@ -1,0 +1,49 @@
+#!/bin/sh
+# The launcher of each hook of the plugin `yesmerge`. `hooks.json` runs it with the hook's name and
+# its arguments: `guard --plugin`, `stop --plugin`, `session-start --plugin`, `session-end --plugin` or
+# `message-display --plugin`.
+#
+# The launcher looks for the `yesmerge` program that `PATH` finds, or else `~/.local/bin/yesmerge`.
+# A session that the Dock starts has a short `PATH`, so the second place keeps the install of
+# `scripts/release.py` working. Each hook runs `yesmerge hook <the arguments>`.
+#
+# When neither place holds the program, the launcher prints the reason on standard error. For
+# `guard`, it exits 2, so Claude Code refuses the call and shows the reason to the model: the project
+# chose the guard, so a guard that cannot run refuses. For every other hook, it exits 1, which
+# Claude Code shows and ignores.
+#
+# A plugin of Anthropic's directory runs in every project of its user, also in one that never chose
+# YesMerge. There, only `session-start` prints the reason, and every other hook exits 0. A project
+# chose YesMerge when the current folder, the folder in which the session started, or a folder above
+# one of the two holds `yesmerge.toml`.
+
+set -u
+
+has_project_file() {
+    folder=$1
+    while [ -n "$folder" ]; do
+        if [ -f "$folder/yesmerge.toml" ]; then
+            return 0
+        fi
+        # On Windows, CLAUDE_PROJECT_DIR holds backslashes, which Git Bash does not convert.
+        parent=${folder%[/\\]*}
+        if [ "$parent" = "$folder" ]; then
+            return 1
+        fi
+        folder=$parent
+    done
+    return 1
+}
+
+program=$(command -v yesmerge 2> /dev/null) || program="${HOME-}/.local/bin/yesmerge"
+if [ ! -x "$program" ]; then
+    if [ "${1-}" != "session-start" ] && ! has_project_file "$PWD" && ! has_project_file "${CLAUDE_PROJECT_DIR-}"; then
+        exit 0
+    fi
+    echo "yesmerge: the program yesmerge is not on PATH or in ~/.local/bin; install it with uv tool install yesmerge, or turn the plugin off in the /plugin menu" >&2
+    if [ "${1-}" = "guard" ]; then
+        exit 2
+    fi
+    exit 1
+fi
+exec "$program" hook "$@"
