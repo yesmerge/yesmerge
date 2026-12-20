@@ -13,7 +13,7 @@ from yesmerge.cli.gate import GateRun, PullRequestFacts, evaluate
 from yesmerge.domain.after_the_merge import after_the_merge_commands, lines_above_the_commands
 from yesmerge.domain.backlog import parse_body
 from yesmerge.domain.board import asks_before_a_pull_request, runs_as_a_worker
-from yesmerge.domain.deliveries import OBSERVATION_SOURCE, production_check_title
+from yesmerge.domain.deliveries import OBSERVATION_SOURCE, open_after_the_merge, production_check_title
 from yesmerge.domain.intake import first_line
 from yesmerge.domain.kinds import backlog_branch, backlog_issue, issue_plan_name
 from yesmerge.domain.runner import relaunches_today
@@ -32,7 +32,7 @@ from yesmerge.models.board import (
     WorkerActivity,
 )
 from yesmerge.models.challenges import Signal
-from yesmerge.models.deliveries import DeliveryStep
+from yesmerge.models.deliveries import DeliveryFacts
 from yesmerge.models.gate import GateResult
 from yesmerge.models.github import Branch, IssueSummary, OpenPullRequest
 from yesmerge.models.launch_notes import LaunchNote
@@ -115,11 +115,8 @@ def board_facts(run: GateRun, seen: SeenProcesses, *, with_issue_plans: bool = F
     sub_issue_branches = [backlog_branch(issue.number) for plan in issue_plans for issue in plan.sub_issues]
     task_branches = run.read(BRANCHES, " ".join(sub_issue_branches)) if sub_issue_branches else {}
     branches = {name: _branch_facts(reads, name, branch) for name, branch in task_branches.items()}
-    for pull in open_pull_requests:
-        branches.setdefault(pull.head_branch, _branch_facts(reads, pull.head_branch, None))
-    for name in reads.merged_tasks:
-        if name not in branches:
-            branches[name] = _branch_facts(reads, name, None)
+    for name in (*reads.open_pull_requests, *reads.merged_tasks):
+        branches.setdefault(name, _branch_facts(reads, name, None))
     other_work_branches: dict[str, BranchFacts] = {}
     for item in open_work_items(connection, project.id):
         if item.branch not in branches:
@@ -137,22 +134,16 @@ def board_facts(run: GateRun, seen: SeenProcesses, *, with_issue_plans: bool = F
 
 
 def _merged_tasks(run: GateRun, table: Sequence[ProcessRow]) -> dict[str, MergedTaskFacts]:
-    """The facts of each open delivery after its merge, by branch. A PR that is gone from GitHub gives no
-    command, and the branch's name as its title. The production-check issue of the supervisor step does
-    not count, because the step files one also while a command still waits for the human."""
+    """The facts of each open delivery after its merge, by branch. The production-check issue of the
+    supervisor step does not count, because the step files one also while a command still waits for the
+    human."""
     live = {(process.pid, process.started_at) for process in table}
     checks = {
         issue.title for issue in run.read(BACKLOG_ISSUES, "") if parse_body(issue.body).source != OBSERVATION_SOURCE
     }
     tasks: dict[str, MergedTaskFacts] = {}
-    for row in run.deliveries:
-        if row.closed_at is not None or row.stage < DeliveryStep.MERGED:
-            continue
-        try:
-            pull = run.read(PULL_REQUEST, str(row.pr_number))
-            title, body = pull.title, pull.body
-        except github.PullRequestGoneError:
-            title, body = row.branch, ""
+    for row in open_after_the_merge(run.deliveries):
+        title, body = _title_and_body(run, row)
         tasks[row.branch] = MergedTaskFacts(
             row=row,
             owner_lives=(row.owner_pid, row.owner_started_at) in live,
@@ -162,6 +153,16 @@ def _merged_tasks(run: GateRun, table: Sequence[ProcessRow]) -> dict[str, Merged
             production_check=production_check_title(row.pr_number) in checks,
         )
     return tasks
+
+
+def _title_and_body(run: GateRun, row: DeliveryFacts) -> tuple[str, str]:
+    """The title and the body of the delivered PR. A PR that is gone from GitHub gives the branch's name
+    and no body."""
+    try:
+        pull = run.read(PULL_REQUEST, str(row.pr_number))
+    except github.PullRequestGoneError:
+        return row.branch, ""
+    return pull.title, pull.body
 
 
 def _refresh_pull_request_copies(run: GateRun, pulls: Sequence[OpenPullRequest]) -> None:

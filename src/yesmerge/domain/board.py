@@ -114,6 +114,13 @@ class _Subject:
             return self.pull.number
         return None if self.merged_task is None else self.merged_task.row.pr_number
 
+    @property
+    def pr_title(self) -> str:
+        """The title of the row's PR, or the branch's name for a branch without a PR."""
+        if self.pull is not None:
+            return self.pull.title
+        return self.facts.branch if self.merged_task is None else self.merged_task.pr_title
+
 
 def board(facts: BoardFacts, *, with_finished: bool = False) -> Board:
     """Each parent issue's plan that has an unfinished sub-issue, and each row on no plan.
@@ -238,22 +245,23 @@ def unplanned_rows(facts: BoardFacts) -> tuple[BoardRow, ...]:
             plan_added_at=None,
             wanting_a_yes=wanting,
         )
-        task_id = NO_PULL_REQUEST_ID if subject.pr is None else f"#{subject.pr}"
-        if pull is not None:
-            return _row(subject, task_id, pull.title)
-        return _row(subject, task_id, branch.branch if branch.delivery is None else branch.delivery.pr_title)
+        return _row(subject, NO_PULL_REQUEST_ID if subject.pr is None else f"#{subject.pr}", subject.pr_title)
 
     pulls = facts.open_pull_requests
     shown = {pull.head_branch for pull in pulls}
     without_an_open_pull = [
         branch
         for name, branch in facts.branches.items()
-        if name not in shown and (branch.delivery is not None or asks_before_a_pull_request(branch))
+        if name not in shown and _shows_without_an_open_pull_request(branch)
     ]
     return (
         *(row(facts.branches[pull.head_branch], pull) for pull in pulls),
         *(row(branch, None) for branch in without_an_open_pull),
     )
+
+
+def _shows_without_an_open_pull_request(branch: BranchFacts) -> bool:
+    return branch.delivery is not None or asks_before_a_pull_request(branch)
 
 
 def _work_item_tier(branch: BranchFacts) -> Tier:

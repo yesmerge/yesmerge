@@ -53,22 +53,24 @@ def lines_above_the_commands(body: str) -> tuple[str, ...]:
 
 
 def _described_commands(body: str) -> list[tuple[str, str]]:
-    """Each command of the section "After the merge" after the last line of text above it."""
-    normalized = body.replace("\r\n", "\n")
+    """Each command of the section "After the merge", with the last line of text above it."""
     span = _section_span(_without_code_blocks(body))
     if span is None:
         return []
-    described: list[tuple[str, str]] = []
-    text_start, end = span
-    for block in _CODE_BLOCK.finditer(normalized):
-        if not text_start <= block.start() < end:
-            continue
-        lines = (line.strip() for line in normalized[text_start : block.start()].splitlines())
-        texts = [line for line in lines if line and line.lower() not in _MARKS]
-        text_start = block.end()
-        if command := block["text"].strip():
-            described.append((texts[-1] if texts else "", command))
-    return described
+    section = body.replace("\r\n", "\n")[slice(*span)]
+    blocks = list(_CODE_BLOCK.finditer(section))
+    text_starts = [0, *(block.end() for block in blocks)]
+    described = (
+        (_last_text_line(section[start : block.start()]), block["text"].strip())
+        for start, block in zip(text_starts, blocks, strict=False)
+    )
+    return [(line, command) for line, command in described if command]
+
+
+def _last_text_line(text: str) -> str:
+    """The last line of `text` that holds more than a mark of a command, or empty."""
+    lines = [line.strip() for line in text.splitlines()]
+    return next((line for line in reversed(lines) if line.lower() not in {"", *_MARKS}), "")
 
 
 def fenced(command: str) -> str:
