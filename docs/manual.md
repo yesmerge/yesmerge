@@ -1689,7 +1689,7 @@ rest.
 | tried by the pass | the branch is a launch candidate of this pass | none |
 | stuck delivery | the delivery is stuck, as *Deliveries* defines it | a notice at once |
 | delivery in progress | the delivery is open or owes a production check | none |
-| merged, item open | the PR merged with no delivery, and the work item is open | file each command of the section "After the merge" as a `human-action` sub-issue of the backlog issue, as *The issue of the PR* says, or close the issue when there is no command, then close the work item as completed |
+| merged, item open | the PR merged with no delivery, and the work item is open | file each command of the section "After the merge" as a `human-action` sub-issue of the backlog issue, as *The issue of the PR* says. Without a command, close the issue. In both cases, close the work item as completed last. |
 | issue dropped, item open | the backlog issue closed, the work item is open, and no PR is open or merged | close the work item as resolved, and settle its note |
 | PR closed, item open | the PR closed, the work item is open, and no session holds it | close the work item as abandoned |
 | waits for the human | the last turn-end line is `GATE: decision`, `GATE: hold`, or `GATE: approval #<n>` while PR n wants a yes | none |
@@ -2222,9 +2222,9 @@ blocks.
 **The issue of the PR.** Issue n of a `backlog/<n>` branch stays open while its merged PR still needs an
 action, so that the issues that wait for issue n, and its parent, keep waiting.
 
-- **At the merge**: The gate's check `issue_stays_open` refuses a PR whose body closes issue n, such as by a
-  line `Closes #12`, and asks for `Issue: #12`. The check `manifest` refuses a body that closes the parent
-  that an added plan names.
+- **At the merge**: The gate's check `issue_stays_open` refuses a PR whose body or commit message closes
+  issue n, such as by a line `Closes #12`, and asks for `Issue: #12`. The check `manifest` refuses a PR that
+  closes the parent that an added plan names.
 - **With commands**: When the section "After the merge" of the PR body holds a command,
   `yesmerge deliver` posts one comment on issue n, `Merged in #<pr>.`, with each command.
   `yesmerge complete` then closes the issue.

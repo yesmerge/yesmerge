@@ -11,6 +11,7 @@ deploy installed, because this process's models may no longer fit the tables. A 
 delivery posts one comment on that delivery's PR."""
 
 import os
+import shlex
 import sys
 import time
 from collections.abc import Generator, Mapping, Sequence
@@ -430,7 +431,7 @@ class _Sequence:
         comment = "\n\n".join([f"{marker} {why}", *(fenced(command) for command in commands)])
         with _noted(
             f'name the commands of "After the merge" of #{self.pr} on {repo}#{number}',
-            f'gh issue comment {number} --repo {repo} --body "{marker} Stays open until its commands run."',
+            f"gh issue comment {number} --repo {repo} --body {shlex.quote(comment)}",
         ):
             if github.named_item_state(repo, number, self.timeout) != "open":
                 return

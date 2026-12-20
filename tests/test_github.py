@@ -279,11 +279,12 @@ def test_the_files_of_every_page_carry_the_path_before_a_rename() -> None:
     ]
 
 
-def test_a_comparison_reads_the_merge_base_and_the_changed_paths() -> None:
+def test_a_comparison_reads_the_merge_base_the_changed_paths_and_the_commit_messages() -> None:
     comparison = github.parse_comparison(github_sample("compare"))
     assert comparison.merge_base == MERGED_PR_BASE
     assert comparison.paths[0] == "docs/superpowers/plans/2026-09-24-yesmerge-plan.md"
     assert len(comparison.paths) == 5
+    assert comparison.messages == ("Read the orders of one day", "Show the total\n\nCloses #12")
 
 
 def test_the_check_runs_come_from_every_page() -> None:

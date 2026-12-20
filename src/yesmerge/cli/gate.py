@@ -66,6 +66,7 @@ from yesmerge.services.github_cache import (
     CachedKind,
     GithubCache,
     cached,
+    commit_messages_kind,
     merge_base_kind,
 )
 from yesmerge.store.challenges import challenges_of_work_item
@@ -236,6 +237,13 @@ class PullRequestFacts:
         """The merge base of the PR's head and the default branch."""
         return self.run.read(merge_base_kind(self.run.default_branch), self.head)
 
+    @cached_property
+    def merge_text(self) -> str:
+        """The PR's body and the message of each of its commits, the texts whose closing words, such as
+        `Closes #12`, GitHub follows at the merge."""
+        messages = self.run.read(commit_messages_kind(self.run.default_branch), self.head)
+        return "\n\n".join([self.pull_request.body, *messages])
+
     def check_runs(self) -> list[CheckRun]:
         """The newest run of each check of each check suite at the PR's head, as `github.check_runs`
         gives them."""
@@ -379,7 +387,7 @@ class PullRequestFacts:
     def manifest_facts(self) -> gate.ManifestFacts:
         return gate.ManifestFacts(
             repo=self.run.project.repo,
-            body=self.pull_request.body,
+            merge_text=lambda: self.merge_text,
             files=self.files,
             text_at_head=self._text_at_head,
         )
@@ -446,7 +454,10 @@ _Rule = Callable[[PullRequestFacts], CheckOutcome]
 #: The checks after `tier_history`, in the order of the old gate's table.
 _CHECKS: tuple[tuple[str, _Rule], ...] = (
     ("intake_line", lambda pr: gate.intake_line(pr.pull_request.body, pr.tier_state.intake, pr.run.human_list)),
-    ("issue_stays_open", lambda pr: gate.issue_stays_open(pr.run.project.repo, pr.pull_request)),
+    (
+        "issue_stays_open",
+        lambda pr: gate.issue_stays_open(pr.run.project.repo, pr.pull_request.head_branch, lambda: pr.merge_text),
+    ),
     ("escape_line", lambda pr: escape_line_check(pr.escape_facts)),
     ("checkpoint", lambda pr: gate.checkpoint(pr.tier, pr.checked_tier, lambda: pr.checkpoint_facts)),
     (

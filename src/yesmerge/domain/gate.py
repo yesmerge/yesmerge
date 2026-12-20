@@ -164,21 +164,22 @@ def intake_line(body: str, intake: Tier, human_list: EffectiveList) -> CheckOutc
     return CheckOutcome(passed=True, detail=shorten(line, INTAKE_LINE_WIDTH, placeholder="…"))
 
 
-def issue_stays_open(repo: str, pull_request: PullRequest) -> CheckOutcome:
-    """A PR of a `backlog/<n>` branch fails when its body closes issue n of `repo` at the merge, because
-    issue n stays open until the delivery of the PR ends."""
-    number = backlog_issue(pull_request.head_branch)
+def issue_stays_open(repo: str, branch: str, read_merge_text: Callable[[], str]) -> CheckOutcome:
+    """A PR of a `backlog/<n>` branch fails when its body or a commit message closes issue n of `repo` at
+    the merge, because issue n stays open until the delivery of the PR ends. Only a PR of such a branch
+    reads the text."""
+    number = backlog_issue(branch)
     if number is None:
         return CheckOutcome(passed=True, detail="not a branch of a backlog issue")
-    if closes_at_the_merge(pull_request.body, repo, number):
+    if closes_at_the_merge(read_merge_text(), repo, number):
         return CheckOutcome(passed=False, detail=_closing_word_detail(number))
     return CheckOutcome(passed=True, detail=f"the merge leaves #{number} open")
 
 
 def _closing_word_detail(number: int) -> str:
     return (
-        f"the PR body closes #{number} at the merge, by a word such as `Closes`; write `Issue: #{number}` in its "
-        "place, because YesMerge closes the issue once its work ends"
+        f"the PR body or a commit message closes #{number} at the merge, by a word such as `Closes`; write "
+        f"`Issue: #{number}` in its place, because YesMerge closes the issue once its work ends"
     )
 
 
@@ -474,19 +475,20 @@ def carried_migrations(files: Sequence[ChangedFile], glob: str | None) -> tuple[
 
 @dataclass(frozen=True)
 class ManifestFacts:
-    """What `manifest` reads of a PR: its repository, its body, its changed files, and the read of a
-    file's text at the PR's head, which runs only for a plan document that the PR adds."""
+    """What `manifest` reads of a PR: its repository, its changed files, the read of its body with its
+    commit messages, and the read of a file's text at the PR's head. Both reads run only for a plan
+    document that the PR adds."""
 
     repo: str
-    body: str
+    merge_text: Callable[[], str]
     files: Sequence[ChangedFile]
     text_at_head: Callable[[str], str]
 
 
 def manifest(plans_dir: Path | None, read_facts: Callable[[], ManifestFacts]) -> CheckOutcome:
     """A PR fails when a plan document that it adds directly in `plans_dir` holds a short manifest
-    that the plan reader refuses, with the reader's message. It fails also when the PR's body closes the
-    parent that a plan names, because a closed parent takes no sub-issue. The check reads the documents that the
+    that the plan reader refuses, with the reader's message. It fails also when the PR's body or a commit
+    message closes the parent that a plan names, because a closed parent takes no sub-issue. The check reads the documents that the
     filing of `yesmerge deliver` reads after the merge, so a refused manifest shows before the merge.
     A project without `[project] plans_dir` passes without reading a fact."""
     if plans_dir is None:
@@ -499,7 +501,7 @@ def manifest(plans_dir: Path | None, read_facts: Callable[[], ManifestFacts]) ->
     if not plans:
         return CheckOutcome(passed=True, detail="adds no task block")
     for plan in plans:
-        if plan.parent is not None and closes_at_the_merge(facts.body, facts.repo, plan.parent):
+        if plan.parent is not None and closes_at_the_merge(facts.merge_text(), facts.repo, plan.parent):
             return CheckOutcome(passed=False, detail=_closing_word_detail(plan.parent))
     return CheckOutcome(passed=True, detail=f"the plan reader reads {', '.join(plan.path for plan in plans)}")
 

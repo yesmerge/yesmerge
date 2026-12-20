@@ -1208,14 +1208,14 @@ def test_a_plan_that_the_pr_adds_needs_a_manifest_that_the_plan_reader_reads(  #
 
     def read_facts() -> gate.ManifestFacts:
         assert plans_dir is not None
-        return gate.ManifestFacts(repo="acme/widget", body="", files=[file], text_at_head=text_at_head)
+        return gate.ManifestFacts(repo="acme/widget", merge_text=str, files=[file], text_at_head=text_at_head)
 
     assert gate.manifest(plans_dir, read_facts) == outcome
 
 
 CLOSES_31 = (
-    "the PR body closes #31 at the merge, by a word such as `Closes`; write `Issue: #31` in its place, because "
-    "YesMerge closes the issue once its work ends"
+    "the PR body or a commit message closes #31 at the merge, by a word such as `Closes`; write `Issue: #31` in "
+    "its place, because YesMerge closes the issue once its work ends"
 )
 
 
@@ -1230,7 +1230,7 @@ CLOSES_31 = (
 def test_a_body_may_not_close_the_parent_that_an_added_plan_names(body: str, outcome: CheckOutcome) -> None:
     plan = MANIFEST.format(title="A slice").replace("name: widget\n", "name: widget\nparent: 31\n")
     facts = gate.ManifestFacts(
-        repo="acme/widget", body=body, files=[changed(PLAN_PATH, "added")], text_at_head=lambda _: plan
+        repo="acme/widget", merge_text=lambda: body, files=[changed(PLAN_PATH, "added")], text_at_head=lambda _: plan
     )
     assert gate.manifest(PLANS_DIR, lambda: facts) == outcome
 
@@ -1245,8 +1245,7 @@ def test_a_body_may_not_close_the_parent_that_an_added_plan_names(body: str, out
     ids=["closes-its-issue", "names-its-issue", "no-backlog-branch"],
 )
 def test_the_body_of_a_backlog_pr_may_not_close_its_issue(branch: str, body: str, outcome: CheckOutcome) -> None:
-    pull = pull_request().model_copy(update={"head_branch": branch, "body": body})
-    assert gate.issue_stays_open("acme/widget", pull) == outcome
+    assert gate.issue_stays_open("acme/widget", branch, lambda: body) == outcome
 
 
 def test_the_migrations_are_the_files_the_glob_matches_that_the_pr_does_not_remove() -> None:

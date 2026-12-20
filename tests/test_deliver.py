@@ -10,6 +10,7 @@ has the records of its head, taken while `main` stood where it stands."""
 
 import json
 import os
+import shlex
 import shutil
 import sqlite3
 import sys
@@ -967,12 +968,16 @@ def test_the_issue_of_a_backlog_branch_stays_open_until_the_probes_pass_or_its_c
     assert (site.hub.comments, site.hub.closed.get(31)) == (expected.comments, expected.after)
 
 
-def test_a_pr_whose_body_closes_its_backlog_issue_does_not_merge(
-    site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("place", ["body", "commit message"])
+def test_a_pr_that_closes_its_backlog_issue_at_the_merge_does_not_merge(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
+    site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str], place: str
 ) -> None:
     add_backlog_pr(site, database)
     file_issue_31(site.hub, None, NO_SUB_ISSUES)
-    site.hub.bodies[9] += "\n\nCloses #31"
+    if place == "body":
+        site.hub.bodies[9] += "\n\nCloses #31"
+    else:
+        site.hub.commit_messages = ("Show the total", "Read the orders\n\nCloses #31")
     code, out, err = deliver(capsys, 9)
     assert (code, site.hub.merged, site.hub.closed) == (1, [], {})
     assert "write `Issue: #31` in its place" in out + err
@@ -995,8 +1000,7 @@ def issue_31_lines(out: str) -> list[str]:
             ONE_COMMAND,
             "add_comment",
             ['could not name the commands of "After the merge" of #9 on acme/widget#31: `gh add_comment` exited 1: '
-            'HTTP 502; run `gh issue comment 31 --repo acme/widget --body "Merged in #9. Stays open until its commands '
-            'run."`'],
+            f"HTTP 502; run `gh issue comment 31 --repo acme/widget --body {shlex.quote(COMMANDS_COMMENT)}`"],
         ),
     ],
     ids=["close", "comment"],
@@ -1014,7 +1018,7 @@ def test_a_failed_call_about_the_backlog_issue_prints_a_note_and_the_delivery_go
     site.hub.bodies[9] += body
     site.hub.failing.add(failing)
     code, _, err = deliver(capsys, 9)
-    assert (code, err.splitlines()) == (0, notes)
+    assert (code, err) == (0, "\n".join([*notes, ""]))
     assert delivery_rows(database)[0]["stage"] == 4
 
 

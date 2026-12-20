@@ -756,7 +756,9 @@ def parse_open_pull_requests(output: str) -> TrustedRead[OpenPullRequests]:
 def parse_comparison(output: str) -> Comparison:
     fields = json.loads(output)
     return Comparison(
-        merge_base=fields["merge_base_commit"]["sha"], paths=tuple(file["filename"] for file in fields["files"])
+        merge_base=fields["merge_base_commit"]["sha"],
+        paths=tuple(file["filename"] for file in fields["files"]),
+        messages=tuple(commit["commit"]["message"] for commit in fields["commits"]),
     )
 
 

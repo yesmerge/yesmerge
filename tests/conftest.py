@@ -1297,6 +1297,7 @@ class FakeGithub:
         self.compared: list[tuple[str, str]] = []
         #: The paths that the comparison of two commits lists.
         self.compared_paths: tuple[str, ...] = ()
+        self.commit_messages: tuple[str, ...] = ()
         #: Whether every branch exists on GitHub. Otherwise only the branches of a PR exist.
         self.every_branch_pushed = True
         #: When an issue opened, where a test sets it. Otherwise issue `n` opened `n` minutes after
@@ -1613,10 +1614,9 @@ class FakeGithub:
 
     def compare(self, repo: str, base: str, head: str, timeout: float) -> Comparison:  # noqa: PLR0913
         self.compared.append((base, head))
-        if self.origin_clone is None:
-            return Comparison(merge_base=self.merge_base, paths=self.compared_paths)
-        merge_base = git(self.origin_clone, "merge-base", base, head)
-        return Comparison(merge_base=merge_base, paths=self.compared_paths)
+        clone = self.origin_clone
+        merge_base = self.merge_base if clone is None else git(clone, "merge-base", base, head)
+        return Comparison(merge_base=merge_base, paths=self.compared_paths, messages=self.commit_messages)
 
     def merge(self, repo: str, number: int, expected_head: str, timeout: float) -> str:  # noqa: PLR0913
         branch, _, opened = self.pull_requests[number]
