@@ -270,6 +270,19 @@ def test_deploy_installs_nothing_when_the_package_is_unchanged_since_the_newest_
     assert f"unchanged since v0.97.0 at {BASE[:12]}" in capsys.readouterr().out
 
 
+def test_a_delivery_of_documents_after_the_tag_of_a_release_on_pypi_passes_its_probes(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The maintainer pushes such a tag by hand, on a merge commit that is already delivered."""
+    machine = FakeMachine(tags={"v0.97.0": BASE, "v0.97.1": "d" * 40}, package_changes=[])
+    assert release.deploy(machine, checkout, HEAD) == 0
+    assert (created_tags(machine), installs(machine)) == ([], ["v0.97.1"])
+    assert "unchanged since v0.97.1, and the machine holds v0.97.0" in capsys.readouterr().out
+    assert release.verify(machine, checkout) == 0
+    probes = json.loads(capsys.readouterr().out)["probes"]
+    assert [(probe["name"], probe["passed"]) for probe in probes] == [("version", True), ("guard", True)]
+
+
 def plugin_steps(machine: FakeMachine) -> list[str]:
     return [line for line in machine.commands if " ".join(release.CLAUDE_PLUGIN) in line]
 
