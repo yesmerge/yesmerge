@@ -37,7 +37,8 @@ family.
 
 ## Install
 
-Take these steps on macOS. Each sign-in opens a browser, so you take the sign-ins yourself.
+Take these steps on macOS. On native Windows, take them with the changes that *Install on native
+Windows* lists. Each sign-in opens a browser, so you take the sign-ins yourself.
 
 1. Install Claude Code, and sign in with your Claude subscription. Its installer puts `claude` into
    `~/.local/bin`, where `uv tool install` later puts `yesmerge` too. When the installer says that
@@ -80,6 +81,31 @@ into a Claude Code session:
 
 > Install YesMerge as the section *Install* of `docs/manual.md` of
 > https://github.com/yesmerge/yesmerge says, and run `yesmerge doctor` at the end.
+
+### Install on native Windows
+
+Run the commands in PowerShell, and change these steps of the section *Install*:
+
+- **Step 1, Claude Code**: Run `irm https://claude.ai/install.ps1 | iex`. Sign in after step 2, in the
+  new window that step 2 opens.
+- **Step 2, the other programs**: Install Git for Windows from [its download
+  page](https://git-scm.com/downloads/win), with its default options, and the MSI of `gh` from
+  [cli.github.com](https://cli.github.com). Install uv with `irm https://astral.sh/uv/install.ps1 | iex`,
+  which also adds `~/.local/bin`, the folder of `claude` and `yesmerge`, to the PATH. Then open a new
+  PowerShell window, so that the PATH holds each program, and run the last three commands of step 2.
+- **Step 5, the token**: Create the token with `claude setup-token`, then write the file with these
+  commands. The second command asks for the token, so the history of the shell does not keep it:
+
+  ```powershell
+  mkdir -Force "$HOME\.config\yesmerge"
+  Set-Content "$HOME\.config\yesmerge\worker.env" "CLAUDE_CODE_OAUTH_TOKEN=$(Read-Host 'The token')"
+  ```
+
+  Write the file with no `>` of Windows PowerShell 5.1, because that operator writes UTF-16, which
+  YesMerge does not read.
+
+Windows PowerShell 5.1 knows no `&&`. Run the two commands of a line such as
+`cd ~/tasklist-worktrees && claude` one after the other.
 
 ## A GitHub App for the agents
 
