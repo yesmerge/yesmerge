@@ -34,12 +34,12 @@ from yesmerge.dashboard.statuses import (
     parent_status,
 )
 from yesmerge.domain import inbox as inbox_rules
-from yesmerge.domain.backlog import HOLD_LABEL, HUMAN_ACTION_LABEL, URGENT_LABEL
+from yesmerge.domain.backlog import HOLD_LABEL, HUMAN_ACTION_LABEL, URGENT_LABEL, numbers_text
 from yesmerge.domain.board import asks_before_a_pull_request, still_works
 from yesmerge.domain.display import local_time, span_text
 from yesmerge.domain.kinds import backlog_branch, backlog_issue
 from yesmerge.models import FrozenModel
-from yesmerge.models.board import FINISHED_STATES, BoardRow, BoardState, BranchFacts, DeliveryWait, MergedTaskFacts
+from yesmerge.models.board import FINISHED_STATES, BoardRow, BoardState, BranchFacts, DeliveryWait
 from yesmerge.models.github import issue_url, pull_url
 
 #: The plan filter's value for the rows on no plan: the backlog issues and the PRs on no plan.
@@ -493,11 +493,10 @@ class _RowBuilder:
         asks = tuple(self.asks[row.branch])
         shown = next(iter(asks), None)
         status = _board_status(view, facts, shown)
-        if row.delivery_wait is None:
-            waits_since = shown.item.waiting_since if shown is not None else None
-        else:
+        waits_since = shown.item.waiting_since if shown is not None else None
+        if row.delivery_wait is not None:
+            status = status.model_copy(update={"hint": self._delivery_hint(row, facts)})
             waits_since = row.since if status.group == "needs-you" else None
-            status = status.model_copy(update={"hint": self._delivery_hint(row, facts.delivery)})
         opened = ((f"PR #{row.pr} opened", view.pr_opened_at),) if row.pr else ()
         times = (
             *self._filed(row.branch),
@@ -534,16 +533,18 @@ class _RowBuilder:
             on_board=True,
         )
 
-    def _delivery_hint(self, row: BoardRow, task: MergedTaskFacts | None) -> str:
+    def _delivery_hint(self, row: BoardRow, facts: BranchFacts) -> str:
         """The hover lines of a merged row: each command of the section "After the merge", when the wait
         began, and the backlog issues whose After line holds them back until the row's issue closes."""
-        commands = () if task is None else task.commands
+        if facts.delivery is None or row.since is None:
+            raise AssertionError(f"{row.branch} has a delivery wait without a merged task")
         issue = backlog_issue(row.branch)
-        held_back = [f"#{item.issue.number}" for item in self.board.backlog if issue in self._blocking_after(item)]
+        held_back = [item.issue.number for item in self.board.backlog if issue in self._blocking_after(item)]
         began = "merged at" if row.delivery_wait in _WAITS_SINCE_THE_MERGE else "waits since"
-        since = () if row.since is None else (f"{began} {local_time(row.since)}",)
-        held = (f"holds back {', '.join(held_back)}",) if held_back else ()
-        return "\n".join((*commands, *since, *held))
+        lines = [*facts.delivery.commands, f"{began} {local_time(row.since)}"]
+        if held_back:
+            lines.append(f"holds back {numbers_text(held_back)}")
+        return "\n".join(lines)
 
     def _filed(self, branch: str) -> tuple[tuple[str, datetime | None], ...]:
         """When the branch's backlog issue was filed, or nothing for a branch without an open issue."""

@@ -26,7 +26,6 @@ from yesmerge.dashboard.statuses import (
     AUTO_START_OFF,
     OUT_OF_LINE,
     RUNNER_OFF,
-    WAIT_STATUSES,
     YOUR_STEP,
     BacklogStatus,
     Status,
@@ -439,15 +438,20 @@ def _waiting(item: BacklogEntry, board: ProjectBoard, blocked_by: Sequence[str])
     wait = backlog_wait(item.issue, item.body, blocking, datetime.now(UTC))
     if wait is None:
         return None
-    if wait.kind == "sub-issues":
-        return BacklogStatus(status=parent_status(board_rules.parent_wait_text(item.issue, board.facts)))
-    if wait.kind == "after":
-        waited = board_rules.waited_items_text([one for one in item.body.after if one in blocking], board.facts)
-        label, start = ("Blocked", "waits for") if blocked_by else ("Waits", "for")
-        return BacklogStatus(status=Status(label=label, group="waiting", detail=f"{start} {waited}"))
-    label, group, start = WAIT_STATUSES[wait.kind]
-    detail = YOUR_STEP if group == "needs-you" else start + wait.reason
-    return BacklogStatus(status=Status(label=label, group=group, detail=detail))
+    match wait.kind:
+        case "held":
+            status = Status(label="Held", group="waiting", detail=wait.reason)
+        case "human action":
+            status = Status(label="Your step", group="needs-you", detail=YOUR_STEP)
+        case "not before":
+            status = Status(label="Scheduled", group="waiting", detail=f"not before {wait.reason}")
+        case "sub-issues":
+            status = parent_status(board_rules.parent_wait_text(item.issue, board.facts))
+        case "after":
+            waited = board_rules.waited_items_text([one for one in item.body.after if one in blocking], board.facts)
+            label, start = ("Blocked", "waits for") if blocked_by else ("Waits", "for")
+            status = Status(label=label, group="waiting", detail=f"{start} {waited}")
+    return BacklogStatus(status=status)
 
 
 def _queue(connection: Connection, board: ProjectBoard) -> dict[int, BacklogStatus]:

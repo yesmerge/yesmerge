@@ -3,7 +3,6 @@ and the tables of the status words of the board's rows, the asks and the backlog
 
 from typing import Literal, get_args
 
-from yesmerge.domain.backlog import BacklogWaitKind
 from yesmerge.models import FrozenModel
 from yesmerge.models.board import AskWords, BoardState, BranchFacts, DeliveryWait
 
@@ -84,13 +83,6 @@ def up_next(detail: str) -> BacklogStatus:
 RUNNER_OFF = up_next("for Start now: the runner switch of the project is off")
 AUTO_START_OFF = up_next("for Start now: the backlog switch of the project is off")
 OUT_OF_LINE = up_next("for the runner pass: its branch has a PR or an open work item but no worker")
-#: The label, the group and the start of the detail of each wait of `backlog_wait` that names no other
-#: issue, so each wait but `sub-issues` and `after`.
-WAIT_STATUSES: dict[BacklogWaitKind, tuple[StatusLabel, Group, str]] = {
-    "held": ("Held", "waiting", ""),
-    "human action": ("Your step", "needs-you", ""),
-    "not before": ("Scheduled", "waiting", "not before "),
-}
 #: The detail of an issue with the label `human-action` whose After line names no open item.
 YOUR_STEP = "a step that only you can do"
 #: The status of each ask: the ask's verb is the label, and the rest of its words the detail. A
