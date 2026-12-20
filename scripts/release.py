@@ -10,7 +10,8 @@ before it. When the deploy started at the merge commit, `deploy` chooses the tag
 1. When release tags `vX.Y.Z` name `HEAD` already, `deploy` takes the tag of the highest version.
 2. When `HEAD` reaches no release tag, `deploy` exits with an error.
 3. When the package is unchanged since the newest tag that `HEAD` reaches, `deploy` installs nothing
-   and exits 0.
+   and exits 0 if the machine holds the release of that tag. Otherwise `deploy` takes that tag. An
+   example is the delivery after the maintainer pushed the tag of a PyPI release by hand.
 4. Otherwise `deploy` raises the middle number of the newest tag by one, sets the last number to 0,
    and tags `HEAD` with the result.
 
@@ -175,7 +176,7 @@ def deploy(run: Run, folder: Path, merge_sha: str) -> int:
     with install_marked():
         if _fast_forward(run, merge_sha):
             return _deploy_of_the_merge_commit(run)
-        tag = _tag_of_head(run, folder) or _new_tag(run, folder, merge_sha)
+        tag = _tag_of_head(run, folder) or _tag_to_install(run, folder, merge_sha)
         if tag is not None:
             # Also pushes a tag that an earlier run made and failed to push. Pushing a tag that origin has
             # is a no-op.
@@ -237,15 +238,21 @@ def _install_checked(run: Run, folder: Path, tag: str | None) -> bool:
     return True
 
 
-def _installed_tool(run: Run) -> _InstalledTool:
+def _installed_tag(run: Run) -> str:
+    """The tag of the installed release, empty when no tool answers."""
     version = run([str(TOOL), "version"], None).stdout.strip()
+    return f"v{version}" if version else ""
+
+
+def _installed_tool(run: Run) -> _InstalledTool:
+    tag = _installed_tag(run)
     receipt = RECEIPT.read_text(encoding="utf-8") if TOOL_FOLDER.exists() else ""
     addons = _addons(receipt)
     return _InstalledTool(
-        tag=f"v{version}" if version else "",
+        tag=tag,
         addons=[addon.requirement() for addon in addons],
         # Only a roll back reads the commits, and a tool that does not answer gets no roll back.
-        addon_commits=_installed_commits(run, addons) if version else [],
+        addon_commits=_installed_commits(run, addons) if tag else [],
         receipt=receipt,
         schema=_schema_version(),
     )
@@ -405,11 +412,15 @@ def _newest_tag(run: Run, folder: Path) -> str:
     return tags[0]
 
 
-def _new_tag(run: Run, folder: Path, head: str) -> str | None:
-    """Tag `head` with the next tag of the newest tag, or None when the package is unchanged since
-    the newest tag."""
+def _tag_to_install(run: Run, folder: Path, head: str) -> str | None:
+    """The next tag of the newest tag, made on `head`. When the package is unchanged since the newest
+    tag, the newest tag itself, or None when the machine holds its release already."""
     newest = _newest_tag(run, folder)
     if not _package_changes(run, folder, newest):
+        installed = _installed_tag(run)
+        if installed != newest:
+            print(f"the package is unchanged since {newest}, and the machine holds {installed or 'no release'}")
+            return newest
         tagged = _required(run, ["git", "-C", str(folder), "rev-parse", f"{newest}^{{commit}}"]).strip()
         print(f"the package is unchanged since {newest} at {tagged[:12]}; nothing to install")
         return None
