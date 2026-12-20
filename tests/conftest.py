@@ -218,6 +218,8 @@ def copied_migrations(migrated_template: Path, monkeypatch: pytest.MonkeyPatch) 
     empty file sets `yesmerge.store.connection.migrate` back to `migrate`."""
 
     def copy_then_migrate(connection: sqlite3.Connection) -> None:
+        # A test's database need not survive a power cut, and a sync to the disk is slow on Windows.
+        connection.execute("PRAGMA synchronous = OFF")
         # The lock keeps a second thread from copying over the rows that the first thread wrote.
         with TEMPLATE_COPY_LOCK:
             if schema_version(connection) == 0 and connection.execute("SELECT 1 FROM sqlite_schema").fetchone() is None:

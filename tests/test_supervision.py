@@ -41,8 +41,9 @@ YES_OR_NO = (Answer.NO, Answer.YES)
 #: field `worker_started` of the row "no worker started", the field `waited_90_minutes` of the row
 #: "long wait", and the values `gone` of a PR and `issue gone` of a backlog issue.
 VALID_COMBINATIONS = 236_362
-#: How much CPU time the enumeration may take.
-TIME_LIMIT_SECONDS = 5
+#: How much CPU time the enumeration may take. It took 5.5 seconds on GitHub's Windows machine,
+#: beside three other test processes.
+TIME_LIMIT_SECONDS = 10
 #: How long the test of `timed` sleeps, as a process waits for the CPU on a loaded machine.
 SLEEP_SECONDS = 0.5
 #: The most CPU time that sleeping for `SLEEP_SECONDS` may cost.
@@ -109,7 +110,7 @@ def valid_combinations() -> Iterator[SubjectFacts]:
 
 def timed[Result](work: Callable[[], Result]) -> tuple[Result, float]:
     """The result of `work`, and the CPU time this process spent on it. The CPU time leaves out the
-    time that other processes take, so a loaded machine, as in a parallel test run, adds nothing."""
+    time that the process waits for a CPU. It can still grow when another process shares the physical core."""
     started = time.process_time()
     result = work()
     return result, time.process_time() - started
