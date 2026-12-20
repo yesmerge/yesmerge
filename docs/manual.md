@@ -55,9 +55,9 @@ Take these steps on macOS. Each sign-in opens a browser, so you take the sign-in
    ```
 
 3. Install YesMerge: `uv tool install yesmerge`. The tool runs on a Python 3.14 or newer of the
-   machine. When the machine has only an older Python, uv fetches Python 3.14. A Mac with Homebrew is
-   such a machine, because Apple's Command Line Tools, which Homebrew needs, hold Python 3.9. When the
-   machine has no Python at all, uv fetches the newest Python, such as 3.15.
+   machine. When the machine has only an older Python, uv fetches Python 3.14. A new Mac after step 2
+   is such a machine, because Apple's Command Line Tools, which Homebrew needs, hold Python 3.9. When
+   the machine has no Python at all, uv fetches the newest Python, such as 3.15.
 4. Write the standards, the skills and the hook below the home folder: `yesmerge standards install`
 5. Create the long-lived token with `claude setup-token`. Write the token into
    `~/.config/yesmerge/worker.env` as the line `CLAUDE_CODE_OAUTH_TOKEN=<the token>`.
