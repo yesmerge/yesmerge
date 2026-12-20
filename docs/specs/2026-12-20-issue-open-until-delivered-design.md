@@ -13,8 +13,8 @@ section "After the merge" waited 37 minutes for the human. Meanwhile:
   dashboard.
 
 In the 30 days to 2026-12-20, 10 of 371 deliveries of msoikis/devcycle stayed open more than 30 minutes
-after the merge, and the longest stayed open 119 hours. All 26 merged `backlog/<n>` PRs of
-yesmerge/yesmerge name their issue with a word that closes it at the merge, such as `Closes #57`.
+after the merge, and one stayed open 119 hours. All 26 merged `backlog/<n>` PRs of yesmerge/yesmerge name
+their issue with a word that closes it at the merge, such as `Closes #57`.
 
 ### Proposal
 
@@ -94,9 +94,9 @@ None.
 ### Changed since we agreed
 
 - *Size*: we agreed to build the states and the closing rule together. The plan builds them in three
-  PRs, the closing rule last, because each task works alone (section 3.6).
+  PRs, the closing rule last, because each task works alone.
 - *Proposal*: we agreed that the issue is closed while the task reads **Merged · checking**. With commands,
-  it stays open, because `yesmerge complete` closes it after the production check (section 3.1).
+  it stays open, because `yesmerge complete` closes it after the production check.
 
 ## Agent part
 
@@ -174,7 +174,8 @@ Decision: `yesmerge deliver` calls the function twice, at step 0 after the filin
 step 3 before the verify command, for a close that came later than the 10 seconds. The call at step 3,
 and each call of a rerun that finds the PR already merged, reads issue n once and never waits, because
 GitHub closes an issue by a closing word only at the merge. Trade-off: after such a late close and a
-failed deploy, issue n stays closed until a rerun.
+failed deploy, issue n stays closed until a rerun. A `yesmerge resolve` in that state files the commands
+without a parent, so the issues behind issue n can start before the commands run.
 
 **The close.** `close_the_delivered_issue` of `cli/backlog.py` closes issue n as completed, after a
 comment. It leaves open an issue with an open sub-issue, and leaves a closed issue as it is.
