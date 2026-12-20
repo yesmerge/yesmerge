@@ -495,7 +495,6 @@ def _launch_once(request: LaunchRequest, earlier: EarlierLaunches) -> LaunchEnd:
             return LaunchEnd("start", log, run_file, arm.model)
         dropped = changed_during_run(checkout, tree_before, timeout) and _drops_findings_of_changed_files(arm.vendor)
         # Dropped findings count before a timeout, so that no second launch of such a run reads the changed files.
-        # Any other run that failed keeps its own end, and its second launch reads the changed files.
         if dropped or exit_status != 0:
             return LaunchEnd(
                 "changed-checkout" if dropped else _failed_end(run, log.read_text(encoding="utf-8")),
