@@ -264,6 +264,8 @@ def test_install_builds_and_installs_the_wheel_writes_the_home_repository_then_s
     cases = platform_check.install(project, "owner/name", False)
 
     tool = str(platform_check.TOOL_COMMAND)
+    # Without `--wheel`, uv builds the wheel from the source archive, as in a release.
+    assert commands[0][1][:-1] == ["uv", "build", "--out-dir"]
     assert [name for name, _ in commands] == [
         "build",
         "tool install",
