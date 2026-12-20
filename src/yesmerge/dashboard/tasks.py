@@ -620,7 +620,8 @@ def _state_status(view: RowView, facts: BranchFacts) -> Status:
         case "blocked":
             waited = f"waits for {view.waits_for}" if view.waits_for else ""
             if row.waits_on_sub_issues:
-                return _with_detail(parent_status(row.detail), waited)
+                parent = parent_status(row.detail).model_copy(update={"waits_on_sub_issues": not waited})
+                return _with_detail(parent, waited)
             return Status(label="Blocked", group="waiting", detail=waited)
         case _ if facts.driven:
             return Status(label="Running", group="running", detail="" if view.worker is None else view.worker.title)

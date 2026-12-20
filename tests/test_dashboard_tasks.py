@@ -226,6 +226,21 @@ def test_a_row_reads_the_status_of_its_ask_or_of_its_state(  # noqa: PLR0913
     assert _board_status(row, facts, ask) == Status(label=expected[0], group=expected[1], detail=expected[2])  # pyright: ignore[reportArgumentType]
 
 
+@pytest.mark.parametrize(
+    ("waits_for", "detail", "only_sub_issues"),
+    [
+        pytest.param("", "1 of 2 sub-issues done", True, id="its-sub-issues"),
+        pytest.param("#1", "1 of 2 sub-issues done · waits for #1", False, id="also-a-sibling"),
+    ],
+)
+def test_a_parent_waits_only_for_its_sub_issues_while_it_waits_for_no_sibling(
+    waits_for: str, detail: str, only_sub_issues: bool
+) -> None:
+    row = view("blocked", detail="1 of 2 sub-issues done", waits_on_sub_issues=True)
+    status = _board_status(row.model_copy(update={"waits_for": waits_for}), BranchFacts(branch="widget/T5"), None)
+    assert (status.label, status.detail, status.waits_on_sub_issues) == ("Waits", detail, only_sub_issues)
+
+
 def test_the_times_of_a_row_read_from_the_earliest_to_the_latest_with_each_missing_time_last() -> None:
     def at(hour: int, minute: int) -> datetime:
         return datetime(2026, 11, 7, hour, minute, tzinfo=UTC)
