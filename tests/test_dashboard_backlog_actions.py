@@ -7,6 +7,7 @@ import threading
 import time
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from conftest import REMOTE_CONTROL_ID, SESSION_LINK, FakeClaude, FakeGithub, git, session_file_text
@@ -44,6 +45,7 @@ from yesmerge.models import ProcessRow, YesMergeError
 from yesmerge.models.github import OpenPullRequests
 from yesmerge.origins import desktop, github, processes
 from yesmerge.origins import git as git_origin
+from yesmerge.prompts import filled_prompt
 from yesmerge.store.approvals import newest_issue_row
 from yesmerge.store.projects import project_of_repo
 from yesmerge.store.work import end_lease, set_pr_number, work_items_of_branch
@@ -298,6 +300,51 @@ def test_mark_my_step_done_closes_only_the_issues_of_a_human_step(  # noqa: PLR0
     done = board_client.post("/api/backlog/done", json={"repository": REPO, "numbers": [44]})
     assert (done.json(), written) == ({"status": "closed acme/widget#44"}, [44])
     assert 44 not in by_number(backlog(board_client))
+
+
+def test_your_step_opens_a_new_session_on_the_issue_in_the_primary_checkout(  # noqa: PLR0913 -- five fixtures, which a model of the case would only rename
+    board_client: TestClient,
+    board_checkout: Path,
+    board_github: FakeGithub,
+    board_database: sqlite3.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    board_github.put_issue(backlog_issue(44, (HUMAN_ACTION_LABEL,), 3))
+    read_github_again(board_client, board_database, monkeypatch)
+    opened: list[tuple[str, ...]] = []
+
+    def run(command: tuple[str, ...], timeout: float) -> None:
+        opened.append(command)
+
+    monkeypatch.setattr(desktop, "run", run)
+    monkeypatch.setattr(desktop, "current_platform", lambda: "macos")
+    refused = board_client.post("/api/session/step", json={"repository": REPO, "number": 40})
+    assert (refused.status_code, opened) == (404, [])
+    assert board_client.post("/api/session/step", json={"repository": REPO, "number": 44}).status_code == 200
+    ((program, address),) = opened
+    parts = urlsplit(address)
+    assert (program, parts.scheme, parts.netloc, parts.path) == ("open", "claude", "code", "/new")
+    prompt = filled_prompt("step/human_step.md", issue=44, repo=REPO)
+    assert parse_qs(parts.query) == {"q": [prompt], "folder": [str(board_checkout)]}
+
+
+@pytest.mark.parametrize(
+    ("platform", "program"),
+    [("macos", "open"), ("windows", "explorer"), ("linux", "xdg-open"), ("wsl", "xdg-open")],
+)
+def test_a_new_session_opens_with_the_program_of_the_platform_that_opens_an_address(
+    platform: str, program: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[tuple[str, ...]] = []
+
+    def run(command: tuple[str, ...], *_rest: object) -> None:
+        opened.append(command)
+
+    monkeypatch.setattr(desktop, "run", run)
+    monkeypatch.setattr(desktop, "run_allowing_exits", run)
+    monkeypatch.setattr(desktop, "current_platform", lambda: platform)
+    desktop.open_new_session("Carry out issue 44", Path("checkout"), 1)
+    assert opened == [(program, desktop.new_session_url("Carry out issue 44", Path("checkout")))]
 
 
 def test_a_closed_issue_that_github_still_lists_leaves_the_page_and_stays_out_after_a_build(

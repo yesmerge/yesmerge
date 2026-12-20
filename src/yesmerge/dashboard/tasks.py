@@ -106,6 +106,8 @@ class Dependency(FrozenModel):
     label: str
     group: Group | None
     branch: str | None = None
+    #: The page on GitHub of an issue or a PR that no row of the project shows. Empty otherwise.
+    url: str = ""
 
 
 class Unblocked(FrozenModel):
@@ -185,12 +187,24 @@ class TaskRow(FrozenModel):
         return failing_words(len(self.failing_checks))
 
     @property
+    def id_url(self) -> str:
+        """The page on GitHub of the issue or the PR that `id` names. Empty for a branch without either."""
+        if self.issue is not None:
+            return issue_url(self.repo, self.issue)
+        return "" if self.pr is None else pull_url(self.repo, self.pr)
+
+    @property
+    def is_your_step(self) -> bool:
+        """Whether the row waits for a step that only the human can do, on which the page starts a session."""
+        return self.status.label == "Your step"
+
+    @property
     def status_title(self) -> str:
         """The hover title of a status button."""
         if self.open_session:
             return f"Open the session of {self.id} in Claude Code to approve, ask or answer"
-        if self.status.label == "Your step":
-            return f"Open issue {self.id} on GitHub, where the step's command is written"
+        if self.is_your_step:
+            return f"Run {self.id} in a new Claude session, which does what it can and guides you through the rest"
         return f"Open PR #{self.pr} on GitHub" if self.pr else f"Open issue {self.id} on GitHub"
 
 
@@ -669,6 +683,7 @@ def _linked(drafts: Sequence[tuple[TaskRow, tuple[str | int, ...]]]) -> tuple[Ta
                     label=f"#{key}" if target is None else target.id,
                     group=None if target is None else target.status.group,
                     branch=None if target is None else target.branch,
+                    url=issue_url(row.repo, key) if target is None and isinstance(key, int) else "",
                 )
             )
             if target is not None:

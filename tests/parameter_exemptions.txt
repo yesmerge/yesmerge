@@ -322,7 +322,6 @@ tests/test_dashboard_rows.py: test_a_backlog_issue_with_an_open_pr_is_one_row_th
 tests/test_dashboard_rows.py: test_a_backlog_issue_with_no_board_row_reads_running_only_while_its_interactive_session_is_in_a_turn(board_client, board_github, board_database, claude_home, fake_claude, monkeypatch, on_plan, session_status, reply, status, actions)
 tests/test_dashboard_rows.py: test_a_backlog_issue_without_work_reads_what_it_waits_for(board_checkout, board_github, board_database, settings, expected)
 tests/test_dashboard_rows.py: test_a_chip_of_a_mark_lists_the_board_rows_of_that_mark(board_client, board_github, board_database, monkeypatch)
-tests/test_dashboard_rows.py: test_a_human_action_issue_is_your_step_whose_status_opens_the_issue(board_client, board_github, board_database, monkeypatch)
 tests/test_dashboard_rows.py: test_a_machine_block_holds_every_tier_auto_issue_of_the_backlog_line_unless_the_block_refuses_nothing(board_checkout, board_github, board_database, cause, first_status)
 tests/test_dashboard_rows.py: test_a_refused_board_gives_way_to_a_kept_board_that_holds_facts(board_database, kept_name, new_name, shown_name)
 tests/test_dashboard_rows.py: test_a_tier_auto_pr_whose_worker_asks_a_decision_waits_for_the_human(board_client, board_github, board_database, claude_home, monkeypatch)

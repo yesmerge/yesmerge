@@ -88,6 +88,7 @@ from yesmerge.models.github import BacklogIssue, issue_url, pull_url
 from yesmerge.models.tier_changes import Tier
 from yesmerge.origins import desktop, transcripts
 from yesmerge.project import load_project_config
+from yesmerge.prompts import filled_prompt
 from yesmerge.services.github_cache import BACKLOG_ISSUES, LIVE, GithubCache, Observed, cached, put_copy
 from yesmerge.store.approvals import add_issue_decisions
 from yesmerge.store.connection import chosen_database_path, creation_time, live_database_chosen, open_database
@@ -195,6 +196,7 @@ def create_app(*, warm: bool = False) -> FastAPI:
         ("/api/backlog/done", dashboard.mark_step_done),
         (DASHBOARD_APPROVE_ROUTE, dashboard.approve),
         ("/api/session/open", dashboard.open_session),
+        ("/api/session/step", dashboard.open_step_session),
         ("/api/reveal", dashboard.reveal_path),
         ("/api/open-in-editor", dashboard.open_in_editor),
     ]
@@ -280,6 +282,13 @@ class _Message(FrozenModel):
 class _Issues(_Message):
     repository: str
     numbers: tuple[PositiveInt, ...]
+
+
+class _Step(_Message):
+    """The issue of the human's step on which the Claude desktop app opens a new session."""
+
+    repository: str
+    number: PositiveInt
 
 
 class _DailyCap(_Message):
@@ -591,19 +600,23 @@ class _Dashboard:
     def mark_step_done(self, payload: _Issues) -> dict[str, str]:
         """Close each issue of a step that only the human can do as completed. An issue that the kept
         backlog does not list with the label `human-action` is refused, and nothing is closed."""
-        project = _project(payload.repository)
+        self._refuse_other_issues_than_steps(_project(payload.repository), payload.numbers)
+        return self._backlog_writes(payload, finish_step, _closed)
+
+    def _refuse_other_issues_than_steps(self, project: Project, numbers: Sequence[int]) -> None:
+        """Answer 404 when the kept backlog lists one of the issues without the label `human-action`, or not
+        at all."""
         steps = {
             item.issue.number
             for item in self._kept_board(project.repo).backlog
             if HUMAN_ACTION_LABEL in item.issue.labels
         }
-        others = [number for number in payload.numbers if number not in steps]
+        others = [number for number in numbers if number not in steps]
         if others:
             detail = (
                 f"the backlog lists no issue {others} with the label {HUMAN_ACTION_LABEL}; refresh the page and retry"
             )
             raise HTTPException(404, detail=detail)
-        return self._backlog_writes(payload, finish_step, _closed)
 
     def start(self, payload: _Issues) -> dict[str, str]:
         """Start a worker on each issue. An issue that the kept backlog does not list is refused."""
@@ -648,6 +661,16 @@ class _Dashboard:
         if stopped:
             self.boards.rebuild()
         return {"status": "stopped" if stopped else "not running", "url": desktop.resume_url(session)}
+
+    def open_step_session(self, payload: _Step) -> dict[str, str]:
+        """Open a new session on the issue of the human's step in the Claude desktop app, in the project's
+        primary checkout."""
+        project = _project(payload.repository)
+        self._refuse_other_issues_than_steps(project, (payload.number,))
+        prompt = filled_prompt("step/human_step.md", issue=payload.number, repo=project.repo)
+        timeout = load_machine_config().call_timeout_seconds
+        _run_desktop_action(lambda: desktop.open_new_session(prompt, project.primary_checkout, timeout))
+        return {"status": "ok"}
 
     def reveal_path(self, payload: _ProjectPath) -> dict[str, str]:
         """Show the path selected in the file manager, when it lies under a project's primary
