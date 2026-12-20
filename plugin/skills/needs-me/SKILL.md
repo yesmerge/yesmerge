@@ -4,8 +4,8 @@ description: >-
   Use when the human asks what waits for them, in words such as "what needs me" or "which tasks
   wait for me", or types `/yesmerge:needs-me`. Use it also when the human picks a task of that list
   to open its session, or says that a step of the list is done. The skill owns how to list the
-  waiting tasks of every YesMerge project, how to open a task's session, how to replace an issue
-  that cannot start, and how to close a step of the human.
+  waiting tasks of every YesMerge project, how to open a task's session, and how to close a step of
+  the human.
 ---
 
 # The tasks that wait for the human
@@ -41,20 +41,6 @@ description: >-
    the computer that runs YesMerge. When the command printed a `claude --resume` command instead,
    ask the human to run that command in a terminal of that computer.
 
-## Replace an issue that cannot start
-
-A task whose `row.status.detail` says that its PR merged is an open issue that no worker can continue.
-When the human picks such a task, take these steps in place of opening its session. Run each command in
-the folder `primary_checkout` of the task.
-
-1. Read the issue with `yesmerge comments <issue>`, and find the steps that are still to do.
-2. File these steps as one new issue with `yesmerge backlog file`. When `row.plan` is not empty, add
-   `--parent <the number that row.plan starts with>`, such as `--parent 41` for the plan
-   `#41 Move the shop`.
-3. Run the `yesmerge backlog drop` command that `row.status.detail` names, with the number of the new
-   issue.
-4. Give the human the link of the new issue.
-
 ## Close a step of the human
 
 A task whose `row.status.label` is `Your step` has no session. After the human says that the step is
@@ -64,4 +50,3 @@ done, run `yesmerge backlog done <task>`.
 
 - `<task>`: the `task` of the entry in the output of `yesmerge inbox --all --json`, such as
   `acme/widget#45`.
-- `<issue>`: the `row.issue` of the entry.
