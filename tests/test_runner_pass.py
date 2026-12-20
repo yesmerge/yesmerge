@@ -5,6 +5,7 @@ the backlog start and the hand-off. `runner_pass_scene` holds the scene."""
 import os
 import re
 import sqlite3
+import sys
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -43,7 +44,7 @@ from runner_pass_scene import (
 )
 from sample_rows import insert, insert_a_running_delivery
 
-from yesmerge import config
+from yesmerge import config, entry
 from yesmerge.cli import machine_reading, main, runner, runner_pass
 from yesmerge.cli.backup import COPY_NAME, backup_folder
 from yesmerge.cli.board_facts import SeenProcesses, board_facts
@@ -1470,6 +1471,40 @@ def test_a_machine_config_that_the_pass_cannot_read_is_printed_and_logged(
     [(project, error, level)] = runner_errors()
     assert (project, level) == (None, "ERROR")
     assert error.startswith("the pass failed: ")
+
+
+@pytest.fixture
+def run_the_pass_with_a_closed_reader(monkeypatch: pytest.MonkeyPatch) -> Callable[[], int]:
+    """A run of the program `yesmerge runner pass` whose standard output and standard error are pipes
+    without a reader. The run sets the two streams itself, because pytest sets its own streams again
+    between a fixture and its test. Standard error writes each line at once, as Python opens it."""
+
+    def run() -> int:
+        monkeypatch.setattr(sys, "argv", ["yesmerge", "runner", "pass"])
+        for name, buffering in (("stdout", -1), ("stderr", 1)):
+            read_end, write_end = os.pipe()
+            os.close(read_end)
+            stream = os.fdopen(write_end, "w", buffering, encoding="utf-8")
+            monkeypatch.setattr(sys, name, stream)
+            monkeypatch.setattr(sys, f"__{name}__", stream)
+        return entry.main()
+
+    return run
+
+
+def test_a_pass_whose_reader_closed_the_pipe_still_launches_and_logs_no_error_of_the_pipe(  # noqa: PLR0913 -- one fixture that bundles the four would serve only this test
+    scene: Scene, tmp_path: Path, make_repository: MakeRepository, run_the_pass_with_a_closed_reader: Callable[[], int]
+) -> None:
+    """`yesmerge runner pass 2>&1 | head -5`, after `head` ended. The project acme/second fails, so the
+    pass also prints to standard error."""
+    scene.open_pull_requests("feature/1")
+    add_checkout(tmp_path, make_repository, "acme/second", '[runner]\nworker_model = "exit 3"\n')
+    change_settings("acme/second", {"runner_enabled": True})
+    assert run_the_pass_with_a_closed_reader() == 1
+    assert len(scene.claude.started) == 1
+    [(project, error, _)] = runner_errors()
+    assert project == "acme/second"
+    assert "Broken pipe" not in error
 
 
 #: The `after` line of each sub-issue of #40 beside #50, in the case where some of them waited for #50.
