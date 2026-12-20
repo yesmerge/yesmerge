@@ -1,14 +1,17 @@
 """The `SessionStart`, `Stop` and `SessionEnd` entries of the user settings file, which `yesmerge
 standards install` writes.
 
-Every platform gets the `SessionStart` and the `Stop` entry. A session that starts outside the
-repository, such as in the parent folder of the checkout, loads no settings of the project, which enable
-the plugin. Claude Code 2.1.353 does not load them when the session enters the repository later either.
-So only the user settings file can give such a session the GitHub App and the check of its turn ends.
+Every platform gets the three entries. A session that starts outside the repository, such as in the
+parent folder of the checkout, loads no settings of the project, which enable the plugin. Claude Code
+2.1.353 does not load them when the session enters the repository later either. So only the user settings
+file can give such a session the GitHub App, the check of its turn ends and the end of its lease.
 Claude Code runs the `Stop` entry in every session of the machine, so `yesmerge hook stop` judges only a
 session of a registered project, and a session that holds or held a lease.
 
-The platform `wsl` gets all three entries, because a WSL2 session of the Desktop app loads no plugin.
+The `SessionEnd` entry also gives the hook the time that it needs. Claude Code gives all `SessionEnd`
+hooks together 1.5 seconds, then cancels them. The timeout of a hook in a settings file raises that limit,
+and the timeout of a plugin's hook does not. On native Windows, the plugin's hook took about 1.5 seconds on
+an idle machine, so the lease of the ended session stayed open.
 
 A session can load the plugin too, so the plugin's hook of each of these events steps aside while the
 session's user settings file holds the entry of its event. Claude Code runs the hooks of one event at the
