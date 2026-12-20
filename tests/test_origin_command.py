@@ -687,9 +687,11 @@ def is_the_answer(line: str) -> bool:
 
 
 #: The Python source of a server that writes a notice, answers after a delay, and exits at the end of
-#: its input, also before its answer, as `codex app-server` does.
+#: its input, also before its answer, as `codex app-server` does. It exits by `os._exit`, because the
+#: normal shutdown of Python flushes the standard output, and aborts with SIGABRT while the thread of
+#: the answer still holds the output.
 DELAYED_SERVER = (
-    "import sys, threading, time\n"
+    "import os, sys, threading, time\n"
     "first = sys.stdin.readline().strip()\n"
     "print('notice', flush=True)\n"
     "second = sys.stdin.readline().strip()\n"
@@ -698,14 +700,29 @@ DELAYED_SERVER = (
     "    print(f'answer to {first} and {second}', flush=True)\n"
     "threading.Thread(target=answer, daemon=True).start()\n"
     "sys.stdin.read()\n"
+    "os._exit(0)\n"
+)
+#: The Python source that makes a write of a thread other than the main thread hold the standard output
+#: until the process ends. So the thread of `DELAYED_SERVER` always holds the output when the server
+#: exits.
+HELD_OUTPUT = (
+    "import io, sys, threading\n"
+    "class HeldOutput(io.FileIO):\n"
+    "    def write(self, data):\n"
+    "        count = super().write(data)\n"
+    "        if threading.current_thread() is not threading.main_thread():\n"
+    "            threading.Event().wait()\n"
+    "        return count\n"
+    "sys.stdout = io.TextIOWrapper(io.BufferedWriter(HeldOutput(1, 'w')))\n"
 )
 #: The Python source of a server that writes a notice and then sleeps.
 NOTICE_SLEEPER = f"print('notice', flush=True); {SLEEPER}"
 
 
-def test_the_answer_line_keeps_the_input_open_until_the_answer_and_skips_the_other_lines() -> None:
+@pytest.mark.parametrize("server", [DELAYED_SERVER, HELD_OUTPUT + DELAYED_SERVER], ids=["free-output", "held-output"])
+def test_the_answer_line_keeps_the_input_open_until_the_answer_and_skips_the_other_lines(server: str) -> None:
     started = time.monotonic()
-    line = command_module.answer_line(python_command(DELAYED_SERVER), "one\ntwo\n", CALL_TIMEOUT, is_the_answer)
+    line = command_module.answer_line(python_command(server), "one\ntwo\n", CALL_TIMEOUT, is_the_answer)
     assert line == "answer to one and two"
     assert time.monotonic() - started < CALL_TIMEOUT
     assert tool_runs() == []
