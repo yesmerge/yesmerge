@@ -7,6 +7,12 @@ development cycle, from a GitHub issue to a checked delivery in production. A sa
 without you once its tests, its end-to-end check and its reviews pass. A risky change, such as a
 schema migration or a secret, waits for your yes.
 
+<img alt="A terminal recording of 20 seconds. The gate fails a PR with a schema migration, because no yes is recorded. The yes is recorded, the gate passes, and yesmerge deliver merges the PR." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/gate-recording.gif">
+
+The recording is a real run on the sample project of the section *Quick start*, with the waits cut.
+The yes was typed into a Claude Code session before the recording. Normally, that session also records
+the yes and delivers the PR for you.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/cycle-dark.svg">
   <img alt="The cycle: an issue, a worker builds the branch, the evidence, the review by Claude, Codex and Gemini, the gate, the delivery and the production check. A defect found later goes back as an issue, and its repair names the PR that brought it." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/cycle-light.svg">
