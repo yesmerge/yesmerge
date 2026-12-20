@@ -102,6 +102,24 @@ def test_the_next_pass_finishes_a_replacement_that_failed_halfway_and_files_no_s
     assert stuck.database.execute(copies).fetchone() == (1,)
 
 
+def test_no_worker_starts_on_the_new_issue_while_its_replacement_keeps_failing(
+    stuck: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def failing(*_arguments: object) -> None:
+        raise github.IssueGoneError("GitHub refused")
+
+    decide(stuck, "hold")
+    change_settings("acme/widget", {"daily_cap": 1})
+    with monkeypatch.context() as patched:
+        patched.setattr(github, "make_sub_issue", failing)
+        for _ in range(2):
+            assert "the pass: no branch waits" in passed(capsys)
+    copied = newest_issue_row(stuck.database, 1, 91)
+    assert copied is not None
+    assert copied.decision == "hold"
+    assert {REPLACED, "backlog/91: launched worker 00000001 in lease 1"} <= set(passed(capsys))
+
+
 def test_an_issue_that_waits_for_two_stuck_issues_waits_for_both_new_issues(
     stuck: Scene, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -120,16 +138,19 @@ def test_a_dry_run_names_the_stuck_issue_and_writes_nothing(stuck: Scene, capsys
     assert (set(stuck.github.issues), stuck.github.closed) == ({30, 40, 41}, {})
 
 
-def test_a_held_issue_and_an_issue_with_an_open_work_item_are_replaced_by_nothing(
+def test_a_pass_replaces_neither_a_held_issue_nor_an_issue_with_an_open_work_item(
     stuck: Scene, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The label `hold` holds #40, and the delivery of PR #89 of issue #39 is still open."""
+    """The label `hold` holds #40, and the delivery of PR #89 of issue #39 is still open. Nothing holds
+    #38, so the same pass replaces #38."""
     stuck.github.labels[40].append("hold")
     stuck.file_issue(39)
     stuck.github.add(89, "backlog/39", "MERGED")
     stuck.work_item("backlog/39")
+    stuck.file_issue(38)
+    stuck.github.add(88, "backlog/38", "MERGED")
     passed(capsys)
-    assert (set(stuck.github.issues), stuck.github.closed) == ({30, 39, 40, 41}, {})
+    assert (set(stuck.github.issues), stuck.github.closed) == ({30, 38, 39, 40, 41, 91}, {38: "completed"})
 
 
 def test_a_sub_issue_of_another_repository_stays_open_and_the_line_names_the_way_out(
@@ -137,7 +158,10 @@ def test_a_sub_issue_of_another_repository_stays_open_and_the_line_names_the_way
 ) -> None:
     del stuck.github.parents[40]
     stuck.github.outside_parents[40] = IssueReference(repo="acme/other", number=7)
-    assert any("no pass files a sub-issue of acme/other#7" in line for line in passed(capsys))
+    [line] = [line for line in passed(capsys) if line.startswith("backlog/40: ")]
+    assert line.startswith("backlog/40: not replaced, a sub-issue of acme/other#7: ")
+    assert '`yesmerge backlog drop 40 --reason "<why>" --replaced-by <the new issue>`' in line
+    assert runner_errors() == []
     assert (set(stuck.github.issues), stuck.github.closed) == ({30, 40, 41}, {})
 
 

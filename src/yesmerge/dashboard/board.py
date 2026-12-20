@@ -400,7 +400,7 @@ def _backlog_statuses(
         branch = backlog_branch(number)
         merged = board.merged.get(number)
         if merged is not None:
-            detail = merged_pull_request_text(merged)
+            detail = merged_pull_request_text(number, merged)
             return BacklogStatus(
                 status=Status(label="Blocked", group="waiting", detail=detail), pr=merged, launch_refused=True
             )

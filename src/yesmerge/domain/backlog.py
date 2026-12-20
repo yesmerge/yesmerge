@@ -325,11 +325,13 @@ def open_sub_issues_text(count: SubIssueCount) -> str:
     return f"{count.open} open {noun} of {count.total}"
 
 
-def merged_pull_request_text(pr: int) -> str:
-    """Why no pass starts an open issue whose PR `pr` merged, and what replaces the issue."""
+def merged_pull_request_text(issue: int, pr: int) -> str:
+    """Why no pass starts the open issue `issue`, whose PR `pr` merged, what replaces the issue, and the
+    way out for the issue that no pass replaces."""
     return (
-        f"its PR #{pr} merged, so the issue cannot start; "
-        "while the backlog switch is on, the next runner pass files a new issue in its place"
+        f"its PR #{pr} merged, so the issue cannot start; while the backlog switch is on, the next runner pass files "
+        "a new issue in its place; if its parent is in another repository, file the steps that are left as a new "
+        f'issue yourself, then run `yesmerge backlog drop {issue} --reason "<why>" --replaced-by <the new issue>`'
     )
 
 

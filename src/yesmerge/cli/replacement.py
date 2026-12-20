@@ -6,8 +6,14 @@ from datetime import UTC, datetime
 
 from yesmerge.cli.backlog import IssueClose, close_backlog_issue
 from yesmerge.cli.gate import GateRun
-from yesmerge.domain.backlog import after_with_replacements, parse_body, with_after, with_replaces
-from yesmerge.models import FrozenModel, YesMergeError
+from yesmerge.domain.backlog import (
+    after_with_replacements,
+    merged_pull_request_text,
+    parse_body,
+    with_after,
+    with_replaces,
+)
+from yesmerge.models import FrozenModel
 from yesmerge.models.approvals import HumanWords, NewIssueDecision
 from yesmerge.models.github import NewIssue
 from yesmerge.origins import github
@@ -28,17 +34,14 @@ def replace_the_stuck_issue(run: GateRun, stuck: StuckIssue) -> str:
     replaces the stuck issue already is taken in place of a second one. So the next pass finishes a
     replacement that failed halfway. The backlog is read live for each stuck issue, because the
     replacement of another one can have changed an `after` line. An issue that closed since the pass
-    read the backlog is left as it is."""
+    read the backlog is left as it is, and so is a sub-issue of a parent in another repository, because
+    the GitHub App of one owner cannot write to the repository of another."""
     repo, timeout = run.project.repo, run.timeout
     issue = github.issue(repo, stuck.number, timeout)
     if issue.state == "closed":
         return f"#{stuck.number} closed meanwhile, so nothing replaces it"
     if issue.outside_parent is not None:
-        raise YesMergeError(
-            f"no pass files a sub-issue of {issue.outside_parent} in another repository; file the steps that are "
-            f"left as a new issue, then run "
-            f'`yesmerge backlog drop {stuck.number} --reason "<why>" --replaced-by <the new issue>`'
-        )
+        return f"not replaced, a sub-issue of {issue.outside_parent}: {merged_pull_request_text(stuck.number, stuck.merged_pr)}"
     backlog = github.open_backlog_issues(repo, timeout)
     filed = next((other for other in backlog if parse_body(other.body).replaces == stuck.number), None)
     if filed is None:
@@ -46,9 +49,9 @@ def replace_the_stuck_issue(run: GateRun, stuck: StuckIssue) -> str:
         new = github.create_issue(repo, NewIssue(title=issue.title, body=body, labels=issue.labels), timeout).number
     else:
         new = filed.number
+    _copy_the_decision(run, stuck.number, new)
     if issue.parent is not None and (filed is None or filed.parent != issue.parent):
         github.make_sub_issue(repo, new, issue.parent, timeout)
-    _copy_the_decision(run, stuck.number, new)
     for other in backlog:
         after = parse_body(other.body).after
         if stuck.number in after:
