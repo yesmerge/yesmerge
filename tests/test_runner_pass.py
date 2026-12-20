@@ -1474,28 +1474,33 @@ def test_a_machine_config_that_the_pass_cannot_read_is_printed_and_logged(
 
 
 @pytest.fixture
-def pass_with_a_closed_reader(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The process is `yesmerge runner pass`, and its standard output and its standard error are pipes
-    whose reader has ended."""
-    monkeypatch.setattr(sys, "argv", ["yesmerge", "runner", "pass"])
-    for name in ("stdout", "stderr"):
-        read_end, write_end = os.pipe()
-        os.close(read_end)
-        stream = os.fdopen(write_end, "w", encoding="utf-8")
-        monkeypatch.setattr(sys, name, stream)
-        monkeypatch.setattr(sys, f"__{name}__", stream)
+def run_the_pass_with_a_closed_reader(monkeypatch: pytest.MonkeyPatch) -> Callable[[], int]:
+    """A run of the program `yesmerge runner pass` whose standard output and standard error are pipes
+    without a reader. The run sets the two streams itself, because pytest sets its own streams again
+    between a fixture and its test."""
+
+    def run() -> int:
+        monkeypatch.setattr(sys, "argv", ["yesmerge", "runner", "pass"])
+        for name in ("stdout", "stderr"):
+            read_end, write_end = os.pipe()
+            os.close(read_end)
+            stream = os.fdopen(write_end, "w", encoding="utf-8")
+            monkeypatch.setattr(sys, name, stream)
+            monkeypatch.setattr(sys, f"__{name}__", stream)
+        return entry.main()
+
+    return run
 
 
-@pytest.mark.usefixtures("pass_with_a_closed_reader")
-def test_a_pass_whose_reader_closed_the_pipe_still_launches_and_logs_no_error_of_the_pipe(
-    scene: Scene, tmp_path: Path, make_repository: MakeRepository
+def test_a_pass_whose_reader_closed_the_pipe_still_launches_and_logs_no_error_of_the_pipe(  # noqa: PLR0913 -- one parameter per fixture
+    scene: Scene, tmp_path: Path, make_repository: MakeRepository, run_the_pass_with_a_closed_reader: Callable[[], int]
 ) -> None:
     """`yesmerge runner pass 2>&1 | head -5`, after `head` ended. The project acme/second fails, so the
     pass also prints to standard error."""
     scene.open_pull_requests("feature/1")
     add_checkout(tmp_path, make_repository, "acme/second", '[runner]\nworker_model = "exit 3"\n')
     change_settings("acme/second", {"runner_enabled": True})
-    assert entry.main() == 1
+    assert run_the_pass_with_a_closed_reader() == 1
     assert len(scene.claude.started) == 1
     [(project, error, _)] = runner_errors()
     assert project == "acme/second"
