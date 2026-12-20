@@ -42,5 +42,6 @@ img, svg { max-width: 100%; height: auto; }
 figure { margin: 1.5rem 0; }
 pre, code { background: var(--panel); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.9em; }
 pre { padding: 1rem; overflow-x: auto; }
+pre code { font-size: inherit; }
 table { display: block; overflow-x: auto; border-collapse: collapse; }
 th, td { padding: 0.4rem 0.75rem; border: 1px solid var(--border); text-align: left; }
