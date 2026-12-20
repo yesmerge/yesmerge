@@ -334,7 +334,7 @@ add this rule to `~/.claude/settings.json`:
   "autoMode": {
     "allow": [
       "$defaults",
-      "Archiving the agent's own session after its PR is merged, deployed and checked"
+      "Archiving the agent's own session after its PR is merged and delivered"
     ]
   }
 }
