@@ -4,7 +4,7 @@ holds the PR's branch, after a short wait for that session to come to rest. It o
 the PR's delivery row, so that only one delivery of the project is open at a time. It runs the gate and the merge-result rerun, reads the approval again
 right before the merge call, merges, files the sub-issues of each short manifest that the PR adds,
 and keeps the issue of a `backlog/<n>` branch open. It then runs the `[deliver]` deploy, migrate and
-verify commands, and closes that issue once the probes passed, unless the PR body's section "After the
+verify commands, and closes that issue at step 4, unless the PR body's section "After the
 merge" holds a command. A rerun resumes at the row's step. Each step prints its local time as it ends.
 A deploy that moved the database's schema version hands the steps after it to the release that the
 deploy installed, because this process's models may no longer fit the tables. A refusal by a stuck
@@ -40,8 +40,8 @@ from yesmerge.config import load_machine_config
 from yesmerge.domain.after_the_merge import after_the_merge_commands, fenced
 from yesmerge.domain.deliveries import migration_apply_problem, plan_opening
 from yesmerge.domain.escapes import EscapeProblem, escape_line_of, escape_summary
+from yesmerge.domain.gate import NO_MIGRATIONS_GLOB, refused_checks
 from yesmerge.domain.gate import approval as approval_check
-from yesmerge.domain.gate import refused_checks
 from yesmerge.domain.kinds import backlog_issue
 from yesmerge.domain.leases import CALLER_SESSION_VARIABLE, stale_lease_reason
 from yesmerge.domain.tiers import documentation_only_detail, is_documentation_only
@@ -108,7 +108,8 @@ class _VerifyOutput(FrozenModel):
 
 
 def deliver(pr: int) -> int:
-    """Carry the PR's delivery as far as it goes. Exit 0 once its probes passed, and 1 otherwise. After a
+    """Carry the PR's delivery as far as it goes. Exit 0 once its probes passed, or once it
+    reached the verify step of a project without a verify command, and 1 otherwise. After a
     deploy that moved the schema version, replace this process with the installed release, which runs
     the later steps."""
     timeout = load_machine_config().call_timeout_seconds
@@ -245,9 +246,12 @@ class _Sequence:
         if self.row.stage == DeliveryStep.MIGRATED:
             self._verify()
         if self.row.stage == DeliveryStep.VERIFIED:
-            self._close_the_issue(pull)
+            verification = self.row.verification
+            probed = verification is not None and verification.passed
+            self._close_the_issue(pull, probed=probed)
             print(
-                f"#{self.pr} is delivered and its probes passed; observe the change, then run "
+                f"#{self.pr} is delivered{' and its probes passed' if probed else ', and no probe confirmed it'}; "
+                "observe the change, then run "
                 f'`yesmerge complete {self.pr} --observed "<what you saw>"`'
             )
             return 0
@@ -438,9 +442,9 @@ class _Sequence:
             if not github.comments_by_marker(repo, number, marker, self.timeout):
                 github.add_comment(repo, number, comment, self.timeout)
 
-    def _close_the_issue(self, pull: PullRequest) -> None:
-        """Close issue n of the PR's `backlog/<n>` branch as `close_the_delivered_issue` does, once the
-        probes passed. `yesmerge complete` closes the issue of a PR whose body holds a command under
+    def _close_the_issue(self, pull: PullRequest, *, probed: bool) -> None:
+        """Close issue n of the PR's `backlog/<n>` branch as `close_the_delivered_issue` does, at step 4,
+        with a comment that says whether the probes passed. `yesmerge complete` closes the issue of a PR whose body holds a command under
         "After the merge". A failed GitHub call prints a note and stops nothing, because
         `yesmerge complete` closes the issue then."""
         merged = self._merged_branch(pull)
@@ -450,7 +454,8 @@ class _Sequence:
             f"close {merged.repo}#{merged.issue} after the delivery of #{self.pr}",
             f"gh issue close {merged.issue} --repo {merged.repo} --reason completed",
         ):
-            said = close_the_delivered_issue(merged, f"Closed: #{self.pr} merged, and its deploy and probes passed.")
+            outcome = "its deploy and probes passed" if probed else "no probe confirmed its delivery"
+            said = close_the_delivered_issue(merged, f"Closed: #{self.pr} merged, and {outcome}.")
             if said is not None:
                 _say(said)
 
@@ -497,7 +502,10 @@ class _Sequence:
                 )
             self._run("migrate", command)
         self.row = write_step(self.connection, self.row, StepWrite(stage=DeliveryStep.MIGRATED))
-        _say(f"step 3: applied {', '.join(files)}" if files else "step 3: no migration")
+        if command is None:
+            _say(f"step 3: {NO_MIGRATIONS_GLOB}")
+        else:
+            _say(f"step 3: applied {', '.join(files)}" if files else "step 3: no migration")
 
     def _migration_approval(self) -> CheckOutcome:
         """The gate's check `approval` at the PR's current tier, which authorises the apply. Each call
@@ -525,7 +533,7 @@ class _Sequence:
         command = self.config.deliver.verify
         if command is None:
             self.row = write_step(self.connection, self.row, StepWrite(stage=DeliveryStep.VERIFIED))
-            _say("step 4: no verify command")
+            _say("step 4: no verify command, so no probe ran")
             return
         try:
             printed = self._run("verify", command, _with_os(self._verify_environment()))

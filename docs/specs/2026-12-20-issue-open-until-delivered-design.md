@@ -185,7 +185,7 @@ comment. It leaves open an issue with an open sub-issue, and leaves a closed iss
 
 | Caller | When | The comment |
 |---|---|---|
-| `yesmerge deliver` | at step 4, when the PR body holds no command | `Closed: #<pr> merged, and its deploy and probes passed.` |
+| `yesmerge deliver` | at step 4, when the PR body holds no command | `Closed: #<pr> merged, and its deploy and probes passed.`, or `Closed: #<pr> merged, and no probe confirmed its delivery.` without a verify command |
 | `yesmerge complete` | before the close of the delivery | `Closed: #<pr> works in production: <the observation>` |
 | `yesmerge resolve` | before the close of a merged delivery, after the filing of the commands | `Closed: the delivery of #<pr> ends without its production check: <the reason>` |
 | supervisor step, state "merged, item open" | before the close of the work item, after the filing of the commands | `Closed: #<pr> merged.` |

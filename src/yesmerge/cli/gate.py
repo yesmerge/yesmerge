@@ -485,7 +485,10 @@ _CHECKS: tuple[tuple[str, _Rule], ...] = (
     ),
     ("ci_jobs", lambda pr: gate.ci_jobs(pr.number, pr.run.config.checks, pr.check_runs)),
     ("manifest", lambda pr: gate.manifest(pr.run.config.project.plans_dir, lambda: pr.manifest_facts)),
-    ("migrations", lambda pr: gate.migrations(pr.carried_migrations, pr.other_deliveries)),
+    (
+        "migrations",
+        lambda pr: gate.migrations(pr.run.config.deliver.migrations, pr.carried_migrations, pr.other_deliveries),
+    ),
     (
         "mergeable",
         lambda pr: gate.mergeable(pr.pull_request, pr.run.default_branch, unsettled_passes=pr.run.cache is not None),
