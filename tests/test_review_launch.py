@@ -3123,7 +3123,7 @@ def test_a_claude_arm_during_which_the_checkout_changed_posts_its_findings_with_
     assert launch(monkeypatch, arm, "claude") == 0
     assert len(comments.lines) == 1
     printed = capsys.readouterr().out
-    assert (CHANGED_MADE_TXT in printed, "check each of its findings" in printed) == (edited, edited)
+    assert (CHANGED_MADE_TXT in printed, "check each finding that it posts" in printed) == (edited, edited)
 
 
 def passed_check(work_item_id: int, head: str, check: CheckName) -> EvidenceCheck:
@@ -3139,6 +3139,15 @@ def passed_check(work_item_id: int, head: str, check: CheckName) -> EvidenceChec
         head_sha=head,
         at=NOW,
     )
+
+
+def add_checks(checkout: Path) -> None:
+    """Give the project of `checkout` a `[checks]` section, and a round 1 of Claude alone."""
+    with (checkout / "yesmerge.toml").open("a") as config:
+        config.write(
+            '[checks]\nprecommit = "true"\ntests = "make test"\ncoverage = "true"\n'
+            '[review.round1]\nall = ["claude"]\ncode = ["claude"]\n'
+        )
 
 
 @pytest.mark.parametrize(
@@ -3162,11 +3171,7 @@ def test_a_round_starts_only_after_the_evidence_passed_at_the_head(  # noqa: PLR
     refusal: str | None,
 ) -> None:
     """Issue #93. The implementer fixed a failed check of an open evidence run while the reviewer runs read."""
-    with (checkout / "yesmerge.toml").open("a") as config:
-        config.write(
-            '[checks]\nprecommit = "true"\ntests = "make test"\ncoverage = "true"\n'
-            '[review.round1]\nall = ["claude"]\ncode = ["claude"]\n'
-        )
+    add_checks(checkout)
     pr_changes(monkeypatch, [changed(path)])
     with open_database() as connection:
         intake = Intake(tier="auto", criterion="")
@@ -3181,3 +3186,22 @@ def test_a_round_starts_only_after_the_evidence_passed_at_the_head(  # noqa: PLR
     error = capsys.readouterr().err
     assert (refusal or "") in error
     assert ("starts only after the gate's check `evidence` passes" in error) is (refusal is not None)
+
+
+@pytest.mark.usefixtures("comments")
+def test_a_launch_run_again_waits_for_its_running_launch_also_without_evidence_at_the_head(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, launches_in_process: list[Sequence[str]]
+) -> None:
+    add_checks(checkout)
+    launch_files().mkdir(parents=True)
+    output = launch_files() / f"claude{review.OUTPUT_SUFFIX}"
+    output.write_text(f"{command.DETACHED_EXIT_LINE} 0\n")
+    # The launch runs at the evidence check and at the start of the run, and ends before the wait.
+    readings = [{1}, {1}]
+
+    def holders(file: Path, timeout: float) -> set[int]:
+        return readings.pop() if readings else set()
+
+    monkeypatch.setattr(processes, "holders", holders)
+    assert launch(monkeypatch, FakeArm("", 0, []), None) == 0
+    assert (launches_in_process, readings) == ([], [])

@@ -106,6 +106,10 @@ class RoundFolder:
         output = self.output(stem)
         return output.is_file() and bool(processes.holders(output, self.timeout))
 
+    def any_runs(self) -> bool:
+        """Whether a launch of any reviewer run of the round still runs, also one at an older head."""
+        return any(processes.holders(output, self.timeout) for output in self.path.glob(f"*{review.OUTPUT_SUFFIX}"))
+
     def ended(self, stem: str) -> bool:
         """Whether a launch of the reviewer run of `stem` at the head ended: its output file ends with
         its exit status, and its launch file names the head."""
@@ -161,9 +165,10 @@ def launch(request: LaunchRequest, *, in_this_process: bool, earlier: EarlierLau
 def _refuse_without_evidence(connection: Connection, project: Project, pr: int, folder: RoundFolder) -> None:  # noqa: PLR0913 -- a bundle of the four would serve this one call
     """Refuse a launch before the gate's check `evidence` passes for PR `pr` at the folder's head. A check that
     still runs or that failed can ask for an edit of the worktree while the reviewer runs read it. A
-    project without `[checks]` has no check to wait for."""
+    project without `[checks]` has no check to wait for. While a launch of the round still runs, the same
+    command run again only waits for the launch, so the evidence no longer matters."""
     section = load_project_config(project.primary_checkout).checks
-    if section is None:
+    if section is None or folder.any_runs():
         return
     item = work_item_of_pr(connection, project, pr, folder.timeout)
     files = _changed_files(project.repo, pr, folder.timeout)

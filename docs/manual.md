@@ -1755,10 +1755,12 @@ item still counts the tokens of every reviewer session, those of the stored page
   the command ends no reviewer run. The same command run again at the same head waits for each launch
   that still runs, and starts no reviewer run whose launch at that head ended. A later round run again
   keeps the vendor whose launch at that head started. The command refuses to start before the gate's
-  check `evidence` passes at the head, so before `yesmerge evidence run` ended and stage D is recorded. A project
-  without `[checks]` has no such check. When files of the checkout changed during a reviewer run, the
-  command names them. It then drops the findings of a Gemini run, which has no sandbox, and keeps the
-  findings of every other run with a warning. After round 1, the command
+  check `evidence` passes at the head. That check needs a passed `yesmerge evidence run` and a passed
+  stage-D record, except on a documentation-only PR. The command skips the check in a project without
+  `[checks]`, where `yesmerge evidence run` cannot run, and while a launch of the round still runs. When
+  files of the checkout changed during a reviewer run, the command names them. It then drops the
+  findings of a Gemini run, which has no sandbox, and keeps the findings of every other run with a
+  warning. After round 1, the command
   writes the findings history of the vendor's newest finished run of the round before, as
   `yesmerge review transcript` writes it, beside the findings file, and passes that run's head as the
   prior head. A vendor without findings in the round before gets the round-1 request. The command
