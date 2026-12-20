@@ -657,10 +657,10 @@ file that Claude Code names in `CLAUDE_ENV_FILE`, with an `unset` of a `GH_TOKEN
 session posts and pushes as the App, as the section *A GitHub App for the agents* says. The hook then renews the
 token. A session can also start in a folder without such a repository, such as the parent folder of the checkout.
 The hook then writes shell lines that Claude Code runs before each Bash command. The lines pick the App by the
-repository of the shell's folder, and pick it again after each `cd`. They change nothing in a folder outside every
-repository, and in a repository of an owner without an App. So a call that runs in a folder outside the repository
-still signs in as you, also when its arguments name the repository. Examples are `gh pr comment --repo`,
-`gh api repos/<owner>/<repository>/…` and `git -C <the checkout> push`. The hook writes
+repository of the shell's folder, and pick it again after each `cd`. A `gh` call that names a repository in its
+arguments, such as with `--repo`, gets the App of that repository's owner. The lines change nothing for a repository
+of an owner without an App. A `git -C <the checkout> push` from a folder outside the repository still signs in as
+you. The hook writes
 nothing on a machine without an App, and nothing in a session that already runs with the App, such as a worker.
 When Claude Code names no such file, or the hook cannot write it, the hook
 prints one line into the session's context: the session's `gh` calls then sign in as you, and the agent posts

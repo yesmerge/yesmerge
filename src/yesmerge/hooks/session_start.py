@@ -9,9 +9,9 @@ last token while it lives, then fails with `HTTP 401`, and never writes as the h
 A session can start in a folder without a repository of an owner with an App, such as the parent
 folder of the checkout, and enter such a repository later. The hook then writes the lines of
 `folder_exports`, which pick the App by the repository of the shell's folder, at the start of each Bash
-command and after each `cd` in the command. The event CwdChanged of Claude Code cannot do this job,
-because the next Bash command does not wait for its hook. A call in a folder outside the repository that
-names the repository in its arguments, such as `gh pr comment --repo`, still signs in as the human.
+command and after each `cd` in the command, and at a `gh` call by the repository of its arguments. The event CwdChanged of Claude Code cannot do this job,
+because the next Bash command does not wait for its hook. A `git -C <the checkout> push` from a folder
+outside the repository still signs in as the human, and it writes no comment.
 
 The hook writes nothing when this machine has no App, and when the session already runs with the App,
 such as a worker. When Claude Code names no such file, or the hook cannot write it, the hook prints
@@ -34,9 +34,23 @@ from yesmerge.origins.github_app_token import renew_every_app, renewed_gh_folder
 
 #: The variable by which Claude Code names a SessionStart hook's file of exported variables.
 ENVIRONMENT_FILE_VARIABLE = "CLAUDE_ENV_FILE"
-#: The shell word that gives the address of the `origin` remote of the shell's folder in lower case, as
-#: the folders of the Apps spell an owner.
-_ORIGIN_IN_LOWER_CASE = "\"$(git remote get-url origin 2> /dev/null | tr '[:upper:]' '[:lower:]')\""
+#: The shell function that gives the session the App of the repository that its argument names, such as the
+#: address of a remote, `acme/widget` or `repos/acme/widget/issues`. `{cases}` holds the lines of each
+#: owner. An argument with a blank, such as the text of a comment, names no repository. The case is
+#: lower, as the folders of the Apps spell an owner.
+_PICK_APP = """yesmerge_pick_app() {{
+case "$(printf %s "$1" | tr '[:upper:]' '[:lower:]')" in
+*[[:space:]]*) ;;
+{cases}
+esac
+}}"""
+_PICK_APP_OF_FOLDER = 'yesmerge_pick_app "$(git remote get-url origin 2> /dev/null)"'
+#: The shell lines that pick the App after each `cd`, at each `gh` call and at once.
+_PICK_APP_CALLS = (
+    f'function cd {{ builtin cd "$@" && {_PICK_APP_OF_FOLDER}; }}',
+    'function gh { ( for word in "$@"; do yesmerge_pick_app "$word"; done; command gh "$@" ) }',
+    _PICK_APP_OF_FOLDER,
+)
 #: The line for the agent of a session that the hook could not give the App of `{owner}`.
 UNEXPORTED_APP_LINE = (
     "The gh and git calls of this session sign in to GitHub as the human, because the session start "
@@ -78,18 +92,19 @@ def app_exports(environment: Mapping[str, str], gh_folder: Path) -> list[str]:
 def folder_exports(environment: Mapping[str, str], owners: Iterable[str]) -> list[str]:
     """The lines for bash and zsh that run the lines of `app_exports` for the owner, among `owners` in
     lower case, of the `origin` remote of the shell's folder. The lines run them at once, and again after
-    each `cd`. In a folder without such a repository they change nothing. None when `environment`
+    each `cd`. A `gh` call runs them for the repository that its arguments name. In a folder without such a repository they change nothing. None when `environment`
     already holds the App of each of `owners`."""
     cases = [
         line
         for owner in owners
         if (lines := app_exports(environment, app_folder(owner).gh))
-        for line in (f"*github.com[:/]{shlex.quote(owner)}/*)", *lines, ";;")
+        for line in (
+            f"*github.com[:/]{owner}/*|{owner}/*|--repo={owner}/*|repos/{owner}/*|/repos/{owner}/*)",
+            *lines,
+            ";;",
+        )
     ]
-    if not cases:
-        return []
-    pick_app = ["yesmerge_pick_app() {", f"case {_ORIGIN_IN_LOWER_CASE} in", *cases, "esac", "}"]
-    return [*pick_app, 'function cd { builtin cd "$@" && yesmerge_pick_app; }', "yesmerge_pick_app"]
+    return [_PICK_APP.format(cases="\n".join(cases)), *_PICK_APP_CALLS] if cases else []
 
 
 def _export(lines: list[str], owners: str) -> None:

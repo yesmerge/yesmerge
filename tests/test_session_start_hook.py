@@ -184,6 +184,20 @@ def test_a_session_that_starts_outside_gets_the_app_of_the_folder_of_each_comman
     assert app_of_a_command(environment_file, tmp_path, f'cd "{in_acme}"') == f"{acme} none 4"
     assert app_of_a_command(environment_file, in_acme, f'cd "{in_gadgets}"') == f"{gadgets} none 4"
     assert app_of_a_command(environment_file, tmp_path, "! cd missing 2> /dev/null") == "none human 0"
+    program = tmp_path / "bin" / "gh"
+    program.parent.mkdir()
+    program.write_text(f'#!/bin/sh\necho "${{{GH_FOLDER_VARIABLE}-none}}"\n')
+    program.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{program.parent}{os.pathsep}{os.environ['PATH']}")
+    for arguments, expected in (
+        ("pr comment 1 --repo Acme/widget --body 'see gadgets/widget'", acme),
+        ("pr comment 1 --repo=acme/widget", acme),
+        ("api repos/gadgets/widget/issues/1/comments -f body=x", gadgets),
+        ("pr comment https://github.com/acme/widget/pull/1", acme),
+        ("pr comment 1 --repo other/widget --body 'https://github.com/acme/widget is done'", "none"),
+    ):
+        printed = app_of_a_command(environment_file, tmp_path, f"gh {arguments}").splitlines()
+        assert printed == [str(expected), "none human 0"]
 
 
 @pytest.mark.parametrize("case", ["no-app", "worker", "worker-outside"])
