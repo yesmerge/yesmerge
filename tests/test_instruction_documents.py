@@ -23,6 +23,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from yesmerge.cli.standards import output_style_standards
+from yesmerge.domain.approvals import QUOTE_HOURS
 from yesmerge.domain.glossary import term_entries, terms_section_lines
 from yesmerge.domain.instruction_text import (
     Sentence,
@@ -590,6 +591,12 @@ def test_the_process_documents_except_the_names_that_the_code_excepts(path: Path
 @pytest.mark.parametrize("path", CONFIDENCE_WORD_FILES, ids=lambda path: path.name)
 def test_the_confidence_words_stand_alike_for_the_worker_and_the_challenger(path: Path) -> None:
     assert CONFIDENCE_WORDS in " ".join(path.read_text(encoding="utf-8").split())
+
+
+def test_the_rule_on_a_key_that_needs_the_humans_yes_names_the_quote_window_of_the_code() -> None:
+    """The cycle standard tells the agent when no message of the human passes the quote check."""
+    text = " ".join((_SOURCE / "standards" / "cycle-standards.md").read_text(encoding="utf-8").split())
+    assert f"When the human typed no such message in the last {QUOTE_HOURS} hours, stop" in text
 
 
 def _escape_line_table_rows(header: str) -> list[tuple[str, str]]:
