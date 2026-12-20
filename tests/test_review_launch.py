@@ -2503,17 +2503,21 @@ def test_a_round_launched_again_at_the_same_head_waits_for_a_launch_that_runs_an
         text=True,
     )
     real_holders = processes.holders
+    sightings: list[Path] = []
 
-    def release_once_seen(file: Path, timeout: float) -> set[int]:
-        """The holders of the file. Once a check sees the earlier launch hold the file, the earlier
-        launch may end, so that the round's check finds the launch running however late it runs."""
+    def release_once_seen_twice(file: Path, timeout: float) -> set[int]:
+        """The holders of the file. The evidence check and the start of the run each look once. Once both
+        saw the earlier launch hold the file, the earlier launch may end, so that each of the two finds the
+        launch running however late it runs."""
         found = real_holders(file, timeout)
         if earlier.pid in found:
+            sightings.append(file)
+        if len(sightings) == 2:  # noqa: PLR2004 -- the evidence check and the start
             assert earlier.stdin is not None
             earlier.stdin.close()
         return found
 
-    monkeypatch.setattr(processes, "holders", release_once_seen)
+    monkeypatch.setattr(processes, "holders", release_once_seen_twice)
     try:
         assert earlier.stdout is not None
         assert earlier.stdout.readline() == "held\n"
@@ -3141,13 +3145,23 @@ def passed_check(work_item_id: int, head: str, check: CheckName) -> EvidenceChec
     )
 
 
-def add_checks(checkout: Path) -> None:
-    """Give the project of `checkout` a `[checks]` section, and a round 1 of Claude alone."""
+REFUSED_WITHOUT_EVIDENCE = "starts only after the gate's check `evidence` passes"
+
+
+def checked_pr(checkout: Path, vendors: str = '["claude"]') -> int:
+    """Give the project of `checkout` a `[checks]` section, and a round 1 of the TOML list `vendors`. Return
+    the id of a new work item of the PR."""
     with (checkout / "yesmerge.toml").open("a") as config:
         config.write(
             '[checks]\nprecommit = "true"\ntests = "make test"\ncoverage = "true"\n'
-            '[review.round1]\nall = ["claude"]\ncode = ["claude"]\n'
+            f"[review.round1]\nall = {vendors}\ncode = {vendors}\n"
         )
+    with open_database() as connection:
+        intake = Intake(tier="auto", criterion="")
+        item = add_work_item(connection, NewWorkItem(project_id=1, branch="backlog/1", intake=intake, at=NOW))
+        assert item is not None
+        set_pr_number(connection, item, PR)
+    return item.id
 
 
 @pytest.mark.parametrize(
@@ -3171,28 +3185,35 @@ def test_a_round_starts_only_after_the_evidence_passed_at_the_head(  # noqa: PLR
     refusal: str | None,
 ) -> None:
     """Issue #93. The implementer fixed a failed check of an open evidence run while the reviewer runs read."""
-    add_checks(checkout)
+    work_item_id = checked_pr(checkout)
     pr_changes(monkeypatch, [changed(path)])
     with open_database() as connection:
-        intake = Intake(tier="auto", criterion="")
-        item = add_work_item(connection, NewWorkItem(project_id=1, branch="backlog/1", intake=intake, at=NOW))
-        assert item is not None
-        set_pr_number(connection, item, PR)
         for check, passed in checks.items():
-            row = passed_check(item.id, local_head(checkout), check).model_copy(update={"passed": passed})
+            row = passed_check(work_item_id, local_head(checkout), check).model_copy(update={"passed": passed})
             put_evidence_check(connection, row)
     assert launch(monkeypatch, FakeArm("", 0, []), None) == (0 if refusal is None else 1)
     assert len(launches_in_process) == (1 if refusal is None else 0)
     error = capsys.readouterr().err
     assert (refusal or "") in error
-    assert ("starts only after the gate's check `evidence` passes" in error) is (refusal is not None)
+    assert (REFUSED_WITHOUT_EVIDENCE in error) is (refusal is not None)
 
 
+@pytest.mark.parametrize(
+    ("vendors", "refused"),
+    [('["claude"]', False), ('["claude", "codex"]', True)],
+    ids=["only-waits", "starts-codex-too"],
+)
 @pytest.mark.usefixtures("comments")
-def test_a_launch_run_again_waits_for_its_running_launch_also_without_evidence_at_the_head(
-    checkout: Path, monkeypatch: pytest.MonkeyPatch, launches_in_process: list[Sequence[str]]
+def test_a_round_launched_again_needs_the_evidence_only_for_a_reviewer_run_that_it_starts(  # noqa: PLR0913 -- the fixtures and the parametrized case
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    launches_in_process: list[Sequence[str]],
+    vendors: str,
+    refused: bool,
 ) -> None:
-    add_checks(checkout)
+    """The claude launch runs, no codex launch started, and the head has no evidence."""
+    checked_pr(checkout, vendors)
     launch_files().mkdir(parents=True)
     output = launch_files() / f"claude{review.OUTPUT_SUFFIX}"
     output.write_text(f"{command.DETACHED_EXIT_LINE} 0\n")
@@ -3203,5 +3224,17 @@ def test_a_launch_run_again_waits_for_its_running_launch_also_without_evidence_a
         return readings.pop() if readings else set()
 
     monkeypatch.setattr(processes, "holders", holders)
-    assert launch(monkeypatch, FakeArm("", 0, []), None) == 0
-    assert (launches_in_process, readings) == ([], [])
+    assert launch(monkeypatch, FakeArm("", 0, []), None) == int(refused)
+    assert (REFUSED_WITHOUT_EVIDENCE in capsys.readouterr().err) is refused
+    assert launches_in_process == []
+
+
+@pytest.mark.usefixtures("comments")
+def test_a_launch_of_one_reviewer_run_that_ended_at_the_head_needs_the_evidence_to_run_it_again(
+    checkout: Path, capsys: pytest.CaptureFixture[str], launches_in_process: list[Sequence[str]]
+) -> None:
+    checked_pr(checkout)
+    ended_launch(launch_files(), "claude", local_head(checkout))
+    assert main([*ROUND_1_ARGUMENTS, "--vendor", "claude"]) == 1
+    assert REFUSED_WITHOUT_EVIDENCE in capsys.readouterr().err
+    assert launches_in_process == []

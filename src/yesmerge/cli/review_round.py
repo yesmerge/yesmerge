@@ -106,10 +106,6 @@ class RoundFolder:
         output = self.output(stem)
         return output.is_file() and bool(processes.holders(output, self.timeout))
 
-    def any_runs(self) -> bool:
-        """Whether a launch of any reviewer run of the round still runs, also one at an older head."""
-        return any(processes.holders(output, self.timeout) for output in self.path.glob(f"*{review.OUTPUT_SUFFIX}"))
-
     def ended(self, stem: str) -> bool:
         """Whether a launch of the reviewer run of `stem` at the head ended: its output file ends with
         its exit status, and its launch file names the head."""
@@ -145,7 +141,6 @@ def launch(request: LaunchRequest, *, in_this_process: bool, earlier: EarlierLau
     folder = RoundFolder(review.launch_folder(checkout, request, timeout), git.head_commit(checkout, timeout), timeout)
     with project_database() as (connection, project):
         review.refuse_a_forbidden_launch(connection, project, request)
-        _refuse_without_evidence(connection, project, request.pr, folder)
 
         def picked_vendor() -> Vendor:
             item = numbered_work_item_of_pr(connection, project, request.pr)
@@ -158,17 +153,30 @@ def launch(request: LaunchRequest, *, in_this_process: bool, earlier: EarlierLau
             return _program_skip(arm_environment(project), vendor) or _round1_skip(connection, request.spec_pr, vendor)
 
         runs = runs_of_round(request, folder, RoundVendors(round1, picked_vendor, skip))
+        # The same command run again may start no run, and only wait, so it then needs no evidence.
+        if any(_starts(request, run, folder) for run in runs):
+            _refuse_without_evidence(connection, project, request.pr, folder)
     started = {run.stem: _start_unless_started(request, run, folder) for run in runs}
     return _wait_for({stem: output for stem, output in started.items() if output is not None}, timeout)
+
+
+def _starts(request: LaunchRequest, run: RoundRun, folder: RoundFolder) -> bool:
+    """Whether the launch of `request` starts `run`, as `_start_unless_started` does."""
+    return run.skip_reason is None and not folder.runs(run.stem) and not _keeps_the_ended_launch(request, run, folder)
+
+
+def _keeps_the_ended_launch(request: LaunchRequest, run: RoundRun, folder: RoundFolder) -> bool:
+    """Whether a launch of `run` ended at the folder's head and a round's launch keeps it. A launch that names
+    its reviewer run runs it again."""
+    return request.vendor is None and folder.ended(run.stem)
 
 
 def _refuse_without_evidence(connection: Connection, project: Project, pr: int, folder: RoundFolder) -> None:  # noqa: PLR0913 -- a bundle of the four would serve this one call
     """Refuse a launch before the gate's check `evidence` passes for PR `pr` at the folder's head. A check that
     still runs or that failed can ask for an edit of the worktree while the reviewer runs read it. A
-    project without `[checks]` has no check to wait for. While a launch of the round still runs, the same
-    command run again only waits for the launch, so the evidence no longer matters."""
+    project without `[checks]` has no check to wait for."""
     section = load_project_config(project.primary_checkout).checks
-    if section is None or folder.any_runs():
+    if section is None:
         return
     item = work_item_of_pr(connection, project, pr, folder.timeout)
     files = _changed_files(project.repo, pr, folder.timeout)
@@ -317,7 +325,7 @@ def _start_unless_started(request: LaunchRequest, run: RoundRun, folder: RoundFo
     output = folder.output(run.stem)
     if folder.runs(run.stem):
         print(f"{run.stem}: an earlier launch still runs, so the round waits for it", flush=True)
-    elif request.vendor is None and folder.ended(run.stem):
+    elif _keeps_the_ended_launch(request, run, folder):
         relaunch = shlex.join(["yesmerge", *launch_arguments(request, run)])
         print(f"{run.stem}: a launch at {folder.head} ended already; run `{relaunch}` to run it again", flush=True)
     elif run.skip_reason is not None:
