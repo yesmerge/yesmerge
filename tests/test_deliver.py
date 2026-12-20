@@ -996,14 +996,16 @@ def test_the_run_that_merges_waits_for_the_close_of_the_issue_by_github(  # noqa
     site.hub.bodies[9] += "\n\nCloses #31"
     monkeypatch.setattr(site.hub, "close_the_referenced_issues", leave_the_issues_open)
     waits: list[float] = []
+    clock = [0.0]
 
     def sleep(seconds: float) -> None:
         waits.append(seconds)
+        clock[0] += seconds
         if len(waits) == 2:
             close_issue_31_by_the_merge(site.hub)
 
     # Only the module's own `time`, because the wait for a child process calls `time.sleep` too.
-    monkeypatch.setattr(deliver_command, "time", SimpleNamespace(monotonic=time.monotonic, sleep=sleep))
+    monkeypatch.setattr(deliver_command, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep))
     (site.root / "deploy.sh").write_text("exit 1\n")
     code, out, _ = deliver(capsys, 9)
     assert (code, issue_31_lines(out), waits) == (1, [OPENED_AGAIN], [1.0, 1.0])

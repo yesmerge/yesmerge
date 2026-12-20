@@ -831,9 +831,9 @@ def _commands_to_see(pr: int, commands: Sequence[str]) -> str:
     if not commands:
         return ""
     told = (
-        f'See in the comments of #{pr} that each command below of its section "After the merge" ran. Before '
-        f"`yesmerge complete {pr}`, run each command whose output no comment shows, and ask the human to run "
-        "such a command that the section marks `(human)`."
+        f'A comment on #{pr} shows each command of its section "After the merge" that ran, with the output or with '
+        f"the human's words. Before `yesmerge complete {pr}`, run each command below that no comment shows. Ask the "
+        "human to run it when the section marks it `(human)`."
     )
     return "\n\n" + "\n\n".join([told, *(fenced(command) for command in commands)])
 

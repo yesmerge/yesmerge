@@ -521,8 +521,8 @@ the yes on a PR covers the delivery.
         production as its section *The production check* says.
      5. When the change works, run `yesmerge complete <pr> --observed "<what you saw>"`. When the
         change does not work, go on as the bullet below that names the cause says.
-        When you find a missing action after issue n closed, open issue n again with
-        `gh issue reopen <n>`, and name the action in a comment.
+        When issue n of your branch `backlog/<n>` closed and you found a missing action, open issue n
+        again after `yesmerge complete`, with `gh issue reopen <n>`. Name the action in a comment.
      6. Invoke the `messages-to-the-human` skill, and write the completion note.
      7. Archive the session when the note leaves the human nothing to do and the session has
         `archive_session`, the tool of the Claude app that archives a session. The human still has

@@ -158,8 +158,8 @@ def test_a_pass_files_one_observation_issue_per_delivery_owed_a_day_after_its_me
     assert title == "Check the delivery of #91 in production"
     assert parse_body(body).from_pr == 91
     assert "> Tier: auto\n>\n> The nightly job writes one row per day." in body
-    assert 'each command below of its section "After the merge" ran. Before `yesmerge complete 91`, run each' in body
-    assert "marks `(human)`.\n\n```\nset-it widget\n```" in body
+    assert "Before `yesmerge complete 91`, run each command below that no comment shows." in body
+    assert "marks it `(human)`.\n\n```\nset-it widget\n```" in body
     assert "**Source:** the supervisor step" in body
     assert scene.github.labels[96] == [BACKLOG_LABEL]
     assert supervisor_log() == [("fix/a", "observation overdue", "done", "INFO")]

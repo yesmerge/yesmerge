@@ -348,8 +348,9 @@ without a rule of its own.
 Stage C step 4 gains: "On a branch `backlog/<n>`, name issue n in the PR body as `Issue: #<n>`. Write no
 word that closes the issue at the merge, such as `Closes`." Stage C step 5 gains, in the bullet on a
 one-off step: "Write above each code block one line that says what the command does." Stage G step 3
-gains, in the first bullet: "When you find a missing action after issue n closed, open issue n again with
-`gh issue reopen <n>`, and name the action in a comment."
+gains, in the first bullet: "When issue n of your branch `backlog/<n>` closed and you found a missing
+action, open issue n again after `yesmerge complete`, with `gh issue reopen <n>`. Name the action in a
+comment."
 
 `.github/pull_request_template.md` stays as it is. It serves the branches of contributors, which no
 delivery closes an issue for.

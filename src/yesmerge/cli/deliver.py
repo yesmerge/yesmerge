@@ -386,7 +386,7 @@ class _Sequence:
 
     def _write_merge(self, merge: StepWrite, pull: PullRequest, facts: gate.PullRequestFacts) -> None:
         """File the short manifests that the PR adds, keep the issue of the PR's backlog branch open, then
-        write step 1, with the row of the escape line of the PR's body. The filing and the issue come
+        write step 1, with the row of the escape line of the PR's body. The filing and the reopen of the issue come
         first, so that a run that stops before the write finds the PR merged on its rerun, and files
         the rest and keeps the issue open then. A failed filing stops the delivery at step 0. A line with a problem is printed and
         writes no row, because the merge happened already."""

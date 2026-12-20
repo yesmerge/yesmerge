@@ -342,8 +342,7 @@ def test_the_close_of_a_delivery_closes_the_open_issue_first_and_a_failed_close_
 def test_resolve_below_step_4_files_the_commands_under_the_issue_which_closes_at_the_last_one(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
     site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str], fake_github: FakeGithub
 ) -> None:
-    """The first try files both commands, and one of them does not become a sub-issue of issue 5. The
-    rerun makes it one."""
+    """Issue 800 holds command 1 without a parent, as a try that failed to attach the issue leaves it."""
     deliver_issue_5(site, database, fake_github)
     stand_below_step_4(database)
     fake_github.bodies[704] = AFTER_THE_MERGE

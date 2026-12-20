@@ -2165,9 +2165,9 @@ action, so that the issues that wait for issue n, and its parent, keep waiting.
 - **At the merge**: When the merge closed issue n, such as by a line `Closes #12` of the PR body,
   `yesmerge deliver` opens the issue again. It waits at most 10 seconds for that close, and looks once
   more before the verify command. An issue that you closed by hand stays closed.
-- **With commands**: When the section "After the merge" of the PR body holds a command, the command
-  posts one comment on issue n, `Merged in #<pr>.`, with each command. `yesmerge complete` then
-  closes the issue.
+- **With commands**: When the section "After the merge" of the PR body holds a command,
+  `yesmerge deliver` posts one comment on issue n, `Merged in #<pr>.`, with each command.
+  `yesmerge complete` then closes the issue.
 - **Without commands**: `yesmerge deliver` closes issue n as completed at step 4, after a comment that
   names the PR.
 - **After `yesmerge resolve`**: For a merged delivery below step 4, each command becomes a
