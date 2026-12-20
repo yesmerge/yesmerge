@@ -424,6 +424,12 @@ def test_sqlite3_that_may_write_the_live_database_is_warned(command: str, guard_
     assert verdict_of(command, guard_context) == ("warn", "live-database")
 
 
+def test_the_route_of_a_copy_is_a_command_that_the_guard_allows(guard_context: GuardContext) -> None:
+    verdict = judge_command(f'sqlite3 {DATABASE} ".backup /tmp/copy.db"', guard_context)
+    assert "`yesmerge backup --to <copy>` for a copy" in verdict.route
+    assert judge_command("yesmerge backup --to /tmp/copy.db", guard_context).decision == "allow"
+
+
 @pytest.mark.parametrize(
     "command",
     [

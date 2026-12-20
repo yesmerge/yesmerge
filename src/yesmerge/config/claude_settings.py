@@ -6,9 +6,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from yesmerge.models import YesMergeError
+from yesmerge.models import YesMergeError, validation_problems
 
 
 class _Hook(BaseModel):
@@ -30,6 +30,17 @@ class _Settings(BaseModel):
     hooks: dict[str, list[_MatcherGroup]] = {}
 
 
+class _Permissions(BaseModel):
+    additional_directories: list[str] = Field(default=[], validation_alias="additionalDirectories")
+
+
+class _PermissionSettings(BaseModel):
+    """The part of a Claude Code settings file that holds its permissions. Pydantic ignores the other
+    keys."""
+
+    permissions: _Permissions = _Permissions()
+
+
 def read_settings(settings_path: Path) -> dict[str, object]:
     """The settings, empty for a file that does not exist. A file that is not a JSON object of settings
     is refused."""
@@ -41,6 +52,15 @@ def read_settings(settings_path: Path) -> dict[str, object]:
     except (UnicodeDecodeError, json.JSONDecodeError, ValidationError) as error:
         raise YesMergeError(f"{settings_path} is not a settings file: {error}") from error
     return settings
+
+
+def additional_directories(settings_path: Path) -> list[str]:
+    """Each entry of `permissions.additionalDirectories`, as the file writes it. A file that does not exist
+    has none. A file whose `permissions` have another shape is refused."""
+    try:
+        return _PermissionSettings.model_validate(read_settings(settings_path)).permissions.additional_directories
+    except ValidationError as error:
+        raise YesMergeError(f"{settings_path} is not a settings file: {validation_problems(error)}") from error
 
 
 def event_entries(settings: dict[str, object], event: str) -> list[dict[str, object]]:

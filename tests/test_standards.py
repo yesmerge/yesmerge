@@ -11,7 +11,8 @@ import pytest
 from conftest import path_without
 from platform_marks import only_on_posix
 
-from yesmerge.cli import main, session_hooks_install, standards
+from yesmerge.cli import main, standards
+from yesmerge.domain.session_hooks import entry_hook
 from yesmerge.names import PLUGIN_ID, TOOL_NAME
 from yesmerge.origins import agent_clis
 
@@ -409,12 +410,7 @@ def message_display_commands(settings_path: Path) -> list[str]:
     return [hook["command"] for group in settings["hooks"]["MessageDisplay"] for hook in group["hooks"]]
 
 
-def test_install_adds_the_message_display_entry_and_keeps_every_other_key(
-    home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Under WSL2 the install also adds a Stop entry of its own, so the test runs on a platform whose
-    # sessions load the plugin's hooks.
-    monkeypatch.setattr(session_hooks_install, "current_platform", lambda: "macos")
+def test_install_adds_the_message_display_entry_and_keeps_every_other_key(home: Path) -> None:
     settings_path = home / ".claude" / "settings.json"
     settings_path.parent.mkdir(parents=True)
     other_hook = {"hooks": [{"type": "command", "command": "stop-sound.sh"}]}
@@ -422,7 +418,7 @@ def test_install_adds_the_message_display_entry_and_keeps_every_other_key(
     assert main(["standards", "install"]) == 0
     settings = json.loads(settings_path.read_text(encoding="utf-8"))
     assert settings["model"] == "sonnet"
-    assert settings["hooks"]["Stop"] == [other_hook]
+    assert settings["hooks"]["Stop"] == [other_hook, {"hooks": [entry_hook("Stop")]}]
     assert settings["hooks"]["MessageDisplay"] == [
         {"hooks": [{"type": "command", "command": standards.MESSAGE_DISPLAY_COMMAND, "timeout": 10}]}
     ]

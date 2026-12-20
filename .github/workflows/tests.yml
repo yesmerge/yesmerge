@@ -79,6 +79,14 @@ jobs:
         with:
           python-version: "3.14"
           cache-python: true
+      # On Windows, setup-uv moves uv's tool folders to the drive of the workspace. A user's machine has
+      # uv's default folders, where YesMerge and scripts/platform_check.py look for the installed tool.
+      - name: Put the uv tools into uv's default folders on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-Content -Path $env:GITHUB_ENV -Value "UV_TOOL_BIN_DIR=$env:USERPROFILE\.local\bin"
+          Add-Content -Path $env:GITHUB_ENV -Value "UV_TOOL_DIR=$env:APPDATA\uv\tools"
       # `yesmerge project add` installs the plugin through Claude Code, which needs no sign-in for it.
       # The installer puts `claude` into ~/.local/bin, where `uv tool install` puts `yesmerge` too.
       - name: Install Claude Code without a sign-in

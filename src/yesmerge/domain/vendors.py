@@ -27,7 +27,7 @@ class VendorRules:
     start of the last line of the log, before a token count, when the vendor's CLI stopped at the usage limit of the
     subscription, or None when YesMerge knows no such line. `commands_denied` marks a run
     whose settings deny every command and every file write, in place of a sandbox. The launch gives
-    such a run the PR's diff as a file, and checks after the run that the checkout is unchanged.
+    such a run the PR's diff as a file, and drops its findings when the checkout changed during the run.
     `substitute` is the vendor whose run substitutes a failed run of round 2. `round1_required` marks the run that round 1 cannot
     go without: its failed launch gets a second launch after an error, and its last failed launch ends
     in a decision brief. `inventor_role` is the model role of the vendor's inventor of
@@ -96,9 +96,10 @@ VENDORS: dict[Vendor, VendorRules] = {
         program="agy",
         round1_role="gemini-fast",
         spec_round1_role="gemini-strong",
-        # A later round runs the fast role too. A run of the strong role takes about twice the points of a run of the
-        # fast role from the same week of "Gemini Models", by the comment above `MODEL_OF_ROLE`. The benchmark of
-        # 2026-11-15 found that this week cannot hold a Hydrogen run on every head already.
+        # A later round runs the fast role too. A run of the strong role takes more than three times the points of a
+        # run of the fast role from the same week of "Gemini Models", by the comment above `MODEL_OF_ROLE`. The
+        # benchmark of 2026-11-15 found that this week cannot hold a run on every head even of Gemini 4 Hydrogen, the
+        # model of the fast role until 2026-12-20.
         later_role="gemini-fast",
         later_effort=None,
         sandbox_paragraph="sandbox_gemini.md",

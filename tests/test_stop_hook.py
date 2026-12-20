@@ -257,6 +257,10 @@ def test_an_input_without_a_message_fails_open(  # noqa: PLR0913
     assert reason in str(line["reason"])
 
 
+#: The git process that the Claude app keeps under each of its sessions, whose settings name git hooks.
+APP_GIT_WATCH = "git -c hook.pre-commit.enabled=false -c core.hooksPath=/dev/null fsmonitor--daemon run"
+
+
 def process(pid: int, parent_pid: int, command: str) -> ProcessRow:
     return ProcessRow(pid=pid, parent_pid=parent_pid, started_at=datetime.now(UTC), command=command)
 
@@ -730,6 +734,7 @@ def test_a_folder_outside_a_registered_project_logs_no_failure_and_still_judges(
     other = make_repository(tmp_path / "gadget", None)
     if project_config is not None:
         (other / "yesmerge.toml").write_text(project_config)
+    add_lease("feature")
     hook = run_hook(last_assistant_message="GATE: decision", cwd=str(other))
     assert hook.status == 2
     assert hook.failures == []
@@ -751,13 +756,44 @@ def test_a_registered_checkout_without_its_yesmerge_toml_logs_the_failure_and_st
 def test_a_folder_outside_every_repository_logs_no_failure_and_still_judges(run_hook: RunHook, tmp_path: Path) -> None:
     plain = tmp_path / "plain"
     plain.mkdir()
+    add_lease("feature")
     hook = run_hook(last_assistant_message="GATE: decision", cwd=str(plain))
     assert hook.status == 2
     assert hook.failures == []
     assert [(line["branch"], line["verdict"]) for line in hook.turn_ends] == [(None, "block")]
 
 
+@pytest.mark.parametrize("repository", [False, True], ids=["no-repository", "an-unregistered-repository"])
+def test_a_session_without_a_lease_outside_every_registered_project_is_not_judged(  # noqa: PLR0913 -- the fixtures and the case
+    run_hook: RunHook, tmp_path: Path, make_repository: MakeRepository, repository: bool
+) -> None:
+    """The `Stop` entry of the user settings file runs the hook in such a session too."""
+    folder = tmp_path / "gadget"
+    if repository:
+        make_repository(folder, None)
+    else:
+        folder.mkdir()
+    hook = run_hook("blocking", last_assistant_message="The capital is Paris.", cwd=str(folder))
+    assert (hook.status, hook.err, hook.turn_ends, hook.failures) == (0, "", [], [])
+
+
+def test_a_session_of_the_parent_folder_with_a_lease_is_refused_a_wait_without_a_job(
+    run_hook: RunHook, serve_session: ServeSession, tmp_path: Path
+) -> None:
+    """The session of PR #71 started in the parent folder of the checkout, ended its turn to wait for
+    GitHub Actions, and stood still for 11 hours. Under it runs the git process of the Claude app."""
+    parent = tmp_path / "parent"
+    parent.mkdir()
+    add_lease("feature", ended=False)
+    serve_session(APP_GIT_WATCH)
+    hook = run_hook("blocking", last_assistant_message="GATE: waiting the GitHub test jobs of PR 71", cwd=str(parent))
+    assert hook.status == 2
+    assert [line["reason"] for line in hook.turn_ends] == [STALLED_WAIT_REASON]
+    assert "gh run watch <run> --exit-status" in hook.err
+
+
 def test_a_removed_folder_inside_a_checkout_logs_no_failure_and_still_judges(run_hook: RunHook, checkout: Path) -> None:
+    add_lease("feature")
     hook = run_hook(last_assistant_message="GATE: decision", cwd=str(checkout / "removed-worktree"))
     assert hook.status == 2
     assert hook.failures == []
@@ -768,6 +804,7 @@ def test_a_folder_whose_git_calls_fail_logs_one_failure_and_still_judges(run_hoo
     broken = tmp_path / "broken"
     broken.mkdir()
     (broken / ".git").write_text(f"gitdir: {tmp_path / 'missing'}\n")
+    add_lease("feature")
     hook = run_hook(last_assistant_message="GATE: decision", cwd=str(broken))
     assert hook.status == 2
     assert len(hook.failures) == 1
@@ -823,10 +860,12 @@ def test_a_dead_link_of_the_last_message_refuses_the_end_and_names_the_link(
 ) -> None:
     """The hook resolves a link against the primary checkout, as the app does, also for a session in
     a worktree. The link to `yesmerge.toml`, a file of the primary checkout, opens."""
-    message = "See [the config](yesmerge.toml) and\n[the mockup](docs/only-on-the-branch.md).\n\nGATE: approval #7"
+    approval = "GATE: approval [#7](https://github.com/acme/widget/pull/7)"
+    message = f"See [the config](yesmerge.toml) and\n[the mockup](docs/only-on-the-branch.md).\n\n{approval}"
     hook = run_hook("blocking", last_assistant_message=message, cwd=str(worktree))
     assert hook.status == 2
-    assert "end the turn again with GATE: approval #7" in hook.err
+    assert "end the turn again with the same turn-end line" in hook.err
+    assert "GATE: approval #7" not in hook.err, "the refusal would tell the session to drop the PR's link"
     assert (
         "  line 2: [the mockup](docs/only-on-the-branch.md) leads nowhere in the Claude app: no such file" in hook.err
     )
@@ -859,6 +898,7 @@ def test_a_folder_outside_every_repository_checks_no_link(
     monkeypatch.setattr(stop_hook, "dead_links", spy)
     plain = tmp_path / "plain"
     plain.mkdir()
+    add_lease("feature")
     hook = run_hook("blocking", last_assistant_message="See [it](~/notes.md).\nGATE: done", cwd=str(plain))
     assert (hook.status, calls) == (0, [])
     assert [line["verdict"] for line in hook.turn_ends] == ["allow"]

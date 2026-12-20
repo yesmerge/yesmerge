@@ -16,7 +16,7 @@ from typing import NoReturn
 
 import psutil
 import pytest
-from conftest import CALL_TIMEOUT, FakeMachine, Human, RegisteredCheckout, checkpoint_row
+from conftest import CALL_TIMEOUT, COMMENT_URL, FakeMachine, Human, RegisteredCheckout, checkpoint_row
 from conftest import git as run_git
 from platform_marks import SIGKILL_EXIT_STATUS, only_on_posix
 from programs import PYTHON_PROGRAM, SLEEPER, python_command
@@ -67,6 +67,7 @@ from yesmerge.domain.review_launch import (
 from yesmerge.entry import install_marker
 from yesmerge.models import Project, YesMergeError
 from yesmerge.models.challenges import Answer, NewChallenge, second_review_key
+from yesmerge.models.evidence import CheckName, EvidenceCheck
 from yesmerge.models.github import (
     ChangedFile,
     Comment,
@@ -79,7 +80,7 @@ from yesmerge.models.github import (
 from yesmerge.models.human_list import HumanTiers
 from yesmerge.models.reviews import FixDisposition, NewReviewFinding, NewReviewRun, RunRole, Vendor
 from yesmerge.models.usage import FailedRow, Sample
-from yesmerge.models.work import NewWorkItem
+from yesmerge.models.work import Intake, NewWorkItem
 from yesmerge.origins import agent_clis, antigravity, claude, codex, command, git, github, processes
 from yesmerge.origins.command import KILLED_EXIT_STATUS
 from yesmerge.origins.command import run_to_log as real_run_to_log
@@ -88,6 +89,7 @@ from yesmerge.prompts import PACKAGE_PROMPTS, filled_prompt
 from yesmerge.store.challenges import add_challenge
 from yesmerge.store.complexity import add_checkpoint
 from yesmerge.store.connection import Connection, open_database
+from yesmerge.store.evidence import put_evidence_check
 from yesmerge.store.reviews import add_review_run
 from yesmerge.store.tool_runs import RunPurpose
 from yesmerge.store.usage import add_usage_row, add_usage_rows
@@ -376,7 +378,14 @@ BRANCH_ISSUE = Issue(
 UNMATCHED = "[Claude] Own item 12 does not match: the PR renames a variable"
 #: The conversation of the PR under review: the comment of `UNMATCHED`, and one other comment.
 CONVERSATION = [
-    Comment(id=key, body=body, author="msoikis", author_role="OWNER", created_at=datetime(2026, 10, 20, tzinfo=UTC))
+    Comment(
+        id=key,
+        url=COMMENT_URL,
+        body=body,
+        author="msoikis",
+        author_role="OWNER",
+        created_at=datetime(2026, 10, 20, tzinfo=UTC),
+    )
     for key, body in [(1, "[Claude] Tier check: none"), (2, UNMATCHED)]
 ]
 
@@ -1848,6 +1857,7 @@ def diff_comment(comment_id: int, body: str, reply_to: int | None = None) -> Dif
     return DiffComment.model_validate(
         {
             "id": comment_id,
+            "html_url": COMMENT_URL,
             "in_reply_to_id": reply_to,
             "path": "src/a.py",
             "line": 3,
@@ -2144,7 +2154,7 @@ def test_review_3_without_a_keep_or_a_rewrite_at_the_signal_second_review_is_ref
         f"yesmerge: review 3 of PR #{PR} runs only after the challenger answered keep or change, rewrite at the "
         f"signal second-review after the newest round 1, and PR #{PR} holds no such answer; "
         f"run `yesmerge challenge pr {PR} --signal second-review` first. When the human authorized the review, "
-        "such as after a challenger command that printed `no run:`, pass --quote with the human's whole message\n"
+        "such as after the challenger answered `change`, pass --quote with the human's whole message\n"
     )
     assert arm.commands == []
 
@@ -2183,7 +2193,7 @@ def test_review_3_runs_without_an_answer_of_the_challenger_on_the_quote_of_the_h
     launches_in_process: list[Sequence[str]],
     human: Human,
 ) -> None:
-    """At a score of 9 the challenger starts no run, so the human's message alone lets the round's launch
+    """No answer of the challenger stands, so the human's message alone lets the round's launch
     and the launch of its reviewer run start review 3."""
     recorded_review(SERIOUS_FIXED)
     recorded_review(SERIOUS_FIXED, review_number=2, minutes=10)
@@ -2493,17 +2503,21 @@ def test_a_round_launched_again_at_the_same_head_waits_for_a_launch_that_runs_an
         text=True,
     )
     real_holders = processes.holders
+    sightings: list[Path] = []
 
-    def release_once_seen(file: Path, timeout: float) -> set[int]:
-        """The holders of the file. Once a check sees the earlier launch hold the file, the earlier
-        launch may end, so that the round's check finds the launch running however late it runs."""
+    def release_once_seen_twice(file: Path, timeout: float) -> set[int]:
+        """The holders of the file. The evidence check and the start of the run each look once. Once both
+        saw the earlier launch hold the file, the earlier launch may end, so that each of the two finds the
+        launch running however late it runs."""
         found = real_holders(file, timeout)
         if earlier.pid in found:
+            sightings.append(file)
+        if len(sightings) == 2:  # noqa: PLR2004 -- the evidence check and the start
             assert earlier.stdin is not None
             earlier.stdin.close()
         return found
 
-    monkeypatch.setattr(processes, "holders", release_once_seen)
+    monkeypatch.setattr(processes, "holders", release_once_seen_twice)
     try:
         assert earlier.stdout is not None
         assert earlier.stdout.readline() == "held\n"
@@ -2678,15 +2692,15 @@ def gemini_reading(argon_used: float, models_used: float) -> list[Sample]:
 @pytest.mark.parametrize(
     ("spec_pr", "argon_used", "models_used", "skipped"),
     [(False, 0, 100, True), (False, 100, 40, False), (True, 0, 100, False), (True, 100, 100, False)],
-    ids=["hydrogen-at-a-full-week", "hydrogen-over-the-pace-line", "spec-pr", "spec-pr-of-two-full-weeks"],
+    ids=["fast-role-at-a-full-week", "fast-role-over-the-pace-line", "spec-pr", "spec-pr-of-two-full-weeks"],
 )
 @pytest.mark.usefixtures("comments", "launches_in_process")
-def test_round_1_skips_a_hydrogen_run_by_the_week_of_gemini_models_alone(  # noqa: PLR0913 -- the fixtures and the parametrized case
+def test_round_1_skips_a_fast_gemini_run_by_the_week_of_gemini_models_alone(  # noqa: PLR0913 -- the fixtures and the parametrized case
     monkeypatch: pytest.MonkeyPatch, checkout: Path, spec_pr: bool, argon_used: float, models_used: float, skipped: bool
 ) -> None:
     """One day into the week, the pace line stands at 28.6%, which skips no run. A full week of "Gemini
-    Models" skips the Hydrogen run. Round 1 skips no run of the strong Gemini role of a spec PR, which
-    falls back to Hydrogen instead."""
+    Models" skips the run of the fast Gemini role. Round 1 skips no run of the strong Gemini role of a
+    spec PR, which falls back to the fast role instead."""
     with (checkout / "yesmerge.toml").open("a") as config:
         config.write('[review.round1]\nall = ["claude", "gemini"]\n')
     with open_database() as connection:
@@ -2947,7 +2961,7 @@ FINDING_OF_A: dict[str, object] = {"path": "src/a.py", "line": 1, "tag": "nit", 
 
 
 @pytest.mark.usefixtures("gemini_pr")
-def test_a_spec_pr_neon_run_at_the_usage_limit_runs_again_on_hydrogen(
+def test_a_spec_pr_neon_run_at_the_usage_limit_runs_again_on_the_fast_role(
     comments: FakeComments, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     arm = FakeStrongQuotaArm("SUCCESS", [FINDING_OF_A])
@@ -2962,7 +2976,7 @@ def test_a_spec_pr_neon_run_at_the_usage_limit_runs_again_on_hydrogen(
 
 
 @pytest.mark.usefixtures("gemini_pr", "comments")
-def test_a_hydrogen_run_at_the_usage_limit_gets_no_second_launch(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_fast_gemini_run_at_the_usage_limit_gets_no_second_launch(monkeypatch: pytest.MonkeyPatch) -> None:
     arm = FakeStrongQuotaArm("SUCCESS", [FINDING_OF_A])
     arm.quota_models = frozenset({MODEL_OF_ROLE["gemini-fast"]})
     assert launch(monkeypatch, arm, "gemini") == 1
@@ -3014,7 +3028,7 @@ def test_a_gemini_run_that_found_its_servers_unavailable_logs_its_spent_retries_
     ids=["week-full", "week-holds-a-run", "newest-reading-failed"],
 )
 @pytest.mark.usefixtures("gemini_pr", "comments")
-def test_a_spec_pr_neon_run_starts_on_hydrogen_while_the_week_holds_less_than_a_run(  # noqa: PLR0913 -- the fixtures and the parametrized case
+def test_a_spec_pr_neon_run_starts_on_the_fast_role_while_the_week_holds_less_than_a_run(  # noqa: PLR0913 -- the fixtures and the parametrized case
     monkeypatch: pytest.MonkeyPatch, percent: float, failed_after: bool, model: str
 ) -> None:
     gemini_models_reading(percent, failed_after=failed_after)
@@ -3024,13 +3038,17 @@ def test_a_spec_pr_neon_run_starts_on_hydrogen_while_the_week_holds_less_than_a_
     assert json.loads((launch_files() / "gemini_launch.json").read_text())["model"] == model
 
 
+#: What a launch prints of a run during which `made.txt` came into the checkout.
+CHANGED_MADE_TXT = "changed during the reviewer run: made.txt; the run, the implementer or another process changed them"
+
+
 @pytest.mark.parametrize(
     ("arm", "printed", "end"),
     [
-        (FakeGeminiArm("SUCCESS", [], written="made.txt"), "the reviewer run changed the files of", "changed-checkout"),
+        (FakeGeminiArm("SUCCESS", [], written="made.txt"), CHANGED_MADE_TXT, "changed-checkout"),
         (
             FakeGeminiArm("SUCCESS", [], written="made.txt", exit_status=SIGKILL_EXIT_STATUS),
-            "the reviewer run changed the files of",
+            CHANGED_MADE_TXT,
             "changed-checkout",
         ),
         (FakeGeminiArm("ERROR", []), f"the agy run {SESSION} ended with the status ERROR", "error"),
@@ -3066,3 +3084,157 @@ def test_a_gemini_arm_of_review_3_that_wrote_in_the_checkout_gets_no_second_laun
     assert len(arm.commands) == 1
     [spent] = [line for line in tool_runs() if line["level"] == "ERROR"]
     assert str(spent["message"]).endswith("the runs ended: changed-checkout")
+
+
+class ArmBesideAnEdit(FakeArm):
+    """A reviewer run during which the implementer writes `made.txt` into the checkout."""
+
+    def __call__(  # noqa: PLR0913 -- the signature of `run_to_log`
+        self,
+        started: Sequence[str],
+        folder: Path,
+        environment: Mapping[str, str],
+        log: Path,
+        *,
+        purpose: RunPurpose,
+        time_limit: float | None = None,
+        first_output_limit: float | None = None,
+        inherited_descriptors: Sequence[int] = (),
+    ) -> int:
+        (folder / "made.txt").write_text("written by the implementer\n")
+        return super().__call__(
+            started,
+            folder,
+            environment,
+            log,
+            purpose=purpose,
+            time_limit=time_limit,
+            first_output_limit=first_output_limit,
+            inherited_descriptors=inherited_descriptors,
+        )
+
+
+@pytest.mark.parametrize(("arm_type", "edited"), [(ArmBesideAnEdit, True), (FakeArm, False)], ids=["edit", "no-edit"])
+@pytest.mark.usefixtures("checkout")
+def test_a_claude_arm_during_which_the_checkout_changed_posts_its_findings_with_a_warning(  # noqa: PLR0913 -- the fixtures and the parametrized case
+    comments: FakeComments,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    arm_type: type[FakeArm],
+    edited: bool,
+) -> None:
+    arm = arm_type("", 0, [{"path": "src/a.py", "line": 12, "body": "x"}])
+    assert launch(monkeypatch, arm, "claude") == 0
+    assert len(comments.lines) == 1
+    printed = capsys.readouterr().out
+    assert (CHANGED_MADE_TXT in printed, "check each finding that it posts" in printed) == (edited, edited)
+
+
+def passed_check(work_item_id: int, head: str, check: CheckName) -> EvidenceCheck:
+    """The passed result of `check` at `head`."""
+    return EvidenceCheck(
+        check=check,
+        passed=True,
+        detail="ok",
+        test_command="make test" if check == "tests" else None,
+        changed_line_coverage=100.0 if check == "tests" else None,
+        exercised="the widget page" if check == "stage_d" else None,
+        work_item_id=work_item_id,
+        head_sha=head,
+        at=NOW,
+    )
+
+
+REFUSED_WITHOUT_EVIDENCE = "starts only after the gate's check `evidence` passes"
+
+
+def checked_pr(checkout: Path, vendors: str = '["claude"]') -> int:
+    """Give the project of `checkout` a `[checks]` section, and a round 1 of the TOML list `vendors`. Return
+    the id of a new work item of the PR."""
+    with (checkout / "yesmerge.toml").open("a") as config:
+        config.write(
+            '[checks]\nprecommit = "true"\ntests = "make test"\ncoverage = "true"\n'
+            f"[review.round1]\nall = {vendors}\ncode = {vendors}\n"
+        )
+    with open_database() as connection:
+        intake = Intake(tier="auto", criterion="")
+        item = add_work_item(connection, NewWorkItem(project_id=1, branch="backlog/1", intake=intake, at=NOW))
+        assert item is not None
+        set_pr_number(connection, item, PR)
+    return item.id
+
+
+@pytest.mark.parametrize(
+    ("checks", "path", "refusal"),
+    [
+        ({"stage_d": True}, "src/a.py", "missing: precommit, tests"),
+        ({"precommit": True, "tests": False, "stage_d": True}, "src/a.py", "failed: tests"),
+        ({"precommit": True, "tests": True, "stage_d": True}, "src/a.py", None),
+        ({}, "docs/specs/a.md", None),
+    ],
+    ids=["evidence-run-still-runs", "tests-failed", "every-check-passed", "documentation-only"],
+)
+@pytest.mark.usefixtures("comments")
+def test_a_round_starts_only_after_the_evidence_passed_at_the_head(  # noqa: PLR0913 -- the fixtures and the parametrized case
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    launches_in_process: list[Sequence[str]],
+    checks: dict[CheckName, bool],
+    path: str,
+    refusal: str | None,
+) -> None:
+    """Issue #93. The implementer fixed a failed check of an open evidence run while the reviewer runs read."""
+    work_item_id = checked_pr(checkout)
+    pr_changes(monkeypatch, [changed(path)])
+    with open_database() as connection:
+        for check, passed in checks.items():
+            row = passed_check(work_item_id, local_head(checkout), check).model_copy(update={"passed": passed})
+            put_evidence_check(connection, row)
+    assert launch(monkeypatch, FakeArm("", 0, []), None) == (0 if refusal is None else 1)
+    assert len(launches_in_process) == (1 if refusal is None else 0)
+    error = capsys.readouterr().err
+    assert (refusal or "") in error
+    assert (REFUSED_WITHOUT_EVIDENCE in error) is (refusal is not None)
+
+
+@pytest.mark.parametrize(
+    ("vendors", "refused"),
+    [('["claude"]', False), ('["claude", "codex"]', True)],
+    ids=["only-waits", "starts-codex-too"],
+)
+@pytest.mark.usefixtures("comments")
+def test_a_round_launched_again_needs_the_evidence_only_for_a_reviewer_run_that_it_starts(  # noqa: PLR0913 -- the fixtures and the parametrized case
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    launches_in_process: list[Sequence[str]],
+    vendors: str,
+    refused: bool,
+) -> None:
+    """The claude launch runs, no codex launch started, and the head has no evidence."""
+    checked_pr(checkout, vendors)
+    launch_files().mkdir(parents=True)
+    output = launch_files() / f"claude{review.OUTPUT_SUFFIX}"
+    output.write_text(f"{command.DETACHED_EXIT_LINE} 0\n")
+    # The launch runs at the evidence check and at the start of the run, and ends before the wait.
+    readings = [{1}, {1}]
+
+    def holders(file: Path, timeout: float) -> set[int]:
+        return readings.pop() if readings else set()
+
+    monkeypatch.setattr(processes, "holders", holders)
+    assert launch(monkeypatch, FakeArm("", 0, []), None) == int(refused)
+    assert (REFUSED_WITHOUT_EVIDENCE in capsys.readouterr().err) is refused
+    assert launches_in_process == []
+
+
+@pytest.mark.usefixtures("comments")
+def test_a_launch_of_one_reviewer_run_that_ended_at_the_head_needs_the_evidence_to_run_it_again(
+    checkout: Path, capsys: pytest.CaptureFixture[str], launches_in_process: list[Sequence[str]]
+) -> None:
+    checked_pr(checkout)
+    ended_launch(launch_files(), "claude", local_head(checkout))
+    assert main([*ROUND_1_ARGUMENTS, "--vendor", "claude"]) == 1
+    assert REFUSED_WITHOUT_EVIDENCE in capsys.readouterr().err
+    assert launches_in_process == []

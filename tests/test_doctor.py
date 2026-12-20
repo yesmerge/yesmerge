@@ -260,7 +260,9 @@ def test_doctor_checks_no_old_part_once_every_registered_project_loads_the_plugi
         "writing-standards.md",
         *(path.name for path in standards.skill_files(tmp_path / "home")),
     }
-    assert not settings_warnings(printed)
+    session_start, stop = settings_warnings(printed)
+    assert _LACKS_THE_SESSION_START_ENTRY in session_start
+    assert _LACKS_THE_STOP_ENTRY in stop
 
 
 @pytest.mark.usefixtures("programs_found", "connection")
@@ -274,6 +276,8 @@ def test_doctor_prints_no_warning_about_an_installed_file_after_the_install(
 
 
 _LACKS_THE_ENTRY = "lacks the MessageDisplay entry of YesMerge; `yesmerge standards install` adds it"
+_LACKS_THE_SESSION_START_ENTRY = "lacks the SessionStart entry of YesMerge; `yesmerge standards install` adds it"
+_LACKS_THE_STOP_ENTRY = "lacks the Stop entry of YesMerge; `yesmerge standards install` adds it"
 
 
 def settings_warnings(output: str) -> list[str]:
@@ -308,16 +312,19 @@ def test_doctor_warns_about_a_user_settings_file_that_lacks_the_entry(  # noqa: 
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # On a platform whose sessions load the plugin's hooks, the doctor warns only about the
-    # MessageDisplay entry. Under WSL2 it also warns about the SessionStart, Stop and SessionEnd entries.
+    # MessageDisplay, the SessionStart and the Stop entry, or once about a file that it cannot read. Under
+    # WSL2 it also warns about the SessionEnd entry.
     monkeypatch.setattr(session_hooks_install, "current_platform", lambda: "macos")
     settings_path = tmp_path / "home" / ".claude" / "settings.json"
     if settings_bytes is not None:
         settings_path.parent.mkdir(parents=True)
         settings_path.write_bytes(settings_bytes)
     assert main(["doctor"]) == 0
-    [line] = settings_warnings(capsys.readouterr().out)
-    assert line.startswith(f"warning: {settings_path}")
-    assert warning in line
+    lines = settings_warnings(capsys.readouterr().out)
+    assert warning in lines[0]
+    assert all(line.startswith(f"warning: {settings_path}") for line in lines)
+    others = [_LACKS_THE_SESSION_START_ENTRY, _LACKS_THE_STOP_ENTRY] if warning == _LACKS_THE_ENTRY else []
+    assert [line.removeprefix(f"warning: {settings_path} ") for line in lines[1:]] == others
 
 
 @pytest.mark.usefixtures("programs_found", "connection")

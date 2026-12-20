@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from conftest import FakeGithub, git
+from conftest import COMMENT_URL, FakeGithub, git
 
 from yesmerge.cli import main
 from yesmerge.models.github import DiffComment
@@ -103,6 +103,7 @@ def finding(number: int, comment: str, gate: str) -> NewReviewFinding:
 def diff_comment(comment_id: int, path: str, line: int) -> DiffComment:
     return DiffComment(
         id=comment_id,
+        url=COMMENT_URL,
         path=path,
         line=None,
         original_line=line,

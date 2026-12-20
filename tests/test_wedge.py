@@ -106,6 +106,8 @@ def test_the_verdict_follows_the_worker_recovery_rule(  # noqa: PLR0913
     [
         ([process(PID + 3, PID, "/usr/bin/python -m pytest tests/")], None),
         ([process(PID + 3, PID, "/bin/zsh"), process(PID + 4, PID + 3, "uv run pre-commit run")], None),
+        ([process(PID + 3, PID, "git -c hook.pre-commit.enabled=false fsmonitor--daemon run")], NO_PROGRESS),
+        ([process(PID + 3, PID, "git -c hook.pre-commit.enabled=false commit && pre-commit run")], None),
         ([process(PID + 3, 1, f"{WORKTREE}/.venv/bin/python -m pytest tests/")], None),
         ([process(PID + 3, 1, f"{Path(WORKTREE, '.venv', 'bin', 'python')} -m pytest tests/")], None),
         ([process(PID + 3, 1, f"{WORKTREE}/.venv/bin/python3 -m scripts.dev_dashboard.server")], NO_PROGRESS),
@@ -158,6 +160,8 @@ def test_the_verdict_follows_the_worker_recovery_rule(  # noqa: PLR0913
     ids=[
         "a-job-under-the-process",
         "a-job-under-a-child-of-a-child",
+        "a-git-hook-setting-is-no-job",
+        "a-job-beside-a-git-hook-setting",
         "a-detached-job-in-the-worktree",
         "a-detached-job-in-the-worktree-by-a-path-of-this-platform",
         "a-server-in-the-worktree-is-no-job",

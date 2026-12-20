@@ -1,6 +1,7 @@
 """The vendor step of the runner pass: the weekly vendor-check issue of a project whose `yesmerge.toml`
 holds a `[vendors]` section, and YesMerge's own opt-in. A fake stands in for GitHub."""
 
+import shlex
 import sqlite3
 from collections.abc import Generator
 from datetime import UTC, date, datetime, timedelta
@@ -193,7 +194,7 @@ def test_the_check_lists_and_files_in_the_issue_repository(  # noqa: PLR0913 -- 
     assert ("repository_is_private" in fake_github.calls) == mapped
     assert capsys.readouterr().out.splitlines()[-1].endswith(f"vendors: filed {min(repositories)}#1: {TITLE}")
     body = fake_github.issues[1][1]
-    assert (f"cd {project[1].primary_checkout} && yesmerge backlog file" in body) == mapped
+    assert (f"cd {shlex.quote(str(project[1].primary_checkout))} && yesmerge backlog file" in body) == mapped
     assert (f"lives in the private repository {REPORTS}" in body) == mapped
     assert f"`gh issue close <this issue's number> --repo {min(repositories)} --comment" in body
 

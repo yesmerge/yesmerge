@@ -30,7 +30,7 @@ from yesmerge.store.connection import open_database
 def show(number: int, repo: str | None) -> int:
     """Print issue or PR `number` of `repo`, or of the current folder's project when `repo` is None:
     its title, its state, its writer, its labels, the human's login and its body, then each comment of
-    a trusted author, oldest first, with its writer. A stranger's issue or PR shows
+    a trusted author, oldest first, with its writer and its link. A stranger's issue or PR shows
     `github.STRANGER_TEXT` as its title and its body. A PR's comments include the comments on its diff
     and the text of each review."""
     if repo is None:
