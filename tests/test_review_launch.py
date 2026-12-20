@@ -16,7 +16,7 @@ from typing import NoReturn
 
 import psutil
 import pytest
-from conftest import CALL_TIMEOUT, FakeMachine, Human, RegisteredCheckout, checkpoint_row
+from conftest import CALL_TIMEOUT, COMMENT_URL, FakeMachine, Human, RegisteredCheckout, checkpoint_row
 from conftest import git as run_git
 from platform_marks import SIGKILL_EXIT_STATUS, only_on_posix
 from programs import PYTHON_PROGRAM, SLEEPER, python_command
@@ -376,7 +376,14 @@ BRANCH_ISSUE = Issue(
 UNMATCHED = "[Claude] Own item 12 does not match: the PR renames a variable"
 #: The conversation of the PR under review: the comment of `UNMATCHED`, and one other comment.
 CONVERSATION = [
-    Comment(id=key, body=body, author="msoikis", author_role="OWNER", created_at=datetime(2026, 10, 20, tzinfo=UTC))
+    Comment(
+        id=key,
+        url=COMMENT_URL,
+        body=body,
+        author="msoikis",
+        author_role="OWNER",
+        created_at=datetime(2026, 10, 20, tzinfo=UTC),
+    )
     for key, body in [(1, "[Claude] Tier check: none"), (2, UNMATCHED)]
 ]
 
@@ -1848,6 +1855,7 @@ def diff_comment(comment_id: int, body: str, reply_to: int | None = None) -> Dif
     return DiffComment.model_validate(
         {
             "id": comment_id,
+            "html_url": COMMENT_URL,
             "in_reply_to_id": reply_to,
             "path": "src/a.py",
             "line": 3,

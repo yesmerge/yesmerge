@@ -674,8 +674,21 @@ Desktop app.
 goes public. T16 reuses that setup. A Tart machine has its own launchd, its own Homebrew, its own
 home folder and its own network address, so the dashboard's port and the jobs of the human's Mac
 stay apart. The phase `after-restart` restarts the machine with `tart stop` and `tart run`. The vanilla
-image signs its user in at boot, as #3001 found, so the jobs run again after the restart. The Mac had 93 GiB of free disk on 2026-12-17, and #3001 records the size of a clone. The
-worker deletes the clone after the day.
+image signs its user in at boot, as #3001 found, so the jobs run again after the restart. The Mac had 93 GiB of free disk on 2026-12-17, and #3001 records the size of a clone.
+
+At the end of the day, also after a failed step, the worker stops and deletes the clone, and then deletes
+the image, which takes 26 GiB below `~/.tart/cache`:
+
+```bash
+tart stop <the clone>
+tart delete <the clone>
+tart delete <the image, as tart clone named it>
+```
+
+Tart refuses to delete a clone that still runs. An example of the image's name is
+`ghcr.io/cirruslabs/macos-tahoe-vanilla:26.6.2`. The last command leaves every other image of the Mac
+in place. `tart prune --older-than 1` would keep the image, because the day accessed it less than one
+day ago. The next macOS case downloads the image again, which took 9 minutes on 2026-12-17.
 
 **The order of a test day.** T10, T16 and T11 run these steps in this order:
 

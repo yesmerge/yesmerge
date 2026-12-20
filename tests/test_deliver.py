@@ -23,6 +23,7 @@ from typing import Any, NamedTuple, NoReturn
 
 import pytest
 from conftest import (
+    COMMENT_URL,
     MERGE_ERROR,
     WORKTREE_CALL_TIMED_OUT,
     FakeClaude,
@@ -1177,7 +1178,7 @@ def list_the_posted_comments(hub: FakeGithub) -> None:
     """Put each comment that a command posted into its conversation, as GitHub lists the comment on the
     next read."""
     for index, (number, body) in enumerate(hub.comments):
-        posted = Comment(id=index, body=body, author="msoikis", author_role="OWNER", created_at=NOW)
+        posted = Comment(id=index, url=COMMENT_URL, body=body, author="msoikis", author_role="OWNER", created_at=NOW)
         hub.conversation.setdefault(number, []).append(posted)
 
 

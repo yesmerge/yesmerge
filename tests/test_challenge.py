@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Literal, NamedTuple, Protocol, get_args
 
 import pytest
-from conftest import CALL_TIMEOUT, FakeGithub, RegisteredCheckout, checkpoint_row, new_repository
+from conftest import CALL_TIMEOUT, COMMENT_URL, FakeGithub, RegisteredCheckout, checkpoint_row, new_repository
 from conftest import git as run_git
 from programs import SLEEPER, python_command
 from runner_error_lines import runner_errors
@@ -1565,6 +1565,7 @@ def test_the_review_text_holds_the_comments_on_the_diff_and_the_conversation() -
         on_diff=(
             DiffComment(
                 id=1,
+                url=COMMENT_URL,
                 in_reply_to_id=None,
                 path="src/a.py",
                 line=3,
@@ -1576,6 +1577,7 @@ def test_the_review_text_holds_the_comments_on_the_diff_and_the_conversation() -
             ),
             DiffComment(
                 id=2,
+                url=COMMENT_URL,
                 in_reply_to_id=1,
                 path="src/a.py",
                 line=None,
@@ -1586,7 +1588,11 @@ def test_the_review_text_holds_the_comments_on_the_diff_and_the_conversation() -
                 author_role="OWNER",
             ),
         ),
-        conversation=(Comment(id=9, body="the summary", author="claude-bot", author_role="MEMBER", created_at=NOW),),
+        conversation=(
+            Comment(
+                id=9, url=COMMENT_URL, body="the summary", author="claude-bot", author_role="MEMBER", created_at=NOW
+            ),
+        ),
     )
     text = challenge.review_text(comments)
     assert "### src/a.py:3, comment 1, by msoikis (OWNER) at 2026-10-06 09:00 UTC\n\na finding" in text
@@ -1982,6 +1988,7 @@ def second_round(  # noqa: PLR0913
         add_review_run(database, run, [finding])
     comment = DiffComment(
         id=2,
+        url=COMMENT_URL,
         in_reply_to_id=None,
         path="src/a.py",
         line=None,
