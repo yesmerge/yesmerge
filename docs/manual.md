@@ -940,7 +940,8 @@ human is a button that opens the row's session in Claude Code, or the row's PR o
 when the row has no session. The button of Your step opens a new Claude Code session on the issue in the
 project's primary checkout instead, as Run in a Claude session of the row's menu does. The Claude app
 asks you to confirm the folder and fills in the message, and you press Enter to send it. Claude then
-takes each part of the step that it can take, and guides you through each other part. While another interactive session works in the branch's worktree, the
+takes each part of the step that it can take, guides you through each other part, and closes the issue
+when every part is done. While another interactive session works in the branch's worktree, the
 button opens nothing and stops no worker. The page then names that session, with its Remote Control
 link when it has one, so that you answer there. The button of the detail that opens the session does
 the same. When `yesmerge answer` recorded your answer on the row's issue or PR

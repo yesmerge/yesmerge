@@ -39,8 +39,6 @@ from yesmerge.domain.kinds import backlog_branch, backlog_issue
 from yesmerge.models import FrozenModel
 from yesmerge.models.board import MERGED_STATES, BoardState, BranchFacts
 from yesmerge.models.github import issue_url, pull_url
-from yesmerge.origins.desktop import new_session_url
-from yesmerge.prompts import filled_prompt
 
 #: The plan filter's value for the rows on no plan: the backlog issues and the PRs on no plan.
 NO_PLAN = "no plan"
@@ -169,9 +167,6 @@ class TaskRow(FrozenModel):
     open_session: str | None = None
     #: The address that the status button opens when the row has no session to open.
     status_url: str = ""
-    #: The address that starts a Claude session on a step that only the human can do. Empty on a row that
-    #: waits for no such step.
-    step_session_url: str = ""
     failing_checks: tuple[str, ...] = ()
     marks: frozenset[Mark] = frozenset()
     actions: tuple[BulkAction, ...] = ()
@@ -199,11 +194,16 @@ class TaskRow(FrozenModel):
         return "" if self.pr is None else pull_url(self.repo, self.pr)
 
     @property
+    def is_your_step(self) -> bool:
+        """Whether the row waits for a step that only the human can do, on which the page starts a session."""
+        return self.status.label == "Your step"
+
+    @property
     def status_title(self) -> str:
         """The hover title of a status button."""
         if self.open_session:
             return f"Open the session of {self.id} in Claude Code to approve, ask or answer"
-        if self.step_session_url:
+        if self.is_your_step:
             return f"Run {self.id} in a new Claude session, which does what it can and guides you through the rest"
         return f"Open PR #{self.pr} on GitHub" if self.pr else f"Open issue {self.id} on GitHub"
 
@@ -466,16 +466,10 @@ class _RowBuilder:
             worktree=self.board.worktrees.get(branch),
             has_work=item.launched_at is not None,
             status_url=issue_url(self.repo, issue.number),
-            step_session_url=self._step_session_url(issue.number) if status.label == "Your step" else "",
             marks=frozenset[Mark]({"throttled"} if item.status.throttled else ()) | _issue_marks(item),
             actions=_actions(item, status, launch_refused=item.status.launch_refused),
             starting=item.status.starting,
         ).model_copy(update=self._issue_plan(item)), self._blocking_after(item)
-
-    def _step_session_url(self, issue: int) -> str:
-        """The address that starts a session on the human's step of `issue` in the primary checkout."""
-        prompt = filled_prompt("step/human_step.md", issue=issue, repo=self.repo)
-        return new_session_url(prompt, self.board.project.primary_checkout)
 
     def _issue_plan(self, item: BacklogEntry) -> dict[str, str]:
         """The plan fields of the row of a backlog issue that a parent issue's plan holds, and none for

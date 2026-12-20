@@ -84,6 +84,20 @@ def new_session_url(prompt: str, folder: Path) -> str:
     return f"claude://code/new?q={quote(prompt, safe='')}&folder={quote(str(folder), safe='')}"
 
 
+def open_new_session(prompt: str, folder: Path, timeout: float) -> None:
+    """Open a new session in the Claude desktop app, at the address of `new_session_url`. A page of the
+    dashboard cannot open the address itself, because the browser pane of the app drops an address that
+    starts with `claude://`."""
+    address = new_session_url(prompt, folder)
+    match current_platform():
+        case "macos":
+            run(("open", address), timeout)
+        case "windows":
+            run_allowing_exits(("explorer", address), timeout, folder, _EXPLORER_EXITS)
+        case "linux" | "wsl":
+            run(("xdg-open", address), timeout)
+
+
 def open_in_app(session_id: str, timeout: float) -> None:
     """Open the session in the Claude desktop app on macOS, at the address of `resume_url`. The CLI's own
     `claude --desktop --resume` refuses without a terminal, such as in a command of a Claude session, and

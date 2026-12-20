@@ -577,7 +577,7 @@
     if (dataset.sessionBranch) {
       actions.push({ label: dataset.openSession, run: () => openSession(dataset.repository, dataset.sessionBranch) });
     }
-    if (dataset.stepSessionUrl) actions.push({ label: "Run in a Claude session", run: () => startStepSession(dataset) });
+    if (dataset.yourStep) actions.push({ label: "Run in a Claude session", run: () => startStepSession(dataset) });
     if (dataset.prUrl) actions.push({ label: "Open PR on GitHub", run: () => openTab(dataset.prUrl) });
     else if (dataset.planUrl) actions.push({ label: "Open the plan on GitHub", run: () => openTab(dataset.planUrl) });
     if (dataset.issueUrl) actions.push({ label: `Open issue #${dataset.number} on GitHub`, run: () => openTab(dataset.issueUrl) });
@@ -694,17 +694,19 @@
   // A step that only the human can do starts a new session on its issue. Every other row without a
   // session opens its PR or its issue on GitHub.
   function openStatus(element) {
-    const { repository, sessionBranch, stepSessionUrl, statusUrl } = element.dataset;
+    const { repository, sessionBranch, yourStep, statusUrl } = element.dataset;
     if (sessionBranch) openSession(repository, sessionBranch);
-    else if (stepSessionUrl) startStepSession(element.dataset);
+    else if (yourStep) startStepSession(element.dataset);
     else if (statusUrl) openTab(statusUrl);
   }
 
-  // The Claude app opens a new session with the prompt of the step in its message box. The app leaves the
-  // confirmation of the folder and the send of the prompt to the human, so the toast names both.
-  function startStepSession({ number, stepSessionUrl }) {
-    showToast(`Opening a Claude session for #${number}. Confirm the folder there, then press Enter to start.`);
-    window.location.assign(stepSessionUrl);
+  // The server opens a new session in the Claude app, with the prompt of the step in its message box. The
+  // app leaves the confirmation of the folder and the send of the prompt to the human, so the toast names
+  // both.
+  async function startStepSession({ repository, number }) {
+    showToast("Opening a Claude session…");
+    if (!(await postJson("/api/session/step", { repository, number: Number(number) }))) return;
+    showToast(`A Claude session for #${number} is open in the Claude app. Confirm the folder there, then press Enter to start.`);
   }
 
   async function revealPath(path) {
