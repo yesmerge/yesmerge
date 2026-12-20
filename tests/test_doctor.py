@@ -247,9 +247,18 @@ def test_doctor_warns_about_each_installed_file_that_is_missing(
 
 
 @pytest.mark.usefixtures("programs_found", "connection")
-def test_doctor_checks_no_old_part_once_every_registered_project_loads_the_plugin(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("platform", "events"),
+    [("macos", ["SessionStart", "Stop"]), ("wsl", ["SessionStart", "Stop", "SessionEnd"])],
+)
+def test_doctor_checks_no_old_part_once_every_registered_project_loads_the_plugin(  # noqa: PLR0913 -- the fixtures and the case
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    platform: Platform,
+    events: list[str],
 ) -> None:
+    monkeypatch.setattr(session_hooks_install, "current_platform", lambda: platform)
     monkeypatch.setattr(standards, "old_parts_reasons", list)
     assert main(["doctor"]) == 0
     printed = capsys.readouterr().out
@@ -260,9 +269,11 @@ def test_doctor_checks_no_old_part_once_every_registered_project_loads_the_plugi
         "writing-standards.md",
         *(path.name for path in standards.skill_files(tmp_path / "home")),
     }
-    session_start, stop = settings_warnings(printed)
-    assert _LACKS_THE_SESSION_START_ENTRY in session_start
-    assert _LACKS_THE_STOP_ENTRY in stop
+    settings_path = tmp_path / "home" / ".claude" / "settings.json"
+    assert settings_warnings(printed) == [
+        f"warning: {settings_path} lacks the {event} entry of YesMerge; `yesmerge standards install` adds it"
+        for event in events
+    ]
 
 
 @pytest.mark.usefixtures("programs_found", "connection")
