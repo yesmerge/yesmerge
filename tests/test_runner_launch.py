@@ -913,7 +913,7 @@ def test_a_resume_puts_the_comments_since_the_last_prompt_before_the_prompt(  # 
     assert "first comment" not in prompt
 
 
-def test_a_stop_that_fails_ends_the_new_lease_writes_a_failed_note_and_starts_no_worker(  # noqa: PLR0913
+def test_a_stop_that_fails_ends_the_new_lease_and_starts_no_worker(  # noqa: PLR0913
     fake_claude: FakeClaude, claude_home: Path, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
 ) -> None:
     hold_by_a_runner_worker(fake_claude, "idle")
