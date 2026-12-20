@@ -330,8 +330,8 @@ def merged_pull_request_text(issue: int, pr: int) -> str:
     way out for the issue that no pass replaces."""
     return (
         f"its PR #{pr} merged, so the issue cannot start; while the backlog switch is on, the next runner pass files "
-        "a new issue in its place; if its parent is in another repository, file the steps that are left as a new "
-        f'issue yourself, then run `yesmerge backlog drop {issue} --reason "<why>" --replaced-by <the new issue>`'
+        "a new issue in its place, unless its parent is in another repository; then file the steps that are left as "
+        f'a new issue yourself, and run `yesmerge backlog drop {issue} --reason "<why>" --replaced-by <the new issue>`'
     )
 
 

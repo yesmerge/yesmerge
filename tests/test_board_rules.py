@@ -216,8 +216,8 @@ def test_a_row_takes_the_first_state_whose_rule_holds(facts: BranchFacts, setup:
             branch(pull_requests=(pull(7, merged=True),)),
             NOW,
             "its PR #7 merged, so the issue cannot start; while the backlog switch is on, the next runner pass "
-            "files a new issue in its place; if its parent is in another repository, file the steps that are "
-            'left as a new issue yourself, then run `yesmerge backlog drop 52 --reason "<why>" --replaced-by '
+            "files a new issue in its place, unless its parent is in another repository; then file the steps that are "
+            'left as a new issue yourself, and run `yesmerge backlog drop 52 --reason "<why>" --replaced-by '
             "<the new issue>`",
         ),
     ],

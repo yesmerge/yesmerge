@@ -102,6 +102,23 @@ def test_the_next_pass_finishes_a_replacement_that_failed_halfway_and_files_no_s
     assert stuck.database.execute(copies).fetchone() == (1,)
 
 
+def test_a_hold_that_the_human_says_after_a_failed_replacement_goes_to_the_new_issue_too(
+    stuck: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def failing(*_arguments: object) -> None:
+        raise github.IssueGoneError("GitHub refused")
+
+    decide(stuck, "yes")
+    with monkeypatch.context() as patched:
+        patched.setattr(github, "make_sub_issue", failing)
+        passed(capsys)
+    decide(stuck, "hold", "2026-12-02T08:00:00.000000+00:00")
+    assert REPLACED in passed(capsys)
+    copied = newest_issue_row(stuck.database, 1, 91)
+    assert copied is not None
+    assert copied.decision == "hold"
+
+
 def test_no_worker_starts_on_the_new_issue_while_its_replacement_keeps_failing(
     stuck: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

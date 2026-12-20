@@ -69,10 +69,11 @@ def replace_the_stuck_issue(run: GateRun, stuck: StuckIssue) -> str:
 
 def _copy_the_decision(run: GateRun, stuck: int, new: int) -> None:
     """Copy the human's newest yes or hold on the stuck issue to the new issue, with its words, its
-    time and its items, so that the human answers once. A new issue with a decision of its own keeps
-    that decision."""
+    time and its items, so that the human answers once. The new issue keeps a decision that the human
+    said no earlier, such as the copy of an earlier pass or a hold on the new issue itself."""
     newest = newest_issue_row(run.connection, run.project.id, stuck)
-    if newest is None or newest_issue_row(run.connection, run.project.id, new) is not None:
+    kept = newest_issue_row(run.connection, run.project.id, new)
+    if newest is None or (kept is not None and kept.said_at >= newest.said_at):
         return
     copied = NewIssueDecision(
         message=HumanWords(said_at=newest.said_at, words=newest.words, said_in_session=newest.said_in_session),
