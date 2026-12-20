@@ -531,7 +531,7 @@ def test_the_cached_gate_counts_an_unsettled_mergeability_as_passing_and_reads_g
     (result,) = printed_json(capsys, "7", "--cached")
     assert result["passed"]
     stored = database.execute("SELECT kind FROM obs_github ORDER BY kind").fetchall()
-    assert [kind for (kind,) in stored] == ["check_runs", "diff", "files", "merge_base", "mergeable", "threads"]
+    assert [kind for (kind,) in stored] == ["check_runs", "comparison", "diff", "files", "mergeable", "threads"]
     reads = len(fake.calls)
     printed_json(capsys, "7", "--cached")
     assert fake.calls[reads:] == []
