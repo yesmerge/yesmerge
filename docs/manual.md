@@ -23,6 +23,7 @@ last column names it, and exits 1 when a required row fails.
 | `gh` 2.94.0 or newer, signed in to GitHub with `gh auth login` | every read and write of a PR, an issue or a label; `yesmerge backlog file --parent` runs `gh issue edit --parent`, which gh 2.94.0 added | `yesmerge doctor` checks the program, its version and `gh auth status` |
 | A GitHub repository for each project | the PRs, the issues and the merge gate live on GitHub | `yesmerge project add` |
 | uv 0.9.17 or newer | the install below; `uv self update` updates an older uv, and uv fetches the newest Python, such as 3.15, for the tool when the machine has no Python 3.14 or newer | `yesmerge doctor` checks the program, not its version |
+| 3 GB of free memory for a worker | `yesmerge runner launch` and the runner refuse a launch below it, as *The memory of a launch* says | nothing |
 
 Two more CLIs are optional. Each one adds a reviewer of another model family:
 
@@ -37,7 +38,11 @@ family.
 
 ## Install
 
-Take these steps on macOS. Each sign-in opens a browser, so you take the sign-ins yourself.
+Take these steps on macOS. Each sign-in opens a browser, so you take the sign-ins yourself. On
+Linux, step 2 differs: install `git` from the package archive of your distribution, such as with
+`sudo apt install git`, `gh` as [its page for Linux](https://github.com/cli/cli/blob/trunk/docs/install_linux.md)
+says, and uv as [its install page](https://docs.astral.sh/uv/getting-started/installation/) says. Then
+run the last three commands of step 2.
 
 1. Install Claude Code, and sign in with your Claude subscription. Its installer puts `claude` into
    `~/.local/bin`, where `uv tool install` later puts `yesmerge` too. When the installer says that
@@ -57,7 +62,8 @@ Take these steps on macOS. Each sign-in opens a browser, so you take the sign-in
 3. Install YesMerge: `uv tool install yesmerge`. The tool runs on a Python 3.14 or newer of the
    machine. When the machine has none, uv fetches the newest Python, such as 3.15.
 4. Write the standards, the skills and the hook below the home folder: `yesmerge standards install`
-5. Create the long-lived token with `claude setup-token`. Write the token into
+5. Create the long-lived token with `claude setup-token`, which opens a browser and prints the token.
+   Create the folder with `mkdir -p ~/.config/yesmerge`, and write the token into
    `~/.config/yesmerge/worker.env` as the line `CLAUDE_CODE_OAUTH_TOKEN=<the token>`.
 6. Check every step with `yesmerge doctor`, which names each part that is missing.
 7. Optional: install `codex` or `agy`, and sign in. Then run `yesmerge standards install` again, so
@@ -433,16 +439,18 @@ delivery, `yesmerge deliver` pulls the merged code into the primary checkout, th
 `[deliver] deploy` of the Go sample. So the command of "After the merge" of the migration runs the
 merged code.
 
-Accept the trust prompt of Claude Code in the worktrees folder, as *Set up a project* says. For
-the Python sample, start one worker per issue:
+Accept the trust prompt of Claude Code in the sample's checkout, as *Set up a project* says. For
+the Python sample, start one worker per issue, with the numbers that `yesmerge sample issues` printed:
 
 ```bash
-mkdir -p ~/tasklist-worktrees
-cd ~/tasklist-worktrees && claude    # accept the trust prompt, then quit
 cd ~/tasklist
-yesmerge runner launch backlog/<the first issue>
-yesmerge runner launch backlog/<the second issue>
+claude                             # accept the trust prompt, then quit
+yesmerge runner launch backlog/1
+yesmerge runner launch backlog/2
 ```
+
+When the second launch prints `throttled` and the free memory, run it again after the first worker
+ends, or lower the floor as *The memory of a launch* says.
 
 The worker of the small fix opens a PR at tier auto, records the tests and the reviews, and merges
 the PR with `yesmerge deliver`. The worker of the schema migration opens a PR at tier human and
@@ -450,7 +458,8 @@ stops at the gate. `yesmerge board` shows the PR that waits for you. Read the PR
 in `~/tasklist` and type your yes, such as "yes, merge #4". The session records your words with
 `yesmerge approve`, as *Approvals and holds* says, and merges the PR with `yesmerge deliver`.
 
-Delete the GitHub repository with `gh repo delete tasklist` when you are done.
+Delete the GitHub repository with `gh repo delete tasklist` when you are done. The sign-in of `gh` needs
+the scope `delete_repo` for it, which `gh auth refresh -s delete_repo` adds.
 
 ## Set up a project
 
@@ -483,19 +492,21 @@ lacks the key, so a launch on such a branch writes the key into the worktree's
 it.
 
 Before the first worker of a new project, accept the trust prompt of Claude Code in the project's
-worktrees folder. The first worker starts at the first `yesmerge runner launch`, or at the first
-runner pass after you turn on the project's runner switch with `yesmerge project set`. The worktrees folder is `[project]
-worktrees_root` of `yesmerge.toml`. When the project leaves the key out, the folder is `<the
-primary checkout>-worktrees` beside the primary checkout, such as `~/dev/newproject-worktrees`.
-Create the folder, and run `claude` in it:
+primary checkout. The first worker starts at the first `yesmerge runner launch`, or at the first
+runner pass after you turn on the project's runner switch with `yesmerge project set`.
 
 ```bash
-mkdir -p <the worktrees folder>
-cd <the worktrees folder> && claude    # accept the trust prompt, then quit
+cd <the primary checkout> && claude    # accept the trust prompt, then quit
 ```
 
-Claude Code asks for trust per folder, and a worker cannot answer the prompt. Without the trust,
-each worker launch fails with "Workspace not trusted".
+Claude Code asks for trust per folder, and a worker cannot answer the prompt. Claude Code 2.1.353 takes
+the trust of a git worktree from its primary checkout, and not from the worktrees folder. Without that
+trust, each worker launch fails with "Workspace not trusted". The message names the folder of the
+worktree, but the prompt to accept is the one of the primary checkout.
+
+The worktrees folder is `[project]
+worktrees_root` of `yesmerge.toml`. When the project leaves the key out, the folder is `<the
+primary checkout>-worktrees` beside the primary checkout, such as `~/dev/newproject-worktrees`.
 
 Add the worktrees folder to `permissions.additionalDirectories` of `~/.claude/settings.json`, such as
 `"~/dev/newproject-worktrees"`. Claude Code keeps a `cd` only inside the folder in which the session
@@ -1235,6 +1246,22 @@ A launch note says why the runner did not start a branch: `throttled`, `failed` 
 
 `settle` and `clear` also delete the notice clock of the item `launch:<branch>`, so the
 next refusal of the branch gets its notice at once.
+
+### The memory of a launch
+
+A launch needs free memory: the floor, plus the part of its peak that each running worker has not
+reached yet. A launch with less free memory is refused with a throttled note, such as
+`backlog/1 is throttled: 2.3 GB free, needs 3.0 GB`. Run the launch again when the memory is free.
+Two keys of the machine config set the two amounts, in GB:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `memory_floor_gb` | 3.0 | the free memory that a launch leaves beside the running workers |
+| `worker_peak_gb` | 1.5 | the memory that one worker with its reviewers grows to |
+
+On a machine that never has 3 GB free, lower the floor, such as with
+`yesmerge config set memory_floor_gb 1.0`. With too low a floor, the system can end a worker that
+runs out of memory.
 
 ### The runner switch, the backlog switch and the daily cap
 

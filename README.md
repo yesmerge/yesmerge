@@ -118,39 +118,49 @@ still under way.
 | You need | Why |
 |---|---|
 | Claude Code, signed in to a Claude plan such as Pro or Max | every worker and every Claude reviewer is a Claude Code session |
-| `git`, and the GitHub CLI `gh` 2.94.0 or newer, signed in | the branches, the PRs, the issues and the merge; the `gh` of Ubuntu's own package archive is older, so install `gh` as [its install page](https://github.com/cli/cli#installation) says |
+| `git`, with your name and mail address | the branches and the commits |
+| The GitHub CLI `gh` 2.94.0 or newer | the PRs, the issues and the merge; the `gh` of Ubuntu's own package archive is older, so install `gh` as its page for [Linux](https://github.com/cli/cli/blob/trunk/docs/install_linux.md), [macOS](https://github.com/cli/cli/blob/trunk/docs/install_macos.md) or [Windows](https://github.com/cli/cli/blob/trunk/docs/install_windows.md) says |
 | A GitHub repository for each project | the gate merges on GitHub |
-| uv 0.9.17 or newer | it installs YesMerge, and the newest Python when the machine has no Python 3.14 or newer |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.9.17 or newer | it installs YesMerge, and the newest Python when the machine has no Python 3.14 or newer |
 | Optional: the Codex CLI `codex` and the Antigravity CLI `agy`, each signed in | a reviewer of a second and a third vendor |
+| 3 GB of free memory, and up to 1.5 GB more for each worker that already runs | the runner starts no worker below it; [the manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md#the-memory-of-a-launch) names the setting for a smaller machine |
 
-Install YesMerge, and check the machine:
+Give git your name, sign in to GitHub, install YesMerge, and check the machine:
 
 ```bash
+git config --global user.name "<your name>"
+git config --global user.email "<your mail address>"
+gh auth login                          # opens your browser
 uv tool install yesmerge
-yesmerge standards install
-claude setup-token    # write the token into ~/.config/yesmerge/worker.env as CLAUDE_CODE_OAUTH_TOKEN=<the token>
-yesmerge doctor
+yesmerge standards install             # also adds three hooks to ~/.claude/settings.json
+claude setup-token                     # opens your browser, then prints a token
+mkdir -p ~/.config/yesmerge            # write the token into worker.env of this folder, as the line CLAUDE_CODE_OAUTH_TOKEN=<the token>
+yesmerge doctor                        # exits 0 when nothing required is missing
 ```
 
+A line of the doctor that starts with `warning:` does not stop the sample.
+
 Try one pass of the cycle on the sample project, a small task list on SQLite. A small fix merges
-alone with its evidence, and a schema migration waits for your yes:
+alone with its evidence, and a schema migration waits for your yes. The sample needs none of the
+scheduled jobs:
 
 ```bash
 yesmerge sample create ~/tasklist
 cd ~/tasklist
 gh repo create tasklist --private --source . --push
 yesmerge project add .
-yesmerge sample issues                 # files two issues, and prints their numbers
-mkdir -p ~/tasklist-worktrees
-cd ~/tasklist-worktrees && claude      # accept the trust prompt, then quit
-cd ~/tasklist
-yesmerge runner launch backlog/<the first issue>
-yesmerge runner launch backlog/<the second issue>
+yesmerge sample issues                 # files two issues, and prints their numbers, such as #1 and #2
+claude                                 # accept the trust prompt of ~/tasklist, then quit
+yesmerge runner launch backlog/1       # the number of the first issue
+yesmerge runner launch backlog/2       # the number of the second issue
 yesmerge board                         # shows the PR that waits for you
 ```
 
-Read the waiting PR, run `claude` in `~/tasklist`, and type your yes, such as "yes, merge #4". Delete
-the repository with `gh repo delete tasklist` when you are done. Run `yesmerge uninstall` to see what
+When a launch prints `throttled` and the free memory, run it again after the first worker ends. Read
+the waiting PR, run `claude` in `~/tasklist`, and type your yes, such as "yes, merge #4".
+
+When you are done, delete the repository with `gh auth refresh -s delete_repo` and then
+`gh repo delete tasklist`. Run `yesmerge uninstall` to see what
 YesMerge wrote on your machine, then `yesmerge uninstall --yes` and `uv tool uninstall yesmerge` to
 remove it. *Install* and *Try the sample
 project* of [the manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md#install) give each step in full.
