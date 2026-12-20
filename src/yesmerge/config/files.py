@@ -81,15 +81,19 @@ def dotenv_values(path: Path) -> dict[str, str]:
 def _dotenv_text(path: Path) -> str:
     """The text of the dotenv file without its byte order mark. The file is UTF-16 when it starts with
     a mark of `_UTF16_MARKS`, and else UTF-8. A file that does not decode raises `YesMergeError` that
-    names the file and the repair, and quotes no byte of the file, because the file holds secrets."""
+    names the file and the repair, and quotes no byte of the file, because the file holds secrets. A
+    NUL character shows a wrong decoding too, such as of a UTF-8 file to which `>>` of Windows
+    PowerShell 5.1 added a line in UTF-16."""
     content = path.read_bytes()
     encoding = "utf-16" if content.startswith(_UTF16_MARKS) else "utf-8-sig"
+    refusal = f"{path} is neither UTF-8 nor UTF-16 with a byte order mark; write the file again as UTF-8"
     try:
-        return content.decode(encoding)
+        text = content.decode(encoding)
     except UnicodeDecodeError as error:
-        raise YesMergeError(
-            f"{path} is neither UTF-8 nor UTF-16 with a byte order mark; write the file again as UTF-8"
-        ) from error
+        raise YesMergeError(refusal) from error
+    if "\0" in text:
+        raise YesMergeError(refusal)
+    return text
 
 
 def first_dotenv_value(env_file: Path, variables: Sequence[str]) -> str | None:

@@ -55,10 +55,15 @@ def test_dotenv_values_reads_each_encoding_of_windows_powershell(tmp_path: Path,
 
 @pytest.mark.parametrize(
     "content",
-    ["NAME=é\r\n".encode("cp1252"), codecs.BOM_UTF16_LE + b"T\x00O"],
-    ids=["an-ansi-file", "half-a-utf-16-character"],
+    [
+        "NAME=é\r\n".encode("cp1252"),
+        codecs.BOM_UTF16_LE + b"T\x00O",
+        b"NAME=v\r\n" + "TOKEN=t0k\r\n".encode("utf-16-le"),
+        "TOKEN=t0k\r\n".encode("utf-32"),
+    ],
+    ids=["an-ansi-file", "half-a-utf-16-character", "a-utf-16-line-added-to-utf-8", "utf-32"],
 )
-def test_dotenv_values_refuses_a_file_that_does_not_decode(tmp_path: Path, content: bytes) -> None:
+def test_dotenv_values_refuses_a_file_of_another_or_a_mixed_encoding(tmp_path: Path, content: bytes) -> None:
     path = tmp_path / ".env"
     path.write_bytes(content)
     with pytest.raises(YesMergeError) as refusal:
