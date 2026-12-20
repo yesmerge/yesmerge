@@ -3,8 +3,9 @@ its database, the prices it lacks, the programs it calls, the version and the si
 worker environment file with its Claude token, the GitHub App of each registered project, the human's
 own GitHub login of the machine config, the agent
 CLIs of the reviewers that round 1 can go without, the installed files and the links of the skills
-that are missing or differ from the package, the guard's entry in the user settings file, and each
-add-on. With `--project`, the project's `yesmerge.toml`, the read of its default branch, its
+that are missing or differ from the package, the guard's entry in the user settings file, a warning
+while that file lacks the auto mode rule for the archive of a finished session, and each add-on. With
+`--project`, the project's `yesmerge.toml`, the read of its default branch, its
 effective tier-human list, a warning while its checkout holds no Python file, a warning while the
 Claude Code settings miss its worktrees folder, and its instruction files instead."""
 
@@ -19,7 +20,7 @@ from yesmerge.cli.addons import UsableAddons, usable_addons
 from yesmerge.cli.github_app import checked_reach
 from yesmerge.cli.plugin_check import LOCAL_SETTINGS, PROJECT_SETTINGS
 from yesmerge.config import CLAUDE_TOKEN_VARIABLE
-from yesmerge.config.claude_settings import additional_directories
+from yesmerge.config.claude_settings import additional_directories, auto_mode_allow_rules
 from yesmerge.config.files import dotenv_values
 from yesmerge.config.github_apps import GH_TOKEN_VARIABLES, RegisteredApp, app_folder, registered_apps
 from yesmerge.config.paths import USER_SETTINGS
@@ -92,6 +93,18 @@ MISSING_WORKTREES_ENTRY_LINE = (
     "permissions.additionalDirectories of {settings}, because the entry lets each session write into the folder."
 )
 
+#: The rule of `autoMode.allow` with which auto mode lets a session of the Claude app archive itself at
+#: stage G.
+ARCHIVE_RULE = "Archiving the agent's own session after its PR is merged, deployed and checked"
+#: The warning of a user settings file without `ARCHIVE_RULE`. An agent does what a command prints, so
+#: the line leaves the edit to the human.
+MISSING_ARCHIVE_RULE_LINE = (
+    "warning: autoMode.allow of {settings} lacks the rule {rule}, so auto mode can deny the call with which a "
+    "finished session of the Claude app archives itself. Only the human adds the rule, because the rule loosens "
+    'the permission checks of each session. Keep the entry "$defaults" in the list, because a list without it '
+    "drops the built-in rules."
+)
+
 
 def doctor() -> int:
     """Print what the tool runs on, every line even after a failed one, and warn about each model
@@ -104,9 +117,10 @@ def doctor() -> int:
     environment file cannot be read, the GitHub App of a registered project fails its check, as
     `_github_apps_failed` says, or the agents' comments would carry the login of `human_github_login`,
     as `human_login_failed` says. A missing agent CLI of a reviewer that round 1 can go without, such
-    as `agy`, prints its line and fails nothing, and so do a worker environment file without the Claude
-    token or with a GitHub token, a machine config without `human_github_login`, with or without an
-    App, an add-on that failed to load, and a fresh install without a database."""
+    as `agy`, prints its line and fails nothing, and so do a user settings file without
+    `ARCHIVE_RULE`, a worker environment file without the Claude token or with a GitHub token, a machine
+    config without `human_github_login`, with or without an App, an add-on that failed to load, and a
+    fresh install without a database."""
     print(f"platform: {current_platform()}")
     print(f"yesmerge {tool_version()}")
     problem = platform_problem()
@@ -136,6 +150,8 @@ def doctor() -> int:
         print(warning)
     if reasons:
         print(guard_install.entry_line())
+    for warning in archive_rule_warnings(session_user_settings(USER_SETTINGS)):
+        print(warning)
     for line in addon_lines(usable_addons()):
         print(line)
     return 1 if failed else 0
@@ -353,6 +369,18 @@ def windows_drive_problem(database_path: Path) -> str | None:
         f"{database_path} lies on a drive of Windows, where a file lock and the WAL of SQLite do not hold; "
         f"move the database below the Linux home folder, outside {WSL_WINDOWS_DRIVES}"
     )
+
+
+def archive_rule_warnings(settings_path: Path) -> list[str]:
+    """One line while `autoMode.allow` of the user settings file lacks `ARCHIVE_RULE`. A file that cannot
+    be read gives one line with the reason."""
+    try:
+        rules = auto_mode_allow_rules(settings_path)
+    except (YesMergeError, OSError) as error:
+        return [f"warning: the check of the auto mode rules failed: {error}"]
+    if ARCHIVE_RULE in rules:
+        return []
+    return [MISSING_ARCHIVE_RULE_LINE.format(settings=settings_path, rule=json.dumps(ARCHIVE_RULE))]
 
 
 def addon_lines(usable: UsableAddons) -> list[str]:
