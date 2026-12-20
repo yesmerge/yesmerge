@@ -120,7 +120,7 @@ still under way.
 | Claude Code, signed in to a Claude plan such as Pro or Max | every worker and every Claude reviewer is a Claude Code session |
 | `git`, and the GitHub CLI `gh` 2.94.0 or newer, signed in | the branches, the PRs, the issues and the merge; the `gh` of Ubuntu's own package archive is older, so install `gh` as [its install page](https://github.com/cli/cli#installation) says |
 | A GitHub repository for each project | the gate merges on GitHub |
-| uv 0.9.17 or newer | it installs YesMerge, and the newest Python when the machine has no Python 3.14 or newer |
+| uv 0.9.17 or newer | it installs YesMerge, and a Python for it when the machine has no Python 3.14 or newer |
 | Optional: the Codex CLI `codex` and the Antigravity CLI `agy`, each signed in | a reviewer of a second and a third vendor |
 
 Install YesMerge, and check the machine:

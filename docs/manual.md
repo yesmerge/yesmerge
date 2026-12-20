@@ -22,7 +22,7 @@ last column names it, and exits 1 when a required row fails.
 | `git` | the worktrees, the branches and the merges | `yesmerge doctor` |
 | `gh` 2.94.0 or newer, signed in to GitHub with `gh auth login` | every read and write of a PR, an issue or a label; `yesmerge backlog file --parent` runs `gh issue edit --parent`, which gh 2.94.0 added | `yesmerge doctor` checks the program, its version and `gh auth status` |
 | A GitHub repository for each project | the PRs, the issues and the merge gate live on GitHub | `yesmerge project add` |
-| uv 0.9.17 or newer | the install below; `uv self update` updates an older uv, and uv fetches the newest Python, such as 3.15, for the tool when the machine has no Python 3.14 or newer | `yesmerge doctor` checks the program, not its version |
+| uv 0.9.17 or newer | the install below; `uv self update` updates an older uv, and uv fetches a Python for the tool when the machine has no Python 3.14 or newer | `yesmerge doctor` checks the program, not its version |
 
 Two more CLIs are optional. Each one adds a reviewer of another model family:
 
@@ -55,7 +55,9 @@ Take these steps on macOS. Each sign-in opens a browser, so you take the sign-in
    ```
 
 3. Install YesMerge: `uv tool install yesmerge`. The tool runs on a Python 3.14 or newer of the
-   machine. When the machine has none, uv fetches the newest Python, such as 3.15.
+   machine. When the machine has only an older Python, uv fetches Python 3.14. A Mac with Homebrew is
+   such a machine, because Apple's Command Line Tools, which Homebrew needs, hold Python 3.9. When the
+   machine has no Python at all, uv fetches the newest Python, such as 3.15.
 4. Write the standards, the skills and the hook below the home folder: `yesmerge standards install`
 5. Create the long-lived token with `claude setup-token`. Write the token into
    `~/.config/yesmerge/worker.env` as the line `CLAUDE_CODE_OAUTH_TOKEN=<the token>`.
