@@ -286,8 +286,8 @@ def _launch_or_restart(
     check and a run without first output. After a usage limit, write the limit at WARNING instead,
     because a launch after the reset of the limit can succeed. After an error whose printed answer
     says that the servers of the run's model were unavailable, write the spent retries at WARNING,
-    because a launch after the servers recover can succeed. A run that changed the checkout keeps the
-    ERROR, because its settings deny the change."""
+    because a launch after the servers recover can succeed. A run with a changed checkout keeps the
+    ERROR, because no later run brings back its lost review."""
     assert request.vendor is not None, "a round names the vendor of each launch of one reviewer run"
     run = FailedRun(
         pr=request.pr,
@@ -319,7 +319,7 @@ def _launch_or_restart(
 def _write_status(end: LaunchEnd) -> None:
     """Write into the launch file of the launch that ended with `end` the status of the run's review
     record: `ok` for a launch that posted its findings, and `timeout` for a launch that YesMerge killed at
-    its time limit, also when the run changed the checkout. Any other failed launch writes the status of
+    its time limit, also when the checkout changed during the run. Any other failed launch writes the status of
     its failed end, as `run_status` says."""
     run = read_file(ArmRun, end.run_file)
     status: RunStatus = "ok" if end.failed is None else "timeout" if run.timed_out else run_status(end.failed)
@@ -395,7 +395,8 @@ def _launch_once(request: LaunchRequest, earlier: EarlierLaunches) -> LaunchEnd:
     posted, and removes the findings file's folder once every finding is posted. A reviewer run whose
     settings deny every command, such as an `agy` run, reads the PR's diff in `DIFF_FILE_NAME` beside
     the findings file. When the files of the checkout changed during such a run, the launch posts none
-    of its findings and returns the end `changed-checkout`. The reuse reviewer
+    of its findings and returns the end `changed-checkout`. When they changed during any other run, the
+    launch prints a warning. The reuse reviewer
     writes `claude-reuse.log` and `claude-reuse_launch.json` beside the files of the Claude reviewer run, and
     its comments start with `REUSE_TAG`. A reviewer run that exited non-zero, or that wrote no findings file
     or a refused one, posts nothing, and the launch returns how the run failed. A reviewer run whose
@@ -445,7 +446,7 @@ def _launch_once(request: LaunchRequest, earlier: EarlierLaunches) -> LaunchEnd:
         tree_before = (
             before_a_run_without_commands(checkout, pull_request, findings_file, timeout)
             if VENDORS[arm.vendor].commands_denied
-            else None
+            else git.worktree_tree(checkout, timeout)
         )
         prior = _prior_review(prior_run, findings_file.parent, timeout)
         files = github.whole_file_list(github.files(project.repo, request.pr, timeout), request.pr)
@@ -492,10 +493,11 @@ def _launch_once(request: LaunchRequest, earlier: EarlierLaunches) -> LaunchEnd:
         print(f"{arm.vendor} {arm.model} exited {exit_status} after {run.duration_s:.0f} s: {run_file}, {log}")
         if failed_start is not None:
             return LaunchEnd("start", log, run_file, arm.model)
+        dropped = changed_during_run(checkout, tree_before, timeout) and _drops_findings_of_changed_files(arm.vendor)
         # A changed checkout counts before a timeout, so that no second launch runs on the changed files.
-        if (changed := changed_during_run(checkout, tree_before, timeout)) or exit_status != 0:
+        if dropped or exit_status != 0:
             return LaunchEnd(
-                "changed-checkout" if changed else _failed_end(run, log.read_text(encoding="utf-8")),
+                "changed-checkout" if dropped else _failed_end(run, log.read_text(encoding="utf-8")),
                 log,
                 run_file,
                 arm.model,
@@ -1023,15 +1025,30 @@ def before_a_run_without_commands(  # noqa: PLR0913 -- a bundle of the four woul
 
 def changed_during_run(checkout: Path, tree_before: str | None, timeout: float) -> bool:
     """Whether the files of `checkout` form a tree other than `tree_before`, the tree before a reviewer
-    run whose settings deny every command, and print the error when they do. False for a run of another
-    vendor, whose `tree_before` is None."""
-    if tree_before is None or git.worktree_tree(checkout, timeout) == tree_before:
+    run, and print the changed files when they do. The two trees cannot say who changed the files. False
+    for a replayed run whose `tree_before` is None."""
+    if tree_before is None or (tree_after := git.worktree_tree(checkout, timeout)) == tree_before:
         return False
+    files = ", ".join(git.files_between(checkout, tree_before, tree_after, timeout))
     print(
-        f"error: the reviewer run changed the files of {checkout}, which its settings deny, so its findings count "
-        "for nothing; read the log and `git status` before the next launch"
+        f"files of {checkout} changed during the reviewer run: {files}; the run, the implementer or another process "
+        "changed them"
     )
     return True
+
+
+def _drops_findings_of_changed_files(vendor: Vendor) -> bool:
+    """Whether the launch drops the findings of a run of `vendor` during which the files of the checkout
+    changed, and print what the change means for the findings. The launch drops them when no sandbox kept
+    the run itself from the change."""
+    if VENDORS[vendor].commands_denied:
+        print(
+            "error: the findings of the run count for nothing, because no sandbox kept the run itself from the "
+            "change; read the log before the next launch"
+        )
+        return True
+    print("warning: the run may have read the changed files, so check each of its findings against the head")
+    return False
 
 
 def write_context(project: Project, pull_request: PullRequest, context_file: Path, timeout: float) -> None:  # noqa: PLR0913

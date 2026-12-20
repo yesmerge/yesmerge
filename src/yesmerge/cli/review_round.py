@@ -11,7 +11,8 @@ Antigravity. Round 1 also skips the run of a vendor whose week is full, as `yesm
 says. For each skip, round 1 writes the run's launch file with the reason, which the implementer
 records with the status `skipped`. The week of a Gemini run is the week of the group of models of its
 role. A later round runs the substitute of its picked vendor when the PATH of a reviewer run does not
-find the agent CLI of the picked vendor."""
+find the agent CLI of the picked vendor. A launch starts no reviewer run before the gate's check
+`evidence` passes at the head, as `_refuse_without_evidence` says."""
 
 import shlex
 import sys
@@ -28,8 +29,9 @@ from yesmerge.cli import review
 from yesmerge.cli.headless_runs import arm_environment
 from yesmerge.cli.heartbeat import CHECK_SECONDS, newest_line
 from yesmerge.cli.note import project_database
-from yesmerge.cli.work_items import numbered_work_item_of_pr
+from yesmerge.cli.work_items import numbered_work_item_of_pr, work_item_of_pr
 from yesmerge.config import load_machine_config
+from yesmerge.domain import gate
 from yesmerge.domain.approvals import Quote
 from yesmerge.domain.failed_launch import EarlierLaunches
 from yesmerge.domain.file_category import CODE_CATEGORIES, file_category
@@ -38,12 +40,14 @@ from yesmerge.domain.model_roles import ModelRole
 from yesmerge.domain.review_launch import ArmRun, LaunchRequest, arm_of_round, round1_role
 from yesmerge.domain.round1_pace import round1_skip_reason
 from yesmerge.domain.vendors import REUSE_VENDOR, VENDORS
-from yesmerge.models import YesMergeError
+from yesmerge.models import Project, YesMergeError
+from yesmerge.models.github import ChangedFile
 from yesmerge.models.reviews import Vendor
 from yesmerge.models.usage import ONE_WEEK_VENDORS, Sample
 from yesmerge.origins import agent_clis, command, git, github, processes
 from yesmerge.project import ProjectConfig, load_project_config
 from yesmerge.store.connection import Connection
+from yesmerge.store.evidence import evidence_at
 from yesmerge.store.tool_runs import RunPurpose
 from yesmerge.store.usage import newest_group_sample, newest_sample
 
@@ -137,6 +141,7 @@ def launch(request: LaunchRequest, *, in_this_process: bool, earlier: EarlierLau
     folder = RoundFolder(review.launch_folder(checkout, request, timeout), git.head_commit(checkout, timeout), timeout)
     with project_database() as (connection, project):
         review.refuse_a_forbidden_launch(connection, project, request)
+        _refuse_without_evidence(connection, project, request.pr, folder)
 
         def picked_vendor() -> Vendor:
             item = numbered_work_item_of_pr(connection, project, request.pr)
@@ -151,6 +156,24 @@ def launch(request: LaunchRequest, *, in_this_process: bool, earlier: EarlierLau
         runs = runs_of_round(request, folder, RoundVendors(round1, picked_vendor, skip))
     started = {run.stem: _start_unless_started(request, run, folder) for run in runs}
     return _wait_for({stem: output for stem, output in started.items() if output is not None}, timeout)
+
+
+def _refuse_without_evidence(connection: Connection, project: Project, pr: int, folder: RoundFolder) -> None:  # noqa: PLR0913 -- a bundle of the four would serve this one call
+    """Refuse a launch before the gate's check `evidence` passes for PR `pr` at the folder's head. A check that
+    still runs or that failed can ask for an edit of the worktree while the reviewer runs read it. A
+    project without `[checks]` has no check to wait for."""
+    section = load_project_config(project.primary_checkout).checks
+    if section is None:
+        return
+    item = work_item_of_pr(connection, project, pr, folder.timeout)
+    files = _changed_files(project.repo, pr, folder.timeout)
+    outcome = gate.evidence(files, evidence_at(connection, item.id, folder.head), section)
+    if not outcome.passed:
+        raise YesMergeError(
+            f"a review of PR #{pr} starts only after the gate's check `evidence` passes at the head {folder.head}, "
+            f"and the check says: {outcome.detail}. Let `yesmerge evidence run {pr}` end and record stage D, then "
+            "launch again, because a fix of a failed check changes the files that the reviewer runs read"
+        )
 
 
 def _program_skip(environment: Mapping[str, str], vendor: Vendor) -> str | None:
@@ -208,9 +231,14 @@ def round1_vendors(config: ProjectConfig, changed_paths: Callable[[], list[str]]
     return vendors
 
 
+def _changed_files(repo: str, pr: int, timeout: float) -> list[ChangedFile]:
+    """Every file that the PR changes on GitHub."""
+    return github.whole_file_list(github.files(repo, pr, timeout), pr)
+
+
 def _changed_paths(repo: str, pr: int, timeout: float) -> list[str]:
     """The path of every file that the PR changes on GitHub."""
-    return [file.path for file in github.whole_file_list(github.files(repo, pr, timeout), pr)]
+    return [file.path for file in _changed_files(repo, pr, timeout)]
 
 
 def runs_of_round(request: LaunchRequest, folder: RoundFolder, vendors: RoundVendors) -> list[RoundRun]:
