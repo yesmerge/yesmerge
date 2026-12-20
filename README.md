@@ -118,14 +118,14 @@ still under way.
 | You need | Why |
 |---|---|
 | Claude Code, signed in to a Claude plan such as Pro or Max | every worker and every Claude reviewer is a Claude Code session |
-| `git`, with your name and mail address | the branches and the commits |
+| `git`, such as from `sudo apt install git` or `brew install git` | the branches and the commits |
 | The GitHub CLI `gh` 2.94.0 or newer | the PRs, the issues and the merge; the `gh` of Ubuntu's own package archive is older, so install `gh` as its page for [Linux](https://github.com/cli/cli/blob/trunk/docs/install_linux.md), [macOS](https://github.com/cli/cli/blob/trunk/docs/install_macos.md) or [Windows](https://github.com/cli/cli/blob/trunk/docs/install_windows.md) says |
 | A GitHub repository for each project | the gate merges on GitHub |
 | [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.9.17 or newer | it installs YesMerge, and the newest Python when the machine has no Python 3.14 or newer |
 | Optional: the Codex CLI `codex` and the Antigravity CLI `agy`, each signed in | a reviewer of a second and a third vendor |
-| 3 GB of free memory, and up to 1.5 GB more for each worker that already runs | the runner starts no worker below it; [the manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md#the-memory-of-a-launch) names the setting for a smaller machine |
+| 3 GB of free memory, and up to 1.5 GB more for each worker that already runs | the runner starts no worker below it |
 
-Give git your name, sign in to GitHub, install YesMerge, and check the machine:
+Give git your name, sign in to GitHub, and install YesMerge:
 
 ```bash
 git config --global user.name "<your name>"
@@ -134,11 +134,12 @@ gh auth login                          # opens your browser
 uv tool install yesmerge
 yesmerge standards install             # also adds three hooks to ~/.claude/settings.json
 claude setup-token                     # opens your browser, then prints a token
-mkdir -p ~/.config/yesmerge            # write the token into worker.env of this folder, as the line CLAUDE_CODE_OAUTH_TOKEN=<the token>
-yesmerge doctor                        # exits 0 when nothing required is missing
+mkdir -p ~/.config/yesmerge
 ```
 
-A line of the doctor that starts with `warning:` does not stop the sample.
+Open the new file `~/.config/yesmerge/worker.env` in an editor, and write the token into it as the line
+`CLAUDE_CODE_OAUTH_TOKEN=<the token>`. Then check the machine with `yesmerge doctor`, which exits 1 when a
+required part is missing. Its lines that start with `warning:` do not stop the sample.
 
 Try one pass of the cycle on the sample project, a small task list on SQLite. A small fix merges
 alone with its evidence, and a schema migration waits for your yes. The sample needs none of the
@@ -156,8 +157,10 @@ yesmerge runner launch backlog/2       # the number of the second issue
 yesmerge board                         # shows the PR that waits for you
 ```
 
-When a launch prints `throttled` and the free memory, run it again after the first worker ends. Read
-the waiting PR, run `claude` in `~/tasklist`, and type your yes, such as "yes, merge #4".
+When a launch prints `throttled` and the free memory, run it again after the first worker ends. When
+no worker runs yet, close other programs, or lower the limit as [the
+manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md#the-memory-of-a-launch) says. Read the
+waiting PR, run `claude` in `~/tasklist`, and type your yes, such as "yes, merge #4".
 
 When you are done, delete the repository with `gh auth refresh -s delete_repo` and then
 `gh repo delete tasklist`. Run `yesmerge uninstall` to see what

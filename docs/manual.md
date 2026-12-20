@@ -504,9 +504,9 @@ the trust of a git worktree from its primary checkout, and not from the worktree
 trust, each worker launch fails with "Workspace not trusted". The message names the folder of the
 worktree, but the prompt to accept is the one of the primary checkout.
 
-The worktrees folder is `[project]
-worktrees_root` of `yesmerge.toml`. When the project leaves the key out, the folder is `<the
-primary checkout>-worktrees` beside the primary checkout, such as `~/dev/newproject-worktrees`.
+The worktrees folder is `[project] worktrees_root` of `yesmerge.toml`. When the project leaves the key
+out, the folder is `<the primary checkout>-worktrees` beside the primary checkout, such as
+`~/dev/newproject-worktrees`.
 
 Add the worktrees folder to `permissions.additionalDirectories` of `~/.claude/settings.json`, such as
 `"~/dev/newproject-worktrees"`. Claude Code keeps a `cd` only inside the folder in which the session
