@@ -350,7 +350,7 @@ without a rule of its own.
 Stage C step 4 gains: "On a branch `backlog/<n>`, name issue n in the PR body as `Issue: #<n>`. Write no
 word that closes the issue at the merge, such as `Closes`." Stage C step 5 gains, in the bullet on a
 one-off step: "Write above each code block one line that says what the command does." Stage G step 3
-gains, in the first bullet: "When issue n of your branch `backlog/<n>` closed and you found a missing
+gains, in the first bullet: "When issue n of the PR's branch `backlog/<n>` closed and you found a missing
 action, open issue n again after `yesmerge complete`, with `gh issue reopen <n>`. Name the action in a
 comment."
 
