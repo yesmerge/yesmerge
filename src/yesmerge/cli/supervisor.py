@@ -33,6 +33,7 @@ from yesmerge.domain.backlog import BacklogBody, parse_body
 from yesmerge.domain.deliveries import (
     OBSERVATION_DEADLINE,
     OBSERVATION_HOURS,
+    OBSERVATION_SOURCE,
     is_blocking,
     is_stuck,
     production_check_title,
@@ -98,8 +99,6 @@ ENDED_WITHOUT_A_PR = "the worker ended without a PR"
 NOTHING_HOLDS_THE_ITEM = "no PR, no lease and no worktree"
 #: The subject of every line the step prints.
 _STEP = "supervisor"
-#: The Source line of a production-check issue that the step files.
-_OBSERVATION_SOURCE = "the supervisor step"
 #: A holder that rests this long counts as idle, the row "idle interactive holder".
 _IDLE_REST = timedelta(minutes=60)
 #: A launch note this old is due its notice, the row "throttled".
@@ -795,7 +794,7 @@ def _file_the_observation_issue(run: GateRun, subject: _Subject) -> _Done:
         title=title,
         why=why,
         where=where,
-        source=_OBSERVATION_SOURCE,
+        source=OBSERVATION_SOURCE,
         labels=(),
         after=(),
         from_pr=pr,

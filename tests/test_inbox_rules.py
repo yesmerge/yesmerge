@@ -4,7 +4,6 @@ from datetime import datetime, timedelta
 
 import pytest
 from board_samples import (
-    HEAD,
     LIVES,
     LIVES_IN_A_TURN,
     NOW,
@@ -12,8 +11,10 @@ from board_samples import (
     RUNS,
     approval,
     board_facts,
+    delivery,
     gate,
     issue_plan,
+    merged_task,
     open_pull,
     pull,
     sub_issue,
@@ -27,7 +28,7 @@ from yesmerge.domain.inbox import inbox, is_stale, needs_you
 from yesmerge.domain.tiers import SPEC_ITEM
 from yesmerge.models.answers import HumanAnswer
 from yesmerge.models.board import BoardFacts, BranchFacts, NeedsYouRow
-from yesmerge.models.deliveries import DeliveryFacts, DeliveryStep
+from yesmerge.models.deliveries import DeliveryStep
 from yesmerge.models.tier_changes import Tier
 
 #: The reason that the checkpoint writes when the checkpoint demotes a PR on a protected path, which
@@ -44,29 +45,6 @@ def branch(**fields: object) -> BranchFacts:
 
 def tiered(tier: Tier, **fields: object) -> BranchFacts:
     return branch(tier=tier_state(tier), **fields)
-
-
-def delivery(stage: DeliveryStep) -> DeliveryFacts:
-    return DeliveryFacts.model_validate(
-        {
-            "id": int(stage) + 1,
-            "work_item_id": int(stage) + 1,
-            "evaluated_head": HEAD,
-            "stage": stage,
-            "merge_sha": HEAD,
-            "merged_at": OPENED,
-            "deployed_at": OPENED,
-            "verification": None,
-            "note": None,
-            "closed_at": None,
-            "owner_pid": None,
-            "owner_started_at": None,
-            "migration_files": [],
-            "pr_number": 100 + int(stage),
-            "branch": f"delivered/{int(stage)}",
-            "outcome": None,
-        }
-    )
 
 
 def key_of(item: NeedsYouRow) -> str:
@@ -247,6 +225,29 @@ def test_a_decision_item_stands_for_an_unmerged_sub_issue_without_a_pr_item() ->
     assert [(key_of(item), item.kind, item.ask, item.text) for item in items_of(facts)] == [
         ("pr:32", "waiting", "Approve the implementation", ""),
         ("decision:backlog/41", "decision", "Decide", "Pick one.\n\nGATE: decision"),
+    ]
+
+
+def test_a_merged_task_lists_the_decision_that_its_worker_asked_after_the_merge() -> None:
+    """The delivery of each merged task is open, and each PR merged at `OPENED`. #42 asked before the merge,
+    and the session of #43 works again."""
+    asked = turn("GATE: decision", NOW - timedelta(hours=1), text="Run it now?\n\nGATE: decision")
+    earlier = turn("GATE: decision", OPENED - timedelta(hours=1))
+    task = merged_task(DeliveryStep.VERIFIED)
+    facts = board_facts(
+        {
+            "backlog/41": branch(pull_requests=(pull(7, merged=True),), last_turn=asked, delivery=task),
+            "backlog/42": branch(pull_requests=(pull(7, merged=True),), last_turn=earlier, delivery=task),
+            "backlog/43": branch(
+                pull_requests=(pull(7, merged=True),), last_turn=asked, delivery=task, holder=LIVES_IN_A_TURN
+            ),
+            "fix/typo": branch(last_turn=asked, delivery=task),
+        },
+        issue_plans=[issue_plan(sub_issue(41), sub_issue(42), sub_issue(43))],
+    )
+    assert [(key_of(item), item.ask, item.text) for item in items_of(facts)] == [
+        ("decision:backlog/41", "Decide", "Run it now?\n\nGATE: decision"),
+        ("decision:fix/typo", "Decide", "Run it now?\n\nGATE: decision"),
     ]
 
 

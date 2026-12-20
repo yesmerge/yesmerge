@@ -95,6 +95,8 @@ def is_stuck(row: DeliveryFacts, now: datetime, time_limit: timedelta) -> bool:
     return row.merged_at is not None and now - row.merged_at > time_limit
 
 
+#: The Source line of a production-check issue that the supervisor step files.
+OBSERVATION_SOURCE = "the supervisor step"
 #: The words that open the title of every production-check issue.
 PRODUCTION_CHECK_TITLE_START = "Check the delivery of #"
 #: The words that close the title of every production-check issue.

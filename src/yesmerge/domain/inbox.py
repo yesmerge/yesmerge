@@ -14,7 +14,7 @@ from yesmerge.domain.tiers import SPEC_ITEM, attention, quotes
 from yesmerge.domain.turn_end import DECISION_TURN_END_LINE, approval_pr
 from yesmerge.models.approvals import Approval
 from yesmerge.models.board import (
-    MERGED_STATES,
+    FINISHED_STATES,
     AskWords,
     Board,
     BoardFacts,
@@ -183,16 +183,16 @@ def _asked_for_the_yes_at(branch: BranchFacts, pr: int) -> datetime | None:
 
 
 def _decision_items(facts: BoardFacts, board: Board, listed_branches: set[str]) -> list[NeedsYouRow]:
-    """An item for each unmerged sub-issue of a parent issue and each row on no plan whose PR is on
-    no inbox list, that no live holder drives, and whose last turn-end line is `GATE: decision`. The item's
-    text is the model response that ended with that line."""
+    """An item for each unfinished sub-issue of a parent issue and each row on no plan whose PR is on
+    no inbox list, that no live holder drives, and whose worker `asks_a_decision`. The item's text is the
+    model response that asks the decision."""
     items: list[NeedsYouRow] = []
     for row in board.rows:
         branch = facts.branches[row.branch]
         turn = branch.last_turn
-        if row.state in MERGED_STATES or row.branch in listed_branches or branch.driven or turn is None:
+        if row.state in FINISHED_STATES or row.branch in listed_branches or branch.driven or turn is None:
             continue
-        if turn.turn_end_line == DECISION_TURN_END_LINE:
+        if board_rules.asks_a_decision(branch):
             items.append(
                 NeedsYouRow(
                     kind="decision",

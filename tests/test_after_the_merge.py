@@ -7,6 +7,7 @@ from yesmerge.domain.after_the_merge import (
     fenced,
     has_after_the_merge,
     has_destructive_command,
+    lines_above_the_commands,
 )
 
 FENCE = "```"
@@ -34,6 +35,24 @@ FENCE = "```"
 )
 def test_after_the_merge_commands_are_the_code_blocks_of_the_section(body: str, commands: tuple[str, ...]) -> None:
     assert after_the_merge_commands(body) == commands
+
+
+@pytest.mark.parametrize(
+    ("section", "lines"),
+    [
+        (f"Two steps.\r\n\r\nRestart the dashboard:\r\n\r\n{FENCE}\r\none\r\n{FENCE}\r\n", ("Restart the dashboard:",)),
+        (f"Restart it:\n{FENCE}\none\n{FENCE}\n\n{FENCE}\ntwo\n{FENCE}\n", ("Restart it:", "")),
+        (f"{FENCE}\none\n{FENCE}\n\nThen say two:\n\n{FENCE}\ntwo\n{FENCE}\n", ("", "Then say two:")),
+        (f"Sign in again:\n\n(human)\n\n{FENCE}\none\n{FENCE}\n", ("Sign in again:",)),
+        ("No command.", ()),
+    ],
+    ids=["last-of-two-lines", "two-blocks-under-one-line", "no-line-above-the-first", "a-mark", "no-command"],
+)
+def test_the_line_above_each_command_is_the_last_text_above_its_code_block(
+    section: str, lines: tuple[str, ...]
+) -> None:
+    body = f"Above the section.\n\n## After the merge\n\n{section}\n## Notes\n\n{FENCE}\nno command\n{FENCE}\n"
+    assert lines_above_the_commands(body) == lines
 
 
 @pytest.mark.parametrize(

@@ -37,7 +37,7 @@ from yesmerge.domain.board import PARENT_WAIT_PREFIX, asks_before_a_pull_request
 from yesmerge.domain.display import span_text
 from yesmerge.domain.kinds import backlog_branch, backlog_issue
 from yesmerge.models import FrozenModel
-from yesmerge.models.board import MERGED_STATES, BoardState, BranchFacts
+from yesmerge.models.board import FINISHED_STATES, BoardState, BranchFacts
 from yesmerge.models.github import issue_url, pull_url
 
 #: The plan filter's value for the rows on no plan: the backlog issues and the PRs on no plan.
@@ -74,7 +74,7 @@ _EMPTY_GROUP = "Nothing here."
 _EMPTY_UP_NEXT = "Nothing is ready to start. The runner starts the first ready row within 5 minutes."
 _LATEST = datetime.max.replace(tzinfo=UTC)
 #: The states of a sub-issue that closed, or whose PR merged or closed without a merge.
-_CLOSED_STATES: frozenset[BoardState] = MERGED_STATES | frozenset[BoardState]({"abandoned"})
+_CLOSED_STATES: frozenset[BoardState] = FINISHED_STATES | frozenset[BoardState]({"merged", "abandoned"})
 
 
 class Filters(FrozenModel):

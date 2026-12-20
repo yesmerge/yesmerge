@@ -15,6 +15,8 @@ _CODE_BLOCK = re.compile(
 #: The mark of a command of the section that is a destructive or irreversible operation, item 6 of the
 #: tier-human list, in lower case.
 _DESTRUCTIVE_MARK = "(destructive)"
+#: The marks of a command, which do not say what the command does.
+_MARKS = frozenset({_DESTRUCTIVE_MARK, "(human)"})
 #: An SQL statement that deletes rows, a column or a table: item 6 even without the mark.
 _DELETING_SQL = re.compile(r"\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA|COLUMN)|DELETE\s+FROM|TRUNCATE)\b", re.IGNORECASE)
 
@@ -40,12 +42,33 @@ def after_the_merge_commands(body: str) -> tuple[str, ...]:
     """The text of each fenced code block of the body's section "After the merge", in order, without
     a block that holds only blank lines. The section ends at the next heading of its level or a
     higher level. A `#` line inside a code block is no heading."""
+    return tuple(command for _, command in _described_commands(body))
+
+
+def lines_above_the_commands(body: str) -> tuple[str, ...]:
+    """The last line of text above each command of `after_the_merge_commands`, in the same order, which
+    says what the command does. The line is empty for a command with no text between its code block
+    and the code block above, or the heading of the section. A line that holds only a mark, such as `(human)`, is no such text."""
+    return tuple(line for line, _ in _described_commands(body))
+
+
+def _described_commands(body: str) -> list[tuple[str, str]]:
+    """Each command of the section "After the merge" after the last line of text above it."""
+    normalized = body.replace("\r\n", "\n")
     span = _section_span(_without_code_blocks(body))
     if span is None:
-        return ()
-    blocks = _CODE_BLOCK.finditer(body.replace("\r\n", "\n"))
-    commands = (block["text"].strip() for block in blocks if span[0] <= block.start() < span[1])
-    return tuple(command for command in commands if command)
+        return []
+    described: list[tuple[str, str]] = []
+    text_start, end = span
+    for block in _CODE_BLOCK.finditer(normalized):
+        if not text_start <= block.start() < end:
+            continue
+        lines = (line.strip() for line in normalized[text_start : block.start()].splitlines())
+        texts = [line for line in lines if line and line.lower() not in _MARKS]
+        text_start = block.end()
+        if command := block["text"].strip():
+            described.append((texts[-1] if texts else "", command))
+    return described
 
 
 def fenced(command: str) -> str:
