@@ -244,13 +244,15 @@ install keeps the old parts, it writes them:
   install keeps the link and writes the file that the link points at.
 - The guard's `PreToolUse` entry in `~/.claude/settings.json`, which the paragraph on the guard's
   entry below describes.
-- In WSL2 only, one `SessionStart` entry, one `Stop` entry and one `SessionEnd` entry in
-  `~/.claude/settings.json`, for a WSL2 session of the Desktop app. The entries run
-  `~/.local/bin/yesmerge hook session-start`, `~/.local/bin/yesmerge hook stop` and
+- One `SessionStart` entry in `~/.claude/settings.json`, on every platform. The entry runs
+  `~/.local/bin/yesmerge hook session-start`, by the tool's absolute path. It gives the GitHub App also to a
+  session that you open outside the repository, such as in the parent folder of the checkout, because
+  such a session loads no plugin of the project.
+- In WSL2 only, one `Stop` entry and one `SessionEnd` entry in `~/.claude/settings.json`, for a WSL2
+  session of the Desktop app. The entries run `~/.local/bin/yesmerge hook stop` and
   `~/.local/bin/yesmerge hook session-end`, each by the tool's absolute path. On every other platform
-  a session runs the plugin's `SessionStart`, `Stop` and `SessionEnd` hooks, or the hooks of its
-  project's own settings file. The install adds an entry that the file lacks, and leaves the file as
-  it is when all three entries are there.
+  a session runs the plugin's `Stop` and `SessionEnd` hooks, or the hooks of its project's own settings
+  file. The install adds each of the three entries that the file lacks.
 - The output style `~/.claude/output-styles/plain-writing.md` holds the writing standard.
 - The output style `~/.claude/output-styles/yesmerge-standards.md` holds the three standards.
 - The output style `~/.claude/output-styles/yesmerge-reader.md` holds the writing standard and the
@@ -276,8 +278,8 @@ writes below `FOLDER` instead of the home folder. The `deploy` command of `scrip
 of the release. It prints a warning for each link of a skill that the install would write and that
 does not point at the installed skill folder, such as a link of `codex` after you installed `codex`.
 While the install keeps the old Claude Code parts, the doctor checks them too, and warns when
-`~/.claude/settings.json` lacks that `MessageDisplay` entry. In WSL2 the doctor also warns for each
-missing `SessionStart`, `Stop` or `SessionEnd` entry. The doctor names each
+`~/.claude/settings.json` lacks that `MessageDisplay` entry. The doctor also warns for a missing
+`SessionStart` entry, and in WSL2 for each missing `Stop` or `SessionEnd` entry. The doctor names each
 reviewer CLI that the PATH does not find, `codex` or `agy`. Such a missing CLI fails nothing in the
 doctor, because round 1 then skips the run of that vendor.
 
@@ -313,7 +315,7 @@ warning and fails nothing. The doctor never prints a token.
 3. The plugin's folders `plugins/cache/yesmerge/` and `plugins/data/yesmerge-yesmerge/` of the
    Claude config folder, which the removal of the marketplace can leave. The Claude config folder is
    the folder of `CLAUDE_CONFIG_DIR`, or `~/.claude` without the variable.
-4. The old Claude Code parts.
+4. The old Claude Code parts, and the `SessionStart` entry of `~/.claude/settings.json`.
 5. The links of the skills in `~/.codex/skills/` and `~/.gemini/skills/`.
 6. `~/.local/share/yesmerge/`.
 7. The worker settings file `yesmerge-worker-settings.json` in each folder below `.git/worktrees/`
@@ -651,8 +653,13 @@ too. The `PreToolUse` hook runs the guard, as *The guard* says. The `Stop` hook 
 appends `GH_CONFIG_DIR` of the App's `gh` settings folder and the git settings that push with its token to the
 file that Claude Code names in `CLAUDE_ENV_FILE`, with an `unset` of a `GH_TOKEN` that the session holds. So the
 session posts and pushes as the App, as the section *A GitHub App for the agents* says. The hook then renews the
-token. It writes nothing in a repository of an owner without an App, and nothing in a session that already runs
-with the App, such as a worker. When Claude Code names no such file, or the hook cannot write it, the hook
+token. A session can also start in a folder without such a repository, such as the parent folder of the checkout.
+The hook then writes shell lines that Claude Code runs before each Bash command, and that pick the App by the
+repository of the command's folder. The lines change nothing in a folder outside every repository, and in a
+repository of an owner without an App. Two kinds of `gh` call of such a session still sign in as you: a call after a
+`cd` in the same Bash command, and a call with `--repo` from a folder outside the repository. The hook writes
+nothing on a machine without an App, and nothing in a session that already runs with the App, such as a worker.
+When Claude Code names no such file, or the hook cannot write it, the hook
 prints one line into the session's context: the session's `gh` calls then sign in as you, and the agent posts
 only through `yesmerge` commands. The `SessionEnd` hook runs
 `yesmerge hook session-end --plugin`, which ends the lease of the session that ends. The `MessageDisplay` hook

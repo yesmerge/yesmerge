@@ -35,6 +35,7 @@ from yesmerge.domain.places import (
     markdown_link,
     places,
 )
+from yesmerge.domain.session_hooks import SessionHookEvent
 from yesmerge.domain.vendors import VENDORS
 from yesmerge.hooks.message_display import HOOK_SCRIPT_NAME
 from yesmerge.models import Project, YesMergeError
@@ -135,9 +136,10 @@ def install(home: Path | None) -> int:
     Codex and for the Antigravity CLI when the PATH finds their CLI. While `old_parts_reasons` names a
     reason, print each reason, and write the old Claude Code parts: the links of the skills for Claude
     Code, the hook's script, the output styles, the hook's `MessageDisplay` entry and the guard's
-    entry, and in WSL2 the `SessionStart`, the `Stop` and the `SessionEnd` entry. Otherwise remove the old parts. Before
-    anything is written, refuse a path of a link that exists and is not a link into the installed
-    folder. A user settings file that is not JSON settings is refused before anything is written. Last, print the warnings of the check of each registered
+    entry. Otherwise remove the old parts. Then write each entry of
+    `session_hooks_install.needed_events`. Before anything is written, refuse a path of a link that
+    exists and is not a link into the installed folder. A user settings file that is not JSON settings
+    is refused before anything is written. Last, print the warnings of the check of each registered
     project's instruction files, and `yesmerge doctor` as the next step."""
     home = (home or HOME).expanduser().resolve()
     reasons = old_parts_reasons()
@@ -162,10 +164,9 @@ def install(home: Path | None) -> int:
         write_files(_output_styles(home))
         _add_message_display_entry(settings_path)
         guard_install.write_entry(settings_path)
-        if session_hooks_install.needed():
-            session_hooks_install.write_entries(settings_path)
     else:
-        remove_old_parts(home)
+        remove_old_parts(home, kept_events=session_hooks_install.needed_events())
+    session_hooks_install.write_entries(settings_path)
     for line in _registered_project_warnings():
         print(line)
     print(f"next: run `{TOOL_NAME} doctor`, which checks the programs and the sign-ins that YesMerge needs")
@@ -219,7 +220,8 @@ def warnings(keep_old_parts: bool) -> list[str]:
     one line for each link of a skill that an install would write and that does not point at its
     installed folder. With `keep_old_parts`, the old Claude Code parts count among the installed files
     and the links, and one more line says when the user settings file lacks the hook's
-    `MessageDisplay` entry. In WSL2, one more line names each missing `SessionStart`, `Stop` or `SessionEnd` entry."""
+    `MessageDisplay` entry. One more line names each missing entry of
+    `session_hooks_install.needed_events`."""
     old_files = _hook(HOME) | _output_styles(HOME) if keep_old_parts else {}
     found: list[str] = []
     for path, content in (_standards(HOME) | skill_files(HOME) | old_files).items():
@@ -235,11 +237,11 @@ def warnings(keep_old_parts: bool) -> list[str]:
         for link, target in _skill_links(HOME, _linked_tools(keep_old_parts)).items()
         if not _points_into_installed(link, HOME, target.relative_to(HOME / _INSTALLED_FOLDER))
     ]
-    if not keep_old_parts:
-        return found
     settings_path = HOME / USER_SETTINGS_BELOW_HOME
-    found += _message_display_warnings(settings_path)
-    return found + (session_hooks_install.warnings(settings_path) if session_hooks_install.needed() else [])
+    if keep_old_parts:
+        found += _message_display_warnings(settings_path)
+    # Both checks give the same line for a settings file that cannot be read.
+    return list(dict.fromkeys(found + session_hooks_install.warnings(settings_path)))
 
 
 def release_documents() -> dict[Path, bytes]:
@@ -381,11 +383,12 @@ def installed_folder(home: Path) -> Path:
     return home / _INSTALLED_FOLDER
 
 
-def remove_old_parts(home: Path) -> None:
+def remove_old_parts(home: Path, kept_events: Sequence[SessionHookEvent] = ()) -> None:
     """Remove each link of the skills folder of Claude Code that points into the installed skills
     folder, the hook's script, the output styles, each hook's `MessageDisplay` entry, the guard's
-    entry and the `SessionStart`, the `Stop` and the `SessionEnd` entry, and print one line per removed thing. The user
-    settings file is read right before its write, as `_add_message_display_entry` reads it."""
+    entry, and the `SessionStart`, the `Stop` and the `SessionEnd` entry except those of `kept_events`.
+    Print one line per removed thing. The user settings file is read right before its write, as
+    `_add_message_display_entry` reads it."""
     for path in _old_part_paths(home):
         path.unlink()
         print(f"removed: {path}")
@@ -395,7 +398,7 @@ def remove_old_parts(home: Path) -> None:
     remove_hooks(settings, _MESSAGE_DISPLAY_EVENT, message_display_hooks)
     removed = [_MESSAGE_DISPLAY_EVENT] if message_display_hooks else []
     removed += ["guard"] if guard_install.remove_entry(settings) else []
-    removed += session_hooks_install.remove_entries(settings)
+    removed += session_hooks_install.remove_entries(settings, kept_events)
     if not removed:
         return
     write_settings(settings_path, settings)

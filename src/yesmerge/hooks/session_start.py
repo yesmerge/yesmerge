@@ -6,28 +6,37 @@ command of the session, so the session's own `gh` calls and `git push` run as th
 the lines before it asks for a renewal of the token. So after a failed renewal, the session uses the
 last token while it lives, then fails with `HTTP 401`, and never writes as the human.
 
-The hook writes nothing when the session's folder holds no repository of an owner with an App, and
-when the session already runs with the App, such as a worker. When Claude Code names no such file,
-or the hook cannot write it, the hook prints `UNEXPORTED_APP_LINE`. Claude Code adds the standard
-output of the hook to the session's context, so the agent reads the line. A failed step appends its
+A session can start in a folder without a repository of an owner with an App, such as the parent
+folder of the checkout, and enter such a repository later. The hook then writes the lines of
+`folder_exports`, which pick the App at each Bash command by the repository of the command's folder. The
+event CwdChanged of Claude Code cannot do this job, because the next Bash command does not wait for its
+hook. The lines read the folder before the command runs, so a `gh` call after a `cd` in the same command
+still signs in by the folder before the `cd`.
+
+The hook writes nothing when this machine has no App, and when the session already runs with the App,
+such as a worker. When Claude Code names no such file, or the hook cannot write it, the hook prints
+`UNEXPORTED_APP_LINE`. Claude Code adds the standard output of the hook to the session's context, so the agent reads the line. A failed step appends its
 error to the month's hook log, and the hook still exits 0. The run of the plugin's hook steps aside
 while the session's user settings file holds the `SessionStart` entry, as
 `yesmerge.domain.session_hooks` says."""
 
 import os
 import shlex
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from yesmerge.config import load_machine_config
-from yesmerge.config.github_apps import GH_TOKEN_VARIABLES, app_folder, app_variables
+from yesmerge.config.github_apps import GH_TOKEN_VARIABLES, app_folder, app_variables, registered_apps
 from yesmerge.domain.session_hooks import user_entry_runs
 from yesmerge.hooks.session_end import logged_failure
 from yesmerge.origins.git import origin_owner
-from yesmerge.origins.github_app_token import renewed_gh_folder
+from yesmerge.origins.github_app_token import renew_every_app, renewed_gh_folder
 
 #: The variable by which Claude Code names a SessionStart hook's file of exported variables.
 ENVIRONMENT_FILE_VARIABLE = "CLAUDE_ENV_FILE"
+#: The shell word that gives the address of the `origin` remote of the shell's folder in lower case, as
+#: the folders of the Apps spell an owner.
+_ORIGIN_IN_LOWER_CASE = "\"$(git remote get-url origin 2> /dev/null | tr '[:upper:]' '[:lower:]')\""
 #: The line for the agent of a session that the hook could not give the App of `{owner}`.
 UNEXPORTED_APP_LINE = (
     "The gh and git calls of this session sign in to GitHub as the human, because the session start "
@@ -37,20 +46,20 @@ UNEXPORTED_APP_LINE = (
 
 
 def session_start(*, plugin: bool) -> int:
-    """Give the session the App of the owner of its repository, renew the App's token, and return 0
-    whatever happened. The run of the plugin's hook, `plugin`, does nothing while the user settings
-    file runs the hook."""
+    """Give the session the App of the owner of its repository, or every App for a later folder, renew
+    the token of each App given, and return 0 whatever happened. The run of the plugin's hook, `plugin`,
+    does nothing while the user settings file runs the hook."""
     with logged_failure("session-start"):
         if plugin and user_entry_runs("SessionStart"):
             return 0
         timeout = load_machine_config().call_timeout_seconds
         owner = origin_owner(Path.cwd(), timeout)
-        if owner is None or not app_folder(owner).app_file.is_file():
-            return 0
-        lines = app_exports(os.environ, app_folder(owner).gh)
-        if lines and not _exported(lines):
-            print(UNEXPORTED_APP_LINE.format(owner=owner))
-        renewed_gh_folder(owner, timeout)
+        if owner is not None and app_folder(owner).app_file.is_file():
+            _export(app_exports(os.environ, app_folder(owner).gh), owner)
+            renewed_gh_folder(owner, timeout)
+        elif owners := list(registered_apps()):
+            _export(folder_exports(os.environ, owners), ", ".join(owners))
+            renew_every_app(timeout)
     return 0
 
 
@@ -64,6 +73,25 @@ def app_exports(environment: Mapping[str, str], gh_folder: Path) -> list[str]:
         return []
     lines = [f"export {name}={shlex.quote(value)}" for name, value in exports.items()]
     return lines + ([f"unset {' '.join(held_tokens)}"] if held_tokens else [])
+
+
+def folder_exports(environment: Mapping[str, str], owners: Iterable[str]) -> list[str]:
+    """The shell lines that run the lines of `app_exports` for the owner, among `owners` in lower case,
+    of the `origin` remote of the shell's folder. In a folder without such a repository they change
+    nothing. None when `environment` already holds the App of each of `owners`."""
+    cases = [
+        line
+        for owner in owners
+        if (lines := app_exports(environment, app_folder(owner).gh))
+        for line in (f"*github.com[:/]{shlex.quote(owner)}/*)", *lines, ";;")
+    ]
+    return [f"case {_ORIGIN_IN_LOWER_CASE} in", *cases, "esac"] if cases else []
+
+
+def _export(lines: list[str], owners: str) -> None:
+    """Give the session `lines`, or print for the agent that the session lacks the App of `owners`."""
+    if lines and not _exported(lines):
+        print(UNEXPORTED_APP_LINE.format(owner=owners))
 
 
 def _exported(lines: list[str]) -> bool:

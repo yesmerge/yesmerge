@@ -64,8 +64,8 @@ standard, a skill or a prompt gives to `--label`.
   environment of the repository's owner. Each `gh` read of `github.py` and each read of the `origin`
   remote in `git.py` runs without every App, under the human's own sign-in of gh or git. A worker and a
   headless run get the App of their project's owner from `src/yesmerge/cli/worker_start.py`, and a
-  session that the human opens gets it from the SessionStart hook. The runner pass renews each token
-  among its machine steps.
+  session that the human opens gets it from the SessionStart hook, also when the session starts outside
+  the repository and enters it later. The runner pass renews each token among its machine steps.
 - `src/yesmerge/workers/`: the settings files of the agent runs, and the code that fills the prompt
   of a worker.
 - `src/yesmerge/standards/`, `plugin/skills/` and `src/yesmerge/prompts/`: the instructions
