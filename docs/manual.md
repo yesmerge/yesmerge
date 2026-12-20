@@ -1602,7 +1602,8 @@ the worker cap, short of memory, by the usage pacing, at the relaunch cap and at
 backlog and tier-auto starts.
 The relaunch cap refuses the fourth relaunch of a branch in one local day. The first such refusal of
 a day also appends one ERROR line to the runner's error log, so that the health step files an issue
-for the branch.
+for the branch. The day's count leaves out a launch that failed before its worker started, such as at
+a step of `[setup]`.
 A skipped note stays until a `settle` or a `clear`, or until the next launch settles it.
 A pass settles the throttled note of a backlog issue that no pass tries. Examples are a held issue,
 whose only launch is Start now, and an issue whose PR closed, which no launch starts.

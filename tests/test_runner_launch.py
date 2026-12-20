@@ -956,6 +956,19 @@ def test_the_fourth_relaunch_of_the_local_day_writes_a_throttled_note_until_midn
     assert runner_errors() == [("acme/widget", f"backlog/1: {reason}", "ERROR")]
 
 
+def test_launches_by_hand_that_start_no_worker_leave_the_relaunches_of_the_day(
+    midday_time: None, fake_claude: FakeClaude, database: sqlite3.Connection
+) -> None:
+    """Claude Code refuses to start a worker in the worktree four times. The human then removes the cause."""
+    fake_claude.start_fails = True
+    for _ in range(4):
+        assert launch("backlog/1") == 1
+    fake_claude.start_fails = False
+    assert launch("backlog/1") == 0
+    assert note_of(database, "backlog/1") is None
+    assert leases(database)[-1] == (5, "backlog/1", "00000001-session", "runner", None)
+
+
 def test_the_first_refusal_of_the_day_logs_over_another_note_until_the_same_midnight(
     midday_time: None, database: sqlite3.Connection
 ) -> None:

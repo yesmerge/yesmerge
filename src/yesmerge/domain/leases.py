@@ -1,11 +1,12 @@
 """The lease rules: when an open lease no longer holds its work item, the end reasons that the rules
-write, and the runner's takeover rule."""
+write, the rule of a worker at rest, and the runner's takeover rule."""
 
 from collections.abc import Container, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 
-from yesmerge.domain.runner import rest_verdict
+from yesmerge.domain.turn_end import DONE_TURN_END_LINE
 from yesmerge.models import ClaudeSession, FrozenModel, YesMergeError
 from yesmerge.models.work import AcquiredBy, BranchLease, Claim, Lease, LeaseEnd, LeaseHeldError
 
@@ -35,6 +36,12 @@ _MAYBE_STARTED = (NEVER_BOUND, START_OUTCOME_UNKNOWN)
 #: supervisor step ends so that a runner worker takes the PR on. The schema's check of the end
 #: reasons allows the form `takeover by <who>: <why>`.
 IDLE_INTERACTIVE_TAKEOVER = "takeover by supervisor: idle interactive holder"
+#: A pass stops the runner's worker that has rested this long since its turn ended at a stop for the human,
+#: at `GATE: done` or with no turn-end line. Its process holds memory a launch needs, and a relaunch
+#: resumes its session.
+IDLE_STOP = timedelta(minutes=30)
+#: What happens to the runner's own worker at rest, as `rest_verdict` says.
+type RestVerdict = Literal["stop", "takeover", "keep"]
 
 
 def stale_lease_reason(  # noqa: PLR0913
@@ -51,15 +58,18 @@ def stale_lease_reason(  # noqa: PLR0913
     return NEVER_BOUND if lease.session_id is None else SESSION_GONE
 
 
-def no_worker_started(leases: Sequence[Lease]) -> bool:
-    """Whether the leases of one work item show that no worker session ever started. The item has a
-    lease, and each lease ended at a launch that failed before its worker started, such as a failed
+def started_no_worker(lease: Lease) -> bool:
+    """Whether the lease ended at a launch that failed before its worker started, such as a failed
     stage A. A lease that the sweep ended as never bound followed a start that succeeded, and a lease
     of `START_OUTCOME_UNKNOWN` may have one."""
-    reasons = [lease.end_reason or "" for lease in leases]
-    return bool(reasons) and all(
-        reason.startswith(LAUNCH_FAILED) and not reason.startswith(_MAYBE_STARTED) for reason in reasons
-    )
+    reason = lease.end_reason or ""
+    return reason.startswith(LAUNCH_FAILED) and not reason.startswith(_MAYBE_STARTED)
+
+
+def no_worker_started(leases: Sequence[Lease]) -> bool:
+    """Whether the leases of one work item show that no worker session ever started. The item has a
+    lease, and no lease started a worker."""
+    return bool(leases) and all(started_no_worker(lease) for lease in leases)
 
 
 def late_worker(  # noqa: PLR0913
@@ -97,6 +107,20 @@ def takeover_claim(held: BranchLease, session_id: str, why: str) -> Claim:
     )
 
 
+def rest_verdict(turn_end_line: str | None, human_stop: bool, rested: timedelta) -> RestVerdict:
+    """What happens to the runner's own worker that has rested for `rested`, as `rest_began_at_turn_end`
+    of `yesmerge.cli.sessions` reads the rest, at its last turn-end line or with no turn-end line. A worker
+    at a turn-end line that is no stop for the human and not `GATE: done` waits on no one, so a launch takes the
+    worker over at any rest. Every other worker stops after `IDLE_STOP`, before the launches of the
+    pass. Before that, a launch takes over a worker at `GATE: done`, and keeps a worker at a stop for
+    the human or with no turn-end line. The takeover is `takeover`."""
+    if turn_end_line is not None and not human_stop and turn_end_line != DONE_TURN_END_LINE:
+        return "takeover"
+    if rested >= IDLE_STOP:
+        return "stop"
+    return "takeover" if turn_end_line == DONE_TURN_END_LINE else "keep"
+
+
 class Holder(FrozenModel):
     """The live holder of a branch's open lease, as the takeover rule reads it."""
 
@@ -111,10 +135,10 @@ class Holder(FrozenModel):
 
 
 def takeover(holder: Holder) -> LeaseEnd:
-    """The runner's takeover of a live holder: its own worker at rest when `rest_verdict` of
-    `yesmerge.domain.runner` says takeover. Every other holder refuses the launch, and the refusal
-    names the holder. A pass stops its own stalled worker before the launches, as
-    `stall_stop_reason` says."""
+    """The runner's takeover of a live holder: its own worker at rest when `rest_verdict`
+    says takeover. Every other holder refuses the launch, and the refusal names the holder. A pass
+    stops its own stalled worker before the launches, as `stall_stop_reason` of
+    `yesmerge.domain.runner` says."""
     lease = holder.lease
     if (
         lease.acquired_by in RUNNER_WORKER
