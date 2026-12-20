@@ -82,7 +82,7 @@ _REFUSALS = {
     turn_end.STALLED_WAIT_REASON: "The turn declares {turn_end_line}, but no job runs under this session's process, "
     "and the session holds no background task and no cron. The check cannot see a detached job, such as a "
     "`claude --bg` worker or a scheduled wake-up. If you wait on such a job, keep working. To wait for a run of "
-    "GitHub Actions, run `gh run watch <run> --exit-status` in a Bash call. If you are stopping, "
+    "GitHub Actions, run `gh run watch <run> --exit-status` as a long job of the cycle standard. If you are stopping, "
     "end the turn with the turn-end line that fits.",
     turn_end.NO_TURN_END_LINE_REASON: 'The turn ends with no turn-end line. "Continuing…" and a status report are no '
     "turn-end line. Keep working, or end the turn with the turn-end line that says why you stop.",
@@ -175,8 +175,8 @@ def stop(*, plugin: bool) -> int:
     links. A read of the folder's primary checkout that fails logs one line, and the hook then reads
     neither the project nor the branch, whose git call would fail for the same cause, and checks no
     link. The run of the plugin's hook, `plugin`, exits 0 at once while the user settings file runs
-    the hook. A turn end that one hook judged twice would be refused twice. A run of another hook exits 0
-    and logs nothing for a session that `_works_with_yesmerge` leaves out."""
+    the hook. A turn end that one hook judged twice would be refused twice. The hook judges
+    no session that `_works_with_yesmerge` leaves out, and logs about such a session only a failed read."""
     hook_input = sys.stdin.buffer.read()
     stepped_aside = False
     with logged_failure(_HOOK):
@@ -200,11 +200,13 @@ def stop(*, plugin: bool) -> int:
     if turn.cwd.is_dir() and git.nearest_top_folder(turn.cwd) is not None:
         with logged_failure(_HOOK):
             checkout = git.primary_checkout(turn.cwd, _READ_TIMEOUT_SECONDS)
-            with logged_failure(_HOOK):
-                site = _site(checkout)
-            branch = _branch(turn, site)
-    if not plugin and not _works_with_yesmerge(turn.session_id, checkout):
+    if not _works_with_yesmerge(turn.session_id, checkout):
         return 0
+    if checkout is not None:
+        with logged_failure(_HOOK):
+            site = _site(checkout)
+        with logged_failure(_HOOK):
+            branch = _branch(turn, site)
     refused_once = turn.stop_hook_active is True
     found = _dead_links(turn.last_assistant_message, checkout)
     session = _waiting_session(turn)
