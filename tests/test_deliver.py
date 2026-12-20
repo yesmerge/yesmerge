@@ -361,6 +361,21 @@ def test_a_delivery_whose_red_verify_command_left_the_settings_claims_no_passed_
     assert "#7 is delivered, and no probe confirmed it; " in out
 
 
+def test_a_delivery_whose_migrate_command_left_the_settings_claims_no_applied_migration(
+    site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The row of PR #8 holds its migration file from before the merge, and no command applies the file."""
+    (site.root / "migrate.sh").write_text("exit 1\n")
+    assert deliver(capsys, 8)[0] == 1
+    (row,) = delivery_rows(database)
+    assert (row["stage"], json.loads(row["migration_files"])) == (2, [MIGRATION])
+    let_the_owner_go(database)
+    without_settings(site, "migrate", "migrations")
+    code, out, _ = deliver(capsys, 8)
+    assert code == 0
+    assert "step 3: the project names no [deliver] migrations" in said(out)
+
+
 def test_a_red_probe_keeps_the_row_blocking_until_a_rerun_passes(
     site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
 ) -> None:

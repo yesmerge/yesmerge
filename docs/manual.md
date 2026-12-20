@@ -2164,10 +2164,10 @@ A delivery row records one attempt to merge and deploy a PR, from its start to i
 counts up: 0 prepared, 1 merged, 2 deployed, 3 migrated and 4 verified. Step 4 means that the probes
 passed, or that the project names no `[deliver] verify`. In the second case, `yesmerge deliver` says
 that no probe ran. A failed verification leaves the row at step 3. A row blocks the next merge of
-its project from its merge until its probes pass. A blocking row is stuck when its merge lies
-further back than the sum of the timeouts of the `[deliver]` steps in `yesmerge.toml`. Only one
-delivery of a project opens at a time: the opening refuses while another delivery has a live owner
-process or blocks.
+its project from its merge until step 4. A blocking row is stuck when its merge lies further back
+than the sum of the timeouts of the `[deliver]` steps in `yesmerge.toml`. Only one delivery of a
+project opens at a time: the opening refuses while another delivery has a live owner process or
+blocks.
 
 - `yesmerge deliver <pr>` runs in the primary checkout and carries the PR's delivery as far as it
   goes. It opens the row, or resumes the PR's open row at its step, and refuses while another
@@ -2196,8 +2196,8 @@ process or blocks.
 - `yesmerge deliveries --json` prints every delivery of the project with its PR, its step, its
   times in local time and whether its owner process lives. It also prints the id of the blocking
   row and whether that row is stuck.
-- `yesmerge complete <pr> --observed <text>` closes the PR's open delivery once its probes passed,
-  with the observation as its note, and closes its work item as `completed`, which ends the item's
+- `yesmerge complete <pr> --observed <text>` closes the PR's open delivery at step 4, with the
+  observation as its note, and closes its work item as `completed`, which ends the item's
   open lease. It refuses a delivery below step 4, and names its step and any failed probe.
 - `yesmerge resolve <pr> --reason <text>` closes the PR's open delivery with the reason. A merged
   delivery also closes its work item as `resolved`. A delivery that never merged closes alone, so a

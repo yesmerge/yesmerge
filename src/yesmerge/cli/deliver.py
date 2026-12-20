@@ -484,10 +484,10 @@ class _Sequence:
                 )
             self._run("migrate", command)
         self.row = write_step(self.connection, self.row, StepWrite(stage=DeliveryStep.MIGRATED))
-        if files:
-            _say(f"step 3: applied {', '.join(files)}")
+        if command is None:
+            _say(f"step 3: {NO_MIGRATIONS_GLOB}")
         else:
-            _say(f"step 3: {NO_MIGRATIONS_GLOB if self.config.deliver.migrations is None else 'no migration'}")
+            _say(f"step 3: applied {', '.join(files)}" if files else "step 3: no migration")
 
     def _migration_approval(self) -> CheckOutcome:
         """The gate's check `approval` at the PR's current tier, which authorises the apply. Each call
