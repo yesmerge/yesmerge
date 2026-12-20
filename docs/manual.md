@@ -108,9 +108,6 @@ Run the commands in PowerShell, and change these steps of the section *Install*:
   Set-Content "$HOME\.config\yesmerge\worker.env" "CLAUDE_CODE_OAUTH_TOKEN=$(Read-Host 'The token')"
   ```
 
-  Write the file with no `>` of Windows PowerShell 5.1, because that operator writes UTF-16, which
-  YesMerge does not read.
-
 Windows PowerShell 5.1 knows no `&&`. Run the two commands of a line such as
 `cd ~/tasklist-worktrees && claude` one after the other.
 
@@ -345,17 +342,18 @@ own package archive. Install a newer gh as [the install page of
 gh](https://github.com/cli/cli#installation) says, such as from GitHub's own package archive. With a
 gh of 2.94.0 or newer, the doctor runs `gh auth status`, and exits 1 when gh is not signed in to
 GitHub. The doctor reads the file of `[usage] worker_environment_file`, and exits 1 when the file
-cannot be read, such as a missing file. A file without `CLAUDE_CODE_OAUTH_TOKEN` gets a warning and
-fails nothing, because the `[runner] environment_file` of each project can hold the token. With a
-usable gh, the doctor prints the bot of the GitHub App of each registered project's owner. It exits
-1 when GitHub gives the App no token for exactly the permissions of the section *A GitHub App for the
-agents*, or when the App does not reach the project's repository. A project whose owner has no App
-gets a warning, because the agents then write to it under your own gh sign-in. A line `GH_TOKEN=` in
-the file gets a warning that asks for its removal. The doctor then prints `human_github_login` of the
-machine config, with the time of `human_github_login_since` when the config sets one. The doctor
-exits 1 when `human_github_login` is set while the owner of a registered project has no App, because
-the agents' comments there carry your login. A machine config without `human_github_login` gets a
-warning and fails nothing. The doctor never prints a token.
+cannot be read, such as a missing file or a file that is neither UTF-8 nor UTF-16. A file without
+`CLAUDE_CODE_OAUTH_TOKEN` gets a warning and fails nothing, because the `[runner] environment_file`
+of each project can hold the token. With a usable gh, the doctor prints the bot of the GitHub App of
+each registered project's owner. It exits 1 when GitHub gives the App no token for exactly the
+permissions of the section *A GitHub App for the agents*, or when the App does not reach the
+project's repository. A project whose owner has no App gets a warning, because the agents then write
+to it under your own gh sign-in. A line `GH_TOKEN=` in the file gets a warning that asks for its
+removal. The doctor then prints `human_github_login` of the machine config, with the time of
+`human_github_login_since` when the config sets one. The doctor exits 1 when `human_github_login` is
+set while the owner of a registered project has no App, because the agents' comments there carry
+your login. A machine config without `human_github_login` gets a warning and fails nothing. The
+doctor never prints a token.
 
 ### The archive of a finished session
 

@@ -250,7 +250,7 @@ def _worker_environment_failed(path: Path) -> bool:
     removal of its line."""
     try:
         variables = dotenv_values(path)
-    except OSError as error:
+    except (OSError, YesMergeError) as error:
         print(f"worker environment file: {path} cannot be read: {error}; the runner launches no worker without it")
         return True
     if variables.get(CLAUDE_TOKEN_VARIABLE):
