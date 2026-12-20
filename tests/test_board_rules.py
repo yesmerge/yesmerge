@@ -215,8 +215,8 @@ def test_a_row_takes_the_first_state_whose_rule_holds(facts: BranchFacts, setup:
         (
             branch(pull_requests=(pull(7, merged=True),)),
             NOW,
-            "its PR #7 merged, so the issue cannot start; file the remaining steps as a new issue, then run "
-            '`yesmerge backlog drop 52 --reason "<why>" --replaced-by <the new issue>`',
+            "its PR #7 merged, so the issue cannot start; while the backlog switch is on, the next runner pass "
+            "files a new issue in its place",
         ),
     ],
     ids=["waiting", "cannot-start"],

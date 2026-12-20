@@ -453,8 +453,8 @@ def _detail(state: BoardState, subject: _Subject) -> str:
         return f"its worker waits for {what}, resumed {facts.relaunches_today} of {RELAUNCHES_PER_DAY} times today"
     if state == "blocked" and parent_count is not None:
         return f"{PARENT_WAIT_PREFIX}{open_sub_issues_text(parent_count)}"
-    if state == "cannot start" and subject.issue is not None and subject.pull is not None:
-        return merged_pull_request_text(subject.issue.number, subject.pull.number)
+    if state == "cannot start" and subject.pull is not None:
+        return merged_pull_request_text(subject.pull.number)
     return ""
 
 
