@@ -222,11 +222,12 @@ def yesmerge_keys(snapshot: Mapping[str, object]) -> list[str]:
 
 
 def install(project: Path, home_repository: str | None, ci: bool) -> list[Case]:
-    """Build the wheel of this checkout and install it, write the home repository into the machine
-    config when the call names one, then run the setup commands of YesMerge on `project`. With `ci`,
-    leave out `service install`."""
+    """Build the source archive of this checkout and the wheel from that archive, as the release
+    workflow does. Install the wheel, write the home repository into the machine config when the call
+    names one, then run the setup commands of YesMerge on `project`. With `ci`, leave out
+    `service install`."""
     with tempfile.TemporaryDirectory() as folder:
-        build = command_case("build", ["uv", "build", "--wheel", "--out-dir", folder], REPOSITORY)
+        build = command_case("build", ["uv", "build", "--out-dir", folder], REPOSITORY)
         wheels = sorted(Path(folder).glob("*.whl"))
         if not build.passed or not wheels:
             return [build]
