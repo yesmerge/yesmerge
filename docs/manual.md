@@ -1629,7 +1629,7 @@ rest.
 | tried by the pass | the branch is a launch candidate of this pass | none |
 | stuck delivery | the delivery is stuck, as *Deliveries* defines it | a notice at once |
 | delivery in progress | the delivery is open or owes a production check | none |
-| merged, item open | the PR merged with no delivery, and the work item is open | file each command of the section "After the merge" as a `human-action` sub-issue of the backlog issue, or close the issue when there is no command, then close the work item as completed |
+| merged, item open | the PR merged with no delivery, and the work item is open | file each command of the section "After the merge" as a `human-action` sub-issue of the backlog issue, as *The issue of the PR* says, or close the issue when there is no command, then close the work item as completed |
 | issue dropped, item open | the backlog issue closed, the work item is open, and no PR is open or merged | close the work item as resolved, and settle its note |
 | PR closed, item open | the PR closed, the work item is open, and no session holds it | close the work item as abandoned |
 | waits for the human | the last turn-end line is `GATE: decision`, `GATE: hold`, or `GATE: approval #<n>` while PR n wants a yes | none |
@@ -2164,7 +2164,7 @@ action, so that the issues that wait for issue n, and its parent, keep waiting.
 
 - **At the merge**: When the merge closed issue n, such as by a line `Closes #12` of the PR body,
   `yesmerge deliver` opens the issue again. It waits at most 10 seconds for that close, and looks once
-  more before the verify command. An issue that you closed by hand stays closed.
+  more before the verify command.
 - **With commands**: When the section "After the merge" of the PR body holds a command,
   `yesmerge deliver` posts one comment on issue n, `Merged in #<pr>.`, with each command.
   `yesmerge complete` then closes the issue.
@@ -2177,7 +2177,9 @@ action, so that the issues that wait for issue n, and its parent, keep waiting.
   or closes issue n. When the merge closed issue n, the filing of a command opens the issue again
   first.
 
-An issue with an open sub-issue stays open in every case. A failed GitHub call in `yesmerge deliver`
+An issue with an open sub-issue stays open in every case. An issue that closed in another way than by the
+merge, such as by hand, stays closed. It gets no comment and no sub-issue, and each command that
+YesMerge files then becomes a `human-action` issue without a parent. A failed GitHub call in `yesmerge deliver`
 prints a note with the command of the step by hand, and stops nothing. In `yesmerge complete` and
 `yesmerge resolve`, such a failure leaves the delivery open for a rerun.
 

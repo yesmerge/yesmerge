@@ -104,11 +104,11 @@ None.
 
 | Id | Requirement |
 |---|---|
-| S1 | After the merge, `yesmerge deliver` leaves issue n of a `backlog/<n>` branch open. When the merge closed issue n, the command opens it again. |
-| S2 | When the section "After the merge" of the PR body holds a command, `yesmerge deliver` posts one comment on issue n that names the merged PR and quotes each command. |
+| S1 | After the merge, `yesmerge deliver` leaves issue n of a `backlog/<n>` branch open. When the merge closed issue n, the command opens it again. `yesmerge deliver`, `yesmerge resolve` and the supervisor step leave issue n closed when it closed in another way than by the merge, such as by hand. They then post no comment on issue n, and file each command without a parent. |
+| S2 | When the section "After the merge" of the PR body holds a command and issue n is open after S1, `yesmerge deliver` posts one comment on issue n that names the merged PR and quotes each command. |
 | S3 | When the delivery reaches step 4 and the section holds no command, `yesmerge deliver` closes issue n as completed, after a comment that names the PR. An issue with an open sub-issue stays open, as today. |
 | S4 | `yesmerge complete` closes issue n, when it is still open, before it closes the delivery. A failed close leaves the delivery open for a rerun. |
-| S5 | `yesmerge resolve` of a merged delivery below step 4 files each command of "After the merge" as a sub-issue of issue n, and issue n closes at its last sub-issue. When the section holds no command, the resolve closes issue n as S4 says, after a comment that quotes the reason. A resolve at step 4 files no command, and closes issue n in the same way. A resolve of a delivery that never merged leaves issue n open. |
+| S5 | `yesmerge resolve` of a merged delivery below step 4 files each command of "After the merge" as a sub-issue of issue n, unless S1 leaves issue n closed. Issue n closes at its last sub-issue. When the section holds no command, the resolve closes issue n as S4 says, after a comment that quotes the reason. A resolve at step 4 files no command, and closes issue n in the same way. A resolve of a delivery that never merged leaves issue n open. |
 | S6 | The board gives the task of each open delivery at step 1 or later the state `merged` and one delivery wait, by the rules of section 3.3. |
 | S7 | The board shows a task whose PR merged, whose issue closed and whose delivery closed as `done`, also when its work item closed as resolved. |
 | S8 | The board gives a row to the branch of each open delivery at step 1 or later, also on no plan. |
@@ -121,7 +121,7 @@ None.
 | S15 | The dashboard shows the plan of each open issue that has a sub-issue, with or without the label `backlog`, also when no sub-issue is open. |
 | S16 | The cycle standard tells a worker on a `backlog/<n>` branch to name issue n in the PR body as `Issue: #<n>`, never with a word that closes the issue at the merge. It tells a worker that finds a missing action after the close to open the issue again. It tells a worker to write above each command of "After the merge" what the command does. |
 | S17 | `yesmerge board` prints the state of a merged task as `merged · <the delivery wait>`, and its description line under the row. |
-| S18 | When a PR merged with no delivery, the supervisor step files each command of "After the merge" as a sub-issue of issue n. Without such a command, it closes issue n as completed. It closes the work item last. |
+| S18 | When a PR merged with no delivery, the supervisor step files each command of "After the merge" as a sub-issue of issue n, unless S1 leaves issue n closed. Without such a command, it closes issue n as completed. It closes the work item last. |
 | S19 | `yesmerge inbox --json` gives a `Merged · your step` task its description line and its commands as the whole ask. |
 | S20 | The production-check issue that the supervisor step files names each command of "After the merge", and tells its worker to see that each one ran before `yesmerge complete`. |
 
@@ -160,7 +160,8 @@ None.
    tasks of a plan. The filing of the plans now passes that comment to the function, and `yesmerge
    deliver` passes no comment for issue n. Any other closed issue stays closed, such as an issue that the
    human closed by hand.
-2. When `after_the_merge_commands` of the PR body is not empty, post the comment of S2. The comment
+2. When issue n is open after step 1 and `after_the_merge_commands` of the PR body is not empty, post the
+   comment of S2. The comment
    starts with the marker `Merged in #<pr>.`. A comment that `github.comments_by_marker` finds skips the
    post.
 
@@ -274,8 +275,10 @@ its issue after the commands ran. The supervisor step files one 24 hours after t
 command still waits for the human.
 
 Decision: the issue that the supervisor step files names the commands of "After the merge". Its text
-tells the worker to look on the PR for the output of each command, and to run or ask for each missing one
-before `yesmerge complete`. Otherwise that worker could close the delivery, and with it issue n, while a
+tells the worker to finish the commands in their order before the production check. The worker goes on to
+the next command only when this one succeeded, and runs a command only when production shows that the
+command has not run yet. At a failed command, or when nothing shows whether a command ran, the worker
+stops for the human, because a second run can do harm. Otherwise that worker could close the delivery, and with it issue n, while a
 command still waits.
 
 Trade-off: a session that holds no lease of the branch can run the commands, such as the session that

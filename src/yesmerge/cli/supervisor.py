@@ -826,15 +826,16 @@ def _file_the_observation_issue(run: GateRun, subject: _Subject) -> _Done:
 
 
 def _commands_to_see(pr: int, commands: Sequence[str]) -> str:
-    """The paragraph that tells the worker of a production-check issue to see that each command of the
-    section "After the merge" of PR `pr` ran. Empty without a command."""
+    """The paragraph that tells the worker of a production-check issue to finish the commands of the
+    section "After the merge" of PR `pr` in their order, before the check. Empty without a command."""
     if not commands:
         return ""
     told = (
-        f'Before you check production, see that each command below of the section "After the merge" of #{pr} '
-        f"succeeded. The proof is a comment on #{pr} with the output of the command or, for a command marked "
-        "`(human)`, with the human's words that it ran. Run each command without such a proof, and ask the human to "
-        "run one marked `(human)`."
+        f'Before you check production, finish the commands below of the section "After the merge" of #{pr}, in '
+        f"their order. Go on to the next command only when a comment on #{pr} or a read of production shows that "
+        "this one succeeded. When production shows that a command has not run yet, run the command, or ask the "
+        "human to run it when the section marks it `(human)`. When a command failed, or when nothing shows whether "
+        "it ran, run no command, and stop with a decision brief and `GATE: decision`."
     )
     return "\n\n" + "\n\n".join([told, *(fenced(command) for command in commands)])
 
