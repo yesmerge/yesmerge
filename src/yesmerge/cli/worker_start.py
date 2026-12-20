@@ -27,6 +27,7 @@ from yesmerge.models.scheduled_jobs import JOB_NAME_VARIABLE
 from yesmerge.origins.git import origin_owner
 from yesmerge.origins.github_app_token import owner_variables
 from yesmerge.origins.launchd import SERVICE_NAME_VARIABLE
+from yesmerge.platform import current_platform
 from yesmerge.project import RunnerSection, Step
 from yesmerge.project.commands import run_step
 
@@ -129,12 +130,23 @@ def _project_variables(checkout: Path, environment_file: Path | None) -> dict[st
 def _environment_file_variables(setting: str, path: Path) -> dict[str, str]:
     """The variables of the dotenv file at `path`, which `setting` names, without `GH_TOKEN_VARIABLES`
     in any case of their letters, which gh would read before the App's folder. Native Windows matches
-    the name of a variable without regard to case. A file that cannot be read refuses."""
+    the name of a variable without regard to case, so there each spelling of `CLAUDE_CONFIG_VARIABLE`
+    becomes the standard one, which the readers of the environment look up. The last line of the file
+    that sets the variable wins. A file that cannot be read refuses."""
     try:
         variables = dotenv_values(path)
     except OSError as error:
         raise YesMergeError(f"{setting} {path} cannot be read: {error}") from error
-    return {name: value for name, value in variables.items() if name.upper() not in GH_TOKEN_VARIABLES}
+    return {
+        _standard_spelling(name): value for name, value in variables.items() if name.upper() not in GH_TOKEN_VARIABLES
+    }
+
+
+def _standard_spelling(name: str) -> str:
+    """`CLAUDE_CONFIG_VARIABLE` for each spelling of its name on native Windows, and else `name`. Every
+    other name keeps its spelling, because the bash of Git for Windows tells two spellings apart."""
+    is_config_variable = current_platform() == "windows" and name.upper() == CLAUDE_CONFIG_VARIABLE
+    return CLAUDE_CONFIG_VARIABLE if is_config_variable else name
 
 
 def worker_model(checkout: Path, runner: RunnerSection, environment: Mapping[str, str], timeout: float) -> str:  # noqa: PLR0913
