@@ -45,10 +45,11 @@ class _OutputOfAnyReader(TextIOWrapper):
 def keep_running_without_a_reader() -> None:
     """Replace the standard output and the standard error of this process, so that a reader that closes
     one of them never stops the command. A stream that the caller put in place of the process's own
-    stays, such as the log file of a scheduled job on Windows, because no reader closes it."""
-    if sys.stdout is sys.__stdout__:
+    stays, such as the log file of a scheduled job on Windows, because no reader closes it. A stream
+    that the process started without, such as after `>&-` in a shell, is None and stays None."""
+    if sys.__stdout__ is not None and sys.stdout is sys.__stdout__:
         sys.stdout = _of_any_reader(sys.stdout)
-    if sys.stderr is sys.__stderr__:
+    if sys.__stderr__ is not None and sys.stderr is sys.__stderr__:
         sys.stderr = _of_any_reader(sys.stderr)
 
 

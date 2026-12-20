@@ -54,7 +54,7 @@ def run_with_a_closed_reader(stream: Literal["stdout", "stderr"], arguments: lis
     ],
     ids=["flushed-lines", "more-than-the-buffer", "flushed-at-the-exit", "errors"],
 )
-def test_a_command_whose_reader_closed_the_pipe_finishes_without_an_error(  # noqa: PLR0913 -- one parameter per column of the cases
+def test_a_command_whose_reader_closed_the_pipe_finishes_without_an_error(  # noqa: PLR0913 -- a case object with `stream` and `prints` would only wrap the two columns
     tmp_path: Path, stream: Literal["stdout", "stderr"], prints: str, options: list[str]
 ) -> None:
     work = tmp_path / "work"
@@ -79,3 +79,10 @@ def test_another_failure_of_a_write_still_raises(monkeypatch: pytest.MonkeyPatch
     assert sys.stdout is not full
     with pytest.raises(OSError, match="No space left on device"):
         print("a line", flush=True)
+
+
+def test_a_process_that_started_without_its_streams_keeps_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("stdout", "__stdout__", "stderr", "__stderr__"):
+        monkeypatch.setattr(sys, name, None)
+    keep_running_without_a_reader()
+    assert (sys.stdout, sys.stderr) == (None, None)

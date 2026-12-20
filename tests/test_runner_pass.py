@@ -1477,14 +1477,14 @@ def test_a_machine_config_that_the_pass_cannot_read_is_printed_and_logged(
 def run_the_pass_with_a_closed_reader(monkeypatch: pytest.MonkeyPatch) -> Callable[[], int]:
     """A run of the program `yesmerge runner pass` whose standard output and standard error are pipes
     without a reader. The run sets the two streams itself, because pytest sets its own streams again
-    between a fixture and its test."""
+    between a fixture and its test. Standard error writes each line at once, as Python opens it."""
 
     def run() -> int:
         monkeypatch.setattr(sys, "argv", ["yesmerge", "runner", "pass"])
-        for name in ("stdout", "stderr"):
+        for name, buffering in (("stdout", -1), ("stderr", 1)):
             read_end, write_end = os.pipe()
             os.close(read_end)
-            stream = os.fdopen(write_end, "w", encoding="utf-8")
+            stream = os.fdopen(write_end, "w", buffering, encoding="utf-8")
             monkeypatch.setattr(sys, name, stream)
             monkeypatch.setattr(sys, f"__{name}__", stream)
         return entry.main()
@@ -1492,7 +1492,7 @@ def run_the_pass_with_a_closed_reader(monkeypatch: pytest.MonkeyPatch) -> Callab
     return run
 
 
-def test_a_pass_whose_reader_closed_the_pipe_still_launches_and_logs_no_error_of_the_pipe(  # noqa: PLR0913 -- one parameter per fixture
+def test_a_pass_whose_reader_closed_the_pipe_still_launches_and_logs_no_error_of_the_pipe(  # noqa: PLR0913 -- one fixture that bundles the four would serve only this test
     scene: Scene, tmp_path: Path, make_repository: MakeRepository, run_the_pass_with_a_closed_reader: Callable[[], int]
 ) -> None:
     """`yesmerge runner pass 2>&1 | head -5`, after `head` ended. The project acme/second fails, so the
