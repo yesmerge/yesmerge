@@ -9,7 +9,7 @@ from yesmerge.domain.model_roles import MODEL_OF_ROLE, ModelRole
 from yesmerge.models.usage import Sample
 
 #: The group of models of the Google plan whose week and five-hour window a run of each Gemini role spends.
-#: The reading of `agy` 1.5.14 on 2026-11-22 named Gemini 4 Neon and Gemini 4 Hydrogen as models of the group
+#: The reading of `agy` 1.6.1 on 2026-12-20 named Gemini Neon and Gemini Helium as models of the group
 #: "Gemini Models".
 GROUP_OF_ROLE: dict[ModelRole, str] = {"gemini-fast": "Gemini Models", "gemini-strong": "Gemini Models"}
 #: The role whose model runs a run of the key's role when the key's group cannot hold the run.

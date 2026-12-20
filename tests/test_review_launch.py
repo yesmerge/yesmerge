@@ -2678,15 +2678,15 @@ def gemini_reading(argon_used: float, models_used: float) -> list[Sample]:
 @pytest.mark.parametrize(
     ("spec_pr", "argon_used", "models_used", "skipped"),
     [(False, 0, 100, True), (False, 100, 40, False), (True, 0, 100, False), (True, 100, 100, False)],
-    ids=["hydrogen-at-a-full-week", "hydrogen-over-the-pace-line", "spec-pr", "spec-pr-of-two-full-weeks"],
+    ids=["fast-role-at-a-full-week", "fast-role-over-the-pace-line", "spec-pr", "spec-pr-of-two-full-weeks"],
 )
 @pytest.mark.usefixtures("comments", "launches_in_process")
-def test_round_1_skips_a_hydrogen_run_by_the_week_of_gemini_models_alone(  # noqa: PLR0913 -- the fixtures and the parametrized case
+def test_round_1_skips_a_fast_gemini_run_by_the_week_of_gemini_models_alone(  # noqa: PLR0913 -- the fixtures and the parametrized case
     monkeypatch: pytest.MonkeyPatch, checkout: Path, spec_pr: bool, argon_used: float, models_used: float, skipped: bool
 ) -> None:
     """One day into the week, the pace line stands at 28.6%, which skips no run. A full week of "Gemini
-    Models" skips the Hydrogen run. Round 1 skips no run of the strong Gemini role of a spec PR, which
-    falls back to Hydrogen instead."""
+    Models" skips the run of the fast Gemini role. Round 1 skips no run of the strong Gemini role of a
+    spec PR, which falls back to the fast role instead."""
     with (checkout / "yesmerge.toml").open("a") as config:
         config.write('[review.round1]\nall = ["claude", "gemini"]\n')
     with open_database() as connection:
@@ -2947,7 +2947,7 @@ FINDING_OF_A: dict[str, object] = {"path": "src/a.py", "line": 1, "tag": "nit", 
 
 
 @pytest.mark.usefixtures("gemini_pr")
-def test_a_spec_pr_neon_run_at_the_usage_limit_runs_again_on_hydrogen(
+def test_a_spec_pr_neon_run_at_the_usage_limit_runs_again_on_the_fast_role(
     comments: FakeComments, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     arm = FakeStrongQuotaArm("SUCCESS", [FINDING_OF_A])
@@ -2962,7 +2962,7 @@ def test_a_spec_pr_neon_run_at_the_usage_limit_runs_again_on_hydrogen(
 
 
 @pytest.mark.usefixtures("gemini_pr", "comments")
-def test_a_hydrogen_run_at_the_usage_limit_gets_no_second_launch(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_fast_gemini_run_at_the_usage_limit_gets_no_second_launch(monkeypatch: pytest.MonkeyPatch) -> None:
     arm = FakeStrongQuotaArm("SUCCESS", [FINDING_OF_A])
     arm.quota_models = frozenset({MODEL_OF_ROLE["gemini-fast"]})
     assert launch(monkeypatch, arm, "gemini") == 1
@@ -3014,7 +3014,7 @@ def test_a_gemini_run_that_found_its_servers_unavailable_logs_its_spent_retries_
     ids=["week-full", "week-holds-a-run", "newest-reading-failed"],
 )
 @pytest.mark.usefixtures("gemini_pr", "comments")
-def test_a_spec_pr_neon_run_starts_on_hydrogen_while_the_week_holds_less_than_a_run(  # noqa: PLR0913 -- the fixtures and the parametrized case
+def test_a_spec_pr_neon_run_starts_on_the_fast_role_while_the_week_holds_less_than_a_run(  # noqa: PLR0913 -- the fixtures and the parametrized case
     monkeypatch: pytest.MonkeyPatch, percent: float, failed_after: bool, model: str
 ) -> None:
     gemini_models_reading(percent, failed_after=failed_after)

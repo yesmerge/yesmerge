@@ -96,9 +96,10 @@ VENDORS: dict[Vendor, VendorRules] = {
         program="agy",
         round1_role="gemini-fast",
         spec_round1_role="gemini-strong",
-        # A later round runs the fast role too. A run of the strong role takes about twice the points of a run of the
-        # fast role from the same week of "Gemini Models", by the comment above `MODEL_OF_ROLE`. The benchmark of
-        # 2026-11-15 found that this week cannot hold a Hydrogen run on every head already.
+        # A later round runs the fast role too. A run of the strong role takes more than three times the points of a
+        # run of the fast role from the same week of "Gemini Models", by the comment above `MODEL_OF_ROLE`. The
+        # benchmark of 2026-11-15 found that this week cannot hold a run on every head even of Gemini 4 Hydrogen, the
+        # model of the fast role until 2026-12-20.
         later_role="gemini-fast",
         later_effort=None,
         sandbox_paragraph="sandbox_gemini.md",
