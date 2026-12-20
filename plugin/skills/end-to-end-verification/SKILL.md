@@ -124,7 +124,8 @@ GitHub issue or a Slack message.
 - **The ids**: Write the id of each record that the changed code writes, such as an issue that the
   changed code opens, in `--detail` of `yesmerge evidence record`.
 - **The cleanup**: After the check, close each GitHub issue that the check opened, and remove each
-  other record that the check wrote. Leave every other record as you found it.
+  other record that the check wrote. Leave every other record as you found it. Leave Remote Control
+  on in a test session of the Claude app, because turning it off waits for the human's permission.
 
 ### Judging changed records
 

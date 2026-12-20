@@ -261,7 +261,9 @@ Take these steps before you touch the code or run any script.
    such as `approval-by-quote`.
 2. Run `yesmerge work start <branch>`. The command creates the branch's worktree, runs the
    `[setup]` steps of `yesmerge.toml` in the worktree, and prints the worktree's path.
-3. Call `EnterWorktree`, a tool of Claude Code, with the path that the command printed.
+3. Run `cd <the path that the command printed>`. Use `cd` in place of the tool `EnterWorktree`,
+   which waits for the human's permission. When a later command runs in another folder, start each
+   command with `cd <that path> && `.
 
 ## B. Design spec and plan
 
@@ -483,9 +485,8 @@ deliver the PR. Run
 `yesmerge deliver` without asking the human: a PR to which stage F does not apply needs no yes, and
 the yes on a PR covers the delivery.
 
-1. Run each command of this stage in the primary checkout. In a session that has `ExitWorktree`,
-   the tool of Claude Code that leaves the worktree, call it with `action: "keep"`, which keeps the
-   worktree on disk. In any other session, start each command with `cd <the primary checkout> && `.
+1. Run each command of this stage in the primary checkout: start the command with
+   `cd <the primary checkout> && `.
 2. Deliver the PR:
 
    ```bash
