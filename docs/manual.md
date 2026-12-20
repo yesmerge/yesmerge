@@ -954,8 +954,8 @@ The head of the columns and the heading of the section in view stay at the top o
 scroll. A row's ID links to its issue or its PR on GitHub. A click on a number of the column "depends
 on" scrolls to the row of that number and marks the row for a moment. The click first expands a
 collapsed section that holds the row. When the filters hide the row, the page offers to clear them. A
-number of a plan's parent issue scrolls to the plan's section. Every other number that no row shows
-links to GitHub.
+number of a plan's parent issue scrolls to the plan's section when the list shows that section. Every
+other number that no row shows links to GitHub.
 
 A click on a row opens its detail in a row under it,
 across the table: the title, the status, then the other sections.

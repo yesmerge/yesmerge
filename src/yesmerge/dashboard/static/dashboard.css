@@ -426,7 +426,9 @@ a.dep-chip { color: inherit; }
 .dep-needs-you { background: rgba(184, 134, 11, 0.2); }
 .dep-chip.dep-running { background: rgba(42, 93, 176, 0.16); color: var(--blue); }
 /* The row or the plan's heading that a click on a "depends on" number reached. */
-tr.task-row.reached, summary.plan-heading.reached { outline: 2px solid var(--blue); outline-offset: -2px; background: rgba(42, 93, 176, 0.16); }
+tr.task-row.reached, summary.plan-heading.reached {
+  outline: 2px solid var(--blue); outline-offset: -2px; background: linear-gradient(rgba(42, 93, 176, 0.16) 0 0), var(--bg);
+}
 .unblocks { border-bottom: 1px dotted var(--grey); cursor: help; }
 .unblocks.many { font-weight: 700; }
 .activity { display: inline-flex; align-items: center; font-size: 13px; cursor: help; }

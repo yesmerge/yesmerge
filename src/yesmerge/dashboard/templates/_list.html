@@ -54,7 +54,7 @@
   <td class="row-deps">
     {%- for dependency in row.depends_on %}
     {%- if dependency.branch %}<button type="button" class="dep-chip dep-{{ dependency.group }}" data-branch="{{ dependency.branch }}" data-hint="Go to {{ dependency.label }} in the list">{{ dependency.label }}</button>
-    {%- elif dependency.url %}<a class="dep-chip dep-none" href="{{ dependency.url }}" target="_blank" rel="noopener" data-hint="Go to the plan {{ dependency.label }} in the list, or to its page on GitHub when the list shows no such plan">{{ dependency.label }}</a>
+    {%- elif dependency.url %}<a class="dep-chip dep-none" href="{{ dependency.url }}" target="_blank" rel="noopener" data-hint="Go to {{ dependency.label }} in the list, or to its page on GitHub when the list does not show it">{{ dependency.label }}</a>
     {%- else %}<span class="dep-chip dep-none">{{ dependency.label }}</span>{% endif %}
     {%- else %}<span class="none">—</span>{% endfor -%}
   </td>
@@ -71,7 +71,7 @@
 </tr>
 {% endmacro %}
 
-<div id="task-list">
+<div id="task-list" data-clear-url="{{ clear_url }}">
 {% if page.row_count == 0 and filters.narrows_rows %}
 <p class="empty-result">No row matches these filters. <a href="{{ clear_url }}">Clear them</a> to see every row.</p>
 {% endif %}

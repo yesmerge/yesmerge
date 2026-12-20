@@ -50,8 +50,6 @@
   const ARROW_LABEL_RISE = 6;
   // How long the row or the heading that a click on a "depends on" number reached stays marked.
   const REACHED_MS = 2500;
-  // The filters of the address that can hide a row of the shown project.
-  const NARROWING_FILTERS = ["plan", "tier", "query", "show"];
   // The actions of a row, by their name in a row's `data-actions`: the words of the row menu's item, the
   // endpoint, and what the toast says once done, from the issues and the server's answer. Approve… and
   // Hold show the server's answer, which names each issue whose label or comment failed.
@@ -292,6 +290,7 @@
     markSelectedRow();
     placePane();
     restoreScrolls(scrollsBefore);
+    goToRowAfterRefetch();
     window.sendPartsRead();
     if (selected) await openSelected();
   }
@@ -350,8 +349,10 @@
   }
 
   // A "depends on" number that no row shows can be the parent issue of a plan, whose section the click
-  // scrolls to. Without such a section, the click follows the link to GitHub.
+  // scrolls to. Without such a section, or with a key such as Command that opens a new tab, the click
+  // follows the link to GitHub.
   function goToPlan(event, repository) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const heading = Array.from(pageList.querySelectorAll("summary.plan-heading"))
       .find((one) => one.dataset.repository === repository && `#${one.dataset.number}` === event.currentTarget.textContent);
     if (!heading) return;
@@ -360,14 +361,22 @@
     markReached(heading);
   }
 
-  async function clearFiltersAndGoTo(target, label) {
+  // The row to go to once the list without the filters shows, as {target, label}. A newer reading can
+  // replace the reading that the click started, so `refetchPageBody` goes to the row after the reading
+  // that it applies.
+  let rowAfterRefetch = null;
+
+  function clearFiltersAndGoTo(target, label) {
     toast.hidden = true;
-    const params = new URLSearchParams(window.location.search);
-    for (const name of NARROWING_FILTERS) {
-      params.delete(name);
-      if (filtersForm.elements[name]) filtersForm.elements[name].value = "";
-    }
-    await showAddress(`/board?${params}`);
+    filtersForm.querySelectorAll("select, input[type=search]").forEach((field) => { field.value = ""; });
+    rowAfterRefetch = { target, label };
+    showAddress(document.getElementById("task-list").dataset.clearUrl);
+  }
+
+  function goToRowAfterRefetch() {
+    if (!rowAfterRefetch) return;
+    const { target, label } = rowAfterRefetch;
+    rowAfterRefetch = null;
     if (rowOf(target)) goToRow(target, label);
     else showToast(`The board no longer lists ${label}.`);
   }
@@ -826,10 +835,9 @@
   }
 
   // The page shows a new address in place: it keeps the detail pane, the selection and the scroll.
-  // Resolves once the page shows it.
   function showAddress(address) {
     window.history.replaceState(null, "", address);
-    return refetchPageBody();
+    refetchPageBody();
   }
 
   // The Plan and Tier lists apply as soon as they change, and the search box a moment after the last key.

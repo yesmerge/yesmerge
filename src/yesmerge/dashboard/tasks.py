@@ -108,7 +108,7 @@ class Dependency(FrozenModel):
     label: str
     group: Group | None
     branch: str | None = None
-    #: The page of the item on GitHub, for an item that no row of the page shows. Empty otherwise.
+    #: The page on GitHub of an issue or a PR that no row of the project shows. Empty otherwise.
     url: str = ""
 
 
