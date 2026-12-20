@@ -310,9 +310,6 @@ def add_board_command(board_parser: argparse.ArgumentParser) -> None:
     set_run(board_parser, lambda arguments: board.board(arguments.plan))
 
 
-_TASK_ID_HELP = "the task id of `yesmerge inbox --json`: <owner>/<repo>#<number>, or <owner>/<repo>:<branch>"
-
-
 def add_inbox_command(inbox_parser: argparse.ArgumentParser) -> None:
     output = inbox_parser.add_mutually_exclusive_group()
     output.add_argument(
@@ -330,32 +327,21 @@ def add_inbox_command(inbox_parser: argparse.ArgumentParser) -> None:
         "--all", action="store_true", help="with --json or --tree, list the tasks of every registered project"
     )
     set_run(inbox_parser, partial(_run_inbox, inbox_parser))
-    actions = inbox_parser.add_subparsers(dest="action")
-    show_parser = actions.add_parser(
-        "show", help="print one waiting task with its whole ask and its Remote Control link"
-    )
-    show_parser.add_argument("task", help=_TASK_ID_HELP)
-    set_run(show_parser, _show_task)
-    open_parser = actions.add_parser(
+    open_parser = inbox_parser.add_subparsers(dest="action").add_parser(
         "open",
         help="open the session of one task: in the Claude app on macOS, and elsewhere as a printed "
         "`claude --resume` command",
     )
-    open_parser.add_argument("task", help=_TASK_ID_HELP)
+    open_parser.add_argument(
+        "task",
+        help="the task id of `yesmerge inbox --json`: <owner>/<repo>#<number>, or <owner>/<repo>:<branch>",
+    )
     open_parser.add_argument(
         "--interrupt",
         action="store_true",
         help="stop the task's worker also in the middle of a turn or of a job, which ends both",
     )
     set_run(open_parser, _open_task)
-
-
-def _show_task(arguments: argparse.Namespace) -> int:
-    # `cli/inbox.py` loads the web libraries, as `_run_inbox` says.
-    from yesmerge.cli import inbox, inbox_tree
-
-    inbox_tree.print_markdown(inbox_tree.task_text(inbox.read_task(arguments.task)))
-    return 0
 
 
 def _open_task(arguments: argparse.Namespace) -> int:

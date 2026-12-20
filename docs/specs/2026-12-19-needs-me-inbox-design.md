@@ -19,7 +19,7 @@ session on the machine, and answer each task in its own session. That session op
 a phone reaches it only when it has Remote Control.
 
 - You ask "what needs me" in a Claude session of a YesMerge project, also on the phone. It lists the
-  tasks by project and plan, the most unblocking first, and gives the ask of the task that you pick. The
+  tasks by project and plan, the most unblocking first. The
   plugin ships this skill, `needs-me`, to every user, and the personal skill goes.
 - You pick a task, and the skill opens the task's own session, in which you answer. A finished step
   of yours has no session, so the skill records it.
@@ -199,14 +199,12 @@ per project and plan. Each task has its title, its status and its unblocks count
 the tasks.
 
 When the human picks a task, the skill runs `yesmerge inbox open <task>`, turns on Remote Control for
-the session, and names the session by its task. It gives the human the ask from
-`yesmerge inbox show <task>` with the link, and the human answers in the opened session. Only a session
-of the desktop app can turn on Remote Control, and the app can ask the human to approve it. Without a
-link, the human answers in the session on the computer. That session knows the task, so it can also answer a question about the task.
+the session, and names the session by its task. It gives the human the link of the session, in which the
+human reads the ask and answers. Only a session of the desktop app can turn on Remote Control, and the
+app can ask the human to approve it.
 
-When `yesmerge inbox open` refuses because another interactive session works on the task, the skill
-connects that session in place of a second one. When that session is the skill's own
-session, the skill tells the human that this session carries the task.
+When `yesmerge inbox open` refuses, such as because another interactive session works on the task, the
+skill tells the human why.
 
 A `Your step` task has no session. Once the human says that the step is done, the skill runs
 `yesmerge backlog done <task>`.

@@ -399,7 +399,7 @@ Commands that read, print or set up:
   `every_project_board`, both of `src/yesmerge/dashboard/board.py`. Then it calls `with_page_reads`
   of the same file, and `project_rows` and `board_page` of `src/yesmerge/dashboard/tasks.py`.
   `src/yesmerge/cli/inbox_tree.py` writes the same tasks as the markdown tree of
-  `yesmerge inbox --tree`, and one task as the text of `yesmerge inbox show <task>`.
+  `yesmerge inbox --tree`.
   `yesmerge inbox open <task>` opens the session of one task in the Claude app, or prints its
   `claude --resume` command. The command and the dashboard's server share
   `src/yesmerge/cli/session_open.py`, which finds the newest session of a branch, refuses the open
