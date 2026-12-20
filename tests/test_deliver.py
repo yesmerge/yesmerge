@@ -273,6 +273,13 @@ def deliver(capsys: pytest.CaptureFixture[str], pr: int) -> tuple[int, str, str]
     return code, printed.out, printed.err
 
 
+def without_settings(site: Site, *keys: str) -> None:
+    """Take the lines of the named `[deliver]` keys out of the primary checkout's `yesmerge.toml`."""
+    config = site.checkout / "yesmerge.toml"
+    lines = config.read_text().splitlines(keepends=True)
+    config.write_text("".join(line for line in lines if line.split(" = ")[0] not in keys))
+
+
 def said(out: str) -> list[str]:
     """The lines that `yesmerge deliver` printed with its clock, without the clock."""
     return [line.split("  ", 1)[1] for line in out.splitlines() if line[:2].isdigit()]
@@ -317,6 +324,56 @@ def test_a_green_delivery_merges_deploys_and_passes_its_probes(
     code, out, _ = deliver(capsys, 7)
     assert code == 0
     assert "resumed delivery 1 of #7 at step 4" in out
+
+
+def test_a_delivery_without_migrations_and_verify_settings_says_that_neither_ran(
+    site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """PR #8 adds a file of the folder `db/migrations`, which no setting names."""
+    without_settings(site, "migrate", "migrations", "verify")
+    code, out, err = deliver(capsys, 8)
+    assert (code, err) == (0, "")
+    assert said(out)[-2:] == [
+        "step 3: the project names no [deliver] migrations",
+        "step 4: no verify command, so no probe ran",
+    ]
+    last_line = (
+        "#8 is delivered, and no probe confirmed it; observe the change, then run "
+        '`yesmerge complete 8 --observed "<what you saw>"`\n'
+    )
+    assert out.endswith(last_line)
+    assert "probes passed" not in out
+    let_the_owner_go(database)
+    code, out, _ = deliver(capsys, 8)
+    assert code == 0
+    assert out.endswith(last_line)
+
+
+def test_a_delivery_whose_red_verify_command_left_the_settings_claims_no_passed_probe(
+    site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site.probes(RED)
+    assert deliver(capsys, 7)[0] == 1
+    let_the_owner_go(database)
+    without_settings(site, "verify")
+    code, out, _ = deliver(capsys, 7)
+    assert code == 0
+    assert "#7 is delivered, and no probe confirmed it; " in out
+
+
+def test_a_delivery_whose_migrate_command_left_the_settings_claims_no_applied_migration(
+    site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The row of PR #8 holds its migration file from before the merge, and no command applies the file."""
+    (site.root / "migrate.sh").write_text("exit 1\n")
+    assert deliver(capsys, 8)[0] == 1
+    (row,) = delivery_rows(database)
+    assert (row["stage"], json.loads(row["migration_files"])) == (2, [MIGRATION])
+    let_the_owner_go(database)
+    without_settings(site, "migrate", "migrations")
+    code, out, _ = deliver(capsys, 8)
+    assert code == 0
+    assert "step 3: the project names no [deliver] migrations" in said(out)
 
 
 def test_a_red_probe_keeps_the_row_blocking_until_a_rerun_passes(

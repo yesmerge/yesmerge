@@ -37,8 +37,8 @@ from yesmerge.config import load_machine_config
 from yesmerge.domain.backlog import open_sub_issues_text
 from yesmerge.domain.deliveries import migration_apply_problem, plan_opening
 from yesmerge.domain.escapes import EscapeProblem, escape_line_of, escape_summary
+from yesmerge.domain.gate import NO_MIGRATIONS_GLOB, refused_checks
 from yesmerge.domain.gate import approval as approval_check
-from yesmerge.domain.gate import refused_checks
 from yesmerge.domain.kinds import backlog_issue
 from yesmerge.domain.leases import CALLER_SESSION_VARIABLE, stale_lease_reason
 from yesmerge.domain.tiers import documentation_only_detail, is_documentation_only
@@ -105,7 +105,8 @@ class _VerifyOutput(FrozenModel):
 
 
 def deliver(pr: int) -> int:
-    """Carry the PR's delivery as far as it goes. Exit 0 once its probes passed, and 1 otherwise. After a
+    """Carry the PR's delivery as far as it goes. Exit 0 once its probes passed, or once it
+    reached the verify step of a project without a verify command, and 1 otherwise. After a
     deploy that moved the schema version, replace this process with the installed release, which runs
     the later steps."""
     timeout = load_machine_config().call_timeout_seconds
@@ -242,8 +243,11 @@ class _Sequence:
         if self.row.stage == DeliveryStep.MIGRATED:
             self._verify()
         if self.row.stage == DeliveryStep.VERIFIED:
+            verification = self.row.verification
+            probed = verification is not None and verification.passed
             print(
-                f"#{self.pr} is delivered and its probes passed; observe the change, then run "
+                f"#{self.pr} is delivered{' and its probes passed' if probed else ', and no probe confirmed it'}; "
+                "observe the change, then run "
                 f'`yesmerge complete {self.pr} --observed "<what you saw>"`'
             )
             return 0
@@ -480,7 +484,10 @@ class _Sequence:
                 )
             self._run("migrate", command)
         self.row = write_step(self.connection, self.row, StepWrite(stage=DeliveryStep.MIGRATED))
-        _say(f"step 3: applied {', '.join(files)}" if files else "step 3: no migration")
+        if command is None:
+            _say(f"step 3: {NO_MIGRATIONS_GLOB}")
+        else:
+            _say(f"step 3: applied {', '.join(files)}" if files else "step 3: no migration")
 
     def _migration_approval(self) -> CheckOutcome:
         """The gate's check `approval` at the PR's current tier, which authorises the apply. Each call
@@ -508,7 +515,7 @@ class _Sequence:
         command = self.config.deliver.verify
         if command is None:
             self.row = write_step(self.connection, self.row, StepWrite(stage=DeliveryStep.VERIFIED))
-            _say("step 4: no verify command")
+            _say("step 4: no verify command, so no probe ran")
             return
         try:
             printed = self._run("verify", command, _with_os(self._verify_environment()))

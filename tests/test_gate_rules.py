@@ -1280,7 +1280,12 @@ CARRIED = ("database/schema_migrations/0042_add.py",)
 def test_a_migration_waits_for_another_pr_s_apply(
     carried: tuple[str, ...], deliveries: list[DeliveryFacts], outcome: CheckOutcome
 ) -> None:
-    assert gate.migrations(carried, deliveries) == outcome
+    assert gate.migrations(MIGRATIONS, carried, deliveries) == outcome
+
+
+def test_the_migrations_check_of_a_project_without_a_migration_glob_says_that_it_names_none() -> None:
+    owed = [delivery(DeliveryStep.MERGED)]
+    assert gate.migrations(None, (), owed) == passed("the project names no [deliver] migrations")
 
 
 def pull_request(  # noqa: PLR0913
