@@ -10,10 +10,12 @@ release that raises the middle number, such as 0.2.0, can change a command, a se
 **Changed**, with the step that a user takes.
 
 Before a release, move the lines of *Unreleased* into a new section of the release's version. The
-release workflow refuses a tag whose version has no section here, and publishes the section as
-the notes of the GitHub release.
+release workflow skips a tag whose version has no section here. Otherwise it publishes the section
+as the notes of the GitHub release.
 
 ## [Unreleased]
+
+## [0.1188.1] - 2026-12-20
 
 ### Added
 
