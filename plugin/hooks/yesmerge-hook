@@ -37,8 +37,8 @@ has_project_file() {
 
 program=$(command -v yesmerge 2> /dev/null) || program="${HOME-}/.local/bin/yesmerge"
 if [ ! -x "$program" ]; then
-    # The check of Anthropic's plugin directory takes the shell's variable of the current folder for a
-    # password, so the launcher asks the command `pwd`.
+    # Anthropic's plugin directory refuses a script that reads the shell's variable of the current
+    # folder, with the finding "May use a credential from the user's machine".
     if [ "${1-}" != "session-start" ] && ! has_project_file "$(pwd)" && ! has_project_file "${CLAUDE_PROJECT_DIR-}"; then
         exit 0
     fi
