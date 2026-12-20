@@ -2,7 +2,7 @@
 folder, and the links of the skills for Codex and for the Antigravity CLI when the PATH finds their
 CLI. While a registered project does not enable the Claude Code plugin, or does not load it, the
 install also writes the old Claude Code parts. Once every registered project loads the plugin, the
-install removes them. The install always writes the entries of `session_hooks_install.needed_events`. Last
+install removes them. The install always writes the entries of `SESSION_HOOKS`. Last
 comes the check of each registered project's instruction files.
 `yesmerge doctor` prints the warnings of this module about the installed files and the links.
 `yesmerge standards link`: the markdown link of each named place of the standards, the skills and
@@ -35,7 +35,7 @@ from yesmerge.domain.places import (
     markdown_link,
     places,
 )
-from yesmerge.domain.session_hooks import SessionHookEvent
+from yesmerge.domain.session_hooks import SESSION_HOOKS, SessionHookEvent
 from yesmerge.domain.vendors import VENDORS
 from yesmerge.hooks.message_display import HOOK_SCRIPT_NAME
 from yesmerge.models import Project, YesMergeError
@@ -116,7 +116,7 @@ _PLATFORMS_THAT_KEEP_OLD_PARTS: dict[Platform, str] = {
         "on native Windows without Git for Windows, Claude Code runs the plugin's guard through PowerShell, "
         "so only the exec-form guard entry of the user settings file runs there"
     ),
-    "wsl": "a WSL2 session of the Desktop app loads no plugin",
+    "wsl": "no check has shown that a WSL2 session of the Desktop app runs the plugin's hooks",
 }
 _MESSAGE_DISPLAY_EVENT = "MessageDisplay"
 #: The command of the hook's entry. The settings file that `yesmerge init` writes holds the same
@@ -137,7 +137,7 @@ def install(home: Path | None) -> int:
     reason, print each reason, and write the old Claude Code parts: the links of the skills for Claude
     Code, the hook's script, the output styles, the hook's `MessageDisplay` entry and the guard's
     entry. Otherwise remove the old parts. Then write each entry of
-    `session_hooks_install.needed_events`. Before anything is written, refuse a path of a link that
+    `SESSION_HOOKS`. Before anything is written, refuse a path of a link that
     exists and is not a link into the installed folder. A user settings file that is not JSON settings
     is refused before anything is written. Last, print the warnings of the check of each registered
     project's instruction files, and `yesmerge doctor` as the next step."""
@@ -165,7 +165,7 @@ def install(home: Path | None) -> int:
         _add_message_display_entry(settings_path)
         guard_install.write_entry(settings_path)
     else:
-        remove_old_parts(home, kept_events=session_hooks_install.needed_events())
+        remove_old_parts(home, kept_events=tuple(SESSION_HOOKS))
     session_hooks_install.write_entries(settings_path)
     for line in _registered_project_warnings():
         print(line)
@@ -221,7 +221,7 @@ def warnings(keep_old_parts: bool) -> list[str]:
     installed folder. With `keep_old_parts`, the old Claude Code parts count among the installed files
     and the links, and one more line says when the user settings file lacks the hook's
     `MessageDisplay` entry. One more line names each missing entry of
-    `session_hooks_install.needed_events`."""
+    `SESSION_HOOKS`."""
     old_files = _hook(HOME) | _output_styles(HOME) if keep_old_parts else {}
     found: list[str] = []
     for path, content in (_standards(HOME) | skill_files(HOME) | old_files).items():
