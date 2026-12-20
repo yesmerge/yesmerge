@@ -1593,19 +1593,26 @@ def test_a_config_folder_without_the_guard_entry_checks_the_plugin_though_the_ho
 WRONG_GUARD = {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "/opt/yesmerge hook guard"}]}]}}
 
 
+@pytest.mark.parametrize(
+    ("platform", "variable"), [("linux", CLAUDE_CONFIG_VARIABLE), ("windows", "Claude_Config_Dir")]
+)
 @pytest.mark.parametrize("environment_file", ["worker.env", "project.env"])
 def test_a_wrong_guard_entry_in_the_config_folder_of_an_environment_file_refuses_the_launch_before_its_claim(  # noqa: PLR0913 -- the fixtures and the case
+    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     database: sqlite3.Connection,
     fake_claude: FakeClaude,
     fake_plugin: FakePlugin,
     capsys: pytest.CaptureFixture[str],
     environment_file: str,
+    platform: str,
+    variable: str,
 ) -> None:
+    monkeypatch.setattr(worker_start, "current_platform", lambda: platform)
     config_folder = tmp_path / "claude-config"
     config_folder.mkdir()
     (config_folder / "settings.json").write_text(json.dumps(WRONG_GUARD))
-    (tmp_path / environment_file).write_text(f"{CLAUDE_CONFIG_VARIABLE}={config_folder}\n")
+    (tmp_path / environment_file).write_text(f"{variable}={config_folder}\n")
     assert launch("backlog/1") == 1
     assert "a worker would run without the guard, so none starts:" in capsys.readouterr().err
     assert leases(database) == []
@@ -1613,25 +1620,11 @@ def test_a_wrong_guard_entry_in_the_config_folder_of_an_environment_file_refuses
     assert fake_claude.started == []
 
 
-@pytest.mark.usefixtures("database")
-@pytest.mark.parametrize("environment_file", ["worker.env", "project.env"])
-def test_a_launch_on_windows_finds_the_config_folder_of_an_environment_file_in_another_spelling(  # noqa: PLR0913 -- the fixtures and the case
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], environment_file: str
-) -> None:
-    monkeypatch.setattr(worker_start, "current_platform", lambda: "windows")
-    config_folder = tmp_path / "claude-config"
-    config_folder.mkdir()
-    (config_folder / "settings.json").write_text(json.dumps(WRONG_GUARD))
-    (tmp_path / environment_file).write_text(f"Claude_Config_Dir={config_folder}\n")
-    assert launch("backlog/1") == 1
-    assert "a worker would run without the guard, so none starts:" in capsys.readouterr().err
-
-
 @pytest.mark.parametrize(
     ("platform", "expected"),
     [
-        ("windows", {CLAUDE_CONFIG_VARIABLE: "/second", "Worker_Name": "one"}),
-        ("linux", {CLAUDE_CONFIG_VARIABLE: "/first", "Claude_Config_Dir": "/second", "Worker_Name": "one"}),
+        ("windows", {CLAUDE_CONFIG_VARIABLE: "/third", "Worker_Name": "one"}),
+        ("linux", {CLAUDE_CONFIG_VARIABLE: "/third", "Claude_Config_Dir": "/second", "Worker_Name": "one"}),
     ],
 )
 def test_only_windows_takes_another_spelling_of_the_config_folder_variable_as_the_variable(  # noqa: PLR0913 -- the fixtures and the case
@@ -1639,7 +1632,7 @@ def test_only_windows_takes_another_spelling_of_the_config_folder_variable_as_th
 ) -> None:
     monkeypatch.setattr(worker_start, "current_platform", lambda: platform)
     (tmp_path / "worker.env").write_text(
-        f"{CLAUDE_CONFIG_VARIABLE}=/first\nClaude_Config_Dir=/second\nWorker_Name=one\n"
+        f"{CLAUDE_CONFIG_VARIABLE}=/first\nClaude_Config_Dir=/second\n{CLAUDE_CONFIG_VARIABLE}=/third\nWorker_Name=one\n"
     )
     environment = worker_start.machine_worker_environment()
     names = {CLAUDE_CONFIG_VARIABLE, "Claude_Config_Dir", "Worker_Name"}
