@@ -144,7 +144,7 @@ class IssuePlan(FrozenModel):
     critical_path: tuple[str, ...]
     bottleneck: str
     rows: tuple[RowView, ...]
-    #: Every sub-issue has merged.
+    #: Every sub-issue is finished, by `PlanBoard.all_finished`.
     finished: bool
     #: The count of the plan's tasks at every level of sub-issues and of the closed ones among them.
     sub_issues: SubIssueCount
@@ -369,7 +369,7 @@ def _issue_plan(parent: IssuePlanFacts, board: PlanBoard, view: Callable[[BoardR
         critical_path=board.critical_path,
         bottleneck=board.bottleneck,
         rows=tuple(map(view, board.rows)),
-        finished=board.all_merged,
+        finished=board.all_finished,
     )
 
 

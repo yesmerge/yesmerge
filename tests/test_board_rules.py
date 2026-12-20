@@ -528,7 +528,7 @@ def test_every_merged_sub_issue_leaves_no_critical_path() -> None:
     parent = issue_plan(sub_issue(51, closing="closed as completed"))
     facts = board_facts({"backlog/51": branch(pull_requests=(pull(1, merged=True),))}, issue_plans=[parent])
     result = issue_plan_board(parent, facts)
-    assert (result.critical_path, result.bottleneck, result.all_merged) == (
+    assert (result.critical_path, result.bottleneck, result.all_finished) == (
         (),
         "bottleneck: every task has merged or closed",
         True,
@@ -543,7 +543,7 @@ def test_an_open_sub_issue_whose_pr_merged_cannot_start_and_holds_its_siblings_b
         ("#51", "cannot start", 1, ()),
         ("#52", "blocked", 0, ("#51",)),
     ]
-    assert (result.critical_path, result.all_merged) == (("#51", "#52"), False)
+    assert (result.critical_path, result.all_finished) == (("#51", "#52"), False)
 
 
 def test_a_plan_whose_only_open_sub_issue_cannot_start_stays_on_the_board() -> None:
@@ -634,7 +634,7 @@ def test_a_plan_whose_only_task_merged_with_open_tasks_of_its_own_is_unfinished(
     merged = {"backlog/50": branch(pull_requests=(pull(4, merged=True),))}
     facts = board_facts(merged, issue_plans=[parent, grandparent])
     result = issue_plan_board(grandparent, facts)
-    assert (result.all_merged, result.critical_path) == (False, ("#51",))
+    assert (result.all_finished, result.critical_path) == (False, ("#51",))
     assert result.bottleneck.startswith("bottleneck: #50 blocks the most (0)")
     assert [plan.plan for plan in board(facts).issue_plans] == ["#50 The parent", "#60 The parent"]
 

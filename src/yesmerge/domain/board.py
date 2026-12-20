@@ -21,6 +21,7 @@ from yesmerge.domain.turn_end import (
     TurnEndLine,
     approval_pr,
     waited_job,
+    without_turn_end_line,
 )
 from yesmerge.domain.wedge import in_turn, wedge_verdict
 from yesmerge.models import ClaudeSession, ProcessRow, YesMergeError
@@ -127,7 +128,7 @@ def board(facts: BoardFacts, *, with_finished: bool = False) -> Board:
     `with_finished` keeps the plans whose every sub-issue is finished too. The PR of a sub-issue shows in
     its parent's plan alone."""
     every_issue_plan = (issue_plan_board(plan, facts) for plan in facts.issue_plans)
-    issue_plans = tuple(one for one in every_issue_plan if with_finished or not one.all_merged)
+    issue_plans = tuple(one for one in every_issue_plan if with_finished or not one.all_finished)
     shown = {row.branch for plan in issue_plans for row in plan.rows}
     return Board(
         issue_plans=issue_plans,
@@ -563,7 +564,7 @@ def _question(facts: BranchFacts) -> str:
     """The start of the decision that the last turn asks, without the turn-end line."""
     if facts.last_turn is None:
         raise AssertionError(f"{facts.branch} waits for a decision without a last turn")
-    return plain_line(facts.last_turn.text.rstrip().removesuffix(facts.last_turn.turn_end_line))
+    return plain_line(without_turn_end_line(facts.last_turn.text))
 
 
 def _last_close_of(task_ids: Sequence[str], closed_at: Mapping[str, datetime | None]) -> datetime | None:

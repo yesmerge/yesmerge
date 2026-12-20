@@ -32,6 +32,7 @@ from yesmerge.dashboard import server
 from yesmerge.domain.backlog import ItemText, item_body
 from yesmerge.domain.clock import local_day_start
 from yesmerge.models.answers import NewHumanAnswer
+from yesmerge.models.deliveries import DeliveryStep
 from yesmerge.models.github import BACKLOG_LABEL, NO_SUB_ISSUES, BacklogIssue, PullRequestState
 from yesmerge.models.launch_notes import LaunchNote
 from yesmerge.models.tier_changes import Tier
@@ -129,7 +130,7 @@ def add_open_delivery(  # noqa: PLR0913 -- one model of the delivery would serve
     item = {"project_id": 1, "branch": branch, "pr_number": pr, "started_at": utc_text(merged_at)}
     insert(connection, "work_items", item)
     [item_id] = connection.execute("SELECT id FROM work_items WHERE branch = ?", (branch,)).fetchone()
-    row = {"work_item_id": item_id, "evaluated_head": HEAD, "stage": 4, "merge_sha": "def"}
+    row = {"work_item_id": item_id, "evaluated_head": HEAD, "stage": DeliveryStep.VERIFIED, "merge_sha": "def"}
     insert(connection, "deliveries", row | {"merged_at": utc_text(merged_at)})
 
 

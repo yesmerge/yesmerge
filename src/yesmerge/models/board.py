@@ -262,7 +262,7 @@ class PlanBoard(FrozenModel):
     tasks: SubIssueCount = NO_SUB_ISSUES
 
     @property
-    def all_merged(self) -> bool:
+    def all_finished(self) -> bool:
         """Whether every row is finished and no open sub-issue, at any level of sub-issues, is left on the
         critical path."""
         return not self.critical_path and all(row.state in FINISHED_STATES for row in self.rows)
