@@ -5,20 +5,24 @@ own GitHub login of the machine config, the agent
 CLIs of the reviewers that round 1 can go without, the installed files and the links of the skills
 that are missing or differ from the package, the guard's entry in the user settings file, and each
 add-on. With `--project`, the project's `yesmerge.toml`, the read of its default branch, its
-effective tier-human list, a warning while its checkout holds no Python file, and its instruction
-files instead."""
+effective tier-human list, a warning while its checkout holds no Python file, a warning while the
+Claude Code settings miss its worktrees folder, and its instruction files instead."""
 
 import json
 import os
 from pathlib import Path
 
 from yesmerge import config, tool_version
+from yesmerge.claude_config import session_user_settings
 from yesmerge.cli import guard_install, plugin_check, project_instructions, standards
 from yesmerge.cli.addons import UsableAddons, usable_addons
 from yesmerge.cli.github_app import checked_reach
+from yesmerge.cli.plugin_check import LOCAL_SETTINGS, PROJECT_SETTINGS
 from yesmerge.config import CLAUDE_TOKEN_VARIABLE
+from yesmerge.config.claude_settings import additional_directories
 from yesmerge.config.files import dotenv_values
 from yesmerge.config.github_apps import GH_TOKEN_VARIABLES, RegisteredApp, app_folder, registered_apps
+from yesmerge.config.paths import USER_SETTINGS
 from yesmerge.domain.human_list import EffectiveItem, EffectiveList, built_in_item, effective_list
 from yesmerge.domain.model_prices import MODEL_PRICES
 from yesmerge.domain.vendors import VENDORS
@@ -79,6 +83,13 @@ APPROVE_EVERY_PR_LINE = (
 UNMEASURED_LINE = (
     "warning: the checkout holds no Python file, and ruff and complexipy measure only Python. So the tier-auto "
     "budget, the size smell and the high-risk rule measure no PR. A PR of any size can stay at tier auto."
+)
+#: The warning of a project whose worktrees folder stands outside the working folders of a session in
+#: its primary checkout. An agent does what a command prints, so the line leaves the edit to the human.
+MISSING_WORKTREES_ENTRY_LINE = (
+    "warning: the Claude Code settings miss the worktrees folder {worktrees}, so a `cd` into a worktree does not "
+    "hold in a session that starts in {checkout}. Only the human adds the entry {entry} to "
+    "permissions.additionalDirectories of {settings}, because the entry lets each session write into the folder."
 )
 
 
@@ -356,8 +367,9 @@ def doctor_project(folder: Path) -> int:
     print each section with the values the tool uses, defaults included, a warning when the guard
     must ask `origin` for the default branch, the effective tier-human list with its warnings, the
     line of `approve_every_pr` while it is true, `UNMEASURED_LINE` while the checkout holds no Python
-    file, the machine's notices file, which Slack channels have a webhook, whether a notice finds an
-    ntfy topic, and the warnings of the check of the project's instruction files.
+    file, the warning of `worktrees_entry_warnings`, the machine's notices file, which Slack channels
+    have a webhook, whether a notice finds an ntfy topic, and the warnings of the check of the project's
+    instruction files.
     An own item number that both the machine config and `yesmerge.toml` define raises
     `YesMergeError`."""
     machine_config = config.load_machine_config()
@@ -377,6 +389,8 @@ def doctor_project(folder: Path) -> int:
         print(APPROVE_EVERY_PR_LINE)
     if not git.python_files(checkout, machine_config.call_timeout_seconds):
         print(UNMEASURED_LINE)
+    for warning in worktrees_entry_warnings(checkout, project_config.project.worktrees_folder(checkout).resolve()):
+        print(warning)
     files = notice_files(checkout, project_config.attention)
     missing = missing_notice_variables(files)
     print(f"notices file of the machine: {files.machine_file}")
@@ -388,6 +402,26 @@ def doctor_project(folder: Path) -> int:
     for warning in project_instructions.warnings(checkout, standards.release_documents()):
         print(warning)
     return 0
+
+
+def worktrees_entry_warnings(checkout: Path, worktrees: Path) -> list[str]:
+    """One line while the resolved folder `worktrees` stands outside the working folders of a session that
+    starts in the primary checkout `checkout`. Claude Code adds up the additional directories of the user
+    settings file and of the two settings files of the checkout. A file that cannot be read gives one line
+    with the reason."""
+    user_settings = session_user_settings(USER_SETTINGS)
+    settings_files = (user_settings, checkout / PROJECT_SETTINGS, checkout / LOCAL_SETTINGS)
+    try:
+        entries = [entry for path in settings_files for entry in additional_directories(path)]
+    except YesMergeError as error:
+        return [f"warning: the check of the worktrees folder failed: {error}"]
+    working_folders = [checkout.resolve(), *((checkout / Path(entry).expanduser()).resolve() for entry in entries)]
+    if any(worktrees.is_relative_to(folder) for folder in working_folders):
+        return []
+    entry = json.dumps(str(worktrees), ensure_ascii=False)
+    return [
+        MISSING_WORKTREES_ENTRY_LINE.format(worktrees=worktrees, checkout=checkout, entry=entry, settings=user_settings)
+    ]
 
 
 def tier_human_lines(effective: EffectiveList) -> list[str]:

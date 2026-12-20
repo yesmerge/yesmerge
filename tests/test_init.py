@@ -6,7 +6,7 @@ from conftest import MakeRepository, git, unfilled_slots
 
 from yesmerge import config
 from yesmerge.cli import main
-from yesmerge.cli.doctor import APPROVE_EVERY_PR_LINE, NO_DEFAULT_BRANCH_LINE
+from yesmerge.cli.doctor import APPROVE_EVERY_PR_LINE, MISSING_WORKTREES_ENTRY_LINE, NO_DEFAULT_BRANCH_LINE
 from yesmerge.domain.review_launch import REVIEWER_OPENING
 from yesmerge.project import ProjectConfig, load_project_config
 from yesmerge.project.templates import BUILDING_BLOCKS_PLACEHOLDER, TEMPLATE_TARGETS, agents_instructions
@@ -162,6 +162,68 @@ def test_doctor_project_warns_when_the_guard_must_ask_origin_for_the_default_bra
         git(checkout, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
     assert main(["doctor", "--project", str(checkout)]) == 0
     assert (NO_DEFAULT_BRANCH_LINE.format(checkout=checkout) in capsys.readouterr().out.splitlines()) == warned
+
+
+def worktrees_entry_lines(checkout: Path, capsys: pytest.CaptureFixture[str]) -> list[str]:
+    """The lines of `yesmerge doctor --project` about the worktrees folder."""
+    assert main(["doctor", "--project", str(checkout)]) == 0
+    return [line for line in capsys.readouterr().out.splitlines() if "worktrees folder" in line]
+
+
+def write_additional_directories(settings_path: Path, entries: object) -> None:
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    settings_path.write_text(json.dumps({"permissions": {"allow": ["Bash(ls)"], "additionalDirectories": entries}}))
+
+
+@pytest.mark.parametrize("entries", [None, [], ["~/other-worktrees", "../widget-worktrees/feature"]])
+def test_doctor_project_prints_the_worktrees_entry_that_the_settings_miss(  # noqa: PLR0913 -- pytest hands each fixture and each parametrized value as its own argument
+    checkout: Path, user_settings: Path, capsys: pytest.CaptureFixture[str], entries: list[str] | None
+) -> None:
+    (checkout / "yesmerge.toml").write_text("")
+    if entries is not None:
+        write_additional_directories(user_settings, entries)
+    worktrees = checkout.parent.resolve() / "widget-worktrees"
+    assert worktrees_entry_lines(checkout, capsys) == [
+        MISSING_WORKTREES_ENTRY_LINE.format(
+            worktrees=worktrees, checkout=checkout, entry=json.dumps(str(worktrees)), settings=user_settings
+        )
+    ]
+
+
+@pytest.mark.parametrize("settings_file", ["user", ".claude/settings.json", ".claude/settings.local.json"])
+@pytest.mark.parametrize("entry", ["~/widget-worktrees", "../widget-worktrees", "{parent}/widget-worktrees", "~"])
+def test_doctor_project_accepts_each_entry_that_holds_the_worktrees_folder(  # noqa: PLR0913 -- pytest hands each fixture and each parametrized value as its own argument
+    checkout: Path,
+    user_settings: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    settings_file: str,
+    entry: str,
+) -> None:
+    monkeypatch.setenv("HOME", str(checkout.parent))
+    (checkout / "yesmerge.toml").write_text("")
+    settings_path = user_settings if settings_file == "user" else checkout / settings_file
+    write_additional_directories(settings_path, [entry.format(parent=checkout.parent)])
+    assert worktrees_entry_lines(checkout, capsys) == []
+
+
+def test_doctor_project_asks_for_no_entry_for_worktrees_inside_the_checkout(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = json.dumps(str(checkout / ".claude" / "worktrees"))
+    (checkout / "yesmerge.toml").write_text(f"[project]\nworktrees_root = {root}\n")
+    assert worktrees_entry_lines(checkout, capsys) == []
+
+
+def test_doctor_project_names_settings_that_it_cannot_read(
+    checkout: Path, user_settings: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (checkout / "yesmerge.toml").write_text("")
+    write_additional_directories(user_settings, "~/widget-worktrees")
+    (line,) = worktrees_entry_lines(checkout, capsys)
+    assert line.startswith(
+        f"warning: the check of the worktrees folder failed: {user_settings} is not a settings file: "
+    )
 
 
 def test_doctor_project_names_the_refused_key(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
