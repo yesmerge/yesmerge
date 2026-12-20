@@ -24,20 +24,22 @@ from yesmerge.dashboard.board import (
 )
 from yesmerge.dashboard.statuses import (
     ASK_STATUSES,
+    DELIVERY_STATUSES,
     GROUPS,
     STATE_STATUSES,
     Group,
     Status,
     StatusLabel,
     idle_session_words,
+    parent_status,
 )
 from yesmerge.domain import inbox as inbox_rules
-from yesmerge.domain.backlog import HOLD_LABEL, HUMAN_ACTION_LABEL, URGENT_LABEL
-from yesmerge.domain.board import PARENT_WAIT_PREFIX, asks_before_a_pull_request
-from yesmerge.domain.display import span_text
+from yesmerge.domain.backlog import HOLD_LABEL, HUMAN_ACTION_LABEL, URGENT_LABEL, numbers_text
+from yesmerge.domain.board import asks_before_a_pull_request, still_works
+from yesmerge.domain.display import local_time, span_text
 from yesmerge.domain.kinds import backlog_branch, backlog_issue
 from yesmerge.models import FrozenModel
-from yesmerge.models.board import FINISHED_STATES, BoardState, BranchFacts
+from yesmerge.models.board import FINISHED_STATES, BoardRow, BoardState, BranchFacts, DeliveryWait
 from yesmerge.models.github import issue_url, pull_url
 
 #: The plan filter's value for the rows on no plan: the backlog issues and the PRs on no plan.
@@ -54,7 +56,7 @@ View = Literal["list", "graph"]
 #: done, Hold and Drop, which a backlog issue takes.
 BulkAction = Literal["approve", "start", "step", "hold", "drop"]
 #: How the last activity of a row reads: a session works on it, it is idle, it has waited for the
-#: human for `inbox_rules.STALE_AFTER` or longer, or it has merged.
+#: human for `inbox_rules.STALE_AFTER` or longer, or it is done.
 Tone = Literal["active", "idle", "stale", "done"]
 GROUP_TITLES: dict[Group, tuple[str, str]] = {
     "needs-you": ("Needs you", "most rows unblocked first, then the longest wait"),
@@ -70,11 +72,13 @@ GROUP_COLORS: dict[Group, Color] = {
     "waiting": "grey",
     "done": "green",
 }
+#: The delivery waits whose `BoardRow.since` is the time of the merge.
+_WAITS_SINCE_THE_MERGE: frozenset[DeliveryWait] = frozenset({"delivering", "delivery failed"})
 _EMPTY_GROUP = "Nothing here."
 _EMPTY_UP_NEXT = "Nothing is ready to start. The runner starts the first ready row within 5 minutes."
 _LATEST = datetime.max.replace(tzinfo=UTC)
-#: The states of a sub-issue that closed, or whose PR merged or closed without a merge.
-_CLOSED_STATES: frozenset[BoardState] = FINISHED_STATES | frozenset[BoardState]({"merged", "abandoned"})
+#: The states of a sub-issue that closed, or whose PR closed, with no open delivery.
+_CLOSED_STATES: frozenset[BoardState] = FINISHED_STATES | frozenset[BoardState]({"abandoned"})
 
 
 class Filters(FrozenModel):
@@ -403,14 +407,16 @@ class _RowBuilder:
         self.open_pull_branches = {pull.head_branch for pull in board.facts.open_pull_requests}
 
     def shows_board_row(self, view: RowView) -> bool:
-        """Whether a sub-issue shows its board row instead of its backlog row: the row of its open PR or of its branch that asks
-        before a PR, as on no plan, or of a closed sub-issue or a parent issue that the backlog does not
-        list. Every other open backlog sub-issue reads its backlog status in the row of `issue_row`."""
+        """Whether a sub-issue shows its board row instead of its backlog row: the row of its open PR, of its
+        merged PR whose delivery is open, or of its branch that asks before a PR, as on no plan, or the row
+        of a closed sub-issue or a parent issue that the backlog does not list. Every other open backlog
+        sub-issue reads its backlog status in the row of `issue_row`."""
         branch = view.row.branch
-        if branch in self.open_pull_branches or asks_before_a_pull_request(self.board.facts.branches[branch]):
+        merged = view.row.delivery_wait is not None
+        if merged or branch in self.open_pull_branches or asks_before_a_pull_request(self.board.facts.branches[branch]):
             return True
         unlisted = branch not in self.issues
-        is_parent = backlog_issue(branch) in self.plan_numbers or view.row.detail.startswith(PARENT_WAIT_PREFIX)
+        is_parent = backlog_issue(branch) in self.plan_numbers or view.row.waits_on_sub_issues
         return unlisted and (view.row.state in _CLOSED_STATES or is_parent)
 
     def sub_issue_row(self, view: RowView, plan: IssuePlan) -> tuple[TaskRow, tuple[str | int, ...]]:
@@ -437,7 +443,7 @@ class _RowBuilder:
         update = {
             "tier": tier,
             "issue": item.issue.number,
-            "actions": _actions(item, joined.status, launch_refused=facts.kept),
+            "actions": _actions(item, joined.status, launch_refused=facts.kept or row.delivery_wait is not None),
             "marks": joined.marks | _issue_marks(item),
         }
         return joined.model_copy(update=update | self._issue_plan(item)), self._blocking_after(item)
@@ -488,6 +494,9 @@ class _RowBuilder:
         shown = next(iter(asks), None)
         status = _board_status(view, facts, shown)
         waits_since = shown.item.waiting_since if shown is not None else None
+        if row.delivery_wait is not None:
+            status = status.model_copy(update={"hint": self._delivery_hint(row, facts)})
+            waits_since = row.since if status.group == "needs-you" else None
         opened = ((f"PR #{row.pr} opened", view.pr_opened_at),) if row.pr else ()
         times = (
             *self._filed(row.branch),
@@ -524,6 +533,19 @@ class _RowBuilder:
             on_board=True,
         )
 
+    def _delivery_hint(self, row: BoardRow, facts: BranchFacts) -> str:
+        """The hover lines of a merged row: each command of the section "After the merge", when the wait
+        began, and the backlog issues whose After line holds them back until the row's issue closes."""
+        if facts.delivery is None or row.since is None:
+            raise AssertionError(f"{row.branch} has a delivery wait without a merged task")
+        issue = backlog_issue(row.branch)
+        held_back = [item.issue.number for item in self.board.backlog if issue in self._blocking_after(item)]
+        began = "merged at" if row.delivery_wait in _WAITS_SINCE_THE_MERGE else "waits since"
+        lines = [*facts.delivery.commands, f"{began} {local_time(row.since)}"]
+        if held_back:
+            lines.append(f"holds back {numbers_text(held_back)}")
+        return "\n".join(lines)
+
     def _filed(self, branch: str) -> tuple[tuple[str, datetime | None], ...]:
         """When the branch's backlog issue was filed, or nothing for a branch without an open issue."""
         item = self.issues.get(branch)
@@ -550,11 +572,14 @@ def _work_tier(facts: BranchFacts) -> str:
 
 
 def _board_status(view: RowView, facts: BranchFacts, ask: ShownAsk | None) -> Status:
-    """The status of a board row: its ask, or the row's state, with the launch note, the wedge and the
-    failing checks after its detail. The launch note says why a pass did not start the row, so it stands
+    """The status of a board row: its delivery wait, its ask, or the row's state, with the launch note, the
+    wedge and the failing checks after its detail. The launch note says why a pass did not start the row, so it stands
     for the detail of a row that asks nothing."""
     row = view.row
-    if ask is not None:
+    if row.delivery_wait is not None:
+        label, group = DELIVERY_STATUSES[row.delivery_wait]
+        status = Status(label=label, group="running" if still_works(facts) else group, detail=row.detail)
+    elif ask is not None:
         label, detail = ASK_STATUSES[ask.item.ask]
         status = Status(label=label, group="needs-you", detail=detail or ask.subject)
         if ask.item.held:
@@ -584,6 +609,8 @@ def _state_status(view: RowView, facts: BranchFacts) -> Status:
     match row.state:
         case "abandoned" if row.pr is None:
             return Status(label="Closed", group="done", detail="the sub-issue closed as not planned")
+        case "done":
+            return Status(label="Done", group="done", detail=_done_words(view, facts))
         case state if state in STATE_STATUSES:
             return STATE_STATUSES[state]
         case "waiting":
@@ -591,15 +618,22 @@ def _state_status(view: RowView, facts: BranchFacts) -> Status:
         case "ordered":
             return Status(label="Waits", group="waiting", detail="ready to merge, and a delivery holds every merge")
         case "blocked":
-            return _with_detail(Status(label="Blocked", group="waiting", detail=_waits_for(row.blocked_by)), row.detail)
+            waited = f"waits for {view.waits_for}" if view.waits_for else ""
+            if row.waits_on_sub_issues:
+                parent = parent_status(row.detail).model_copy(update={"waits_on_sub_issues": not waited})
+                return _with_detail(parent, waited)
+            return Status(label="Blocked", group="waiting", detail=waited)
         case _ if facts.driven:
             return Status(label="Running", group="running", detail="" if view.worker is None else view.worker.title)
         case _:
             return Status(label="Waits", group="waiting", detail=idle_session_words(facts))
 
 
-def _waits_for(ids: Sequence[str]) -> str:
-    return f"waits for {and_list(ids)}" if ids else ""
+def _done_words(view: RowView, facts: BranchFacts) -> str:
+    """How the task of a done row ended: with the merge of its PR, or with the close of its issue alone."""
+    if not any(pull.merged_at is not None for pull in facts.pull_requests):
+        return "the issue closed as completed"
+    return f"#{view.row.pr} is merged{' and checked in production' if view.checked_in_production else ''}"
 
 
 def and_list(words: Sequence[str]) -> str:
@@ -641,7 +675,7 @@ class _Moments:
 def _activity(status: Status, active: bool, moments: _Moments, now: datetime) -> Activity:  # noqa: PLR0913
     """`active now` while a session works on the row. Otherwise the time since the last activity, or
     since the row entered its state when nothing acted on it, amber once the row has waited for the
-    human for `inbox_rules.STALE_AFTER`. A merged row reads the time since it entered its state."""
+    human for `inbox_rules.STALE_AFTER`. A done row reads the time since it entered its state."""
     waits = () if moments.waits_since is None else (("waits for you since", moments.waits_since),)
     times = _in_time_order((*moments.named, ("last activity", moments.last), *waits))
     since = moments.since

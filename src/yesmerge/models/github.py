@@ -302,6 +302,11 @@ class SubIssueCount(FrozenModel):
     def open(self) -> int:
         return self.total - self.closed
 
+    @property
+    def closed_of_total(self) -> str:
+        """The closed sub-issues of all, such as `2 of 5`."""
+        return f"{self.closed} of {self.total}"
+
 
 #: The count of an issue without sub-issues, and of a PR, which has none.
 NO_SUB_ISSUES = SubIssueCount(total=0, closed=0)

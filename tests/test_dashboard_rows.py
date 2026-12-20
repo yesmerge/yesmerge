@@ -292,20 +292,22 @@ def test_the_plan_grouping_without_a_parent_issue_shows_one_backlog_section_per_
     ]
 
 
-def test_an_open_delivery_on_no_plan_has_no_row_on_the_tasks_tab(  # noqa: PLR0913 -- five fixtures
+def test_an_open_delivery_on_no_plan_has_a_row_on_the_tasks_tab(  # noqa: PLR0913 -- five fixtures
     board_client: TestClient,
     board_database: sqlite3.Connection,
     board_github: FakeGithub,
     board_checkout: Path,
     tmp_path: Path,
 ) -> None:
-    """PR #1 of `widget/T1` merged. The worktree of the branch stays on the list of the worktrees without a row."""
+    """PR #1 of `widget/T1` merged, and its body lists no command. The row names the worktree of the branch."""
     worktree = tmp_path / "worktrees" / "T1"
     git(board_checkout, "worktree", "add", "-b", "widget/T1", str(worktree))
     add_open_delivery(board_database, "widget/T1", 1, board_github.now - timedelta(minutes=12))
     board = project_board(board_database, list_projects(board_database)[0])
-    assert (board.problem, list(board.other_worktrees)) == (None, ["widget/T1"])
-    assert "widget/T1" not in by_branch(board_rows(board_client))
+    assert (board.problem, list(board.other_worktrees)) == (None, [])
+    row = by_branch(board_rows(board_client))["widget/T1"]
+    assert (row.cells[ID_CELL], row.cells[PR_CELL]) == ("#1", "#1")
+    assert row.cells[STATUS_CELL] == "Merged · checking #1 is live, only the production check is left"
 
 
 #: The bottleneck of a plan in which no task waits for the human's yes.
@@ -358,7 +360,7 @@ def test_a_parent_issue_shows_as_a_plan_with_its_count_its_critical_path_and_its
     rows = by_branch(board_rows(board_client, group_by="plan"))
     statuses = {branch: rows[branch].cells[STATUS_CELL] for branch in ("backlog/48", "backlog/49", "backlog/42")}
     assert statuses == {
-        "backlog/48": "Merged",
+        "backlog/48": "Done the issue closed as completed",
         "backlog/49": "Closed the sub-issue closed as not planned",
         "backlog/42": "Blocked waits for #41",
     }
@@ -420,7 +422,7 @@ def test_the_parent_of_a_parent_issue_shows_as_a_plan_with_the_nested_plan_under
     assert groups["plan:acme/widget:#60"] == ["backlog/50", "backlog/48", "backlog/49", "backlog/41", "backlog/42"]
     assert PLAN_50 not in groups
     rows = by_branch(board_rows(board_client, group_by="plan"))
-    assert rows["backlog/50"].cells[STATUS_CELL] == "Blocked as a parent with 2 open sub-issues of 4"
+    assert rows["backlog/50"].cells[STATUS_CELL] == "Waits 2 of 4 sub-issues done"
     assert (rows["backlog/50"].cells[2], rows["backlog/41"].cells[2]) == ("The plan 2 of 4 done", "Issue 41")
     assert tree_attributes(rows["backlog/50"]) == (PLAN_50, "true", None, False)
     assert tree_attributes(rows["backlog/41"]) == (None, None, PLAN_50, False)
@@ -434,7 +436,7 @@ def test_an_open_parent_issue_whose_spec_pr_merged_stays_in_sight_above_its_nest
     nest_plan_50_under_goal_60(board_github)
     board_github.add(77, "backlog/50", "MERGED", widget_opened(board_github))
     row = by_branch(board_rows(board_client, group_by="plan"))["backlog/50"]
-    assert row.cells[STATUS_CELL] == "Blocked as a parent with 2 open sub-issues of 4"
+    assert row.cells[STATUS_CELL] == "Waits 2 of 4 sub-issues done"
     assert "merged-row" not in row.attributes["class"].split()
     assert tree_attributes(row) == (PLAN_50, "true", None, False)
 
@@ -449,7 +451,79 @@ def test_an_open_parent_issue_whose_every_sub_issue_closed_stays_in_sight_after_
     board_github.put_issue(sub_issue(backlog_issue(48, (), 12), 50, "closed as completed"))
     board_github.add(77, "backlog/50", "MERGED", widget_opened(board_github))
     row = by_branch(board_rows(board_client, group_by="plan"))["backlog/50"]
-    assert row.cells[STATUS_CELL] == "Blocked as a parent with 0 open sub-issues of 1"
+    assert row.cells[STATUS_CELL] == "Waits 1 of 1 sub-issues done"
+
+
+@pytest.mark.usefixtures("parent_issues")
+def test_a_merged_task_whose_command_waits_names_its_wait_in_its_row_its_sibling_and_its_parent(
+    board_client: TestClient, board_github: FakeGithub, board_database: sqlite3.Connection
+) -> None:
+    """PR #77 of issue 41 merged, and one command of its body waits. Issue 42 waits for issue 41. The PR
+    of issue 48 merged too, and `yesmerge complete` closed its delivery."""
+    nest_plan_50_under_goal_60(board_github)
+    merged_at = board_github.now - timedelta(minutes=12)
+    for pr, branch in ((77, "backlog/41"), (78, "backlog/48")):
+        board_github.add(pr, branch, "MERGED", widget_opened(board_github))
+        board_github.bodies[pr] = "## After the merge\n\nSet the repository:\n\n```bash\nset-it <repo>\n```\n"
+        add_open_delivery(board_database, branch, pr, merged_at)
+    complete_the_delivery(board_database, "backlog/48")
+    page = board_client.get("/board", params={"group_by": "plan"}).text
+    rows = by_branch(TablePage(page, "task-row").rows)
+    assert {number: rows[f"backlog/{number}"].cells[STATUS_CELL] for number in (41, 42, 48, 50)} == {
+        41: "Merged · your step #77 is merged, run 1 command to finish: set the repository",
+        42: "Blocked waits for #41: merged, needs your step",
+        48: "Done #78 is merged and checked in production",
+        50: "Waits 2 of 4 sub-issues done · #41: merged, needs your step",
+    }
+    hover = (
+        "#77 is merged, run 1 command to finish: set the repository\nset-it <repo>\n"
+        f"waits since {local_time(merged_at)}\nholds back #42"
+    )
+    assert hover in html.unescape(page)
+    assert rows["backlog/41"].attributes["data-actions"] == "approve hold drop"
+    assert groups_of(board_client.get("/board", params={"group_by": "next"}).text)["needs-you"] == [
+        "backlog/41",
+        "widget/T2",
+        "fix/typo",
+    ]
+    assert graph_of(board_client).plan_cards == {"#50": "2 of 4 done"}
+
+
+def complete_the_delivery(connection: sqlite3.Connection, branch: str) -> None:
+    """Close the branch's work item and its delivery, as `yesmerge complete` closes them."""
+    closed_at = utc_text(datetime.now(UTC))
+    connection.execute(
+        "UPDATE work_items SET closed_at = ?, outcome = 'completed' WHERE branch = ?", (closed_at, branch)
+    )
+    connection.execute(
+        "UPDATE deliveries SET closed_at = ? WHERE work_item_id = (SELECT id FROM work_items WHERE branch = ?)",
+        (closed_at, branch),
+    )
+
+
+@pytest.mark.usefixtures("parent_issues")
+def test_a_merge_outside_the_delivery_claims_no_production_check(
+    board_client: TestClient, board_github: FakeGithub, board_database: sqlite3.Connection
+) -> None:
+    """The delivery of PR #78 closed before the merge, and the supervisor step closed the work item as
+    completed after a merge on GitHub."""
+    board_github.add(78, "backlog/48", "MERGED", widget_opened(board_github))
+    add_open_delivery(board_database, "backlog/48", 78, board_github.now)
+    complete_the_delivery(board_database, "backlog/48")
+    board_database.execute("UPDATE deliveries SET stage = 0, merge_sha = NULL, merged_at = NULL")
+    row = by_branch(board_rows(board_client))["backlog/48"]
+    assert row.cells[STATUS_CELL] == "Done #78 is merged"
+
+
+def test_an_open_parent_issue_shows_its_plan_after_its_every_sub_issue_closed(
+    board_client: TestClient, board_github: FakeGithub
+) -> None:
+    """Issue 50 lacks the label `backlog`, and no open backlog issue is a sub-issue of it."""
+    add_other_issue(board_github, 50, "The plan")
+    board_github.put_issue(sub_issue(backlog_issue(48, (), 12), 50, "closed as completed"))
+    page = board_client.get("/board", params={"group_by": "plan"}).text
+    assert groups_of(page)[PLAN_50] == ["backlog/48"]
+    assert summary_of(page, PLAN_50).startswith("#50 The plan 1 plan of acme/widget · 1 of 1 done")
 
 
 @pytest.mark.usefixtures("parent_issues")
@@ -1429,7 +1503,7 @@ def test_a_held_issue_an_issue_before_its_day_and_a_parent_with_open_sub_issues_
     board_checkout: Path, board_github: FakeGithub, board_database: sqlite3.Connection
 ) -> None:
     """Tier-auto issue 80 carries the hold label, tier-human issue 81 starts no earlier than tomorrow,
-    and 2 of the 3 sub-issues of tier-auto issue 82 are open."""
+    and 2 of the 3 sub-issues of tier-auto issue 82 are open. The plan of issue 82 shows the closed one."""
     tomorrow = datetime.now(UTC).astimezone().date() + timedelta(days=1)
     held = backlog_issue(80, ("tier:auto", HOLD_LABEL), 9)
     early = backlog_issue(81, ("tier:human",), 8)
@@ -1443,9 +1517,10 @@ def test_a_held_issue_an_issue_before_its_day_and_a_parent_with_open_sub_issues_
     with dashboard_client(server.create_app()) as board_client:
         statuses = backlog_statuses(board_client)
     assert statuses == [
+        "the issue closed as completed",
+        "1 of 3 sub-issues done",
         "the issue carries the label hold",
         f"not before {tomorrow.isoformat()}",
-        "as a parent with 2 open sub-issues of 3",
     ]
 
 
