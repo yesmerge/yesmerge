@@ -6,6 +6,7 @@ import base64
 import json
 import os
 import subprocess
+import sys
 import threading
 import urllib.parse
 from collections.abc import Generator
@@ -213,7 +214,8 @@ def test_add_stores_the_app_and_prints_its_bot_and_repositories(  # noqa: PLR091
     assert (folder / f"{APP_ID}.pem").read_bytes() == downloaded_key.read_bytes()
     assert f"oauth_token: {fake_app_github.issued[0]}\n" in _hosts(folder)
     assert (folder / "gh" / "config.yml").read_text(encoding="utf-8") == 'version: "1"\n'
-    assert {oct(path.stat().st_mode & 0o777) for path in folder.rglob("*") if path.is_file()} == {oct(0o600)}
+    modes = {oct(path.stat().st_mode & 0o777) for path in folder.rglob("*") if path.is_file()}
+    assert sys.platform == "win32" or modes == {oct(0o600)}
     assert capsys.readouterr().out.splitlines() == [
         f"{SLUG}[bot] can write to 2 repositories: msoikis/devcycle, msoikis/website",
         f"delete the downloaded key: {downloaded_key}",
@@ -265,7 +267,12 @@ def test_add_names_each_permission_of_the_app_that_no_token_gets(
         ("another-owner", "yesmerge: the App 123456 is installed on someone-else, not on msoikis; register an App"),
         ("no-workflows", "yesmerge: GitHub refused POST /app/installations/7/access_tokens with 422: The permissions"),
         ("refused-key", "yesmerge: GitHub refused GET /app with 401: A JSON web token could not be decoded"),
-        ("no-openssl", "yesmerge: YesMerge signs with the program openssl; install the package openssl"),
+        (
+            "no-openssl",
+            "yesmerge: YesMerge signs with the openssl of Git for Windows; install Git for Windows"
+            if sys.platform == "win32"
+            else "yesmerge: YesMerge signs with the program openssl; install the package openssl",
+        ),
     ],
 )
 def test_a_failed_check_of_add_stores_nothing(  # noqa: PLR0913 -- the fixtures and the values of the cases

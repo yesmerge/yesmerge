@@ -224,7 +224,7 @@ def test_a_moved_issue_asks_for_public_tasks_from_the_public_checkout_in_place_o
     body = pass_why(signatures, MOVED)
     assert "in one PR" not in body
     assert "open no PR" in body
-    assert "`cd '/work/my widget' && yesmerge backlog file --label escape`" in body
+    assert f"`cd '{MOVED.checkout}' && yesmerge backlog file --label escape`" in body
     assert "one line `Public task: acme/widget#<m>` per filed issue" in body
     assert "`gh issue edit <this issue's number> --repo acme/reports --remove-label backlog`" in body
     assert "Run each read and each search of the code in that checkout." in body
@@ -1169,7 +1169,8 @@ def test_a_moved_review_stays_open_until_its_public_task_closes_then_closes_as_t
     closed_at: datetime | None,
 ) -> None:
     file_a_moved_review(scene, 7)
-    assert f"`cd {scene.project.primary_checkout} && yesmerge backlog file --label escape`" in scene.github.issues[1][1]
+    checkout = shlex.quote(str(scene.project.primary_checkout))
+    assert f"`cd {checkout} && yesmerge backlog file --label escape`" in scene.github.issues[1][1]
     scene.monitor(NOW + MINUTE)
     assert (1 in scene.github.closed, scene.row(BOOM)[0]) == (False, "issued")
     scene.close(7, reason, NOW + 2 * MINUTE)

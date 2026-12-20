@@ -1096,6 +1096,7 @@ def test_a_human_action_issue_is_your_step_whose_status_opens_the_issue(  # noqa
     assert "activity-stale" in board_client.get("/board").text
 
 
+@pytest.mark.usefixtures("fake_claude")
 def test_a_human_action_issue_waits_for_the_open_items_of_its_after_line_before_it_is_your_step(
     board_checkout: Path, board_github: FakeGithub
 ) -> None:
