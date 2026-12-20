@@ -29,7 +29,7 @@ def older_database(path: Path, version: int, *, foreign_keys: bool = False) -> G
     path.parent.mkdir(parents=True)
     scripts = _migrations()
     with closing(sqlite3.connect(path, autocommit=True)) as older:
-        # As in `copied_migrations` of the conftest: each statement of a script commits, with a sync of its own.
+        # Without this setting, SQLite syncs to the disk after each statement, which is slow on Windows.
         older.execute("PRAGMA synchronous = OFF")
         if foreign_keys:
             older.execute("PRAGMA foreign_keys = ON")

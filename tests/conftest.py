@@ -198,6 +198,7 @@ def migrated_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A database file in WAL mode that the migrations built, once per test process."""
     path = tmp_path_factory.mktemp("migrated") / "yesmerge.db"
     with contextlib.closing(sqlite3.connect(path, autocommit=True)) as template:
+        template.execute("PRAGMA synchronous = OFF")
         template.execute("PRAGMA journal_mode = WAL")
         migrate(template)
     return path
@@ -214,11 +215,12 @@ def no_pause_between_github_writes(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 @pytest.fixture(autouse=True)
 def copied_migrations(migrated_template: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Every database that a test opens empty gets a copy of the migrated template before the
-    migrations run, which takes a tenth of the time of the migrations. A test of the migrations of an
-    empty file sets `yesmerge.store.connection.migrate` back to `migrate`."""
+    migrations run, which takes a tenth of the time of the migrations. No connection that
+    `open_database` opens syncs its commits to the disk, because a sync is slow on Windows. A test of the
+    migrations of an empty file sets `yesmerge.store.connection.migrate` back to `migrate`, and so gets
+    the syncs of the product."""
 
     def copy_then_migrate(connection: sqlite3.Connection) -> None:
-        # A test's database need not survive a power cut, and a sync to the disk is slow on Windows.
         connection.execute("PRAGMA synchronous = OFF")
         # The lock keeps a second thread from copying over the rows that the first thread wrote.
         with TEMPLATE_COPY_LOCK:
