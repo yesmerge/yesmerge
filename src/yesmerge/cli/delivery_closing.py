@@ -36,8 +36,9 @@ from yesmerge.store.deliveries import close_delivery, open_deliveries_of_project
 def complete(pr: int, observed: str) -> int:
     """Close the issue of the PR's backlog branch as `_close_the_issue` does. Then close the PR's
     delivery, whose probes passed, with the observation, and close its work item as `completed`. Then
-    close the PR's production-check issues as `_close_the_production_check_issues` does, close the parent of the branch's backlog issue as `close_the_finished_parent_of_branch` does,
-    run the cleanup, and while the project's runner switch is on the runner's hand-off."""
+    close the PR's production-check issues as `_close_the_production_check_issues` does, close the
+    parent of the branch's backlog issue as `close_the_finished_parent_of_branch` does, run the cleanup,
+    and while the project's runner switch is on the runner's hand-off."""
     timeout = load_machine_config().call_timeout_seconds
     with project_database() as (connection, project):
         refuse_outside_primary_checkout(project, "complete", timeout)
