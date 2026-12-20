@@ -13,7 +13,7 @@ section "After the merge" waited 37 minutes for the human. Meanwhile:
   dashboard.
 
 In the 30 days to 2026-12-20, 10 of 371 deliveries of msoikis/devcycle stayed open more than 30 minutes
-after the merge, the longest 119 hours. All 26 merged `backlog/<n>` PRs of
+after the merge, and the longest stayed open 119 hours. All 26 merged `backlog/<n>` PRs of
 yesmerge/yesmerge name their issue with a word that closes it at the merge, such as `Closes #57`.
 
 ### Proposal
@@ -108,7 +108,7 @@ None.
 | S2 | When the section "After the merge" of the PR body holds a command, `yesmerge deliver` posts one comment on issue n that names the merged PR and quotes each command. |
 | S3 | When the delivery reaches step 4 and the section holds no command, `yesmerge deliver` closes issue n as completed, after a comment that names the PR. An issue with an open sub-issue stays open, as today. |
 | S4 | `yesmerge complete` closes issue n, when it is still open, before it closes the delivery. A failed close leaves the delivery open for a rerun. |
-| S5 | `yesmerge resolve` of a merged delivery below step 4 files each command of "After the merge" as a sub-issue of issue n, and issue n closes at its last sub-issue. Without such a command, and at step 4, the resolve closes issue n as S4 says, after a comment that quotes the reason. A resolve of a delivery that never merged leaves issue n open. |
+| S5 | `yesmerge resolve` of a merged delivery below step 4 files each command of "After the merge" as a sub-issue of issue n, and issue n closes at its last sub-issue. When the section holds no command, the resolve closes issue n as S4 says, after a comment that quotes the reason. A resolve at step 4 files no command, and closes issue n in the same way. A resolve of a delivery that never merged leaves issue n open. |
 | S6 | The board gives the task of each open delivery at step 1 or later the state `merged` and one delivery wait, by the rules of section 3.3. |
 | S7 | The board shows a task whose PR merged, whose issue closed and whose delivery closed as `done`, also when its work item closed as resolved. |
 | S8 | The board gives a row to the branch of each open delivery at step 1 or later, also on no plan. |
@@ -156,21 +156,25 @@ None.
 **Open after the merge.** The new function `_keep_the_issue_open` of `yesmerge deliver` takes two steps:
 
 1. Read issue n. When it is closed and `github.closing_pull_request` names the delivered PR, open it
-   again with `reopen_an_issue_that_the_merge_closed`. The comment of that function speaks of the tasks
-   of a plan, so the caller passes it, and `yesmerge deliver` passes none for issue n. Any other closed
-   issue stays closed, such as an issue that the human closed by hand.
+   again with `reopen_an_issue_that_the_merge_closed`. Today that function posts a comment about the
+   tasks of a plan. The filing of the plans now passes that comment to the function, and `yesmerge
+   deliver` passes no comment for issue n. Any other closed issue stays closed, such as an issue that the
+   human closed by hand.
 2. When `after_the_merge_commands` of the PR body is not empty, post the comment of S2. The comment
    starts with the marker `Merged in #<pr>.`. A comment that `github.comments_by_marker` finds skips the
    post.
 
-Decision: the function waits for GitHub's own close. GitHub closes the issue 1 to 2 seconds after the
-merge, as the 26 merged PRs of *Problem* show, so a read right after the merge can miss the close. When
-issue n is open and the PR body names it with a closing word, the function reads issue n again each
-second, until the issue is closed or 10 seconds have passed. It then opens the issue again.
+Decision: the run that merges the PR waits for GitHub's own close at step 0. GitHub closes the issue 1 to
+2 seconds after the merge, as the 26 merged PRs of *Problem* show, so a read right after the merge can
+miss the close. When issue n is open and the PR body names it with a closing word, the function reads
+issue n again each second, until the issue is closed or 10 seconds have passed. It then opens the issue
+again.
 
 Decision: `yesmerge deliver` calls the function twice, at step 0 after the filing of the plans, and at
-step 3 before the verify command, for a close that came later than the 10 seconds. Trade-off: after such
-a late close and a failed deploy, issue n stays closed until a rerun reaches step 3.
+step 3 before the verify command, for a close that came later than the 10 seconds. The call at step 3,
+and each call of a rerun that finds the PR already merged, reads issue n once and never waits, because
+GitHub closes an issue by a closing word only at the merge. Trade-off: after such a late close and a
+failed deploy, issue n stays closed until a rerun.
 
 **The close.** `close_the_delivered_issue` of `cli/backlog.py` closes issue n as completed, after a
 comment. It leaves open an issue with an open sub-issue, and leaves a closed issue as it is.
@@ -194,7 +198,7 @@ Decision: `resolve` below step 4 and the supervisor step file each command as a 
 of issue n, with `file_the_after_the_merge_commands`. Issue n then has an open sub-issue, so it stays
 open, and the issues behind it keep waiting. `yesmerge backlog done` and Mark my step done close the
 sub-issue, and close issue n at its last sub-issue, as they do for every parent. When issue n is closed,
-or the branch is no `backlog/<n>` branch, the commands are filed without a parent, as today.
+or the branch is no `backlog/<n>` branch, the function files the commands without a parent, as today.
 
 Trade-off: a resolve at step 4 files no command, as today, because the session may have run some of the
 commands. It closes issue n. In the 30 days to 2026-12-20, 1 of 406 deliveries of the two projects closed
@@ -230,10 +234,11 @@ facts stay as they are. The field holds:
 
 - `row`: the `DeliveryFacts` of the delivery, from `run.deliveries`
 - `owner_lives`: the owner's pid and start time match a row of `SeenProcesses`
-- `pr_title` and `commands`, from the cached read of the merged PR. The field
-  `BranchFacts.pull_requests` holds no body, and is empty for a branch on no plan.
-- `production_check`: an open backlog issue carries `production_check_title(pr)`, and its Source line
-  is not the one of the supervisor step
+- `pr_title`, `commands` and the line above each command that says what the command does, from the cached
+  read of the merged PR. The field `BranchFacts.pull_requests` holds no body, and is empty for a branch
+  on no plan.
+- `production_check`: an open backlog issue carries `production_check_title(pr)`, and its Source line is
+  not the one of the supervisor step
 
 `board_facts` also puts the branch into `branches`, so that `unplanned_rows` gives it a row (S8). The
 board reads one PR per open delivery. In the 30 days to 2026-12-20, at most 4 deliveries of one project
