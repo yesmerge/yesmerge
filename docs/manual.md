@@ -208,7 +208,8 @@ change. Then push the tag of the new version on the merge commit. The pushed tag
 `CHANGELOG.md`. Otherwise it builds the wheel and the source archive, installs the wheel and checks
 its version against the tag. It then uploads both files to PyPI by trusted publishing, which needs no
 stored token. It then creates the GitHub release with the version's section of `CHANGELOG.md` as its
-notes. The workflow runs only in the public repository.
+notes. The workflow runs only in the public repository. When the next delivered PR changes no
+file of the package, its delivery installs the release on the maintainer's machine.
 
 The workflow also pushes the plugin of the release as one commit to the branch `plugin-directory`,
 unless the branch holds a newer release.
