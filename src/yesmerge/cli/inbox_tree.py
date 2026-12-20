@@ -2,7 +2,7 @@
 a number by which the human picks it, also on a phone."""
 
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from io import TextIOWrapper
 from itertools import count
 from textwrap import shorten
@@ -46,7 +46,7 @@ def _by_project(tasks: Iterable[WaitingTask]) -> dict[str, dict[str, list[Waitin
     return projects
 
 
-def _plan_lines(plans: dict[str, list[WaitingTask]], numbers: Iterable[int]) -> Iterable[str]:
+def _plan_lines(plans: dict[str, list[WaitingTask]], numbers: Iterator[int]) -> Iterable[str]:
     for plan, tasks in plans.items():
         yield f"- {_plan_heading(plan, tasks[0].row.plan_url)}"
         # The tasks come first, because `zip` takes a number before it finds that no task is left.
@@ -58,7 +58,7 @@ def _plan_heading(plan: str, url: str) -> str:
     if not plan:
         return f"**{_NO_PLAN}**"
     number, _, title = plan.partition(" ")
-    return f"**{_link(number, url)} {_short(title)}**"
+    return f"**{_link(number, url)} {_short(title)}".rstrip() + "**"
 
 
 def _task_words(task: WaitingTask) -> str:

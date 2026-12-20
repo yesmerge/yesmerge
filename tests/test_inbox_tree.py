@@ -56,6 +56,12 @@ def test_the_tree_groups_by_project_and_plan_in_the_order_of_their_first_tasks()
     )
 
 
+def test_the_heading_of_a_closed_parent_holds_its_number_alone() -> None:
+    """A space before the closing asterisks would show them in place of bold text."""
+    tree = inbox_tree(InboxJson(tasks=(waiting("#2", plan="#1", plan_url="https://plan/1"),), problems=()))
+    assert "- **[#1](https://plan/1)**\n" in tree
+
+
 def test_a_line_shows_the_hold_the_waiting_tasks_the_link_and_a_short_title() -> None:
     item = NeedsYouRow(
         kind="waiting",

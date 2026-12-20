@@ -229,6 +229,8 @@ works, the PR adds the report only.
 
 #### 3.6 The sync's own design spec
 
+The human dropped task T6 on 2026-12-19, so nobody builds the sync of this section.
+
 Task T6 writes the design spec and the plan of `yesmerge inbox sync`, after the report of T5. The
 route that T5 finds decides most of the sync's design, so this spec does not design the sync. The
 sync's spec settles each of these points, which round 1 of the review of this spec found:

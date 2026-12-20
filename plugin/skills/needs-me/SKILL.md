@@ -19,8 +19,8 @@ description: >-
    `--interrupt` only after the human's yes, because the flag ends the work that the worker does now.
 2. Turn on Remote Control with the Claude app's tool `set_remote_control`. The session's id in the
    app is `local_`, then the id that the command printed.
-3. Rename the session with the app's tool `set_session_title`, such as
-   `widget #45 Approve · Add a dark theme`: the repository, then the task's name, status and title.
+3. Rename the session with the app's tool `set_session_title` to
+   `<repository name> <task name> <status> · <title>`, such as `widget #45 Approve · Add a dark theme`.
 4. Run `yesmerge inbox --all --tree` again, and give the human the `📱 open` link of the task.
 
 ## Close a step of the human
