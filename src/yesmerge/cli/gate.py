@@ -39,6 +39,7 @@ from yesmerge.models.github import (
     BACKLOG_LABEL,
     ChangedFile,
     CheckRun,
+    Comparison,
     Issue,
     IssueReference,
     ListedIssue,
@@ -66,8 +67,7 @@ from yesmerge.services.github_cache import (
     CachedKind,
     GithubCache,
     cached,
-    commit_messages_kind,
-    merge_base_kind,
+    comparison_kind,
 )
 from yesmerge.store.challenges import challenges_of_work_item
 from yesmerge.store.complexity import checkpoints_of
@@ -233,16 +233,20 @@ class PullRequestFacts:
             return self._local_diff()
 
     @cached_property
+    def _comparison(self) -> Comparison:
+        """The default branch compared with the PR's head."""
+        return self.run.read(comparison_kind(self.run.default_branch), self.head)
+
+    @property
     def merge_base(self) -> str:
         """The merge base of the PR's head and the default branch."""
-        return self.run.read(merge_base_kind(self.run.default_branch), self.head)
+        return self._comparison.merge_base
 
-    @cached_property
+    @property
     def merge_text(self) -> str:
         """The PR's body and the message of each of its commits, the texts whose closing words, such as
         `Closes #12`, GitHub follows at the merge."""
-        messages = self.run.read(commit_messages_kind(self.run.default_branch), self.head)
-        return "\n\n".join([self.pull_request.body, *messages])
+        return "\n\n".join([self.pull_request.body, *self._comparison.messages])
 
     def check_runs(self) -> list[CheckRun]:
         """The newest run of each check of each check suite at the PR's head, as `github.check_runs`

@@ -17,6 +17,7 @@ from yesmerge.models.github import (
     ChangedFile,
     CheckRun,
     ClosedPullRequestTitle,
+    Comparison,
     Issue,
     ListedIssue,
     OpenItem,
@@ -126,23 +127,12 @@ REVIEW_THREADS = CachedKind(
 KINDS_READ_AT_ANY_AGE = (FILES.name, ISSUE.name)
 
 
-def merge_base_kind(default_branch: str) -> CachedKind[str]:
-    """The kind whose key is a head sha and whose answer is the merge base of that head and the
-    default branch."""
+def comparison_kind(default_branch: str) -> CachedKind[Comparison]:
+    """The kind whose key is a head sha and whose answer compares the default branch with that head."""
     return CachedKind(
-        "merge_base",
-        lambda repo, key, timeout: github.compare(repo, default_branch, key, timeout).merge_base,
-        TypeAdapter(str),
-    )
-
-
-def commit_messages_kind(default_branch: str) -> CachedKind[tuple[str, ...]]:
-    """The kind whose key is a head sha and whose answer is the message of each commit of that head that
-    the default branch does not contain."""
-    return CachedKind(
-        "commit_messages",
-        lambda repo, key, timeout: github.compare(repo, default_branch, key, timeout).messages,
-        TypeAdapter(tuple[str, ...]),
+        "comparison",
+        lambda repo, key, timeout: github.compare(repo, default_branch, key, timeout),
+        TypeAdapter(Comparison),
     )
 
 
