@@ -173,9 +173,11 @@ again.
 Decision: `yesmerge deliver` calls the function twice, at step 0 after the filing of the plans, and at
 step 3 before the verify command, for a close that came later than the 10 seconds. The call at step 3,
 and each call of a rerun that finds the PR already merged, reads issue n once and never waits, because
-GitHub closes an issue by a closing word only at the merge. Trade-off: after such a late close and a
-failed deploy, issue n stays closed until a rerun. A `yesmerge resolve` in that state files the commands
-without a parent, so the issues behind issue n can start before the commands run.
+GitHub closes an issue by a closing word only at the merge.
+
+Trade-off: after such a late close and a failed deploy, issue n stays closed until a rerun reaches step
+3. The issues behind issue n can start in that time. A `yesmerge resolve` in that state files the
+commands without a parent, so no sub-issue holds those issues back either.
 
 **The close.** `close_the_delivered_issue` of `cli/backlog.py` closes issue n as completed, after a
 comment. It leaves open an issue with an open sub-issue, and leaves a closed issue as it is.
