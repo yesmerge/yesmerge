@@ -95,7 +95,6 @@ from yesmerge.store.work import (
 #: How many times, and how far apart, the launch reads the session list for the worker it started.
 _BIND_READS = 15
 _BIND_READ_INTERVAL_SECONDS = 2.0
-STOP_FAILED = f"{LAUNCH_FAILED}the holder could not be stopped"
 #: The settings file of the branch's worker, in the git folder of the branch's worktree. The worker's
 #: session reads the file after `claude --bg` returns, and the file goes when `git worktree remove`
 #: removes the worktree. `yesmerge uninstall` removes the file of a worktree that stayed.
@@ -205,9 +204,9 @@ def start(run: Launch, prompt: str | None) -> str:
         return f"would open a lease for the runner{ended}{resuming}"
     lease = claim(run.connection, request)
     print(f"{run.branch}: opened lease {lease.id} for the runner{ended}")
-    for session_id in _sessions_to_stop(request, resume):
-        _stop_a_live_session(run, lease, session_id)
     with _ending_a_failed_launch(run, lease):
+        for session_id in _sessions_to_stop(request, resume):
+            _stop_a_live_session(run, session_id)
         worktree = _stage_a(run, run.worker.environment)
         plugin_check.refuse_without_plugin(worktree, run.worker.plugin_check_environment, run.timeout)
         new_comments = _comments_since_the_last_prompt(run, begin, resume)
@@ -630,8 +629,8 @@ def _sessions_to_stop(request: Claim, resume: str | None) -> list[str]:
     return list(dict.fromkeys(session for session in (resume, holder) if session is not None))
 
 
-def _stop_a_live_session(run: Launch, lease: Lease, session_id: str) -> None:
-    """Stop the session while its process lives. A stop that fails ends the new lease."""
+def _stop_a_live_session(run: Launch, session_id: str) -> None:
+    """Stop the session while its process lives."""
     sessions = claude.session_list(run.timeout)
     running = next((s for s in sessions if s.session_id == session_id and claude.has_live_process(s)), None)
     if running is None:
@@ -639,15 +638,15 @@ def _stop_a_live_session(run: Launch, lease: Lease, session_id: str) -> None:
     try:
         claude.stop_session(running, run.timeout)
     except YesMergeError as error:
-        end_lease(run.connection, lease, STOP_FAILED, datetime.now(UTC))
-        raise YesMergeError(f"{run.branch}: {STOP_FAILED}: {error}") from error
+        raise YesMergeError(f"the holder could not be stopped: {error}") from error
     print(f"{run.branch}: stopped session {session_id}")
 
 
 @contextmanager
 def _ending_a_failed_launch(run: Launch, lease: Lease) -> Generator[None]:
-    """A failed stage A or dispatch writes a failed note, goes to the error log of `run`, and ends the
-    claim as `launch-failed`, or as `START_OUTCOME_UNKNOWN` when the worker may run."""
+    """A failed stop of the holder, stage A or dispatch writes a failed note, goes to the error log of
+    `run`, and ends the claim as `launch-failed`, or as `START_OUTCOME_UNKNOWN` when the worker may
+    run."""
     try:
         yield
     except YesMergeError as error:

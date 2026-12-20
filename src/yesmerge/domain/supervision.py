@@ -266,7 +266,7 @@ def _rested_an_hour(facts: SubjectFacts) -> bool:
 
 #: The detection of each row of the state table, in the order the rows apply. The last row holds
 #: for every subject. The row "worker without a gate line" is gone: `rest_verdict` of
-#: `yesmerge.domain.runner` stops that worker in the idle stop of the pass, before the launches.
+#: `yesmerge.domain.leases` stops that worker in the idle stop of the pass, before the launches.
 _TABLE: tuple[tuple[State, Callable[[SubjectFacts], bool]], ...] = (
     (
         State.WEDGED_AT_A_HUMAN_STOP,

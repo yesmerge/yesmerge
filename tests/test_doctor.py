@@ -529,10 +529,20 @@ def test_doctor_runs_no_sign_in_check_without_gh(
             0,
             "worker environment file: {path}, with CLAUDE_CODE_OAUTH_TOKEN",
         ),
+        (
+            "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-x\r\n".encode("utf-16"),
+            0,
+            "worker environment file: {path}, with CLAUDE_CODE_OAUTH_TOKEN",
+        ),
+        (
+            "# é\nCLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-x\n".encode("cp1252"),
+            1,
+            "worker environment file: {path} cannot be read: {path} is neither UTF-8 nor UTF-16 ",
+        ),
     ],
 )
 def test_doctor_checks_the_claude_token_of_the_worker_environment_file(  # noqa: PLR0913 -- pytest passes each fixture and each parametrized value as a parameter of its own
-    tmp_path: Path, content: str | None, exit_status: int, line: str, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, content: str | bytes | None, exit_status: int, line: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Only a file that cannot be read fails, because each project's `[runner] environment_file` can
     hold the token."""
@@ -541,7 +551,7 @@ def test_doctor_checks_the_claude_token_of_the_worker_environment_file(  # noqa:
     if content is None:
         path.unlink()
     else:
-        path.write_text(content, encoding="utf-8")
+        path.write_bytes(content if isinstance(content, bytes) else content.encode())
     assert main(["doctor"]) == exit_status
     output = capsys.readouterr().out
     assert line.format(path=path) in output

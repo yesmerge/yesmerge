@@ -8,6 +8,7 @@ from typing import Literal
 import pytest
 
 from yesmerge.config import MachineConfig
+from yesmerge.domain.leases import LAUNCH_FAILED, NEVER_BOUND, SESSION_GONE, START_OUTCOME_UNKNOWN, rest_verdict
 from yesmerge.domain.runner import (
     MachineReading,
     MachineRefusal,
@@ -17,7 +18,6 @@ from yesmerge.domain.runner import (
     idle_stop_reason,
     machine_refusal,
     relaunch_limit,
-    rest_verdict,
     stall_stop_reason,
     tier_labels_to_replace,
 )
@@ -166,6 +166,47 @@ def test_a_relaunch_by_the_pass_waits_an_hour_and_any_relaunch_stops_at_three_a_
     leases = [lease(by, NOW - timedelta(hours=hours) + timedelta(minutes=30)) for by, hours in starts]
     new_input_at = None if new_input_minutes_ago is None else NOW - timedelta(minutes=new_input_minutes_ago)
     assert relaunch_limit(leases, NOW, new_input_at) == expected
+
+
+#: The end reason of a lease whose launch failed at a step of `[setup]`.
+SETUP_FAILED = f"{LAUNCH_FAILED}step sync exited 1"
+STARTED_FOUR_TIMES = [SESSION_GONE, NEVER_BOUND, f"{START_OUTCOME_UNKNOWN}a timeout", SESSION_GONE]
+
+
+@pytest.mark.usefixtures("jerusalem_time")
+@pytest.mark.parametrize(
+    ("end_reasons", "newest_minutes_ago", "expected"),
+    [
+        ([SESSION_GONE, *[SETUP_FAILED] * 3], 90, None),
+        ([SETUP_FAILED, *STARTED_FOUR_TIMES[1:]], 90, None),
+        (
+            [*STARTED_FOUR_TIMES, SETUP_FAILED],
+            90,
+            RelaunchLimit(window="day", relaunches_today=3, next_at=datetime(2026, 9, 26, 21, 0, tzinfo=UTC)),
+        ),
+        (
+            [SESSION_GONE, SETUP_FAILED],
+            10,
+            RelaunchLimit(window="hour", relaunches_today=0, next_at=NOW + timedelta(minutes=50)),
+        ),
+    ],
+    ids=[
+        "three-relaunches-that-started-no-worker",
+        "a-first-launch-that-started-no-worker",
+        "three-relaunches-that-may-have-started-a-worker",
+        "a-pass-within-the-hour-of-a-failed-relaunch",
+    ],
+)
+def test_a_launch_that_started_no_worker_counts_in_the_hour_window_and_not_in_the_day_window(
+    end_reasons: list[str], newest_minutes_ago: int, expected: RelaunchLimit | None
+) -> None:
+    """The runner opened each lease, one minute after the lease before it."""
+    newest = NOW - timedelta(minutes=newest_minutes_ago)
+    leases = [
+        lease("runner", newest - timedelta(minutes=age), reason)
+        for age, reason in zip(reversed(range(len(end_reasons))), end_reasons, strict=True)
+    ]
+    assert relaunch_limit(leases, NOW, None) == expected
 
 
 def named_item(closed_minutes_ago: int | None) -> Issue:
