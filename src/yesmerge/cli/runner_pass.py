@@ -41,7 +41,7 @@ import traceback
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext, redirect_stdout
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from itertools import repeat
 from pathlib import Path
@@ -535,7 +535,7 @@ def _launch_and_supervise(scope: _Scope, run: GateRun, runner: RunnerSection) ->
     _stop_the_idle_and_stalled_workers(the_pass, dry_run=dry_run)
     _replace_the_tier_labels(run, dry_run=dry_run)
     candidates = _candidates(the_pass)
-    candidates = _replace_the_stuck_issues(the_pass, candidates, dry_run=dry_run)
+    _replace_the_stuck_issues(the_pass, candidates.merged, dry_run=dry_run)
     if scope.launching and candidates.branches and not dry_run:
         _sample_and_pace_once(scope)
     if scope.launching:
@@ -684,25 +684,20 @@ def _replace_the_tier_labels(run: GateRun, *, dry_run: bool) -> None:
         pass_line(f"#{item.number}", f"replaced {text}")
 
 
-def _replace_the_stuck_issues(the_pass: _Pass, candidates: _Candidates, *, dry_run: bool) -> _Candidates:
-    """Replace each stuck issue, a key of `candidates.merged`, by a new issue, which a later pass starts,
-    and print one line for each. Return the candidates without the new issue of each replacement that
-    failed, because that issue may still miss its parent or the human's hold. The step prints and logs
-    a failure, and the next pass tries again. A dry run prints what a pass would replace."""
-    failed: set[int] = set()
-    for number, pr in candidates.merged.items():
+def _replace_the_stuck_issues(the_pass: _Pass, merged: Mapping[int, int], *, dry_run: bool) -> None:
+    """Replace each stuck issue, a key of `merged` whose value is its merged PR, by a new issue, which a
+    later pass starts, and print one line for each. The step prints and logs a failure, and the next
+    pass tries again. A dry run prints what a pass would replace."""
+    for number, pr in merged.items():
         if dry_run:
             pass_line(backlog_branch(number), f"would replace #{number} by a new issue, because its PR #{pr} merged")
             continue
         try:
             text = replace_the_stuck_issue(the_pass.run, StuckIssue(number=number, merged_pr=pr))
         except YesMergeError as error:
-            failed.add(number)
             text = f"could not replace #{number}, whose PR #{pr} merged: {error}"
             the_pass.errors.log(the_pass.run.project.repo, f"{backlog_branch(number)}: {text}")
         pass_line(backlog_branch(number), text)
-    halfway = {backlog_branch(issue.number) for issue in candidates.issues if parse_body(issue.body).replaces in failed}
-    return replace(candidates, branches=tuple(branch for branch in candidates.branches if branch not in halfway))
 
 
 def _worker_start(checkout: Path, runner: RunnerSection, timeout: float, *, dry_run: bool) -> WorkerStart | None:  # noqa: PLR0913

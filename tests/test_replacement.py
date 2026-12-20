@@ -134,7 +134,36 @@ def test_no_worker_starts_on_the_new_issue_while_its_replacement_keeps_failing(
     copied = newest_issue_row(stuck.database, 1, 91)
     assert copied is not None
     assert copied.decision == "hold"
-    assert {REPLACED, "backlog/91: launched worker 00000001 in lease 1"} <= set(passed(capsys))
+    assert REPLACED in passed(capsys)
+    assert passed(capsys) == ["backlog/91: launched worker 00000001 in lease 1"]
+
+
+def test_the_label_hold_on_a_half_replaced_issue_keeps_the_new_issue_from_a_worker(
+    stuck: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def failing(*_arguments: object) -> None:
+        raise github.IssueGoneError("GitHub refused")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(github, "make_sub_issue", failing)
+        passed(capsys)
+    stuck.github.labels[40].append("hold")
+    change_settings("acme/widget", {"daily_cap": 1})
+    assert passed(capsys) == ["the pass: no branch waits"]
+
+
+def test_another_ready_issue_starts_while_an_urgent_replacement_keeps_failing(
+    stuck: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def failing(*_arguments: object) -> None:
+        raise github.IssueGoneError("GitHub refused")
+
+    stuck.github.labels[40].append("urgent")
+    stuck.file_issue(39)
+    monkeypatch.setattr(github, "make_sub_issue", failing)
+    passed(capsys)
+    change_settings("acme/widget", {"daily_cap": 1})
+    assert "backlog/39: launched worker 00000001 in lease 1" in passed(capsys)
 
 
 def test_an_issue_that_waits_for_two_stuck_issues_waits_for_both_new_issues(
@@ -185,4 +214,8 @@ def test_a_sub_issue_of_another_repository_stays_open_and_the_line_names_the_way
 def test_the_body_of_a_second_replacement_names_only_the_issue_that_it_replaces() -> None:
     body = item_body(ItemText(why="because", where="a.py", source="a test", after=(3,)))
     second = with_replaces(with_replaces(body, 40, 90), 91, 95)
-    assert (parse_body(second).replaces, second.count("**Replaces:**"), parse_body(second).after) == (91, 1, (3,))
+    assert (parse_body(second).replaces, second.count("**Replaces:**"), parse_body(second).after) == (
+        91,
+        1,
+        (3, 40, 91),
+    )

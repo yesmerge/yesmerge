@@ -30,12 +30,13 @@ class StuckIssue(FrozenModel):
 def replace_the_stuck_issue(run: GateRun, stuck: StuckIssue) -> str:
     """File a new issue with the title, the body, the labels and the parent of the stuck issue, copy the
     human's newest yes or hold to it, name it in each `after` line of the open backlog that names the
-    stuck issue, then close the stuck issue, and say so. The close comes last, and an open issue that
-    replaces the stuck issue already is taken in place of a second one. So the next pass finishes a
-    replacement that failed halfway. The backlog is read live for each stuck issue, because the
-    replacement of another one can have changed an `after` line. An issue that closed since the pass
-    read the backlog is left as it is, and so is a sub-issue of a parent in another repository, because
-    the GitHub App of one owner cannot write to the repository of another."""
+    stuck issue, then close the stuck issue, and say so. The new issue waits for the stuck issue, and the
+    close comes last, so no worker starts on a new issue that is not whole. The function goes on with an
+    open issue that already replaces the stuck issue, so the next pass finishes a replacement that failed
+    halfway. The function reads the backlog live, because the replacement of another stuck issue can have
+    changed an `after` line. It leaves an issue as it is that closed since the pass read the backlog. It
+    leaves also a sub-issue of a parent in another repository, because the GitHub App of one owner cannot
+    write to the repository of another."""
     repo, timeout = run.project.repo, run.timeout
     issue = github.issue(repo, stuck.number, timeout)
     if issue.state == "closed":
@@ -54,7 +55,7 @@ def replace_the_stuck_issue(run: GateRun, stuck: StuckIssue) -> str:
         github.make_sub_issue(repo, new, issue.parent, timeout)
     for other in backlog:
         after = parse_body(other.body).after
-        if stuck.number in after:
+        if stuck.number in after and other.number != new:
             moved = after_with_replacements(after, stuck.number, (new,))
             github.edit_issue_body(repo, other.number, with_after(other.body, moved), timeout)
     close = IssueClose(

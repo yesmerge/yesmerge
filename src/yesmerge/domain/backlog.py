@@ -152,13 +152,15 @@ def with_after(body: str, after: Sequence[int]) -> str:
 
 def with_replaces(body: str, issue: int, pr: int) -> str:
     """The body of open issue `issue`, whose PR `pr` merged, as the body of the new issue that takes
-    its place: with one Replaces line, which tells the worker which steps to build."""
+    its place: with one Replaces line, which tells the worker which steps to build, and with `issue` in
+    the `after` line, so that no worker starts on the new issue before `issue` closes."""
     line = (
         f"**Replaces:** #{issue}. #{pr} merged, but #{issue} stayed open, and no worker starts on the branch of a "
         f"merged PR. Read #{issue} with its comments, and build only the steps of #{issue} that the default branch "
         f"does not hold yet. File every other change as an issue of its own. When no step is left, drop this issue."
     )
-    return _with_line(body, _REPLACES_WITH_BLANKS, line)
+    after = dict.fromkeys((*parse_body(body).after, issue))
+    return _with_line(with_after(body, tuple(after)), _REPLACES_WITH_BLANKS, line)
 
 
 def after_with_replacements(after: Sequence[int], dropped: int, replacements: Sequence[int]) -> tuple[int, ...]:

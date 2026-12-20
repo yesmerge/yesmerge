@@ -2185,7 +2185,8 @@ While the backlog switch is on, the next runner pass replaces the issue by a new
 
 1. The pass files a new issue with the same title, body, labels and parent. The line
    `**Replaces:** #125` of its body tells the worker to read the old issue, and to build only the
-   steps that are left. A worker that finds no step left drops the new issue.
+   steps that are left. A worker that finds no step left drops the new issue. The After line of the
+   new issue names the old issue, so no worker starts on the new issue before step 4.
 2. The pass copies the human's newest yes or hold on the old issue to the new issue, with its words,
    its time and its items. A yes on only the merged PR covers no later PR, so the pass copies no such
    yes.
