@@ -3,7 +3,8 @@ name = "tasklist"
 version = "0.1.0"
 description = "A small task list on SQLite, the sample project of YesMerge"
 readme = "README.md"
-requires-python = ">=3.12"
+# complexipy 7.0.1 has no wheel for Python 3.15 on macOS and on Linux for arm64, and its build needs a C compiler.
+requires-python = ">=3.12,<3.15"
 dependencies = []
 
 [project.scripts]
