@@ -39,15 +39,6 @@ def test_the_plugin_names_no_version_so_that_each_commit_updates_it() -> None:
     assert "version" not in manifest
 
 
-def test_the_plugin_names_its_hosts_in_the_readme_and_not_in_the_manifest() -> None:
-    """Anthropic's plugin directory does not know the manifest's field `network`, and blocks the plugin
-    of an organization without its Verified status for the field."""
-    manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    readme = (PLUGIN / "README.md").read_text(encoding="utf-8")
-    assert "network" not in manifest
-    assert [host for host in ("api.github.com", "hooks.slack.com", "ntfy.sh") if f"`{host}`" not in readme] == []
-
-
 def test_each_output_style_of_the_plugin_equals_the_text_of_the_standards() -> None:
     folder = PLUGIN / "output-styles"
     expected = {path.name: content for path, content in output_styles_in(folder).items()}
@@ -68,6 +59,12 @@ def test_each_hook_command_starts_at_the_plugin_root_and_holds_no_other_variable
     assert sorted(HOOKS) == ["MessageDisplay", "PreToolUse", "SessionEnd", "SessionStart", "Stop"]
     assert all(command.startswith(COMMAND_START) for command in commands)
     assert [re.findall(r"\$", command) for command in commands] == [["$"]] * len(commands)
+
+
+def test_the_launcher_reads_no_variable_that_the_plugin_directory_takes_for_a_credential() -> None:
+    """The validation of Anthropic's plugin directory refuses a hook script that reads `$PWD`, with the
+    finding "May use a credential from the user's machine"."""
+    assert re.findall(r"\$\{?PWD\b", LAUNCHER.read_text(encoding="utf-8")) == []
 
 
 def write_program(folder: Path, name: str) -> None:

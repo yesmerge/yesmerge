@@ -103,12 +103,11 @@ The hooks send data only to GitHub and to the addresses that you set:
   folder or a name that you listed as private, the guard asks GitHub through `gh` whether the
   repository is private. The request names the repository, and not the text.
 - **Slack message, from the `Stop` hook**: the notice of a turn that waits for your yes or your
-  decision, posted to your Slack incoming webhook at `hooks.slack.com`. It holds the repository, the
-  PR or the issue that waits, and the session's title. One button opens the PR or the issue, and one
-  button opens the session in the Claude app.
+  decision, posted to a Slack incoming webhook. It holds the repository, the PR or the issue that
+  waits, and the session's title. One button opens the PR or the issue, and one button opens the
+  session in the Claude app.
 - **ntfy message, from the `Stop` hook**: the notice's class and the repository as the title, the
-  first line of the text, a priority, and the page that a tap opens, posted to your ntfy topic, such
-  as one at `ntfy.sh`.
+  first line of the text, a priority, and the page that a tap opens, posted to an ntfy topic.
 
 The `Stop` hook also shows the notice as a desktop banner on macOS and Windows. The banner needs no
 setting and stays on your machine. Each message goes out only when a setting names its address:

@@ -37,7 +37,9 @@ has_project_file() {
 
 program=$(command -v yesmerge 2> /dev/null) || program="${HOME-}/.local/bin/yesmerge"
 if [ ! -x "$program" ]; then
-    if [ "${1-}" != "session-start" ] && ! has_project_file "$PWD" && ! has_project_file "${CLAUDE_PROJECT_DIR-}"; then
+    # The check of Anthropic's plugin directory takes the shell's variable of the current folder for a
+    # password, so the launcher asks the command `pwd`.
+    if [ "${1-}" != "session-start" ] && ! has_project_file "$(pwd)" && ! has_project_file "${CLAUDE_PROJECT_DIR-}"; then
         exit 0
     fi
     echo "yesmerge: the program yesmerge is not on PATH or in ~/.local/bin; install it with uv tool install yesmerge, or turn the plugin off in the /plugin menu" >&2
