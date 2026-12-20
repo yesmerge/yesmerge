@@ -2174,7 +2174,8 @@ action, so that the issues that wait for issue n, and its parent, keep waiting.
   `human-action` sub-issue of issue n, and issue n closes at its last sub-issue. Without a command,
   and at step 4, `yesmerge resolve` closes issue n with the reason.
 - **After a merge outside `yesmerge deliver`**: The supervisor step files the commands in the same way,
-  or closes issue n.
+  or closes issue n. When the merge closed issue n, the filing of a command opens the issue again
+  first.
 
 An issue with an open sub-issue stays open in every case. A failed GitHub call in `yesmerge deliver`
 prints a note with the command of the step by hand, and stops nothing. In `yesmerge complete` and

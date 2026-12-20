@@ -248,8 +248,8 @@ def file_the_plans(filing: PlanFiling) -> list[str]:
 def file_the_after_the_merge_commands(merged: MergedBranch) -> list[str]:
     """File one `human-action` issue for each command of the section "After the merge" of the body of
     the merged PR, when no session ran the commands, and return one line per command. Each issue is a
-    sub-issue of the branch's backlog issue while that issue is open, so that the backlog issue closes
-    at its last sub-issue. A command that an issue of the repository carries already, by its Source
+    sub-issue of the branch's backlog issue, as `_parent_of_the_commands` gives it, so that the backlog
+    issue closes at its last sub-issue. A command that an issue of the repository carries already, by its Source
     line, is filed already."""
     repo, timeout, pr = merged.repo, merged.timeout, merged.pr
     body = github.pull_request(repo, pr, timeout).body
@@ -260,7 +260,7 @@ def file_the_after_the_merge_commands(merged: MergedBranch) -> list[str]:
             f"that the section names with `yesmerge backlog file --label human-action --from-pr {pr}`"
         )
         return [no_command] if has_after_the_merge(body) else []
-    parent = _open_issue_of(merged)
+    parent = _parent_of_the_commands(merged)
     filed = _issues_by_source(repo, timeout)
     lines: list[str] = []
     for index, command in enumerate(commands, start=1):
@@ -284,11 +284,14 @@ def file_the_after_the_merge_commands(merged: MergedBranch) -> list[str]:
     return lines
 
 
-def _open_issue_of(merged: MergedBranch) -> int | None:
-    """The backlog issue of the merged branch while the issue is open, or None."""
-    if merged.issue is None or github.named_item_state(merged.repo, merged.issue, merged.timeout) != "open":
+def _parent_of_the_commands(merged: MergedBranch) -> int | None:
+    """The backlog issue of the merged branch, which the call opens again when the merge closed it. None
+    for an issue that stays closed, such as one that the human closed by hand, and for a branch of no
+    backlog issue."""
+    number = merged.issue
+    if number is None or reopen_an_issue_that_the_merge_closed(merged, number) == "left closed":
         return None
-    return merged.issue
+    return number
 
 
 def _issues_by_source(repo: str, timeout: float) -> dict[str, ListedIssue]:

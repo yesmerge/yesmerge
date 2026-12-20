@@ -29,7 +29,7 @@ from yesmerge.cli import main, supervisor
 from yesmerge.cli.error_log import GITHUB_UNREACHABLE
 from yesmerge.cli.gate import new_run
 from yesmerge.cli.supervisor import SUPERVISOR_LOG, SupervisorLogLine
-from yesmerge.domain.backlog import ItemText, item_body, parse_body
+from yesmerge.domain.backlog import HUMAN_ACTION_LABEL, ItemText, item_body, parse_body
 from yesmerge.domain.leases import IDLE_INTERACTIVE_TAKEOVER
 from yesmerge.domain.supervision import State, SubjectFacts
 from yesmerge.models import ProcessRow, YesMergeError
@@ -683,6 +683,26 @@ def test_a_pass_ends_the_task_of_a_backlog_pr_that_merged_without_a_delivery(  #
     assert scene.github.parents == ({} if closed else {91: 47})
     assert scene.database.execute("SELECT outcome FROM work_items").fetchall() == [("completed",)]
     assert supervised(capsys) == []
+
+
+@pytest.mark.parametrize(("closer", "parents"), [(90, {91: 47}), (None, {})], ids=["by-the-merge", "by-hand"])
+def test_a_pass_opens_the_issue_again_for_a_command_only_when_the_merge_closed_it(  # noqa: PLR0913 -- pytest gives each fixture and each value of a case by its parameter name
+    scene: Scene, capsys: pytest.CaptureFixture[str], closer: int | None, parents: dict[int, int]
+) -> None:
+    """PR #90 merged by the merge button of GitHub, with a command under "After the merge". Issue #47 closed
+    at the merge by a line such as `Closes #47`, or the human closed it by hand."""
+    scene.file_issue(47)
+    scene.github.closed[47] = "completed"
+    if closer is not None:
+        scene.github.closers[47] = closer
+    scene.lease("backlog/47", "worker-47", "runner", ended=True)
+    scene.github.add(90, "backlog/47", "MERGED")
+    scene.github.bodies[90] = "## After the merge\n\n```\nset-it widget\n```"
+    scene.database.execute("UPDATE work_items SET pr_number = 90")
+    supervised(capsys)
+    assert (47 in scene.github.closed, scene.github.parents) == (closer is None, parents)
+    assert HUMAN_ACTION_LABEL in scene.github.labels[91]
+    assert scene.database.execute("SELECT outcome FROM work_items").fetchall() == [("completed",)]
 
 
 def test_a_pass_closes_as_abandoned_an_item_whose_pr_closed_before_any_sweep_recorded_the_pr(

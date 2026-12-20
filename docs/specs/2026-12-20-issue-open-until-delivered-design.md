@@ -136,7 +136,7 @@ None.
 | `SeenProcesses` of `cli/board_facts.py` | reuses | tells whether the owner of an open delivery lives |
 | `github.closing_pull_request`, `github.reopen_issue`, `github.comments_by_marker` | reuses | the reopen of S1 and the single comment of S2 |
 | `_reopen_a_parent_that_the_merge_closed` of `cli/backlog.py` | generalizes into `reopen_an_issue_that_the_merge_closed` | the same check serves the parent of a spec PR and issue n of any PR |
-| `file_the_after_the_merge_commands` of `cli/backlog.py` | files under issue n while issue n is open, and runs also in the supervisor step; its text says "No session ran this command" in place of "The delivery ended red" | S5, S18; `file_issue` already files under a parent and takes the label `backlog` from the parent |
+| `file_the_after_the_merge_commands` of `cli/backlog.py` | files under issue n, which it opens again when the merge closed it, and runs also in the supervisor step; its text says "No session ran this command" in place of "The delivery ended red" | S5, S18; `file_issue` already files under a parent and takes the label `backlog` from the parent |
 | `_close_the_backlog_issue` of `cli/deliver.py` | moves to `cli/backlog.py`, and runs at step 4, in `complete`, in `resolve` and in the supervisor step | S3, S4, S5, S18 |
 | `BoardState` `merged` | keeps, for the task of an open delivery at step 1 or later | S6 |
 | `BoardState` `cannot start` | keeps | S10; the runner pass replaces such an issue by a new issue, and leaves out an issue whose work item is open |
@@ -176,8 +176,9 @@ and each call of a rerun that finds the PR already merged, reads issue n once an
 GitHub closes an issue by a closing word only at the merge.
 
 Trade-off: after such a late close and a failed deploy, issue n stays closed until a rerun reaches step
-3. The issues behind issue n can start in that time. A `yesmerge resolve` in that state files the
-commands without a parent, so no sub-issue holds those issues back either.
+3, or until `yesmerge resolve` files a command. After a merge outside `yesmerge deliver` that closed issue
+n, the issue stays closed until the supervisor step files a command. The issues behind issue n can start
+in that time.
 
 **The close.** `close_the_delivered_issue` of `cli/backlog.py` closes issue n as completed, after a
 comment. It leaves open an issue with an open sub-issue, and leaves a closed issue as it is.
@@ -200,8 +201,9 @@ item by a new issue, since PR #60. The other order would leave such an issue aft
 Decision: `resolve` below step 4 and the supervisor step file each command as a `human-action` sub-issue
 of issue n, with `file_the_after_the_merge_commands`. Issue n then has an open sub-issue, so it stays
 open, and the issues behind it keep waiting. `yesmerge backlog done` and Mark my step done close the
-sub-issue, and close issue n at its last sub-issue, as they do for every parent. When issue n is closed,
-or the branch is no `backlog/<n>` branch, the function files the commands without a parent, as today.
+sub-issue, and close issue n at its last sub-issue, as they do for every parent. When the merge
+closed issue n, the function opens it again first. When issue n was closed in another way, or the branch
+is no `backlog/<n>` branch, the function files the commands without a parent, as today.
 
 Trade-off: a resolve at step 4 files no command, as today, because the session may have run some of the
 commands. It closes issue n. In the 30 days to 2026-12-20, 1 of 406 deliveries of the two projects closed
