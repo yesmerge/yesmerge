@@ -267,7 +267,12 @@ def test_add_names_each_permission_of_the_app_that_no_token_gets(
         ("another-owner", "yesmerge: the App 123456 is installed on someone-else, not on msoikis; register an App"),
         ("no-workflows", "yesmerge: GitHub refused POST /app/installations/7/access_tokens with 422: The permissions"),
         ("refused-key", "yesmerge: GitHub refused GET /app with 401: A JSON web token could not be decoded"),
-        ("no-openssl", "yesmerge: YesMerge signs with the "),
+        (
+            "no-openssl",
+            "yesmerge: YesMerge signs with the openssl of Git for Windows; install Git for Windows"
+            if sys.platform == "win32"
+            else "yesmerge: YesMerge signs with the program openssl; install the package openssl",
+        ),
     ],
 )
 def test_a_failed_check_of_add_stores_nothing(  # noqa: PLR0913 -- the fixtures and the values of the cases
