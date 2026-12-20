@@ -81,7 +81,9 @@ def main() -> int:
 
         return guard(run)
     from yesmerge.cli import main as run_command  # the command modules load only for the other commands
+    from yesmerge.cli.output import keep_running_without_a_reader
 
+    keep_running_without_a_reader()
     return run_command()
 
 
