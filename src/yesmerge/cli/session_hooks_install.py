@@ -15,8 +15,8 @@ _INSTALL_COMMAND = "`yesmerge standards install`"
 
 def needed_events() -> list[SessionHookEvent]:
     """The events whose entries this platform's sessions need: every event on the platform `wsl`, and
-    only `SessionStart` elsewhere."""
-    return list(SESSION_HOOKS) if current_platform() == "wsl" else ["SessionStart"]
+    `SessionStart` and `Stop` elsewhere."""
+    return list(SESSION_HOOKS) if current_platform() == "wsl" else ["SessionStart", "Stop"]
 
 
 def write_entries(settings_path: Path) -> None:

@@ -244,11 +244,10 @@ install keeps the old parts, it writes them:
   install keeps the link and writes the file that the link points at.
 - The guard's `PreToolUse` entry in `~/.claude/settings.json`, which the paragraph on the guard's
   entry below describes.
-- In WSL2 only, one `Stop` entry and one `SessionEnd` entry in `~/.claude/settings.json`, for a WSL2
-  session of the Desktop app. The entries run `~/.local/bin/yesmerge hook stop` and
-  `~/.local/bin/yesmerge hook session-end`, each by the tool's absolute path. On every other platform
-  a session runs the plugin's `Stop` and `SessionEnd` hooks, or the hooks of its project's own settings
-  file. The install adds each of the two entries that the file lacks.
+- In WSL2 only, one `SessionEnd` entry in `~/.claude/settings.json`, for a WSL2 session of the Desktop
+  app. The entry runs `~/.local/bin/yesmerge hook session-end`, by the tool's absolute path. On every
+  other platform a session runs the plugin's `SessionEnd` hook, or the hook of its project's own settings
+  file. The install adds the entry when the file lacks it.
 - The output style `~/.claude/output-styles/plain-writing.md` holds the writing standard.
 - The output style `~/.claude/output-styles/yesmerge-standards.md` holds the three standards.
 - The output style `~/.claude/output-styles/yesmerge-reader.md` holds the writing standard and the
@@ -259,11 +258,13 @@ line per removed part. A database that the install cannot read keeps the old par
 files of a Claude reviewer and a Claude challenger choose the plugin's output style
 `yesmerge:yesmerge-reader`.
 
-On every platform, the install also adds one `SessionStart` entry to `~/.claude/settings.json` when the
-file lacks it, and keeps the entry when it removes the old parts. The entry runs
-`~/.local/bin/yesmerge hook session-start`, by the tool's absolute path. A session that you open outside
-the repository, such as in the parent folder of the checkout, loads no plugin of the project. The entry
-gives such a session the GitHub App.
+On every platform, the install also adds one `SessionStart` entry and one `Stop` entry to
+`~/.claude/settings.json` when the file lacks them, and keeps both entries when it removes the old parts.
+The entries run `~/.local/bin/yesmerge hook session-start` and `~/.local/bin/yesmerge hook stop`, by the
+tool's absolute path. A session that you open outside the repository, such as in the parent folder of the
+checkout, loads no plugin of the project. The `SessionStart` entry gives such a session the GitHub App, and
+the `Stop` entry judges its turn ends. Claude Code runs the `Stop` entry in every session of the machine. The
+entry judges only a session in a registered project, and a session that holds or held a lease.
 
 A second run replaces each installed file and each link, and removes the installed folder and the
 links of a skill that the release lacks. In each skills folder that it links, the
@@ -281,7 +282,7 @@ of the release. It prints a warning for each link of a skill that the install wo
 does not point at the installed skill folder, such as a link of `codex` after you installed `codex`.
 While the install keeps the old Claude Code parts, the doctor checks them too, and warns when
 `~/.claude/settings.json` lacks that `MessageDisplay` entry. The doctor always warns for a missing
-`SessionStart` entry, and in WSL2 for each missing `Stop` or `SessionEnd` entry. The doctor names each
+`SessionStart` or `Stop` entry, and in WSL2 for a missing `SessionEnd` entry. The doctor names each
 reviewer CLI that the PATH does not find, `codex` or `agy`. Such a missing CLI fails nothing in the
 doctor, because round 1 then skips the run of that vendor.
 
@@ -317,7 +318,7 @@ warning and fails nothing. The doctor never prints a token.
 3. The plugin's folders `plugins/cache/yesmerge/` and `plugins/data/yesmerge-yesmerge/` of the
    Claude config folder, which the removal of the marketplace can leave. The Claude config folder is
    the folder of `CLAUDE_CONFIG_DIR`, or `~/.claude` without the variable.
-4. The old Claude Code parts, and the `SessionStart` entry of `~/.claude/settings.json`.
+4. The old Claude Code parts, and the `SessionStart` and the `Stop` entry of `~/.claude/settings.json`.
 5. The links of the skills in `~/.codex/skills/` and `~/.gemini/skills/`.
 6. `~/.local/share/yesmerge/`.
 7. The worker settings file `yesmerge-worker-settings.json` in each folder below `.git/worktrees/`

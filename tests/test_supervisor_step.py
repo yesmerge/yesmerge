@@ -1031,6 +1031,29 @@ def test_a_pass_ends_the_lease_of_an_interactive_session_that_rests_an_hour_on_a
     assert scene.claude.stopped == []
 
 
+def test_the_git_process_of_the_claude_app_keeps_no_session_from_its_rest(
+    scene: Scene, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The interactive session `human-1` holds fix/y of the tier-auto PR #95 and waits since two hours at
+    `GATE: waiting`. Under it runs only the git process of the Claude app, whose settings name git hooks."""
+    scene.github.add(95, "fix/y", "OPEN", labels=["tier:auto"])
+    scene.lease("fix/y", "human-1", "human", ended=False)
+    scene.claude.list_session("human-1", "interactive", os.getpid())
+    scene.claude.end_the_turn("human-1")
+    scene.respond("human-1", WAITING_FOR_THE_SUITE, ago=timedelta(hours=2))
+    command = "git -c hook.pre-commit.enabled=false fsmonitor--daemon run"
+    watch = ProcessRow(pid=os.getpid() + 1, parent_pid=os.getpid(), started_at=datetime.now(UTC), command=command)
+    table = [*processes.process_table(30), watch]
+
+    def with_the_watch(timeout: float) -> list[ProcessRow]:
+        return table
+
+    monkeypatch.setattr(processes, "process_table", with_the_watch)
+    passed(capsys)
+    assert scene.leases() == [("fix/y", "human-1", "human", IDLE_INTERACTIVE_TAKEOVER)]
+    assert supervisor_log() == [("fix/y", "idle interactive holder", "done", "INFO")]
+
+
 def test_a_pass_logs_at_warning_the_end_of_an_idle_lease_that_changed_since_the_read(
     scene: Scene, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

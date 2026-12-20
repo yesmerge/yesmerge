@@ -7,7 +7,7 @@ from conftest import FakePlugin, MakeRepository, RegisteredCheckout, git
 from platform_marks import only_on_posix
 
 from yesmerge.cli import main, project_instructions, session_hooks_install, standards
-from yesmerge.domain.session_hooks import entry_hook
+from yesmerge.domain.session_hooks import SessionHookEvent, entry_hook
 from yesmerge.models import YesMergeError
 from yesmerge.names import PLUGIN_ID
 from yesmerge.origins import agent_clis
@@ -304,7 +304,7 @@ def test_install_keeps_the_old_parts_while_a_registered_project_does_not_enable_
     kept = old_parts(home)
     assert kept["output styles"] == ["plain-writing.md", "yesmerge-reader.md", "yesmerge-standards.md"]
     assert kept["hook script"] is True
-    assert kept["events"] == ["MessageDisplay", "PreToolUse", "SessionStart"]
+    assert kept["events"] == ["MessageDisplay", "PreToolUse", "SessionStart", "Stop"]
     assert kept["claude links"] == sorted(path.name for path in (home / ".codex" / "skills").glob("*"))
 
 
@@ -334,7 +334,7 @@ def test_install_keeps_the_old_parts_while_a_primary_checkout_does_not_load_the_
     fake_plugin.row, fake_plugin.error = row, error
     install(home)
     assert f"old Claude Code parts kept: {reason}" in capsys.readouterr().out
-    assert old_parts(home)["events"] == ["MessageDisplay", "PreToolUse", "SessionStart"]
+    assert old_parts(home)["events"] == ["MessageDisplay", "PreToolUse", "SessionStart", "Stop"]
 
 
 def test_install_removes_the_old_parts_once_every_registered_project_loads_the_plugin(
@@ -378,7 +378,7 @@ def test_install_without_a_registered_project_writes_no_old_part(  # noqa: PLR09
         "claude links": [],
         "output styles": [],
         "hook script": False,
-        "events": ["SessionStart"],
+        "events": ["SessionStart", "Stop"],
     }
 
 
@@ -455,22 +455,25 @@ def test_the_session_entries_of_wsl_are_written_once_checked_and_removed(  # noq
     assert line.startswith(f"warning: {settings_path} is not a settings file")
 
 
-def test_the_session_start_entry_stays_at_each_install_and_goes_at_the_uninstall(  # noqa: PLR0913 -- the fixtures
+def test_the_entries_of_every_platform_stay_at_each_install_and_go_at_the_uninstall(  # noqa: PLR0913 -- the fixtures
     home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The entry gives the GitHub App to a session that starts outside the repository, which loads no
-    plugin. So the install writes it also when no project needs the old Claude Code parts."""
+    """The entries give the GitHub App and the check of the turn ends to a session that starts outside the
+    repository, which loads no plugin. So the install writes them also when no project needs the old
+    Claude Code parts."""
     monkeypatch.setenv("YESMERGE_DB", str(tmp_path / "missing.db"))
     settings_path = home / ".claude" / "settings.json"
     install(home)
-    assert f"added the SessionStart entry to {settings_path}" in capsys.readouterr().out
+    events: tuple[SessionHookEvent, ...] = ("SessionStart", "Stop")
+    printed = capsys.readouterr().out
+    assert all(f"added the {event} entry to {settings_path}" in printed for event in events)
     written = settings_path.read_text()
-    assert json.loads(written) == {"hooks": {"SessionStart": [{"hooks": [entry_hook("SessionStart")]}]}}
+    assert json.loads(written) == {"hooks": {event: [{"hooks": [entry_hook(event)]}] for event in events}}
     install(home)
     printed = capsys.readouterr().out
-    assert f"the SessionStart entry is present in {settings_path}" in printed
+    assert all(f"the {event} entry is present in {settings_path}" in printed for event in events)
     assert "removed" not in printed
     assert settings_path.read_text() == written
-    assert standards.old_parts(home) == [f"the SessionStart entry of {settings_path}"]
+    assert standards.old_parts(home) == [f"the {event} entry of {settings_path}" for event in events]
     standards.remove_old_parts(home)
     assert json.loads(settings_path.read_text()) == {}
