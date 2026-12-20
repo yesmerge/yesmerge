@@ -98,7 +98,7 @@ None.
 - *Size*: we agreed to build the states and the closing rule together. The plan builds them in three
   PRs, the closing rule last, because each task works alone.
 - *Proposal*: we agreed that `yesmerge deliver` opens an issue again that the merge closed. The human
-  decided on PR #158 that the gate prevents the close, and that no command opens an issue again.
+  decided on PR #158 that the gate prevents the close, and that YesMerge opens no issue again.
 - *Proposal*: we agreed that the issue is closed while the task reads **Merged · checking**. With commands,
   it stays open, because `yesmerge complete` closes it after the production check.
 
@@ -108,7 +108,7 @@ None.
 
 | Id | Requirement |
 |---|---|
-| S1 | After the merge, `yesmerge deliver` leaves issue n of a `backlog/<n>` branch open. The gate refuses a PR whose body or commit message closes issue n, or the parent that an added plan names, by a word such as `Closes`. No command opens a closed issue n again. |
+| S1 | After the merge, `yesmerge deliver` leaves issue n of a `backlog/<n>` branch open. The gate refuses a PR whose body or commit message closes issue n, or the parent that an added plan names, by a word such as `Closes`. YesMerge never opens a closed issue n again. Only a worker does, in the case that S16 names. |
 | S2 | When the section "After the merge" of the PR body holds a command and issue n is open, `yesmerge deliver` posts one comment on issue n that names the merged PR and quotes each command. |
 | S3 | When the delivery reaches step 4 and the section holds no command, `yesmerge deliver` closes issue n as completed, after a comment that names the PR. An issue with an open sub-issue stays open, as today. |
 | S4 | `yesmerge complete` closes issue n, when it is still open, before it closes the delivery. A failed close leaves the delivery open for a rerun. |
@@ -142,7 +142,7 @@ None.
 | `issue_stays_open` of `domain/gate.py` | adds | S1; the check that refuses a PR that closes issue n at the merge |
 | `manifest` of `domain/gate.py` | also reads the PR body and the commit messages | S1; a closed parent takes no sub-issue |
 | `github.compare` | also gives the message of each commit | S1; GitHub follows a closing word in a commit message too |
-| `github.closing_pull_request`, `github.reopen_issue` | removes | S1; nothing opens an issue again |
+| `github.closing_pull_request`, `github.reopen_issue` | removes | S1; YesMerge opens no issue again |
 | `_reopen_a_parent_that_the_merge_closed` of `cli/backlog.py` | removes | S1; the gate's check `manifest` refuses a PR that closes the parent of an added plan at the merge |
 | `file_the_after_the_merge_commands` of `cli/backlog.py` | files under issue n while issue n is open, and runs also in the supervisor step; its text says "No session ran this command" in place of "The delivery ended red" | S5, S18; `file_issue` already files under a parent and takes the label `backlog` from the parent |
 | `_close_the_backlog_issue` of `cli/deliver.py` | moves to `cli/backlog.py`, and runs at step 4, in `complete`, in `resolve` and in the supervisor step | S3, S4, S5, S18 |
@@ -167,7 +167,7 @@ GitHub follows such a word in a commit message too, as `Closes #93` in commit `9
 of the check tells the worker to write `Issue: #<n>`. The check `manifest` refuses a PR that closes the
 parent that an added plan names, in the same way. `closes_at_the_merge` of `domain/backlog.py` finds the word.
 
-Decision: the gate prevents the close, and no command opens an issue again. The body and the
+Decision: the gate prevents the close, and YesMerge opens no issue again. The body and the
 commit messages are known before the merge. A reopen would leave issue n closed for some seconds, and the issues behind it could start.
 
 Trade-off: GitHub closes an issue also by a link that a person made on GitHub, which the gate does not
