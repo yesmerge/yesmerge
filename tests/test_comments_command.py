@@ -84,7 +84,7 @@ def test_the_program_prints_an_error_in_utf_8_and_still_escapes_what_utf_8_lacks
 ) -> None:
     errors = code_page_pipe("backslashreplace")
     monkeypatch.setattr(sys, "stderr", errors)
-    monkeypatch.setattr(sys, "argv", ["yesmerge", "comments", "🤖\udc80"])
+    monkeypatch.setattr(sys, "argv", ["yesmerge", "comments", "41", "🤖\udc80"])
     with pytest.raises(SystemExit):
         entry.main()
     assert "🤖\\udc80" in written(errors)
