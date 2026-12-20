@@ -15,7 +15,7 @@ as the notes of the GitHub release.
 
 ## [Unreleased]
 
-## [0.1183.1] - 2026-12-20
+## [0.1184.1] - 2026-12-20
 
 ### Added
 
