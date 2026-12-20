@@ -60,6 +60,7 @@ from yesmerge.cli.launch_notices import PassStart, notify_project_launches
 from yesmerge.cli.lease import naming_the_holder
 from yesmerge.cli.machine_reading import log_worker_footprints
 from yesmerge.cli.note import project_database
+from yesmerge.cli.replacement import StuckIssue, replace_the_stuck_issue
 from yesmerge.cli.reviewer_failures import REVIEWER_SOURCE, REVIEWER_STEP, notify_reviewer_failures
 from yesmerge.cli.runner import SIGN_IN_BLOCK, Launch, LaunchRefusedError, MachineRefusalError, start
 from yesmerge.cli.runner_lock import RunnerLockHeldError, runner_lock
@@ -72,7 +73,7 @@ from yesmerge.cli.watchdog import write_heartbeat
 from yesmerge.cli.worker_start import WorkerStart, worker_start
 from yesmerge.config import MachineConfig, load_machine_config
 from yesmerge.domain import board as board_rules
-from yesmerge.domain.backlog import URGENT_LABEL, merged_pull_request_text, numbers_text, parse_body
+from yesmerge.domain.backlog import URGENT_LABEL, numbers_text, parse_body
 from yesmerge.domain.display import local_time, pass_line, took_text
 from yesmerge.domain.kinds import backlog_branch, backlog_issue
 from yesmerge.domain.launch_notes import FINISHED_OUTCOMES, closed_after_note
@@ -534,6 +535,7 @@ def _launch_and_supervise(scope: _Scope, run: GateRun, runner: RunnerSection) ->
     _stop_the_idle_and_stalled_workers(the_pass, dry_run=dry_run)
     _replace_the_tier_labels(run, dry_run=dry_run)
     candidates = _candidates(the_pass)
+    _replace_the_stuck_issues(the_pass, candidates.merged, dry_run=dry_run)
     if scope.launching and candidates.branches and not dry_run:
         _sample_and_pace_once(scope)
     if scope.launching:
@@ -542,8 +544,6 @@ def _launch_and_supervise(scope: _Scope, run: GateRun, runner: RunnerSection) ->
         launched = set[str]()
         pass_line("the pass", "launches nothing, because the machine refused a launch earlier in this pass")
     _note_the_waiting(the_pass, candidates.waiting, dry_run=dry_run)
-    for issue, pr in candidates.merged.items():
-        pass_line(backlog_branch(issue), merged_pull_request_text(issue, pr))
     if not dry_run:
         _comment_on_the_started_issue(the_pass, candidates.issue, launched)
         _settle_the_notes(the_pass, candidates)
@@ -682,6 +682,22 @@ def _replace_the_tier_labels(run: GateRun, *, dry_run: bool) -> None:
         for label in replaced:
             github.remove_label(repo, item.number, label, run.timeout)
         pass_line(f"#{item.number}", f"replaced {text}")
+
+
+def _replace_the_stuck_issues(the_pass: _Pass, merged: Mapping[int, int], *, dry_run: bool) -> None:
+    """Replace each stuck issue, a key of `merged` whose value is its merged PR, by a new issue, which a
+    later pass starts, and print one line for each. The step prints and logs a failure, and the next
+    pass tries again. A dry run prints what a pass would replace."""
+    for number, pr in merged.items():
+        if dry_run:
+            pass_line(backlog_branch(number), f"would replace #{number} by a new issue, because its PR #{pr} merged")
+            continue
+        try:
+            text = replace_the_stuck_issue(the_pass.run, StuckIssue(number=number, merged_pr=pr))
+        except YesMergeError as error:
+            text = f"could not replace #{number}, whose PR #{pr} merged: {error}"
+            the_pass.errors.log(the_pass.run.project.repo, f"{backlog_branch(number)}: {text}")
+        pass_line(backlog_branch(number), text)
 
 
 def _worker_start(checkout: Path, runner: RunnerSection, timeout: float, *, dry_run: bool) -> WorkerStart | None:  # noqa: PLR0913
