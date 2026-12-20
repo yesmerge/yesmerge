@@ -1,7 +1,7 @@
 ---
 name: direction-check
 description: >-
-  Use when a `yesmerge` command prints the challenger's answer, `no run:`, `two runs of the
+  Use when a `yesmerge` command prints the challenger's answer, `two runs of the
   challenger failed:` or `every run of the challenger exited with an error:`, or when the gate
   prints a `yesmerge challenge pr` command at a signal other than `protected-change`. Use it also at the third failed fix, as the worker of
   an issue with the label `direction`, and when the human asks for other designs of a path. The
@@ -53,14 +53,18 @@ note only when the human asked for its fix, or when a session ran the spelling o
 Search for such a run in the session transcripts under `~/.claude/projects/` and in the excerpts
 of the guard's log (`~/.local/state/yesmerge/logs/guard-*.jsonl`).
 
+One command can run the challenger on several events. The result of each event starts at a line
+`signal <the signal> fired`. Act on each result. When a line of the result names a row of this
+table, act on that row, also when the result gives another answer. Stop for the human when one of
+the rows says so.
+
 | Printed | What you do |
 |---|---|
 | `keep` | Read the notes of the challenger's report under the heading `## Notes for the implementer`, act on each note by your own judgment, such as by a backlog issue, and continue the cycle. |
 | `keep, apply the fix` | The challenger gives this answer only at the signal `escalation`.<br>- Apply the full fix of the escalated finding. Keep the commit of the fix when the reply on the finding names one.<br>- Leave the finding recorded as `escalated`.<br>- Continue the cycle. |
 | `keep, leave the fix out` | The challenger gives this answer only at the signal `escalation`.<br>- File the defect of the escalated finding with `yesmerge backlog file` and the label `cleanup`. Give the links of the finding and of the challenger's comment in `--why`.<br>- Revert the commit of the fix when the reply on the finding names one.<br>- Continue the cycle. |
 | `change, rewrite` | The challenger gives this answer only at the signal `second-review`, after round 2 of stage E.<br>- Rewrite the subject that the command printed under `the subject and its rule:`, such as a component. Make all of the subject's code follow the printed rule, such as "a report needs an answer line".<br>- Run round 3 of stage E over the rewrite.<br>- Continue the cycle. |
-| `change` | The command moved a tier-auto pull request to tier human. Write the decision brief of a direction check from the challenger's report on the pull request. At the signal `escalation`, also revert the commit of the fix when the reply on the finding names one. Then stop for the human. |
-| `no run:` | The command started no challenger, and moved a tier-auto pull request to tier human.<br>- Write the decision brief from the reason that the command printed.<br>- Stop for the human. |
+| `change` | The command moved a tier-auto pull request to tier human. Write the decision brief of a direction check from the challenger's report on the pull request. At the signal `escalation`, also revert the commit of the fix when the reply on the finding names one. When the challenger's own answer is `keep, leave the fix out`, on a finding that scores 9 or 10, ask the human in the brief whether the pull request merges without the fix. Then stop for the human. |
 | `two runs of the challenger failed:` | The command posted the logs on the pull request, and moved a tier-auto pull request to tier human.<br>- Write the decision brief with the logs.<br>- Stop for the human. |
 | `every run of the challenger exited with an error:` | Each run stopped on an error, such as an API error. The command posted the logs and the printed cause, and kept the tier.<br>- Write the decision brief with the logs and the printed cause.<br>- Stop for the human. |
 

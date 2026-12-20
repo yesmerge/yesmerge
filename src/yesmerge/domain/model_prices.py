@@ -28,7 +28,10 @@ from yesmerge.models.usage import TokenPrices
 #: That row names no date of a price change, and holds the same caching note. So the row puts the input
 #: price at the cache write price too. The gemini-4-argon-high row stays, because recorded runs name that id.
 #: The agent read the gpt-6.2-sol row from the same GPT page on 2026-11-22. The gpt-6.1-sol row stays,
-#: because recorded runs name that id.
+#: because recorded runs name that id. The agent read the gemini-helium-high row on 2026-12-20 from the
+#: Standard tier of https://aistudio.google.com/docs/pricing, the row of `gemini-helium`. The row puts the input
+#: price at the cache write price too, because the page names no other cache write price before 2027-01-12.
+#: The gemini-4-hydrogen-high row stays, because recorded runs name that id.
 MODEL_PRICES: dict[str, TokenPrices] = {
     "claude-fable-5-1": TokenPrices(input=10, output=50, cache_write=20, cache_read=0.25),
     "claude-fable-5-2": TokenPrices(input=8, output=40, cache_write=16, cache_read=0.2),
@@ -41,6 +44,7 @@ MODEL_PRICES: dict[str, TokenPrices] = {
     "gemini-4-argon-high": TokenPrices(input=4, output=20, cache_write=4, cache_read=0.2),
     "gemini-4-hydrogen-high": TokenPrices(input=1.5, output=7.5, cache_write=1.5, cache_read=0.075),
     "gemini-4-neon-high": TokenPrices(input=3, output=15, cache_write=3, cache_read=0.15),
+    "gemini-helium-high": TokenPrices(input=1.5, output=7.5, cache_write=1.5, cache_read=0.075),
     "gpt-5.6-sol": TokenPrices(input=4, output=20, cache_write=5, cache_read=0.4),
     "gpt-5.6-terra": TokenPrices(input=2, output=12, cache_write=2.5, cache_read=0.2),
     "gpt-6.1-sol": TokenPrices(input=2, output=10, cache_write=2.5, cache_read=0.1),

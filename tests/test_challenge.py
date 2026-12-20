@@ -271,23 +271,27 @@ def challenger_comments(fake_github: FakeGithub) -> list[str]:
     return [body for number, body in fake_github.comments if number == PR and body.startswith(headings)]
 
 
-def test_a_finding_that_scores_9_starts_no_run_and_goes_to_the_human(  # noqa: PLR0913
+@pytest.mark.parametrize(
+    ("answer", "stored_as", "tier"),
+    [("keep, apply the fix", "keep-fix", "auto"), ("keep, leave the fix out", "change", "human")],
+)
+def test_a_finding_that_scores_9_gets_a_run_and_only_leaving_its_fix_out_goes_to_the_human(  # noqa: PLR0913 -- four fixtures and the three values of a case
     database: sqlite3.Connection,
     fake_github: FakeGithub,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    answer: str,
+    stored_as: Answer,
+    tier: Tier,
 ) -> None:
     (finding,) = findings(database, work_item(database, fake_github), ("escalated", 9))
-    runs = FakeRuns()
+    runs = FakeRuns(answered(answer))
     assert challenge_pr(monkeypatch, runs, "escalation", finding) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == challenge.next_step_of_row(challenge.NO_RUN)
-    assert (runs.commands, rows(database)) == ([], [])
-    (comment,) = challenger_comments(fake_github)
-    assert comment.splitlines()[0] == (
-        f"**The challenger, no run** · signal `escalation` · finding {finding} · answer none · event `finding:{finding}`"
-    )
-    assert "scores 9" in comment
-    assert tier_causes(database)[-1] == ("human", "escalation")
+    assert len(runs.commands) == 1
+    assert rows(database) == [("escalation", stored_as, finding_key(finding))]
+    assert fake_github.labels[PR] == [f"tier:{tier}"]
+    assert challenger_comments(fake_github)[0].splitlines()[0].endswith(f"answer `{answer}`")
+    assert capsys.readouterr().out.splitlines()[-1] == challenge.next_step("escalation", stored_as)
 
 
 @pytest.mark.parametrize(
@@ -308,7 +312,6 @@ def test_a_work_item_with_two_answers_still_gets_a_run_of_the_challenger(  # noq
     assert challenge_pr(monkeypatch, runs, "failed-fixes") == 0
     assert len(runs.commands) == 1
     assert rows(database)[-1] == ("failed-fixes", "change", None)
-    assert not any("no run" in comment for comment in challenger_comments(fake_github))
 
 
 def stored(work_item_id: int, answer: Answer, signal: PullRequestSignal = "second-review") -> NewChallenge:
@@ -531,7 +534,7 @@ def answer_table() -> str:
 @pytest.mark.parametrize(
     "step",
     [challenge.next_step("second-review", answer) for answer in get_args(Answer) if answer != "keep"]
-    + [challenge.next_step_of_row(row) for row in (challenge.NO_RUN, challenge.FAILED_RUNS, challenge.EXITED_RUNS)],
+    + [challenge.next_step_of_row(row) for row in (challenge.FAILED_RUNS, challenge.EXITED_RUNS)],
 )
 def test_the_next_step_invokes_the_skill_at_a_row_of_its_table_for_each_printed_line(step: str) -> None:
     assert step.startswith(f"Invoke the `{challenge.NEXT_STEP_SKILL}` skill, and act on the row `")
@@ -574,7 +577,7 @@ def _manual_answers(sentence: str) -> set[Answer]:
     ("sentence", "answers"),
     [
         ("The answer … moves a tier-auto PR to tier human.", HUMAN_ANSWERS),
-        ("The answer … keeps the tier.", frozenset(ANSWER_OF_TEXT.values()) - HUMAN_ANSWERS),
+        ("The stored answer … keeps the tier.", frozenset(ANSWER_OF_TEXT.values()) - HUMAN_ANSWERS),
         ("check `escalations_answered` fails while an escalated finding holds ….", MERGING_ANSWERS["escalation"]),
     ],
     ids=["moves-the-tier", "keeps-the-tier", "escalations-answered"],
@@ -2023,33 +2026,6 @@ def review_run(work_item_id: int, review_number: int, head: str) -> NewReviewRun
     )
 
 
-@pytest.mark.parametrize(
-    ("standing_head", "read_fails", "posted"),
-    [(ROUND_1_HEAD, False, 0), ("0" * 40, False, 1), (ROUND_1_HEAD, True, 1)],
-    ids=["same-cycle", "earlier-cycle", "failed-read"],
-)
-def test_a_stopped_run_posts_its_notice_once_per_event(  # noqa: PLR0913 -- three fixtures and the three values of a case, which a model of the case would only rename
-    database: sqlite3.Connection,
-    fake_github: FakeGithub,
-    monkeypatch: pytest.MonkeyPatch,
-    standing_head: str,
-    read_fails: bool,
-    posted: int,
-) -> None:
-    """A later stop of the same event, such as at the next `yesmerge review record`, posts no second
-    notice. The notice of round 2 of an earlier cycle of stage E names another event. A failed read of
-    the comments posts the notice."""
-    second_round(database, work_item(database, fake_github), monkeypatch, 9)
-    standing = f"**The challenger, no run** · signal `second-review` · round 2 · answer none · event `{second_review_key(standing_head)}`"
-    fake_github.conversation[PR] = [
-        Comment(id=5, body=f"{standing}\n\nthe event scores 9", author="me", author_role="OWNER", created_at=NOW)
-    ]
-    if read_fails:
-        fake_github.failing.add("comments_by_marker")
-    assert challenge_pr(monkeypatch, FakeRuns(), "second-review") == 0
-    assert len(challenger_comments(fake_github)) == posted
-
-
 def test_change_rewrite_at_second_review_is_stored_keeps_the_tier_and_prints_the_subject_and_the_rule(  # noqa: PLR0913
     database: sqlite3.Connection,
     fake_github: FakeGithub,
@@ -2105,14 +2081,13 @@ def test_change_rewrite_without_a_verdict_heading_says_that_the_heading_is_missi
     assert f"the subject and its rule:\n{challenge.NO_VERDICT}\n" in capsys.readouterr().out
 
 
-def test_a_score_of_9_at_second_review_reaches_the_human_with_the_trigger_challenge(
+def test_a_score_of_9_at_second_review_gets_a_run_whose_keep_keeps_the_tier(
     database: sqlite3.Connection, fake_github: FakeGithub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     second_round(database, work_item(database, fake_github), monkeypatch, 9)
-    runs = FakeRuns()
-    assert challenge_pr(monkeypatch, runs, "second-review") == 0
-    assert (runs.commands, rows(database)) == ([], [])
-    assert tier_causes(database)[-1] == ("human", "challenge")
+    assert challenge_pr(monkeypatch, FakeRuns(answered("keep")), "second-review") == 0
+    assert rows(database) == [("second-review", "keep", second_review_key(ROUND_1_HEAD))]
+    assert tier_causes(database) == [("auto", INTAKE_REASON["auto"])]
 
 
 def test_change_rewrite_outside_second_review_makes_a_failed_run(
