@@ -113,7 +113,7 @@ def rest_verdict(turn_end_line: str | None, human_stop: bool, rested: timedelta)
     at a turn-end line that is no stop for the human and not `GATE: done` waits on no one, so a launch takes the
     worker over at any rest. Every other worker stops after `IDLE_STOP`, before the launches of the
     pass. Before that, a launch takes over a worker at `GATE: done`, and keeps a worker at a stop for
-    the human or with no turn-end line. The takeover is `takeover`."""
+    the human or with no turn-end line."""
     if turn_end_line is not None and not human_stop and turn_end_line != DONE_TURN_END_LINE:
         return "takeover"
     if rested >= IDLE_STOP:

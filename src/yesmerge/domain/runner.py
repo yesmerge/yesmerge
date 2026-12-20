@@ -20,7 +20,7 @@ from yesmerge.models.github import TIER_LABEL_PREFIX, Issue, OpenItem
 from yesmerge.models.work import Lease
 
 #: The relaunch cap allows a relaunch at most once an hour and three times a local day. The day counts no
-#: launch that started no worker. The hour counts each launch, so that a pass retries a failing one hourly.
+#: launch that started no worker. The hour counts such a relaunch too, so that a pass waits an hour after it.
 #: A launch after new input passes the hour window, as `relaunch_limit` says.
 RELAUNCH_INTERVAL = timedelta(hours=1)
 RELAUNCHES_PER_DAY = 3

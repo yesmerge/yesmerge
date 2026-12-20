@@ -913,17 +913,20 @@ def test_a_resume_puts_the_comments_since_the_last_prompt_before_the_prompt(  # 
     assert "first comment" not in prompt
 
 
-def test_a_stop_that_fails_ends_the_new_lease_and_starts_no_worker(  # noqa: PLR0913
+def test_a_stop_that_fails_ends_the_new_lease_writes_a_failed_note_and_starts_no_worker(  # noqa: PLR0913
     fake_claude: FakeClaude, claude_home: Path, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
 ) -> None:
     hold_by_a_runner_worker(fake_claude, "idle")
     respond(claude_home, "GATE: waiting CI", datetime.now(UTC))
     fake_claude.stop_fails = True
     assert launch("backlog/1") == 1
-    assert (
-        "backlog/1: launch-failed: the holder could not be stopped: `claude stop` exited 1" in capsys.readouterr().err
-    )
-    assert leases(database)[-1] == (2, "backlog/1", None, "runner", "launch-failed: the holder could not be stopped")
+    note = note_of(database, "backlog/1")
+    assert note is not None
+    assert note[0] == "failed"
+    assert note[1].startswith("the holder could not be stopped: `claude stop` exited 1")
+    assert note[1] in capsys.readouterr().err
+    assert leases(database)[-1] == (2, "backlog/1", None, "runner", f"launch-failed: {note[1]}")
+    assert runner_errors() == [("acme/widget", f"backlog/1: launch-failed: {note[1]}", "ERROR")]
     assert fake_claude.started == []
 
 
