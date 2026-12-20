@@ -71,6 +71,9 @@ Take these steps on macOS. Each sign-in opens a browser, so you take the sign-in
    `human_github_login_since = <the time from which only you write under the login>`, such as
    `2026-12-19T10:00:00Z`. An older comment of the login then does not count. Without the line
    `human_github_login`, only the answers of `yesmerge answer` count as your words.
+9. Optional, for the Claude app: add by hand the auto mode rule of the section *The archive of a
+   finished session*. A session that takes the other steps for you names this step, and leaves it to
+   you.
 
 Claude Code can also take the steps for you, and fit each step to your machine. Paste this prompt
 into a Claude Code session:
@@ -320,6 +323,30 @@ machine config, with the time of `human_github_login_since` when the config sets
 exits 1 when `human_github_login` is set while the owner of a registered project has no App, because
 the agents' comments there carry your login. A machine config without `human_github_login` gets a
 warning and fails nothing. The doctor never prints a token.
+
+### The archive of a finished session
+
+At the end of a delivery that leaves you nothing to do, a session of the Claude app archives itself.
+In auto mode, a classifier of Claude Code judges that call, and can deny it. The finished session then
+stays open in the sidebar, and the app asks you whether Claude may archive it. To let the call pass,
+add this rule to `~/.claude/settings.json`:
+
+```json
+{
+  "autoMode": {
+    "allow": [
+      "$defaults",
+      "Archiving the agent's own session after its PR is merged"
+    ]
+  }
+}
+```
+
+Keep `"$defaults"` in the list, because a list without it drops the built-in rules of Claude Code. The
+rule loosens the permission checks of each session on the machine, so only you add it, and
+`yesmerge standards install` does not. For sessions in WSL2, add the rule to the file in the home
+folder of WSL2. `yesmerge doctor` prints a warning while the file lacks exactly this rule, and the
+warning fails nothing. When you never run the Claude app in auto mode, you can ignore the warning.
 
 ## Uninstall
 
@@ -1078,15 +1105,24 @@ Both commands act on the project whose repository holds the current folder, exce
 the process table and the transcripts, and read GitHub through copies at most the board's maximum
 age old.
 
-- `yesmerge board` prints the board of each parent issue's plan that has an unmerged sub-issue,
-  then the open PRs on no plan, and each other branch on no plan whose worker stopped at
-  `GATE: decision` before it opened a PR. A row names the sub-issue or the PR, its title, its tier,
-  its state, its PR, how long the state has lasted and how many open sub-issues wait on it. A
-  throttled launch note follows the state. An approved row, a waiting row and a row that cannot start
+- `yesmerge board` prints the board of each parent issue's plan that has an unfinished sub-issue.
+  Then it prints the rows on no plan: the open PRs, each other branch whose worker stopped at
+  `GATE: decision` before it opened a PR, and each PR whose delivery is still open after the merge.
+  A row names the sub-issue or the PR, its title, its tier, its state, its PR, how long the state
+  has lasted and how many open sub-issues wait on it. A throttled launch note follows the state. An approved row, a waiting row and a row that cannot start
   carry their detail on the next line. Each plan ends with its critical path and its bottleneck.
+  A task whose PR merged is `done` once its delivery and its issue closed. While its delivery is open,
+  its state names what is left, and the next line describes it:
+  - `merged · delivering`: the deploy and its checks run, or the session runs the commands of the
+    section "After the merge".
+  - `merged · your step`: a command of that section waits, and no session works on it.
+  - `merged · your decision`: the worker stopped at `GATE: decision` after the merge.
+  - `merged · delivery failed`: the delivery stopped before its probes passed.
+  - `merged · checking`: only the production check is left.
 - `yesmerge board <n>` prints the board of the plan of parent issue n.
 - `yesmerge inbox` prints each item that waits for the human, one line each: a PR that waits for the human's yes, a PR without a tier, a tier-auto PR
-  that stopped moving, and a branch whose worker stopped at `GATE: decision`. When you answered
+  that stopped moving, and a branch whose worker stopped at `GATE: decision`, also after the merge of
+  its PR while the delivery is open. When you answered
   such an item in another session, as the Tasks tab reads the answer, its line says that it waits
   in the session where you answered. The command then
   prints the PRs approved and not delivered. It then prints what
@@ -2214,7 +2250,7 @@ planned. The worker then builds the issue or drops it. The Tasks tab reads `Wait
 #125 is open.
 
 The runner starts no worker on a branch whose PR merged. So an open issue without sub-issues whose
-PR merged, such as an issue that a worker opened again after the merge, cannot start. `yesmerge
+PR merged and whose delivery closed, such as an issue that a worker opened again, cannot start. `yesmerge
 board` prints the state of such a sub-issue as `cannot start`, and the Tasks tab reads `Blocked`.
 While the backlog switch is on, the next runner pass replaces the issue by a new issue:
 

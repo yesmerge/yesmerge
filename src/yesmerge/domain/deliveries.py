@@ -88,6 +88,11 @@ def owed_observations(rows: Sequence[DeliveryFacts]) -> list[DeliveryFacts]:
     return sorted(owed, key=lambda row: row.merged_at or _NEVER)
 
 
+def open_after_the_merge(rows: Sequence[DeliveryFacts]) -> list[DeliveryFacts]:
+    """The open rows whose PR merged, in the order of `rows`."""
+    return [row for row in rows if row.closed_at is None and row.stage >= DeliveryStep.MERGED]
+
+
 def is_stuck(row: DeliveryFacts, now: datetime, time_limit: timedelta) -> bool:
     """Whether the row merged further back than `time_limit`. For the blocking row, the limit is the
     sum of the timeouts of the project's delivery steps. For a row owed an observation, the limit is
@@ -95,6 +100,8 @@ def is_stuck(row: DeliveryFacts, now: datetime, time_limit: timedelta) -> bool:
     return row.merged_at is not None and now - row.merged_at > time_limit
 
 
+#: The Source line of a production-check issue that the supervisor step files.
+OBSERVATION_SOURCE = "the supervisor step"
 #: The words that open the title of every production-check issue.
 PRODUCTION_CHECK_TITLE_START = "Check the delivery of #"
 #: The words that close the title of every production-check issue.

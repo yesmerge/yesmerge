@@ -22,7 +22,6 @@ from typing import Literal
 from yesmerge.cli.backlog_line import backlog_line_of, blocking_named_items, daily_cap_reason
 from yesmerge.cli.board_facts import SeenProcesses, board_facts
 from yesmerge.cli.gate import new_run
-from yesmerge.dashboard.brief import plain_line
 from yesmerge.dashboard.statuses import (
     AUTO_START_OFF,
     OUT_OF_LINE,
@@ -39,6 +38,7 @@ from yesmerge.domain import inbox as inbox_rules
 from yesmerge.domain.backlog import BacklogBody, backlog_wait, merged_pull_request_text, parse_body
 from yesmerge.domain.display import local_time
 from yesmerge.domain.kinds import backlog_branch
+from yesmerge.domain.markdown import plain_line
 from yesmerge.domain.runner import PASS_INTERVAL
 from yesmerge.models import FrozenModel, Project, ProjectSettings, YesMergeError
 from yesmerge.models.board import (
@@ -144,7 +144,7 @@ class IssuePlan(FrozenModel):
     critical_path: tuple[str, ...]
     bottleneck: str
     rows: tuple[RowView, ...]
-    #: Every sub-issue has merged.
+    #: Every sub-issue is finished, by `PlanBoard.all_finished`.
     finished: bool
     #: The count of the plan's tasks at every level of sub-issues and of the closed ones among them.
     sub_issues: SubIssueCount
@@ -320,7 +320,8 @@ def _board(  # noqa: PLR0913
         issue_plans=tuple(
             _issue_plan(parent, one, view) for parent, one in zip(facts.issue_plans, whole.issue_plans, strict=True)
         ),
-        unplanned=tuple(map(view, whole.unplanned)),
+        # The Tasks tab has no status yet for a merged task on no plan, so the board leaves out its row.
+        unplanned=tuple(view(row) for row in whole.unplanned if row.delivery_wait is None),
         worktrees={
             branch: path for branch, path in worktrees.items() if path.resolve() != project.primary_checkout.resolve()
         },
@@ -368,7 +369,7 @@ def _issue_plan(parent: IssuePlanFacts, board: PlanBoard, view: Callable[[BoardR
         critical_path=board.critical_path,
         bottleneck=board.bottleneck,
         rows=tuple(map(view, board.rows)),
-        finished=board.all_merged,
+        finished=board.all_finished,
     )
 
 

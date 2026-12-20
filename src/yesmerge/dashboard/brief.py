@@ -17,10 +17,6 @@ from markupsafe import Markup, escape
 #: The link and image targets a rendered brief keeps. A target with any other scheme, such as
 #: `javascript:`, is dropped.
 _SAFE_TARGETS = ("http://", "https://", "mailto:", "#", "/")
-#: The most characters of a brief's one-line summary. The detail pane holds the whole text.
-_LINE_LENGTH = 160
-_MARKDOWN_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
-_MARKDOWN_MARKS = re.compile(r"(\*\*|__|`+|^#{1,6}\s+|^>\s+)", re.MULTILINE)
 #: A bare http or https address, up to the first space, quote or closing bracket. The address never
 #: ends in punctuation, so a comma or a full stop after it stays in the sentence.
 _BARE_ADDRESS = r"https?://[^\s<>\"'`)\]]*[^\s<>\"'`)\].,;:!?]"
@@ -52,13 +48,6 @@ def linked_text(text: str) -> Markup:
     return Markup(  # noqa: S704 -- the text is escaped first, and the address admits no quote or bracket
         re.sub(_BARE_ADDRESS, lambda match: _link(match[0]), str(escape(text)))
     )
-
-
-def plain_line(text: str) -> str:
-    """One line of readable text from markdown: a link keeps its words, the marks of bold, code, a
-    heading and a quote go, the spaces collapse, and a long line stops at a word."""
-    flat = " ".join(_MARKDOWN_MARKS.sub("", _MARKDOWN_LINK.sub(r"\1", text)).split())
-    return flat if len(flat) <= _LINE_LENGTH else f"{flat[:_LINE_LENGTH].rsplit(' ', 1)[0]}…"
 
 
 def _link(address: str) -> str:

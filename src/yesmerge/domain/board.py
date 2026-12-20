@@ -9,7 +9,9 @@ from datetime import UTC, datetime, timedelta
 
 from yesmerge.domain.approvals import is_held
 from yesmerge.domain.backlog import DONE_STATES, merged_pull_request_text, open_sub_issues_text, parse_body
+from yesmerge.domain.display import cut_text
 from yesmerge.domain.kinds import backlog_branch
+from yesmerge.domain.markdown import PLAIN_LINE_LENGTH, plain_line
 from yesmerge.domain.runner import RELAUNCHES_PER_DAY
 from yesmerge.domain.turn_end import (
     DECISION_TURN_END_LINE,
@@ -19,6 +21,7 @@ from yesmerge.domain.turn_end import (
     TurnEndLine,
     approval_pr,
     waited_job,
+    without_turn_end_line,
 )
 from yesmerge.domain.wedge import in_turn, wedge_verdict
 from yesmerge.models import ClaudeSession, ProcessRow, YesMergeError
@@ -28,9 +31,12 @@ from yesmerge.models.board import (
     BoardRow,
     BoardState,
     BranchFacts,
+    DeliveryWait,
     IssuePlanFacts,
+    MergedTaskFacts,
     PlanBoard,
 )
+from yesmerge.models.deliveries import DeliveryStep
 from yesmerge.models.gate import ApprovalReason, GateResult
 from yesmerge.models.github import BranchPullRequest, ListedIssue, OpenPullRequest, SubIssueCount
 from yesmerge.models.launch_notes import LaunchNote, LaunchNoteKind
@@ -57,6 +63,14 @@ NO_PULL_REQUEST_ID = "—"
 #: The start of the words that say what a parent issue waits for, which the count of its open
 #: sub-issues follows.
 PARENT_WAIT_PREFIX = "as a parent with "
+#: The short words of each delivery wait, which a waiting issue and a parent name the merged task with.
+_DELIVERY_WAIT_WORDS: dict[DeliveryWait, str] = {
+    "delivering": "merged, its delivery runs",
+    "your step": "merged, needs your step",
+    "your decision": "merged, needs your decision",
+    "delivery failed": "merged, its delivery failed",
+    "checking": "merged, its production check is left",
+}
 _EPOCH = datetime.min.replace(tzinfo=UTC)
 #: The dependencies of each task of a plan by the task's id, in the plan's order. The dependencies of a
 #: task are in the order that the critical path breaks a tie by.
@@ -87,13 +101,34 @@ class _Subject:
     #: The sub-issue of a parent issue's plan. None for a row on no plan.
     issue: ListedIssue | None = None
 
+    @property
+    def merged_task(self) -> MergedTaskFacts | None:
+        """The open delivery of the row's PR after its merge. None also for a row of another PR of the
+        branch, such as a later open PR."""
+        task, pull = self.facts.delivery, self.pull
+        return task if task is not None and (pull is None or pull.number == task.row.pr_number) else None
+
+    @property
+    def pr(self) -> int | None:
+        """The number of the row's PR. None for a branch without a PR."""
+        if self.pull is not None:
+            return self.pull.number
+        return None if self.merged_task is None else self.merged_task.row.pr_number
+
+    @property
+    def pr_title(self) -> str:
+        """The title of the row's PR, or the branch's name for a branch without a PR."""
+        if self.pull is not None:
+            return self.pull.title
+        return self.facts.branch if self.merged_task is None else self.merged_task.pr_title
+
 
 def board(facts: BoardFacts, *, with_finished: bool = False) -> Board:
-    """Each parent issue's plan that has an unmerged sub-issue, and each open PR on no plan.
-    `with_finished` keeps the plans whose every sub-issue merged too. The PR of a sub-issue shows in
+    """Each parent issue's plan that has an unfinished sub-issue, and each row on no plan.
+    `with_finished` keeps the plans whose every sub-issue is finished too. The PR of a sub-issue shows in
     its parent's plan alone."""
     every_issue_plan = (issue_plan_board(plan, facts) for plan in facts.issue_plans)
-    issue_plans = tuple(one for one in every_issue_plan if with_finished or not one.all_merged)
+    issue_plans = tuple(one for one in every_issue_plan if with_finished or not one.all_finished)
     shown = {row.branch for plan in issue_plans for row in plan.rows}
     return Board(
         issue_plans=issue_plans,
@@ -196,9 +231,9 @@ def _plan_board_of_graph(name: str, graph: _Graph, rows: Sequence[BoardRow], pat
 
 
 def unplanned_rows(facts: BoardFacts) -> tuple[BoardRow, ...]:
-    """A row for each open PR, then a row for each other branch whose worker
-    `asks_before_a_pull_request`. Such a row has no dependencies, and without a tier it stands in as
-    tier human."""
+    """A row for each open PR, then a row for each other branch that has an open delivery after the merge,
+    or whose worker `asks_before_a_pull_request`. Such a row has no dependencies, and without a tier it
+    stands in as tier human."""
     wanting = wanting_a_yes(facts)
 
     def row(branch: BranchFacts, pull: OpenPullRequest | None) -> BoardRow:
@@ -211,18 +246,23 @@ def unplanned_rows(facts: BoardFacts) -> tuple[BoardRow, ...]:
             plan_added_at=None,
             wanting_a_yes=wanting,
         )
-        task_id, title = (NO_PULL_REQUEST_ID, branch.branch) if pull is None else (f"#{pull.number}", pull.title)
-        return _row(subject, task_id, title)
+        return _row(subject, NO_PULL_REQUEST_ID if subject.pr is None else f"#{subject.pr}", subject.pr_title)
 
     pulls = facts.open_pull_requests
     shown = {pull.head_branch for pull in pulls}
-    asking = [
-        branch for name, branch in facts.branches.items() if name not in shown and asks_before_a_pull_request(branch)
+    without_an_open_pull = [
+        branch
+        for name, branch in facts.branches.items()
+        if name not in shown and _shows_without_an_open_pull_request(branch)
     ]
     return (
         *(row(facts.branches[pull.head_branch], pull) for pull in pulls),
-        *(row(branch, None) for branch in asking),
+        *(row(branch, None) for branch in without_an_open_pull),
     )
+
+
+def _shows_without_an_open_pull_request(branch: BranchFacts) -> bool:
+    return branch.delivery is not None or asks_before_a_pull_request(branch)
 
 
 def _work_item_tier(branch: BranchFacts) -> Tier:
@@ -236,6 +276,35 @@ def asks_before_a_pull_request(facts: BranchFacts) -> bool:
     item = facts.work_item
     open_without_a_pull_request = item is not None and item.closed_at is None and item.pr_number is None
     return open_without_a_pull_request and facts.last_turn_end_line == DECISION_TURN_END_LINE
+
+
+def asks_a_decision(facts: BranchFacts) -> bool:
+    """Whether the branch's last turn ended at `GATE: decision`. With an open delivery after the merge, the
+    turn must have ended after the merge, because the merge settled each earlier question."""
+    turn, task = facts.last_turn, facts.delivery
+    if turn is None or turn.turn_end_line != DECISION_TURN_END_LINE:
+        return False
+    return task is None or task.row.merged_at is None or turn.at > task.row.merged_at
+
+
+def delivery_wait(facts: BranchFacts, task: MergedTaskFacts) -> DeliveryWait:
+    """What the merged task `task` of the branch waits for: the first wait whose rule holds."""
+    unverified = task.row.stage < DeliveryStep.VERIFIED
+    works = _still_works(facts)
+    if unverified and task.owner_lives:
+        return "delivering"
+    if asks_a_decision(facts) and not works:
+        return "your decision"
+    if unverified:
+        return "delivery failed"
+    if not task.commands or task.production_check:
+        return "checking"
+    return "delivering" if works else "your step"
+
+
+def delivery_wait_words(wait: DeliveryWait) -> str:
+    """The words that tell a reader of another row what the merged task waits for."""
+    return _DELIVERY_WAIT_WORDS[wait]
 
 
 def is_human_stop(line: str | None, wanting: Set[int]) -> bool:
@@ -295,15 +364,22 @@ def holds_every_merge(gate: GateResult | None) -> bool:
 def _row(subject: _Subject, task_id: str, title: str) -> BoardRow:
     state = _state(subject)
     facts, holder, note = subject.facts, subject.facts.holder, subject.facts.launch_note
+    task = subject.merged_task
+    if task is None:
+        wait, since, detail = None, _since(state, subject), _detail(state, subject)
+    else:
+        wait = delivery_wait(facts, task)
+        since, detail = _wait_began(wait, facts, task), _wait_text(wait, facts, task)
     return BoardRow(
         branch=facts.branch,
         task_id=task_id,
         title=title,
         tier=subject.tier,
         state=state,
-        pr=None if subject.pull is None else subject.pull.number,
-        since=_since(state, subject),
-        detail=_detail(state, subject),
+        delivery_wait=wait,
+        pr=subject.pr,
+        since=since,
+        detail=detail,
         failing_checks=_failing_checks(facts.gate),
         wedge=None if holder is None else holder.wedge,
         launch_note=note if state in TRIED_BY_A_PASS and note is not None and note.kind in _SHOWN_NOTES else None,
@@ -315,22 +391,23 @@ def _state(subject: _Subject) -> BoardState:
 
 
 def _settled_state(subject: _Subject) -> BoardState | None:
-    """The states that no worker changes. An open sub-issue whose own work ended, such as by the merge
-    of its spec PR, is blocked while it has a sub-issue of its own. Every other open sub-issue whose PR
-    merged cannot start, because the runner starts no worker on the branch of a merged PR. A closed
-    sub-issue is done when the issue closed as completed, and abandoned otherwise. A PR is held by its
+    """The states that no worker changes. A task whose PR merged is merged while its delivery is open. An
+    open sub-issue whose own work ended, such as by the merge of its spec PR, is blocked while it has a
+    sub-issue of its own. Every other open sub-issue whose PR merged cannot start, because the runner
+    starts no worker on the branch of a merged PR. A closed sub-issue is done when its PR merged or the
+    issue closed as completed, and abandoned otherwise. A PR is held by its
     own hold, or by a hold of an issue above it that the gate's last run of the PR found."""
     facts, pull = subject.facts, subject.pull
+    if subject.merged_task is not None:
+        return "merged"
     if _work_ended(subject) and _is_open_parent(subject.issue):
         return "blocked"
     issue = subject.issue
     merged = pull is not None and pull.merged_at is not None
     if merged and issue is not None and issue.closing is None:
         return "cannot start"
-    if facts.work_item is not None and facts.work_item.outcome == "completed":
+    if merged or (facts.work_item is not None and facts.work_item.outcome == "completed"):
         return "done"
-    if merged:
-        return "merged"
     if issue is not None and issue.closing is not None:
         return "done" if issue.closing in DONE_STATES else "abandoned"
     if pull is not None and pull.closed_at is not None:
@@ -402,7 +479,7 @@ def _since(state: BoardState, subject: _Subject) -> datetime | None:
             return issue.closed_at
         case "done" if facts.work_item is not None:
             return facts.work_item.closed_at
-        case "merged" | "cannot start" if pull is not None:
+        case "cannot start" if pull is not None:
             return pull.merged_at
         case "abandoned" if pull is not None:
             return pull.closed_at
@@ -434,6 +511,60 @@ def _since_of_started_work(state: BoardState, facts: BranchFacts, opened: dateti
             return newest(opened, facts.acted_at)
         case _:
             return newest(opened, turn_ended)
+
+
+def _wait_began(wait: DeliveryWait, facts: BranchFacts, task: MergedTaskFacts) -> datetime | None:
+    """When the delivery wait of a merged row began, and never before the merge: the end of the last turn
+    for a wait for the human, and the pass of the probes for a production check. The table `deliveries`
+    stores no moment for a failed step, so every other wait began at the merge."""
+    row = task.row
+    match wait:
+        case "your decision" | "your step":
+            return newest(row.merged_at, None if facts.last_turn is None else facts.last_turn.at)
+        case "checking":
+            return newest(row.merged_at, None if row.verification is None else row.verification.measured_at)
+        case "delivering" | "delivery failed":
+            return row.merged_at
+
+
+def _wait_text(wait: DeliveryWait, facts: BranchFacts, task: MergedTaskFacts) -> str:
+    """The description line of a merged row."""
+    merged = f"#{task.row.pr_number} is merged"
+    match wait:
+        case "delivering" if task.row.stage < DeliveryStep.VERIFIED:
+            return f"{merged}, the deploy and its checks are running"
+        case "delivering":
+            return f'{merged}, its session runs the commands of "After the merge"'
+        case "your step":
+            count = len(task.commands)
+            return f"{merged}, run {count} command{'' if count == 1 else 's'} to finish: {_first_step(task)}"
+        case "your decision" if facts.newer_answer is not None:
+            return f"{merged}, you answered it in another session"
+        case "your decision":
+            return f"{merged}, the worker asks: {_question(facts)}"
+        case "delivery failed":
+            works = ", and its session works on it" if _still_works(facts) else ""
+            return f"{merged}, but its delivery stopped at step {int(task.row.stage)}{works}"
+        case "checking":
+            return f"#{task.row.pr_number} is live, only the production check is left"
+
+
+def _first_step(task: MergedTaskFacts) -> str:
+    """What the first command of the merged task does, in the words of the line above the command, or the
+    start of the command when no line stands above it. The first word loses its capital letter inside the
+    sentence, unless the word holds another one, such as `GitHub`."""
+    line = plain_line(task.lines_above[0]).removesuffix(":")
+    if not line:
+        return cut_text(task.commands[0].splitlines()[0], PLAIN_LINE_LENGTH)
+    word, space, rest = line.partition(" ")
+    return f"{word.lower() if word[1:].islower() else word}{space}{rest}"
+
+
+def _question(facts: BranchFacts) -> str:
+    """The start of the decision that the last turn asks, without the turn-end line."""
+    if facts.last_turn is None:
+        raise AssertionError(f"{facts.branch} waits for a decision without a last turn")
+    return plain_line(without_turn_end_line(facts.last_turn.text))
 
 
 def _last_close_of(task_ids: Sequence[str], closed_at: Mapping[str, datetime | None]) -> datetime | None:

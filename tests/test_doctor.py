@@ -11,7 +11,14 @@ from conftest import APP_TOKEN, GH_VERSION_CALL, LATEST_VERSION, FakePlugin, pat
 from pydantic import SecretStr
 
 from yesmerge.cli import doctor, main, standards
-from yesmerge.cli.doctor import REQUIRED_PROGRAMS, REVIEWER_PROGRAMS, platform_problem, windows_drive_problem
+from yesmerge.cli.doctor import (
+    ARCHIVE_RULE,
+    MISSING_ARCHIVE_RULE_LINE,
+    REQUIRED_PROGRAMS,
+    REVIEWER_PROGRAMS,
+    platform_problem,
+    windows_drive_problem,
+)
 from yesmerge.cli.github_app import AppReach
 from yesmerge.models import YesMergeError
 from yesmerge.models.github import HumanAccount
@@ -284,7 +291,57 @@ _LACKS_THE_SESSION_END_ENTRY = "lacks the SessionEnd entry of YesMerge; `yesmerg
 
 
 def settings_warnings(output: str) -> list[str]:
-    return [line for line in output.splitlines() if "settings.json" in line and line.startswith("warning: ")]
+    """The warnings about the user settings file, without the one of `archive_rule_lines`."""
+    return [
+        line
+        for line in output.splitlines()
+        if "settings.json" in line and line.startswith("warning: ") and line not in archive_rule_lines(output)
+    ]
+
+
+def archive_rule_lines(output: str) -> list[str]:
+    """The warnings about the auto mode rule for the archive of a finished session."""
+    return [line for line in output.splitlines() if "autoMode.allow" in line or "auto mode rules" in line]
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+@pytest.mark.parametrize(
+    ("settings", "warned"),
+    [
+        (None, True),
+        ({"model": "opus"}, True),
+        ({"autoMode": {"environment": ["$defaults"]}}, True),
+        ({"autoMode": {"allow": ["$defaults", "Another rule"]}}, True),
+        ({"autoMode": {"allow": ["$defaults", ARCHIVE_RULE]}}, False),
+    ],
+)
+def test_doctor_warns_while_auto_mode_lacks_the_rule_for_the_archive_of_a_session(  # noqa: PLR0913 -- pytest passes each fixture and each parameter
+    user_settings: Path, settings: dict[str, object] | None, warned: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    if settings is not None:
+        user_settings.parent.mkdir(parents=True, exist_ok=True)
+        user_settings.write_text(json.dumps(settings), encoding="utf-8")
+    assert main(["doctor"]) == 0
+    line = MISSING_ARCHIVE_RULE_LINE.format(settings=user_settings, rule=json.dumps(ARCHIVE_RULE))
+    assert archive_rule_lines(capsys.readouterr().out) == ([line] if warned else [])
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+def test_doctor_names_auto_mode_rules_that_it_cannot_read(
+    user_settings: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    user_settings.parent.mkdir(parents=True, exist_ok=True)
+    user_settings.write_text(json.dumps({"autoMode": {"allow": ARCHIVE_RULE}}), encoding="utf-8")
+    assert main(["doctor"]) == 0
+    (line,) = archive_rule_lines(capsys.readouterr().out)
+    assert line.startswith(
+        f"warning: the check of the auto mode rules failed: {user_settings} is not a settings file: "
+    )
+
+
+def test_the_manual_gives_the_auto_mode_rule_that_the_doctor_checks() -> None:
+    manual = (Path(__file__).parents[1] / "docs" / "manual.md").read_text(encoding="utf-8")
+    assert json.dumps(ARCHIVE_RULE) in manual
 
 
 @pytest.mark.usefixtures("programs_found", "connection")

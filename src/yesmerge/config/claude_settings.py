@@ -41,6 +41,17 @@ class _PermissionSettings(BaseModel):
     permissions: _Permissions = _Permissions()
 
 
+class _AutoMode(BaseModel):
+    allow: list[str] = []
+
+
+class _AutoModeSettings(BaseModel):
+    """The part of a Claude Code settings file that holds its auto mode rules. Pydantic ignores the other
+    keys."""
+
+    auto_mode: _AutoMode = Field(default=_AutoMode(), validation_alias="autoMode")
+
+
 def read_settings(settings_path: Path) -> dict[str, object]:
     """The settings, empty for a file that does not exist. A file that is not a JSON object of settings
     is refused."""
@@ -59,6 +70,15 @@ def additional_directories(settings_path: Path) -> list[str]:
     has none. A file whose `permissions` have another shape is refused."""
     try:
         return _PermissionSettings.model_validate(read_settings(settings_path)).permissions.additional_directories
+    except ValidationError as error:
+        raise YesMergeError(f"{settings_path} is not a settings file: {validation_problems(error)}") from error
+
+
+def auto_mode_allow_rules(settings_path: Path) -> list[str]:
+    """Each rule of `autoMode.allow`, as the file writes it. A file that does not exist has none. A file
+    whose `autoMode` has another shape is refused."""
+    try:
+        return _AutoModeSettings.model_validate(read_settings(settings_path)).auto_mode.allow
     except ValidationError as error:
         raise YesMergeError(f"{settings_path} is not a settings file: {validation_problems(error)}") from error
 

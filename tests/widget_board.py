@@ -26,11 +26,13 @@ from conftest import (
 )
 from dashboard_pages import dashboard_client, with_limit_bars
 from fastapi.testclient import TestClient
+from sample_rows import insert
 
 from yesmerge.dashboard import server
 from yesmerge.domain.backlog import ItemText, item_body
 from yesmerge.domain.clock import local_day_start
 from yesmerge.models.answers import NewHumanAnswer
+from yesmerge.models.deliveries import DeliveryStep
 from yesmerge.models.github import BACKLOG_LABEL, NO_SUB_ISSUES, BacklogIssue, PullRequestState
 from yesmerge.models.launch_notes import LaunchNote
 from yesmerge.models.tier_changes import Tier
@@ -38,6 +40,7 @@ from yesmerge.models.usage import TokenCounts
 from yesmerge.models.work import AcquiredBy, Claim, Intake, Lease
 from yesmerge.store.human_answers import add_answer
 from yesmerge.store.launch_notes import put_launch_note
+from yesmerge.store.rows import utc_text
 from yesmerge.store.work import claim, end_lease
 
 REPO = "acme/widget"
@@ -118,6 +121,17 @@ def add_widget_work(connection: sqlite3.Connection, now: datetime, claude_home: 
         since=now - timedelta(minutes=12),
     )
     put_launch_note(connection, note)
+
+
+def add_open_delivery(  # noqa: PLR0913 -- one model of the delivery would serve only this insert
+    connection: sqlite3.Connection, branch: str, pr: int, merged_at: datetime
+) -> None:
+    """Add a work item of the branch and its open delivery, whose probes passed and whose owner is gone."""
+    item = {"project_id": 1, "branch": branch, "pr_number": pr, "started_at": utc_text(merged_at)}
+    insert(connection, "work_items", item)
+    [item_id] = connection.execute("SELECT id FROM work_items WHERE branch = ?", (branch,)).fetchone()
+    row = {"work_item_id": item_id, "evaluated_head": HEAD, "stage": DeliveryStep.VERIFIED, "merge_sha": "def"}
+    insert(connection, "deliveries", row | {"merged_at": utc_text(merged_at)})
 
 
 def open_lease(  # noqa: PLR0913

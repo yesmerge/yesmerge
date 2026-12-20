@@ -1,12 +1,9 @@
 """The markdown of `yesmerge inbox --tree`: the waiting tasks under their projects and plans, each with
 a number by which the human picks it, also on a phone."""
 
-import sys
 from collections.abc import Iterable, Iterator
-from io import TextIOWrapper
 from itertools import count
 from textwrap import shorten
-from typing import BinaryIO, cast
 
 from yesmerge.cli.inbox import InboxJson, WaitingTask
 
@@ -28,14 +25,6 @@ def inbox_tree(shown: InboxJson) -> str:
         lines = (f"- {problem.repo}: {problem.problem}" for problem in shown.problems)
         blocks.append("\n".join(("The list can lack tasks:", "", *lines)))
     return "\n\n".join(blocks)
-
-
-def print_markdown(text: str) -> None:
-    """Print `text` in UTF-8, because a pipe on Windows takes a code page that lacks the phone symbol
-    and letters of some titles."""
-    if isinstance(sys.stdout, TextIOWrapper):
-        cast("TextIOWrapper[BinaryIO]", sys.stdout).reconfigure(encoding="utf-8")
-    print(text)
 
 
 def _by_project(tasks: Iterable[WaitingTask]) -> dict[str, dict[str, list[WaitingTask]]]:

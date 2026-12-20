@@ -5,7 +5,8 @@ from datetime import UTC, datetime
 import pytest
 
 from yesmerge.cli.board import _inbox_text  # pyright: ignore[reportPrivateUsage]
-from yesmerge.dashboard.brief import brief_html, linked_text, plain_line
+from yesmerge.dashboard.brief import brief_html, linked_text
+from yesmerge.domain.markdown import plain_line
 from yesmerge.models.board import InboxRow, NeedsYouRow
 
 
