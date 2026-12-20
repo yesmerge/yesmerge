@@ -331,9 +331,10 @@ def merged_pull_request_text(issue: int, pr: int) -> str:
     """Why no pass starts the open issue `issue`, whose PR `pr` merged, what replaces the issue, and the
     way out for the issue that no pass replaces."""
     return (
-        f"its PR #{pr} merged, so the issue cannot start; while the backlog switch is on, the next runner pass files "
-        "a new issue in its place, unless its parent is in another repository; then file the steps that are left as "
-        f'a new issue yourself, and run `yesmerge backlog drop {issue} --reason "<why>" --replaced-by <the new issue>`'
+        f"its PR #{pr} merged, so the issue cannot start. A runner pass that may start the issues of the backlog files "
+        "a new issue in its place, once nothing else holds the issue back. When its parent is in another repository, "
+        "file the steps that are left as a new issue yourself. Then run "
+        f'`yesmerge backlog drop {issue} --reason "<why>" --replaced-by <the new issue>`'
     )
 
 

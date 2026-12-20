@@ -1477,10 +1477,10 @@ def test_an_open_issue_whose_pr_merged_names_the_way_out_and_takes_no_start_now(
     assert groups["waiting"] == ["backlog/50", "backlog/51", "backlog/53"]
     assert [(rows[number].cells[STATUS_CELL], rows[number].cells[PR_CELL]) for number in (50, 51, 52, 53)] == [
         (
-            "Blocked its PR #77 merged, so the issue cannot start; while the backlog switch is on, the next runner "
-            "pass files a new issue in its place, unless its parent is in another repository; then file the steps that are "
-            'left as a new issue yourself, and run `yesmerge backlog drop 50 --reason "<why>" --replaced-by '
-            "<the new issue>`",
+            "Blocked its PR #77 merged, so the issue cannot start. A runner pass that may start the issues of the "
+            "backlog files a new issue in its place, once nothing else holds the issue back. When its parent is in "
+            "another repository, file the steps that are left as a new issue yourself. Then run "
+            '`yesmerge backlog drop 50 --reason "<why>" --replaced-by <the new issue>`',
             "#77",
         ),
         ("Waits for #50", "—"),
