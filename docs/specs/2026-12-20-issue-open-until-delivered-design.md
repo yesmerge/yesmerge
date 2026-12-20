@@ -13,7 +13,7 @@ section "After the merge" waited 37 minutes for the human. Meanwhile:
   dashboard.
 
 In the 30 days to 2026-12-20, 10 of 371 deliveries of msoikis/devcycle stayed open more than 30 minutes
-after the merge, and the longest stayed open 119 hours. All 26 merged `backlog/<n>` PRs of
+after the merge, the longest 119 hours. All 26 merged `backlog/<n>` PRs of
 yesmerge/yesmerge name their issue with a word that closes it at the merge, such as `Closes #57`.
 
 ### Proposal
@@ -26,12 +26,13 @@ An issue stays open while its merged PR still needs an action, and the dashboard
   issues that the task holds back.
 - The inbox lists a decision that a worker asks after the merge.
 - A waiting issue names the reason, such as "waits for #3170: merged, needs your step". A parent reads
-  "Waits · 9 of 10 sub-issues done", with the same words, and its sub-issues stay shown until it closes.
-- `yesmerge deliver` opens the issue again when the merge closed it. When the PR has commands under
-  "After the merge", it posts one comment: "Merged in #3197. Stays open until these commands run: …".
-- `yesmerge deliver` closes the issue once the deploy and its probes pass. When the PR has such
-  commands, `yesmerge complete` closes it. `yesmerge resolve` of a merged delivery closes it too.
-- When a PR without commands merged outside `yesmerge deliver`, the supervisor step closes its issue.
+  "Waits · 9 of 10 sub-issues done" with the same reasons, and keeps its sub-issues shown.
+- `yesmerge deliver` opens the issue again when the merge closed it, and closes it once the deploy and its
+  probes pass.
+- When the PR has commands under "After the merge", a comment on the issue names them, and
+  `yesmerge complete` closes the issue.
+- After a red delivery, or a merge outside `yesmerge deliver`, each command that no session ran becomes a
+  sub-issue. The issue closes at its last sub-issue.
 - The cycle standard tells a worker to write `Issue: #<n>` in the PR body, and to open the issue again
   for an action that it finds after the close.
 
@@ -42,6 +43,8 @@ flowchart LR
   D[yesmerge deliver] -->|open again, comment, close after the probes| I[issue n on GitHub]
   C[yesmerge complete and resolve] -->|close| I
   V[supervisor step] -->|close after a merge outside deliver| I
+  C -->|file each command that did not run| H[sub-issues of issue n]
+  V -->|file each command| H
   D -->|steps| T[(deliveries)]
   T --> F[board facts]
   B[PR body: After the merge] --> F
@@ -53,11 +56,12 @@ flowchart LR
 
 ### New parts
 
-None.
+- A wait of at most 10 seconds for GitHub's own close of the issue, which comes 1 to 2 seconds after the
+  merge. The closest part, `HOLDER_REST_WAIT_SECONDS` of `yesmerge deliver`, waits for a session.
 
 ### Size
 
-Three tasks, about 380 net source lines, no new table and no new service.
+Three tasks, about 425 net source lines, no new table and no new service.
 
 ### Mockup
 
@@ -70,13 +74,13 @@ Three tasks, about 380 net source lines, no new table and no new service.
 ```text
 #3078 Machine reports in a private repository:
   #3170 Read both repositories in the weekly report  auto  merged · your step  #3197  since 12m  blocks=1
-        #3197 is merged, run 1 command of "After the merge" to finish
+        #3197 is merged, run 1 command to finish: set the repository for the machine reports
 ```
 
 The comment on the issue at the merge:
 
 ````text
-Merged in #3197. Stays open until these commands of its section "After the merge" run:
+Merged in #3197. Stays open until these commands run and the change is checked in production:
 
 ```
 yesmerge config set 'health.issue_repos."yesmerge/yesmerge"' msoikis/devcycle
@@ -91,9 +95,8 @@ None.
 
 - *Size*: we agreed to build the states and the closing rule together. The plan builds them in three
   PRs, the closing rule last, because each task works alone (section 3.6).
-- *Proposal*: we agreed that the issue is closed while the task reads **Merged · checking**. The issue
-  of a PR with commands stays open in that state, because `yesmerge complete` closes it after the
-  production check (section 3.1).
+- *Proposal*: we agreed that the issue is closed while the task reads **Merged · checking**. With commands,
+  it stays open, because `yesmerge complete` closes it after the production check (section 3.1).
 
 ## Agent part
 
@@ -105,44 +108,46 @@ None.
 | S2 | When the section "After the merge" of the PR body holds a command, `yesmerge deliver` posts one comment on issue n that names the merged PR and quotes each command. |
 | S3 | When the delivery reaches step 4 and the section holds no command, `yesmerge deliver` closes issue n as completed, after a comment that names the PR. An issue with an open sub-issue stays open, as today. |
 | S4 | `yesmerge complete` closes issue n, when it is still open, before it closes the delivery. A failed close leaves the delivery open for a rerun. |
-| S5 | `yesmerge resolve` of a merged delivery closes issue n as S4 says, after a comment that quotes the reason and names each issue that the resolve filed. A resolve at step 4 also prints how to file each command that did not run. A resolve of a delivery that never merged leaves issue n open. |
+| S5 | `yesmerge resolve` of a merged delivery below step 4 files each command of "After the merge" as a sub-issue of issue n, and issue n closes at its last sub-issue. Without such a command, and at step 4, the resolve closes issue n as S4 says, after a comment that quotes the reason. A resolve of a delivery that never merged leaves issue n open. |
 | S6 | The board gives the task of each open delivery at step 1 or later the state `merged` and one delivery wait, by the rules of section 3.3. |
-| S7 | The board shows a task whose PR merged and whose issue closed as `done`, also when its work item closed as resolved. |
+| S7 | The board shows a task whose PR merged, whose issue closed and whose delivery closed as `done`, also when its work item closed as resolved. |
 | S8 | The board gives a row to the branch of each open delivery at step 1 or later, also on no plan. |
 | S9 | The inbox lists a decision item for a merged task whose worker ended at `GATE: decision` and whose session no longer works. |
 | S10 | A task whose PR merged and whose delivery closed, but whose issue is open, keeps the state `cannot start`. |
 | S11 | The Tasks tab shows a merged task as `Merged · <the delivery wait>`, in the group of section 3.4, and a finished task as `Done`. Each status has its description line in the row. |
 | S12 | The hover of the description line of a merged task shows the commands of "After the merge", the start of the wait, and the open issues whose After line names the task. |
 | S13 | A waiting issue names the delivery wait of each item of its After line that has one, such as `waits for #3170: merged, needs your step`. |
-| S14 | A parent whose own work ended, or that never had work of its own, reads `Waits` with `<closed> of <total> sub-issues done`, followed by each sub-issue with a delivery wait in the form of S13. |
+| S14 | The row of a parent whose own work ended, or that never had work of its own, reads `Waits` with `<closed> of <total> sub-issues done`, followed by each sub-issue with a delivery wait in the form of S13. |
 | S15 | The dashboard shows the plan of each open issue that has a sub-issue, with or without the label `backlog`, also when no sub-issue is open. |
-| S16 | The cycle standard tells a worker on a `backlog/<n>` branch to name issue n in the PR body as `Issue: #<n>`, never with a word that closes the issue at the merge. It tells a worker that finds a missing action after the close to open the issue again. |
+| S16 | The cycle standard tells a worker on a `backlog/<n>` branch to name issue n in the PR body as `Issue: #<n>`, never with a word that closes the issue at the merge. It tells a worker that finds a missing action after the close to open the issue again. It tells a worker to write above each command of "After the merge" what the command does. |
 | S17 | `yesmerge board` prints the state of a merged task as `merged · <the delivery wait>`, and its description line under the row. |
-| S18 | When a PR merged with no delivery, the supervisor step closes issue n as completed before it closes the work item. It leaves issue n open when the PR body holds a command under "After the merge". |
+| S18 | When a PR merged with no delivery, the supervisor step files each command of "After the merge" as a sub-issue of issue n. Without such a command, it closes issue n as completed. It closes the work item last. |
 | S19 | `yesmerge inbox --json` gives a `Merged · your step` task its description line and its commands as the whole ask. |
+| S20 | The production-check issue that the supervisor step files names each command of "After the merge", and tells its worker to see that each one ran before `yesmerge complete`. |
 
 ### 2. Parts
 
 | Part | What the design does | Why |
 |---|---|---|
 | `deliveries` table, `GateRun.deliveries` | reuses | the open delivery's step, owner and merge time give the delivery wait |
-| `after_the_merge_commands` of `domain/after_the_merge.py` | reuses | gives the commands of S2, S3, S6, S12, S18 and S19 |
+| `after_the_merge_commands` of `domain/after_the_merge.py` | reuses | gives the commands of S2, S3, S6, S12, S18, S19 and S20; gains a function that gives the last line of text above each command |
 | `production_check_title` of `domain/deliveries.py` | reuses | an open production-check issue can mark the wait `checking` |
 | `_OBSERVATION_SOURCE` of `cli/supervisor.py` | moves to `domain/deliveries.py` | section 3.3 tells an issue that the supervisor step filed from one that stage G filed |
 | `SeenProcesses` of `cli/board_facts.py` | reuses | tells whether the owner of an open delivery lives |
 | `github.closing_pull_request`, `github.reopen_issue`, `github.comments_by_marker` | reuses | the reopen of S1 and the single comment of S2 |
 | `_reopen_a_parent_that_the_merge_closed` of `cli/backlog.py` | generalizes into `reopen_an_issue_that_the_merge_closed` | the same check serves the parent of a spec PR and issue n of any PR |
+| `file_the_after_the_merge_commands` of `cli/backlog.py` | files under issue n while issue n is open, and runs also in the supervisor step; its text says "No session ran this command" in place of "The delivery ended red" | S5, S18; `file_issue` already files under a parent and takes the label `backlog` from the parent |
 | `_close_the_backlog_issue` of `cli/deliver.py` | moves to `cli/backlog.py`, and runs at step 4, in `complete`, in `resolve` and in the supervisor step | S3, S4, S5, S18 |
 | `BoardState` `merged` | keeps, for the task of an open delivery at step 1 or later | S6 |
-| `BoardState` `cannot start` | keeps | S10; the runner pass already leaves out an issue whose work item is open |
+| `BoardState` `cannot start` | keeps | S10; the runner pass replaces such an issue by a new issue, and leaves out an issue whose work item is open |
 | `MERGED_STATES` | becomes `FINISHED_STATES`, `done` and `cannot start` | a merged task with an open delivery is no longer finished (S9) |
 | `BranchFacts` | gains the field `delivery` | carries the facts of section 3.2 |
 | `BoardRow` | gains the field `delivery_wait` | carries the wait to the inbox, the dashboard and `yesmerge board` |
 | `_decision_items` of `domain/inbox.py` | skips only finished rows | S9 |
-| `STATE_STATUSES` of `dashboard/statuses.py` | `done` reads `Done`, and `merged` leaves the table | S11 |
+| `STATE_STATUSES` of `dashboard/statuses.py` | `done` reads `Done`, `cannot start` reads `Closed` with the detail `its PR merged`, and `merged` leaves the table | S11; only an issue that the backlog does not list, such as a dropped one, shows `cannot start` there |
 | `PARENT_WAIT_PREFIX` of `domain/board.py` | removes; a flag of `BoardRow` and of `Status` says that a row waits only for its sub-issues | S14 changes the words that three readers match today |
 | `_issue_plans` of `cli/board_facts.py` | also reads each open item that has a sub-issue | S15; the cached list of the open items already counts the sub-issues |
-| cycle standard, stage C step 4 and stage G step 3 | gains three sentences | S16 |
+| cycle standard, stage C steps 4 and 5 and stage G step 3 | gains four sentences | S16 |
 
 ### 3. Design
 
@@ -151,17 +156,21 @@ None.
 **Open after the merge.** The new function `_keep_the_issue_open` of `yesmerge deliver` takes two steps:
 
 1. Read issue n. When it is closed and `github.closing_pull_request` names the delivered PR, open it
-   again with `reopen_an_issue_that_the_merge_closed`. Any other closed issue stays closed, such as an
-   issue that the human closed by hand.
+   again with `reopen_an_issue_that_the_merge_closed`. The comment of that function speaks of the tasks
+   of a plan, so the caller passes it, and `yesmerge deliver` passes none for issue n. Any other closed
+   issue stays closed, such as an issue that the human closed by hand.
 2. When `after_the_merge_commands` of the PR body is not empty, post the comment of S2. The comment
-   starts with the marker `Merged in #<pr>.`. A comment that `github.comments_by_marker` finds skips
-   the post.
+   starts with the marker `Merged in #<pr>.`. A comment that `github.comments_by_marker` finds skips the
+   post.
+
+Decision: the function waits for GitHub's own close. GitHub closes the issue 1 to 2 seconds after the
+merge, as the 26 merged PRs of *Problem* show, so a read right after the merge can miss the close. When
+issue n is open and the PR body names it with a closing word, the function reads issue n again each
+second, until the issue is closed or 10 seconds have passed. It then opens the issue again.
 
 Decision: `yesmerge deliver` calls the function twice, at step 0 after the filing of the plans, and at
-step 3 before the verify command. GitHub closes the issue on its own 1 to 2 seconds after the merge,
-as the 26 merged PRs of *Problem* show. So the read at step 0 can come before that close, and the second
-call finds it. Trade-off: when the read at step 0 misses the close and the deploy then fails, issue n
-stays closed until a rerun reaches step 3.
+step 3 before the verify command, for a close that came later than the 10 seconds. Trade-off: after such
+a late close and a failed deploy, issue n stays closed until a rerun reaches step 3.
 
 **The close.** `close_the_delivered_issue` of `cli/backlog.py` closes issue n as completed, after a
 comment. It leaves open an issue with an open sub-issue, and leaves a closed issue as it is.
@@ -169,34 +178,40 @@ comment. It leaves open an issue with an open sub-issue, and leaves a closed iss
 | Caller | When | The comment |
 |---|---|---|
 | `yesmerge deliver` | at step 4, when the PR body holds no command | `Closed: #<pr> merged, and its deploy and probes passed.` |
-| `yesmerge complete` | before the close of the delivery | `Closed: the delivery of #<pr> closed: <the observation>` |
-| `yesmerge resolve` | before the close of a merged delivery, after the filing of the commands | `Closed: the delivery of #<pr> closed: <the reason>`, then one line per filed issue |
-| supervisor step, state "merged, item open" | before the close of the work item, when the PR body holds no command | `Closed: #<pr> merged.` |
+| `yesmerge complete` | before the close of the delivery | `Closed: #<pr> works in production: <the observation>` |
+| `yesmerge resolve` | before the close of a merged delivery, after the filing of the commands | `Closed: the delivery of #<pr> ends without its production check: <the reason>` |
+| supervisor step, state "merged, item open" | before the close of the work item, after the filing of the commands | `Closed: #<pr> merged.` |
 
-A rerun of `yesmerge deliver` at step 4 calls the close again.
+A rerun of `yesmerge deliver` at step 4 calls the close again. `complete`, `resolve` and the supervisor
+step then close the parent of issue n once its every sub-issue closed, with
+`close_the_finished_parent_of_branch`. Only the call of the supervisor step is new.
 
 Decision: `complete` and `resolve` close issue n before the delivery. The close of the delivery also
-closes the work item. An open issue with a merged PR and a closed work item counts as stuck, and PR
-#60 replaces each stuck issue by a new issue. The other order would leave such an issue after a
-failed GitHub call.
+closes the work item. The runner pass replaces each open backlog issue with a merged PR and a closed work
+item by a new issue, since PR #60. The other order would leave such an issue after a failed GitHub call.
 
-Decision: `resolve` closes issue n. Below step 4, it files each command as a `human-action` issue
-first, so issue n holds no action of its own. At step 4, the session may have run some of the
-commands, so `resolve` files none, as today. It prints the number of the commands and the line
-`yesmerge backlog file --label human-action --from-pr <pr>` for each one that did not run. Trade-off:
-an issue whose After line names issue n may start before a filed command runs. In the 30 days to
-2026-12-20, 1 of 406 deliveries of the two projects closed as resolved.
+Decision: `resolve` below step 4 and the supervisor step file each command as a `human-action` sub-issue
+of issue n, with `file_the_after_the_merge_commands`. Issue n then has an open sub-issue, so it stays
+open, and the issues behind it keep waiting. `yesmerge backlog done` and Mark my step done close the
+sub-issue, and close issue n at its last sub-issue, as they do for every parent. When issue n is closed,
+or the branch is no `backlog/<n>` branch, the commands are filed without a parent, as today.
 
-Decision: the supervisor step closes issue n after a merge outside `yesmerge deliver`, such as by the
-merge button of GitHub. Today a word such as `Closes` does that close, and S16 takes the word away.
-With a command under "After the merge", issue n stays open and gets the state `cannot start`, because
-no session ran the command.
+Trade-off: a resolve at step 4 files no command, as today, because the session may have run some of the
+commands. It closes issue n. In the 30 days to 2026-12-20, 1 of 406 deliveries of the two projects closed
+as resolved. A sub-issue that the human closes on GitHub by hand leaves issue n open, as it leaves every
+parent open today.
+
+Decision: the supervisor step ends the task of a PR that merged outside `yesmerge deliver`, such as by
+the merge button of GitHub. Today a word such as `Closes` closes issue n then, and S16 takes the word
+away. All 35 merged PRs of yesmerge/yesmerge went through `yesmerge deliver`, so the case is rare. The
+runner pass replaces no such issue n before the step runs, because the work item is still open. After the
+filing, issue n has lost the label `backlog`, so no later pass replaces it.
 
 **Failure path**: In `yesmerge deliver`, each failed GitHub call of this section prints a note with the
 step's command by hand, and never stops the delivery, because the merge happened. `complete` closes the
-issue that such a failure left open. In `complete` and `resolve`, a failed close raises, and the
-delivery stays open for a rerun. An issue that is gone from GitHub counts as closed. In the supervisor
-step, a failed close leaves the work item open, and the next pass tries again.
+issue that such a failure left open. In `complete` and `resolve`, a failed close raises, and the delivery
+stays open for a rerun. An issue that is gone from GitHub counts as closed. In the supervisor step, a
+failed close leaves the work item open, and the next pass tries again.
 
 **Two runs at once**: The owner check of the delivery row lets one `yesmerge deliver` run per delivery.
 `yesmerge complete` can run while `yesmerge deliver` closes issue n at step 4. Each reads the issue's
@@ -204,19 +219,19 @@ state before its post, so a race can post two close comments, and the issue clos
 the comment of S2 lets the second call of one run, and a rerun, post no second comment.
 
 **Line frequency**: The comment of S2 posts once per merge whose section holds a command, 2 of the 26
-merged `backlog/<n>` PRs of yesmerge/yesmerge. The close comment posts once per delivery. The reopen
-runs once per merge whose body closes issue n, all 26 of those PRs until workers write `Issue: #<n>`.
-The line of `resolve` at step 4 prints only when the section holds a command.
+merged `backlog/<n>` PRs of yesmerge/yesmerge. The close comment posts once per delivery. The reopen runs
+once per merge whose body closes issue n, all 26 of those PRs until workers write `Issue: #<n>`.
 
 #### 3.2 The facts of a merged task
 
-`board_facts` adds the field `delivery` to the `BranchFacts` of the branch of each open delivery at
-step 1 or later, when the caller asks for the plans of parent issues. The runner pass does not ask, so
-its facts stay as they are. The field holds:
+`board_facts` adds the field `delivery` to the `BranchFacts` of the branch of each open delivery at step
+1 or later, when the caller asks for the plans of parent issues. The runner pass does not ask, so its
+facts stay as they are. The field holds:
 
-- `pr`, `step` and `merged_at` of the delivery
+- `row`: the `DeliveryFacts` of the delivery, from `run.deliveries`
 - `owner_lives`: the owner's pid and start time match a row of `SeenProcesses`
-- `pr_title` and `commands`, from the cached read of the merged PR
+- `pr_title` and `commands`, from the cached read of the merged PR. The field
+  `BranchFacts.pull_requests` holds no body, and is empty for a branch on no plan.
 - `production_check`: an open backlog issue carries `production_check_title(pr)`, and its Source line
   is not the one of the supervisor step
 
@@ -226,7 +241,7 @@ were open at once.
 
 **Failure path**: A failed read of the PR raises, as every other read of `board_facts` does, and the
 dashboard shows the project's problem line. A PR that is gone from GitHub gives no command and the
-branch's name as its title, so that it never refuses the board.
+branch's name as its title, so that such a PR never refuses the board.
 
 #### 3.3 The delivery wait
 
@@ -248,16 +263,27 @@ Decision: a production-check issue of the supervisor step does not count for `ch
 its issue after the commands ran. The supervisor step files one 24 hours after the merge, also while a
 command still waits for the human.
 
+Decision: the issue that the supervisor step files names the commands of "After the merge". Its text
+tells the worker to look on the PR for the output of each command, and to run or ask for each missing one
+before `yesmerge complete`. Otherwise that worker could close the delivery, and with it issue n, while a
+command still waits.
+
 Trade-off: a session that holds no lease of the branch can run the commands, such as the session that
 received the human's yes. The row then reads `your step` while that session works.
 
-A merged PR whose issue closed gives `done`, also when the work item closed as resolved (S7). A merged
-PR whose delivery closed and whose issue is open gives `cannot start`, as today (S10). So an issue that a
-worker opens again after `yesmerge complete` goes to a new issue by PR #60. `FINISHED_STATES` lacks
-`merged`, so `_decision_items` lists the decision of a merged row (S9).
+A merged PR whose issue closed gives `done`, also when the work item closed as resolved (S7). A merged PR
+whose delivery closed and whose issue is open gives `cannot start`, as today (S10). So an issue that a
+worker opens again after `yesmerge complete` gets a new issue in its place from the next runner pass.
+`FINISHED_STATES` lacks `merged`, so `_decision_items` lists the decision of a merged row (S9).
 
-`_since` gives a merged row the time of the last turn for `your decision` and `your step`, and the
-merge time for every other wait. `delivery_wait_words(wait)` gives the short words that S13 and S14 use:
+`_since` gives a merged row the moment at which its wait began:
+
+- `your decision` and `your step`: the end of the last turn
+- `checking`: the moment at which the probes passed, or the merge time without a verify command
+- `delivering` and `delivery failed`: the merge time, because the table `deliveries` stores no moment for
+  a failed step
+
+`delivery_wait_words(wait)` gives the short words that S13 and S14 use:
 
 | Wait | Words |
 |---|---|
@@ -272,24 +298,35 @@ merge time for every other wait. `delivery_wait_words(wait)` gives the short wor
 | Wait | Label | Group | Description line |
 |---|---|---|---|
 | `delivering` | Merged · delivering | running | below step 4: #N is merged, the deploy and its checks are running. At step 4: #N is merged, its session runs the commands of "After the merge" |
-| `your step` | Merged · your step | needs-you | #N is merged, run K command(s) of "After the merge" to finish |
+| `your step` | Merged · your step | needs-you | #N is merged, run K command(s) to finish: <what the first command does> |
 | `your decision` | Merged · your decision | needs-you | #N is merged, the worker asks: <the start of the decision> |
 | `delivery failed` | Merged · delivery failed | running while the session still works, else needs-you | #N is merged, but its delivery stopped at step S. While the session works, the line adds: and its session works on it |
 | `checking` | Merged · checking | running while the session still works, else waiting | #N is live, only the production check is left |
-| none, state `done` | Done | done | #N is merged and checked in production. For a work item that closed as resolved: #N is merged, and its delivery closed without the check |
+| none, state `done` | Done | done | with a delivery of #N that closed as completed: #N is merged and checked in production. With any other merge: #N is merged. Without a merged PR: the issue closed as completed |
 
-The status of a merged row comes before the status of its ask, so a decision item keeps the label
-`Merged · your decision`. The row shows the description line already, as `status-detail`. The new field
-`hint` of `Status` gives the hover: each command, `waits since <the local time>`, and
-`holds back #a, #b`. The row of a merged task in Needs you waits since the time of section 3.3, which
-orders the group.
+What a command does stands in the last line of text above its code block in the section "After the
+merge", such as "Set the repository for the machine reports:". Without such a line, the description shows
+the command itself.
 
-`shows_board_row` shows the board row of each merged sub-issue, also while the backlog lists its issue.
-`_waiting` of `dashboard/board.py` and the `blocked` status of `_state_status` add the words of section
-3.3 to each waited item that has them (S13). The wait kind `sub-issues` and the `blocked` state of a
-parent both give the label `Waits` with `<closed> of <total> sub-issues done`, then the waits of its
-sub-issues (S14). A dropped sub-issue counts as done, because no work of it is left. The graph lists a
-task among the merged ones of a band by the group `done`, in place of the label `Merged`.
+The status of a merged row comes before the status of its ask, so a decision item keeps the label `Merged
+· your decision`. When the branch has a `newer_answer`, the description line reads "#N is merged, you
+answered it in another session", and the button opens that session, as today. The row shows the
+description line already, as `status-detail`. The new field `hint` of `Status` gives the hover: each
+command, `waits since <the local time>`, and `holds back #a, #b`. For `delivering` and `delivery failed`,
+the hover reads `merged at` in place of `waits since`. The row of a merged task in Needs you waits since
+the time of section 3.3, which orders the group.
+
+A merged row offers no Start now, because the runner refuses a branch whose PR merged. `shows_board_row`
+shows the board row of each merged sub-issue, also while the backlog lists its issue. `_waiting` of
+`dashboard/board.py` and the `blocked` status of `_state_status` add the words of section 3.3 to each
+waited item that has them (S13). The wait kind `sub-issues` and the `blocked` state of a parent both give
+the label `Waits` with `<closed> of <total> sub-issues done`, then the waits of its sub-issues (S14). The
+two numbers come from the `SubIssueCount` of the parent, in one property that `IssuePlan.progress` uses
+too. The graph lists a task among the merged ones of a band by the label `Done`, in place of the label
+`Merged`, so that a task with the label `Closed` stays out of the list.
+
+A parent without the label `backlog` that is a sub-issue of no parent has no row. The heading of its
+plan's section shows its progress, as today, and the rows below show the delivery waits.
 
 `_issue_plans` reads the plan of each open item with a sub-issue, beside the ancestors of the open
 backlog issues (S15). On 2026-12-20, yesmerge/yesmerge had 2 such items.
@@ -300,9 +337,10 @@ without a rule of its own.
 
 #### 3.5 The cycle standard
 
-Stage C step 4 gains: "On a branch `backlog/<n>`, name issue n in the PR body as `Issue: #<n>`. Write
-no word that closes the issue at the merge, such as `Closes`." Stage G step 3 gains, in the first
-bullet: "When you find a missing action after issue n closed, open issue n again with
+Stage C step 4 gains: "On a branch `backlog/<n>`, name issue n in the PR body as `Issue: #<n>`. Write no
+word that closes the issue at the merge, such as `Closes`." Stage C step 5 gains, in the bullet on a
+one-off step: "Write above each code block one line that says what the command does." Stage G step 3
+gains, in the first bullet: "When you find a missing action after issue n closed, open issue n again with
 `gh issue reopen <n>`, and name the action in a comment."
 
 `.github/pull_request_template.md` stays as it is. It serves the branches of contributors, which no
@@ -311,20 +349,20 @@ delivery closes an issue for.
 #### 3.6 The order of the work
 
 T1 builds sections 3.2 and 3.3, and prints the wait in `yesmerge board`. T2 builds section 3.4. Both read
-open deliveries, which exist today, so they work before T3. T3 builds sections 3.1 and 3.5 last, so
-that each issue that it keeps open already has its words on the dashboard.
+open deliveries, which exist today, so they work before T3. T3 builds sections 3.1 and 3.5 last, so that
+each issue that it keeps open already has its words on the dashboard.
 
-PR #60 is open, and changes the text of `cannot start` and the runner pass. It reads the stuck issues
-from `BacklogLine.merged`, which leaves out an issue with an open work item. So it never replaces an issue
-whose delivery is open, and this design needs no change of PR #60.
+The runner pass replaces each issue of `BacklogLine.merged` by a new issue, as PR #60 built it. That list
+leaves out an issue with an open work item. So the pass never replaces an issue whose delivery is open,
+and this design changes nothing in the replacement.
 
 ### 4. Size forecast
 
 | Task | Net source lines |
 |---|---|
-| T1 | 150 |
+| T1 | 165 |
 | T2 | 130 |
-| T3 | 100 |
+| T3 | 130 |
 
 No new module, table or service.
 
