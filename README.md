@@ -9,7 +9,7 @@ schema migration or a secret, waits for your yes.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/cycle-dark.svg">
-  <img alt="The cycle: an issue, a worker builds the branch, the evidence, the review by Claude, Codex and Gemini, the gate, the delivery and the production check. A defect found later goes back as an issue, and its repair names the PR that brought it." src="docs/images/cycle-light.svg">
+  <img alt="The cycle: an issue, a worker builds the branch, the evidence, the review by Claude, Codex and Gemini, the gate, the delivery and the production check. A defect found later goes back as an issue, and its repair names the PR that brought it." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/cycle-light.svg">
 </picture>
 
 ## How it works
@@ -24,7 +24,7 @@ checks in production that the change does what its issue asked for.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/system-dark.svg">
-  <img alt="The map: on your machine, the runner starts workers, the workers call reviewers, and the yesmerge command records the evidence, runs the gate and delivers. A SQLite database, a dashboard and a health monitor sit beside it. GitHub holds the issues and the PRs, and production gets the deploy and the probes." src="docs/images/system-light.svg">
+  <img alt="The map: on your machine, the runner starts workers, the workers call reviewers, and the yesmerge command records the evidence, runs the gate and delivers. A SQLite database, a dashboard and a health monitor sit beside it. GitHub holds the issues and the PRs, and production gets the deploy and the probes." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/system-light.svg">
 </picture>
 
 A guard, a hook in every session, stops an agent that takes a shortcut, such as `gh pr merge` or a
@@ -35,7 +35,7 @@ holds the work.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/gate-dark.svg">
-  <img alt="The gate: a PR passes when its evidence, its reviews, its direction checks and the last delivery are in order. A PR at tier auto then merges without you. A PR at tier human waits for your yes." src="docs/images/gate-light.svg">
+  <img alt="The gate: a PR passes when its evidence, its reviews, its direction checks and the last delivery are in order. A PR at tier auto then merges without you. A PR at tier human waits for your yes." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/gate-light.svg">
 </picture>
 
 Every PR has a tier. A PR at tier auto merges without you when every check of the gate passes. A PR
