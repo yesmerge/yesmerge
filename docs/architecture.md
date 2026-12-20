@@ -95,6 +95,11 @@ standard, a skill or a prompt gives to `--label`.
   to the branch `plugin-directory`, which Anthropic's plugin directory follows.
 - `scripts/directory_plugin.py`: writes the plugin of one release, with the version of its tag, for
   that branch.
+- `website/`: the pages of `yesmerge.dev`, as plain HTML files with one stylesheet. A post is the file
+  `website/posts/<the post's name>/index.html`, with a link on the home page `website/index.html`.
+  Links between the pages are relative, so that the site also works below `yesmerge.github.io/yesmerge/`.
+- `.github/workflows/website.yml`: publishes `website/` to GitHub Pages at each push to main that
+  changes the folder.
 
 ## The main loop
 
