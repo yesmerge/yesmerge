@@ -47,8 +47,12 @@ jobs:
           python-version: "3.14"
           # setup-uv caches the packages by default, and the Python download only with this input.
           cache-python: true
+      # psutil is installed, so `-n auto` starts one worker per physical core, and `-n logical` one per
+      # logical core. The tests spend most of their time on child processes, such as git, so more workers
+      # than physical cores pay off. `-v` cancels the `-q` of pyproject.toml, so that the log shows the
+      # number of workers.
       - name: Run the tests
-        run: uv run pytest -n auto
+        run: uv run pytest -n logical -v --durations=50
 
   # A hosted runner ends with its job, so no scheduled job can run a second pass and no restart can
   # happen. The job therefore leaves out the phases jobs and after-restart, which the test days run.

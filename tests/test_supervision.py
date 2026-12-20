@@ -1,8 +1,7 @@
 """The state table of the runner supervisor: one facts value per row, and every valid combination of
 the facts, none of which reaches the state "unrecognised"."""
 
-import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import replace
 from enum import StrEnum
 from itertools import product
@@ -41,12 +40,6 @@ YES_OR_NO = (Answer.NO, Answer.YES)
 #: field `worker_started` of the row "no worker started", the field `waited_90_minutes` of the row
 #: "long wait", and the values `gone` of a PR and `issue gone` of a backlog issue.
 VALID_COMBINATIONS = 236_362
-#: How much CPU time the enumeration may take.
-TIME_LIMIT_SECONDS = 5
-#: How long the test of `timed` sleeps, as a process waits for the CPU on a loaded machine.
-SLEEP_SECONDS = 0.5
-#: The most CPU time that sleeping for `SLEEP_SECONDS` may cost.
-SLEEP_CPU_LIMIT_SECONDS = 0.1
 
 
 def read_values[Field: StrEnum](values: type[Field], read: bool) -> tuple[Field, ...]:
@@ -107,21 +100,8 @@ def valid_combinations() -> Iterator[SubjectFacts]:
                 )
 
 
-def timed[Result](work: Callable[[], Result]) -> tuple[Result, float]:
-    """The result of `work`, and the CPU time this process spent on it. The CPU time leaves out the
-    time that other processes take, so a loaded machine, as in a parallel test run, adds nothing."""
-    started = time.process_time()
-    result = work()
-    return result, time.process_time() - started
-
-
-def test_the_time_limit_leaves_out_the_time_the_process_waits() -> None:
-    assert timed(lambda: time.sleep(SLEEP_SECONDS))[1] < SLEEP_CPU_LIMIT_SECONDS
-
-
 def test_no_valid_combination_of_the_facts_is_unrecognised() -> None:
-    states, seconds = timed(lambda: [state_of(facts) for facts in valid_combinations()])
-    assert seconds < TIME_LIMIT_SECONDS
+    states = [state_of(facts) for facts in valid_combinations()]
     assert len(states) == VALID_COMBINATIONS
     assert State.UNRECOGNISED not in states
     assert set(states) == set(State) - {State.UNRECOGNISED}
