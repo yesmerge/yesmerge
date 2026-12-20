@@ -1080,7 +1080,7 @@ def test_needs_you_ranks_the_rows_by_their_wait_and_folds_each_ask_into_its_row(
     ]
 
 
-def test_a_human_action_issue_is_your_step_whose_status_opens_the_issue(  # noqa: PLR0913
+def test_a_human_action_issue_is_your_step_whose_status_starts_a_session(  # noqa: PLR0913 -- four fixtures, which a model of the case would only rename
     board_client: TestClient,
     board_github: FakeGithub,
     board_database: sqlite3.Connection,
@@ -1091,9 +1091,28 @@ def test_a_human_action_issue_is_your_step_whose_status_opens_the_issue(  # noqa
     (row,) = [row for row in asks(board_client) if row.attributes["data-number"] == "44"]
     assert row.cells[STATUS_CELL] == "Your step a step that only you can do"
     assert row.attributes["data-status-url"] == "https://github.com/acme/widget/issues/44"
+    assert row.attributes["data-your-step"] == "1"
+    pane = board_client.get("/api/detail/backlog/44", params={"repository": REPO}).text
+    assert f'step-session-button" data-repository="{REPO}" data-number="44"' in pane
     assert row.attributes["data-actions"] == "approve step hold drop"
     assert row.cells[ACTIVITY_CELL] == "idle 3 d"
     assert "activity-stale" in board_client.get("/board").text
+
+
+@pytest.mark.usefixtures("fake_claude")
+def test_the_id_links_to_github_and_a_depends_on_number_names_its_row_or_links_to_github(
+    board_checkout: Path, board_github: FakeGithub
+) -> None:
+    """PR #2 is a row of the page. Issue #70 has no label `backlog`, so no row shows it."""
+    add_other_issue(board_github, 70, "Outside the backlog")
+    replace_backlog(board_github, [backlog_issue(44, (), 3, after=(2, 70))])
+    with dashboard_client(server.create_app()) as board_client:
+        page = board_client.get("/board").text
+    github_page = "https://github.com/acme/widget"
+    assert re.search(rf'<td class="row-id whole-value"><a href="{github_page}/issues/44"[^>]*>#44</a></td>', page)
+    assert re.search(rf'<td class="row-id whole-value"><a href="{github_page}/pull/2"[^>]*>#2</a></td>', page)
+    assert re.search(r'<button type="button" class="dep-chip [^"]*" data-branch="widget/T2"[^>]*>#2</button>', page)
+    assert re.search(rf'<a class="dep-chip dep-none" href="{github_page}/issues/70"[^>]*>#70</a>', page)
 
 
 @pytest.mark.usefixtures("fake_claude")

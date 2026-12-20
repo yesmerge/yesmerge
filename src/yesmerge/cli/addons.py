@@ -35,6 +35,7 @@ CORE_ROUTE_PATHS = frozenset(
         "/api/approve",
         "/api/daily-cap",
         "/api/session/open",
+        "/api/session/step",
         "/api/reveal",
         "/api/open-in-editor",
     }

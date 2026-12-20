@@ -324,12 +324,20 @@ table.review-runs td { white-space: nowrap; }
 .bulk-note { color: var(--grey); font-size: 12px; }
 .bulk-clear { margin-left: auto; }
 
-/* The groups' tables share the columns of the head table, so the columns line up across the groups. Below
-   the table's least width the list scrolls sideways. */
+/* The groups' tables share the columns of the head table, so the columns line up across the groups. */
+/* The head of the columns and the heading of the section in view stay at the top of the window on a
+   scroll. An element that scrolls sideways would hold them inside itself, so below the table's least
+   width the page scrolls sideways in its place. */
+#task-list { --task-head-height: 29px; --group-heading-height: 61px; }
+#task-list .task-table-scroll { overflow-x: visible; }
+.task-head { position: sticky; top: 0; z-index: 4; height: var(--task-head-height); }
+details.task-group > summary { position: sticky; top: var(--task-head-height); z-index: 3; }
+details.task-group { scroll-margin-top: var(--task-head-height); }
+tr.task-row { scroll-margin-top: calc(var(--task-head-height) + var(--group-heading-height)); }
 .task-table { min-width: 1080px; border: 1px solid var(--border); border-radius: 6px; }
 .task-table table.tasks { table-layout: fixed; }
 .task-table table.tasks td { vertical-align: middle; }
-.task-head thead th { position: static; background: rgba(127, 127, 127, 0.07); color: var(--grey); font-size: 12px; }
+.task-head thead th { position: static; background: linear-gradient(rgba(127, 127, 127, 0.07) 0 0), var(--bg); color: var(--grey); font-size: 12px; }
 col.col-select { width: 36px; }
 col.col-id { width: 64px; }
 col.col-status { width: 196px; }
@@ -344,7 +352,7 @@ col.col-activity { width: 112px; }
 col.col-menu { width: 36px; }
 details.task-group > summary {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 10px;
-  background: rgba(127, 127, 127, 0.1); border-bottom: 1px solid var(--border); cursor: pointer;
+  background: linear-gradient(rgba(127, 127, 127, 0.1) 0 0), var(--bg); border-bottom: 1px solid var(--border); cursor: pointer;
 }
 details.task-group > summary .dot { margin-right: 0; }
 /* The Show and Hide button of the Done group, and the Show merged button of a plan's section. */
@@ -412,8 +420,15 @@ tr.task-row.tree-hidden { display: none; }
   display: inline-block; margin: 0 4px 2px 0; padding: 1px 6px; border-radius: 4px; font-size: 12px; font-weight: 600;
   background: rgba(127, 127, 127, 0.16);
 }
+button.dep-chip { border: 0; color: inherit; font-family: inherit; cursor: pointer; }
+a.dep-chip { color: inherit; }
+.dep-chip:is(button, a):hover { text-decoration: underline; }
 .dep-needs-you { background: rgba(184, 134, 11, 0.2); }
-.dep-running { background: rgba(42, 93, 176, 0.16); color: var(--blue); }
+.dep-chip.dep-running { background: rgba(42, 93, 176, 0.16); color: var(--blue); }
+/* The row or the plan's heading that a click on a "depends on" number reached. */
+tr.task-row.reached, summary.plan-heading.reached {
+  outline: 2px solid var(--blue); outline-offset: -2px; background: linear-gradient(rgba(42, 93, 176, 0.16) 0 0), var(--bg);
+}
 .unblocks { border-bottom: 1px dotted var(--grey); cursor: help; }
 .unblocks.many { font-weight: 700; }
 .activity { display: inline-flex; align-items: center; font-size: 13px; cursor: help; }
@@ -473,6 +488,7 @@ tr.task-row.tree-hidden { display: none; }
   background: var(--fg); color: var(--bg); font-size: 13px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
 #toast a { color: inherit; }
+#toast button { margin-left: 10px; font: inherit; cursor: pointer; }
 /* The banner and the faded view while the page shows a stale view and a newer one builds. */
 #updating-banner {
   position: sticky; top: 0; z-index: 30; display: flex; gap: 10px; align-items: center;

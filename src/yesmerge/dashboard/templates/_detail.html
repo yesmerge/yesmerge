@@ -118,6 +118,9 @@
   {% if row.open_session %}
   <button type="button" class="link-button open-session-button" data-repository="{{ pane.repo }}" data-branch="{{ row.branch }}">{{ row.open_session }}</button>
   {% endif %}
+  {% if row.is_your_step %}
+  <button type="button" class="link-button step-session-button" data-repository="{{ pane.repo }}" data-number="{{ row.issue }}">Run in a Claude session</button>
+  {% endif %}
   {% if pr_url %}<a href="{{ pr_url }}" target="_blank" rel="noopener">Open PR #{{ row.pr }} on GitHub</a>{% endif %}
   {% if row.issue %}<a href="{{ issue_url(pane.repo, row.issue) }}" target="_blank" rel="noopener">Open issue #{{ row.issue }} on GitHub</a>{% endif %}
   {% if row.worktree %}

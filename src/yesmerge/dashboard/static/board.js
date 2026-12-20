@@ -48,6 +48,8 @@
   const ARROW_MIN_BEND = 24;
   // How far above an arrow's middle its words stand, in pixels.
   const ARROW_LABEL_RISE = 6;
+  // How long the row or the heading that a click on a "depends on" number reached stays marked.
+  const REACHED_MS = 2500;
   // The actions of a row, by their name in a row's `data-actions`: the words of the row menu's item, the
   // endpoint, and what the toast says once done, from the issues and the server's answer. Approve… and
   // Hold show the server's answer, which names each issue whose label or comment failed.
@@ -265,10 +267,14 @@
 
   async function refetchPageBody() {
     const generation = ++latestRefetchGeneration;
-    const response = await fetch("/board/fragment" + currentQuery());
-    if (generation !== latestRefetchGeneration || !response.ok) return;
-    const text = await response.text();
+    const text = await fetch("/board/fragment" + currentQuery())
+      .then((response) => (response.ok ? response.text() : null))
+      .catch(() => null);
     if (generation !== latestRefetchGeneration) return;
+    if (text === null) {
+      dropRowAfterRefetch();
+      return;
+    }
     // The fragment holds the header and the list in one response, and each goes to its own
     // slot around the filters form and the bulk bar, which the refetch leaves alone.
     const fragment = document.createElement("template");
@@ -288,6 +294,7 @@
     markSelectedRow();
     placePane();
     restoreScrolls(scrollsBefore);
+    goToRowAfterRefetch();
     window.sendPartsRead();
     if (selected) await openSelected();
   }
@@ -307,10 +314,83 @@
     }
   }
 
-  // The row of the list that shows the selected branch. Null in the graph, or when a filter hides
+  // The row of the list that shows the branch of `target`. Null in the graph, or when a filter hides
   // the row.
+  function rowOf(target) {
+    return Array.from(pageList.querySelectorAll("tr.task-row")).find((row) => sameTarget(target, targetFromRow(row))) ?? null;
+  }
+
   function selectedRow() {
-    return Array.from(pageList.querySelectorAll("tr.task-row")).find((row) => sameTarget(selected, targetFromRow(row))) ?? null;
+    return rowOf(selected);
+  }
+
+  // Scroll to the row that a "depends on" number names, mark it for a moment and focus it, so that Enter
+  // opens its detail. The sections and the nested plans that hide the row open first. A row that a filter
+  // hides gets a toast that offers to clear the filters.
+  function goToRow(target, label) {
+    const row = rowOf(target);
+    if (!row) {
+      showToast(`The filters hide ${label}.`, { label: "Clear the filters", run: () => clearFiltersAndGoTo(target, label) });
+      return;
+    }
+    const group = row.closest("details[data-group]");
+    group.open = true;
+    if (row.classList.contains("merged-row")) group.setAttribute("data-merged-shown", "");
+    const ancestors = (row.dataset.treeAncestors ?? "").split(" ");
+    pageList.querySelectorAll("tr[data-tree-node]").forEach((node) => {
+      if (ancestors.includes(node.dataset.treeNode)) setTreeNodeOpen(node, true);
+    });
+    applyTree();
+    saveChoices();
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "center", behavior: "smooth" });
+    markReached(row);
+  }
+
+  function markReached(element) {
+    element.classList.add("reached");
+    window.setTimeout(() => element.classList.remove("reached"), REACHED_MS);
+  }
+
+  // A "depends on" number that no row shows can be the parent issue of a plan, whose section the click
+  // scrolls to. Without such a section, or with a key such as Command that opens a new tab, the click
+  // follows the link to GitHub.
+  function goToPlan(event, repository) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const heading = Array.from(pageList.querySelectorAll("summary.plan-heading"))
+      .find((one) => one.dataset.repository === repository && `#${one.dataset.number}` === event.currentTarget.textContent);
+    if (!heading) return;
+    event.preventDefault();
+    heading.parentElement.scrollIntoView({ block: "start", behavior: "smooth" });
+    markReached(heading);
+  }
+
+  // The row to go to once the list without the filters shows, as {target, label}. A newer reading can
+  // replace the reading that the click started, so `refetchPageBody` goes to the row after the reading
+  // that it applies.
+  let rowAfterRefetch = null;
+
+  function clearFiltersAndGoTo(target, label) {
+    toast.hidden = true;
+    filtersForm.querySelectorAll("select, input[type=search]").forEach((field) => { field.value = ""; });
+    rowAfterRefetch = { target, label };
+    showAddress(document.getElementById("task-list").dataset.clearUrl);
+  }
+
+  // A failed reading ends the wait, so that a later reading does not scroll the page unasked.
+  function dropRowAfterRefetch() {
+    if (!rowAfterRefetch) return;
+    const { target, label } = rowAfterRefetch;
+    rowAfterRefetch = null;
+    showToast("The list did not load.", { label: "Try again", run: () => clearFiltersAndGoTo(target, label) });
+  }
+
+  function goToRowAfterRefetch() {
+    if (!rowAfterRefetch) return;
+    const { target, label } = rowAfterRefetch;
+    rowAfterRefetch = null;
+    if (rowOf(target)) goToRow(target, label);
+    else showToast(`The board no longer lists ${label}.`);
   }
 
   // The pane opens in a row under the selected row of the list, across the whole table. Without such
@@ -509,6 +589,7 @@
     if (dataset.sessionBranch) {
       actions.push({ label: dataset.openSession, run: () => openSession(dataset.repository, dataset.sessionBranch) });
     }
+    if (dataset.yourStep) actions.push({ label: "Run in a Claude session", run: () => startStepSession(dataset) });
     if (dataset.prUrl) actions.push({ label: "Open PR on GitHub", run: () => openTab(dataset.prUrl) });
     else if (dataset.planUrl) actions.push({ label: "Open the plan on GitHub", run: () => openTab(dataset.planUrl) });
     if (dataset.issueUrl) actions.push({ label: `Open issue #${dataset.number} on GitHub`, run: () => openTab(dataset.issueUrl) });
@@ -556,11 +637,19 @@
     window.open(url, "_blank", "noopener");
   }
 
-  function showToast(message) {
+  // `action`, when given, adds a button to the toast: its words and what a click runs.
+  function showToast(message, action = null) {
     toast.innerHTML = "";
     const text = document.createElement("span");
     setLinkedText(text, message);
     toast.appendChild(text);
+    if (action) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = action.label;
+      button.addEventListener("click", action.run);
+      toast.appendChild(button);
+    }
     toast.hidden = false;
     window.clearTimeout(showToast.timer);
     showToast.timer = window.setTimeout(() => { toast.hidden = true; }, TOAST_SECONDS * 1000);
@@ -614,12 +703,22 @@
   }
 
   // A status that waits for the human, on a row or on an ask of the detail pane, opens the row's session.
-  // A row without a session opens its PR or its issue on GitHub, where the issue's body holds the command
-  // of a step that only the human can do.
+  // A step that only the human can do starts a new session on its issue. Every other row without a
+  // session opens its PR or its issue on GitHub.
   function openStatus(element) {
-    const { repository, sessionBranch, statusUrl } = element.dataset;
+    const { repository, sessionBranch, yourStep, statusUrl } = element.dataset;
     if (sessionBranch) openSession(repository, sessionBranch);
+    else if (yourStep) startStepSession(element.dataset);
     else if (statusUrl) openTab(statusUrl);
+  }
+
+  // The server opens a new session in the Claude app, with the prompt of the step in its message box. The
+  // app leaves the confirmation of the folder and the send of the prompt to the human, so the toast names
+  // both.
+  async function startStepSession({ repository, number }) {
+    showToast("Opening a Claude session…");
+    if (!(await postJson("/api/session/step", { repository, number: Number(number) }))) return;
+    showToast(`A Claude session for #${number} is open in the Claude app. Confirm the folder there, then press Enter to start.`);
   }
 
   async function revealPath(path) {
@@ -692,6 +791,7 @@
     onClick(part, ".detail-close", () => closeDetail());
     onClick(part, ".reveal-path-button", (button) => revealPath(button.dataset.path));
     onClick(part, ".open-session-button", (button) => openSession(button.dataset.repository, button.dataset.branch));
+    onClick(part, ".step-session-button", (button) => startStepSession(button.dataset));
     onClick(part, ".status-button", (button) => openStatus(button));
     onClick(part, ".row-action", (button) => {
       const { action, repository, number } = button.dataset;
@@ -980,6 +1080,12 @@
       row.querySelector(".status-button")?.addEventListener("click", (event) => {
         event.stopPropagation();
         openStatus(row);
+      });
+      row.querySelectorAll("a.dep-chip").forEach((link) => {
+        link.addEventListener("click", (event) => goToPlan(event, row.dataset.repository));
+      });
+      onClick(row, "button.dep-chip", (chip) => {
+        goToRow({ repository: row.dataset.repository, branch: chip.dataset.branch }, chip.textContent);
       });
     });
     document.querySelectorAll(".graph-card[data-branch]").forEach((card) => {

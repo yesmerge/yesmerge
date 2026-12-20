@@ -1,6 +1,6 @@
 """The desktop origin: a banner, through `osascript` on macOS and a PowerShell toast on Windows, a
-path shown in the file manager, a folder opened in the editor, the address that opens a session in
-the Claude desktop app, and the archive mark that keeps a session out of the app's sidebar. Linux and
+path shown in the file manager, a folder opened in the editor, the addresses that open a session and
+start a new one in the Claude desktop app, and the archive mark that keeps a session out of the app's sidebar. Linux and
 WSL2 show no banner."""
 
 import base64
@@ -76,6 +76,26 @@ def resume_url(session_id: str) -> str:
     """The address at which the Claude desktop app imports the session's transcript and opens the
     session. The app cannot resume a session while a background process of the session lives."""
     return f"claude://resume?session={quote(session_id, safe='')}"
+
+
+def new_session_url(prompt: str, folder: Path) -> str:
+    """The address at which the Claude desktop app opens a new session in `folder`, with `prompt` in its
+    message box. The app asks the human to confirm the folder, and the human sends the prompt."""
+    return f"claude://code/new?q={quote(prompt, safe='')}&folder={quote(str(folder), safe='')}"
+
+
+def open_new_session(prompt: str, folder: Path, timeout: float) -> None:
+    """Open a new session in the Claude desktop app, at the address of `new_session_url`. A page of the
+    dashboard cannot open the address itself, because the browser pane of the app drops an address that
+    starts with `claude://`."""
+    address = new_session_url(prompt, folder)
+    match current_platform():
+        case "macos":
+            run(("open", address), timeout)
+        case "windows":
+            run_allowing_exits(("explorer", address), timeout, folder, _EXPLORER_EXITS)
+        case "linux" | "wsl":
+            run(("xdg-open", address), timeout)
 
 
 def open_in_app(session_id: str, timeout: float) -> None:
