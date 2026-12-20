@@ -407,13 +407,13 @@ class _RowBuilder:
         self.open_pull_branches = {pull.head_branch for pull in board.facts.open_pull_requests}
 
     def shows_board_row(self, view: RowView) -> bool:
-        """Whether a sub-issue shows its board row instead of its backlog row: the row of its open PR or of its branch that asks
-        before a PR, as on no plan, the row of its merged PR whose delivery is open, or of a closed
-        sub-issue or a parent issue that the backlog does not list. Every other open backlog sub-issue reads its backlog status in the row of `issue_row`."""
+        """Whether a sub-issue shows its board row instead of its backlog row: the row of its open PR, of its
+        merged PR whose delivery is open, or of its branch that asks before a PR, as on no plan, or the row
+        of a closed sub-issue or a parent issue that the backlog does not list. Every other open backlog
+        sub-issue reads its backlog status in the row of `issue_row`."""
         branch = view.row.branch
-        if view.row.delivery_wait is not None or branch in self.open_pull_branches:
-            return True
-        if asks_before_a_pull_request(self.board.facts.branches[branch]):
+        merged = view.row.delivery_wait is not None
+        if merged or branch in self.open_pull_branches or asks_before_a_pull_request(self.board.facts.branches[branch]):
             return True
         unlisted = branch not in self.issues
         is_parent = backlog_issue(branch) in self.plan_numbers or view.row.waits_on_sub_issues
@@ -571,8 +571,8 @@ def _work_tier(facts: BranchFacts) -> str:
 
 
 def _board_status(view: RowView, facts: BranchFacts, ask: ShownAsk | None) -> Status:
-    """The status of a board row: its delivery wait, its ask, or the row's state, with the launch note, the wedge and the
-    failing checks after its detail. The launch note says why a pass did not start the row, so it stands
+    """The status of a board row: its delivery wait, its ask, or the row's state, with the launch note, the
+    wedge and the failing checks after its detail. The launch note says why a pass did not start the row, so it stands
     for the detail of a row that asks nothing."""
     row = view.row
     if row.delivery_wait is not None:
