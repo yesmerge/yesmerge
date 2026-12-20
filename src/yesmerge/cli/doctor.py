@@ -95,7 +95,7 @@ MISSING_WORKTREES_ENTRY_LINE = (
 
 #: The rule of `autoMode.allow` with which auto mode lets a session of the Claude app archive itself at
 #: stage G.
-ARCHIVE_RULE = "Archiving the agent's own session after its PR is merged and delivered"
+ARCHIVE_RULE = "Archiving the agent's own session after its PR is merged"
 #: The warning of a user settings file without `ARCHIVE_RULE`. An agent does what a command prints, so
 #: the line leaves the edit to the human.
 MISSING_ARCHIVE_RULE_LINE = (
