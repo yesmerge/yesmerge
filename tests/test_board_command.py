@@ -30,6 +30,7 @@ from yesmerge.domain.leases import SESSION_END
 from yesmerge.domain.tiers import CHALLENGE_REASON_PREFIX, answer_reason_words
 from yesmerge.models.answers import NewHumanAnswer
 from yesmerge.models.challenges import NewChallenge, PullRequestSignal
+from yesmerge.models.github import CheckRun
 from yesmerge.models.tier_changes import NewTierChange
 from yesmerge.origins import github
 from yesmerge.store.challenges import add_challenge
@@ -290,6 +291,28 @@ def test_the_board_reads_the_facts_of_each_open_pr_once_from_the_threads_of_the_
     assert sorted(pull_request_reads) == sorted((name, number) for name in kinds for number in (2, 9, 40))
     assert [name for name, number, _ in reads if name == "issue" and number == 40] == ["issue"]
     assert all(thread.startswith("github") for name, number, thread in reads if name != "issue" or number == 40)
+
+
+@pytest.mark.usefixtures("database")
+@pytest.mark.parametrize(("ci_jobs", "heads_read"), [('["tests"]', ["2" * 40, "9" * 40]), ("[]", [])])
+def test_the_board_reads_the_check_runs_of_each_open_pr_ahead_only_when_the_project_names_a_ci_job(  # noqa: PLR0913 -- three fixtures and the two values of a case
+    fake: FakeGithub, checkout: Path, monkeypatch: pytest.MonkeyPatch, ci_jobs: str, heads_read: list[str]
+) -> None:
+    """The gate of each PR then finds the copy young, so no read comes from the main thread."""
+    checks = f'[checks]\nprecommit = "true"\ntests = "true"\ncoverage = "true"\nci_jobs = {ci_jobs}\n'
+    config = checkout / "yesmerge.toml"
+    config.write_text(f"{config.read_text()}\n{checks}")
+    fake.heads = {2: "2" * 40, 9: "9" * 40}
+    reads: list[tuple[str, str]] = []
+
+    def check_runs(_repo: str, commit: str, _timeout: float) -> list[CheckRun]:
+        reads.append((commit, threading.current_thread().name))
+        return []
+
+    monkeypatch.setattr(github, "check_runs", check_runs)
+    assert main(["board"]) == 0
+    assert sorted(commit for commit, _ in reads) == heads_read
+    assert all(thread.startswith("github") for _, thread in reads)
 
 
 @pytest.mark.usefixtures("database")
