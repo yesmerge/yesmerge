@@ -335,6 +335,7 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
         return ""
 
     monkeypatch.setattr(inbox, "current_platform", lambda: "macos")
+    monkeypatch.setattr(desktop, "current_platform", lambda: "macos")
     monkeypatch.setattr(desktop, "run", run)
     return commands
 
