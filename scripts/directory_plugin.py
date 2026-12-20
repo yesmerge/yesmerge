@@ -28,13 +28,15 @@ LICENSE_FILES = ("LICENSE", "NOTICE")
 
 
 def write_directory_plugin(version: str, folder: Path) -> None:
-    """Write the plugin at `version` into `folder`, in place of the plugin of an earlier release. A rerun
-    of an older release stops, so that the directory keeps the newest one."""
+    """Write the plugin at `version` into `folder`, in place of the plugin of an earlier release. A folder
+    with a newer release stays as it is, so that the directory keeps the newest one. That outcome is
+    normal when an older release runs last, so the script prints a notice of GitHub Actions and passes."""
     manifest = folder / PLUGIN / MANIFEST
     if manifest.exists():
         held = json.loads(manifest.read_text(encoding="utf-8"))["version"]
         if _version_key(held) > _version_key(version):
-            raise SystemExit(f"{folder} holds the plugin of {held}, which is newer than {version}; it stays")
+            print(f"::notice::{folder} holds the plugin of {held}, which is newer than {version}; it stays")
+            return
         shutil.rmtree(folder / PLUGIN)
     shutil.copytree(REPOSITORY / PLUGIN, folder / PLUGIN)
     for name in LICENSE_FILES:
