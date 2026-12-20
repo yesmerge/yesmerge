@@ -451,6 +451,14 @@ cd <the worktrees folder> && claude    # accept the trust prompt, then quit
 Claude Code asks for trust per folder, and a worker cannot answer the prompt. Without the trust,
 each worker launch fails with "Workspace not trusted".
 
+Add the worktrees folder to `permissions.additionalDirectories` of `~/.claude/settings.json`, such as
+`"~/dev/newproject-worktrees"`. Claude Code keeps a `cd` only inside the folder in which the session
+started and the additional directories. So without the entry, a `cd` into a worktree does not hold in
+a session that you open in the primary checkout. The entry lets each session on the machine write
+into the folder, so only you add it. `yesmerge doctor --project` prints a warning with the missing
+entry. The doctor also accepts an entry of `.claude/settings.json` or `.claude/settings.local.json`
+of the primary checkout, and an entry for a folder above the worktrees folder.
+
 A `[checks]` table needs all three commands `precommit`, `tests` and `coverage`. `project add`
 refuses a table without `coverage` with "checks.coverage: Field required". `yesmerge
 evidence run` reads the changed-line coverage only from the line `Coverage: <n>%` that diff-cover
