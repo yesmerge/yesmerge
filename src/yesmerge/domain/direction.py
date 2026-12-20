@@ -1,7 +1,6 @@
 """The rules of the direction check: the events of each signal, the reader of the answer lines that
-end a challenger's report, the steps of `yesmerge challenge pr` that decide without a run, the
-sentence of a report that the list of keeps shows, the signals on a file, and the pause of the
-backlog issues that name the file of an open direction issue."""
+end a challenger's report, the sentence of a report that the list of keeps shows, the signals on a
+file, and the pause of the backlog issues that name the file of an open direction issue."""
 
 import re
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence, Set
@@ -60,7 +59,7 @@ SECOND_ROUND, FIRST_ROUND = 2, 1
 COMPLEXITY_FEATURE_CHECKPOINT = 2
 #: The end of the label of the checkpoint after the simplification pass of stage E.
 SIMPLIFIED_SUFFIX = "-simplified"
-#: A finding that scores this or more reaches the human without a run.
+#: The answer "keep, leave the fix out" on a finding that scores this or more reaches the human.
 HUMAN_SCORE = 9
 #: The answers after which the pull request waits for the human.
 HUMAN_ANSWERS: frozenset[Answer] = frozenset({"change"})
@@ -208,7 +207,7 @@ class SignalEvent(FrozenModel):
     """One firing of a signal on a pull request, with the line that states its counts. The event is
     a finding at the signal `escalation`, a checkpoint at the signals `forecast`, `complexity` and
     `review-fixes`, round 2 at the signal `second-review`, and the pull request at the signal
-    `protected-change`. The signals `escalation` and `second-review` carry a score."""
+    `protected-change`. Only the signal `escalation` carries a score."""
 
     signal: PullRequestSignal
     finding_id: int | None
@@ -251,7 +250,7 @@ def escalation_events(findings: Sequence[ReviewFinding]) -> list[SignalEvent]:
 def _escalation_event(defect: Sequence[ReviewFinding]) -> SignalEvent:
     """The event of the escalated findings of one defect, named by the oldest of them that scores `HUMAN_SCORE` or
     more, or else by the oldest of them. A later finding that reaches `HUMAN_SCORE` thus makes a new event, which
-    reaches the human although an answer named the earlier event."""
+    gets a run of its own although an answer named the earlier event."""
     named = next((finding for finding in defect if finding.score >= HUMAN_SCORE), defect[0])
     others = ", ".join(str(finding.id) for finding in defect if finding is not named)
     return SignalEvent(
@@ -371,8 +370,8 @@ def second_review_events(
 ) -> list[SignalEvent]:
     """The event of the signal `second-review`, round 2 of the cycle whose round 1 ran at `round_1_head`: the
     findings that land on a fix of round 1. `changed` holds, for each round-2 head, the lines of each file that
-    the commits since `round_1_head` changed. The score of the event is the highest score of those findings. The
-    key of the event names `round_1_head`, so that each cycle of stage E holds an event of its own."""
+    the commits since `round_1_head` changed. The key of the event names `round_1_head`, so that each cycle of
+    stage E holds an event of its own."""
     landed = [place for place in places if lands_on_fix(place, changed[place.head_sha])]
     if not landed:
         return []
@@ -381,7 +380,7 @@ def second_review_events(
             signal="second-review",
             finding_id=None,
             checkpoint_id=None,
-            score=max(place.finding.score for place in landed),
+            score=None,
             line=second_review_line(landed),
             key=second_review_key(round_1_head),
         )
@@ -521,15 +520,6 @@ def challenged_signal(signal: Signal, finding_id: int | None, reason: str | None
             "there; at every other signal the command takes the line of the event"
         )
     return pull_request_signal
-
-
-def stop_without_run(score: int | None) -> str | None:
-    """The rule by which the event reaches the human without a run, or None when a run starts. The
-    event reaches the human when the event scores `HUMAN_SCORE` or more. The answers that the pull
-    request already holds stop no run."""
-    if score is not None and score >= HUMAN_SCORE:
-        return f"the event scores {score}, and a score of {HUMAN_SCORE} or more reaches the human"
-    return None
 
 
 def read_answer(report: str, signal: PullRequestSignal, checkout: Path) -> ReportAnswer:
@@ -748,10 +738,12 @@ def _answer(text: str, fitting: Collection[Answer], case: str) -> Answer:
     return answer
 
 
-def stored_answer(signal: PullRequestSignal, answer: Answer) -> Answer:
-    """The answer that the record keeps: `change` at `failed-fixes`, and otherwise
-    the answer of the report."""
-    return "change" if signal == "failed-fixes" else answer
+def stored_answer(signal: PullRequestSignal, answer: Answer, score: int | None) -> Answer:
+    """The answer that the record keeps: `change` at `failed-fixes`, `change` in place of "keep, leave
+    the fix out" on an event that scores `HUMAN_SCORE` or more, and otherwise the answer of the report.
+    Only the human lets a pull request merge without the fix of such a finding."""
+    leaves_out_high_score = answer == "keep-without-fix" and score is not None and score >= HUMAN_SCORE
+    return "change" if signal == "failed-fixes" or leaves_out_high_score else answer
 
 
 def verdict_sentence(report: str) -> str | None:

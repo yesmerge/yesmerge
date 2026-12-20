@@ -1805,14 +1805,14 @@ a `throttled` launch note on each such issue.
   signal `escalation`, the option `--finding` names the escalated finding. At the signal
   `failed-fixes`, and only there, the option `--reason` names the failure and its failing boundary,
   as *The third failed fix* of the cycle standard says.
-  At every other signal, the prompt of the challenger holds the line of the event. The command starts no
-  run and moves the PR to the human when the event scores 9 or 10. It posts the notice of such a stop on
-  the PR once per event, and a later stop of the same event posts no second notice. The answers that the PR already
-  holds stop no run. After two failed runs it moves the PR to the human, posts the logs and exits 1. When both runs exited with an error, such as a refused connection, the command starts two more runs. A Cloudflare block and an expired login start no more runs, because a further run repeats them. When every run exited with an error, the command prints the cause. The PR then keeps its tier. The gate prints the command again for an event without an answer, and a later call can run the challenger again. The answer `keep`,
-  `keep, apply the fix`, `keep, leave the fix out` or `change, rewrite` keeps the tier. After the
-  answer `keep, leave the fix out` the command tells the worker to file the fix as a backlog issue.
+  At every other signal, the prompt of the challenger holds the line of the event. The answers that the PR already
+  holds stop no run. After two failed runs it moves the PR to the human, posts the logs and exits 1. When both runs exited with an error, such as a refused connection, the command starts two more runs. A Cloudflare block and an expired login start no more runs, because a further run repeats them. When every run exited with an error, the command prints the cause. The PR then keeps its tier. The gate prints the command again for an event without an answer, and a later call can run the challenger again. The stored answer `keep`,
+  `keep, apply the fix`, `keep, leave the fix out` or `change, rewrite` keeps the tier. When the
+  command stores `keep, leave the fix out`, it tells the worker to file the fix as a backlog issue.
   The answer `change` moves a tier-auto PR to tier human. At the signal `failed-fixes` the command
-  stores `change` whatever the report advises.
+  stores `change` whatever the report advises. At the signal `escalation` the command stores `change`
+  for the answer `keep, leave the fix out` on a finding that scores 9 or 10, so that only the human
+  lets the PR merge without that fix.
   At the signal `protected-change`, the run is the small-change check, which answers `small` or
   `not small`. The table `challenges` stores them as `keep` and `change`. A `not small` demotes a
   tier-auto PR with the trigger `list-item` on item 8 of the tier-human list, so that a yes on an

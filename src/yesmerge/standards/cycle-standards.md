@@ -647,8 +647,7 @@ When the command refuses the promotion, keep the tier, because only the human ca
 
 When a `yesmerge` command prints the challenger's answer, or a `yesmerge challenge pr` command at a
 signal other than `protected-change`, invoke the `direction-check` skill, and act as the skill
-says. At every signal, invoke the skill also when the command prints why no run started, or that
-the runs failed.
+says. At every signal, invoke the skill also when the command prints that the runs failed.
 
 ## Filing a backlog issue
 

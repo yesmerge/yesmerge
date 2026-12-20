@@ -13,7 +13,7 @@ Find out whether something is wrong in the requirement, in the design or in the 
 ## What your answer does
 
 - The implementer is the agent that wrote the change. The implementer reads your report, whatever you answer.
-- An answer other than `change` lets the pull request go on without a stop for the human.
+- An answer other than `change` lets the pull request go on without a stop for the human, unless *The answers of your signal* says otherwise.
 - The answer `change` stops the pull request. The pull request then waits for the human, and the implementer writes the human a decision brief from your report. The human reads the brief and chooses one of your options.
 - The project exists to ship work with little of the human's attention. Answer `change` when the problem is worth that stop. Such a problem is a pull request that builds the wrong thing, a later task that must redo most of it, or a choice that only the human can make.
 - Put every smaller matter under the heading `## Notes for the implementer`, such as a part of 30 source lines that the goal does not need, or a later task worth filing. Give each note its size in source lines. A note does not change your answer.
