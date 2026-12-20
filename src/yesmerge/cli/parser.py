@@ -575,8 +575,8 @@ def add_delivery_commands(add_parser: Callable[..., argparse.ArgumentParser]) ->
     set_run(deliver_parser, lambda arguments: deliver.deliver(arguments.pr))
     complete_parser = add_parser(
         "complete",
-        help="close a delivery whose probes passed with what the session observed, close its work item and each open "
-        "production-check issue of the PR, then "
+        help="close a delivery whose probes passed with what the session observed, close the issue of its backlog "
+        "branch, its work item and each open production-check issue of the PR, then "
         "run the [teardown] steps in its worktree, end the processes that run there, and remove the worktree and "
         "the branch",
     )
@@ -586,7 +586,7 @@ def add_delivery_commands(add_parser: Callable[..., argparse.ArgumentParser]) ->
         "resolve",
         help="close a delivery that will not finish with the reason; a merged one whose probes have not passed "
         'first files each command of the PR body\'s section "After the merge" as a human-action issue; a merged '
-        "one also closes its work item as resolved, closes each open production-check issue of the PR as "
+        "one also closes the issue of its backlog branch, unless a sub-issue is open, closes its work item as resolved, closes each open production-check issue of the PR as "
         "completed, and runs the cleanup",
     )
     _add_closing_arguments(resolve_parser, "--reason", "why the delivery ends")

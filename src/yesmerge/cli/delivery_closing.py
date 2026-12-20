@@ -1,7 +1,7 @@
 """`yesmerge complete` and `yesmerge resolve`: the close of a PR's open delivery with what the
-session observed or why the delivery ends, and the cleanup that follows the close of a merged
-delivery. Each command acts on the project whose repository holds the current folder, and runs only
-in that project's primary checkout."""
+session observed or why the delivery ends, the close of the issue of a merged PR's `backlog/<n>`
+branch, and the cleanup that follows the close of a merged delivery. Each command acts on the
+project whose repository holds the current folder, and runs only in that project's primary checkout."""
 
 import sys
 from collections.abc import Sequence
@@ -9,7 +9,9 @@ from datetime import UTC, datetime
 
 from yesmerge.cli.backlog import (
     IssueClose,
+    MergedBranch,
     close_issue_with_comment,
+    close_the_delivered_issue,
     close_the_finished_parent_of_branch,
     file_the_after_the_merge_commands,
 )
@@ -32,9 +34,9 @@ from yesmerge.store.deliveries import close_delivery, open_deliveries_of_project
 
 
 def complete(pr: int, observed: str) -> int:
-    """Close the PR's delivery, whose probes passed, with the observation, and close its work item
-    as `completed`. Then close the PR's production-check issues as `_close_the_production_check_issues`
-    does, close the parent of the branch's backlog issue as `close_the_finished_parent_of_branch` does,
+    """Close the issue of the PR's backlog branch as `_close_the_issue` does. Then close the PR's
+    delivery, whose probes passed, with the observation, and close its work item as `completed`. Then
+    close the PR's production-check issues as `_close_the_production_check_issues` does, close the parent of the branch's backlog issue as `close_the_finished_parent_of_branch` does,
     run the cleanup, and while the project's runner switch is on the runner's hand-off."""
     timeout = load_machine_config().call_timeout_seconds
     with project_database() as (connection, project):
@@ -47,6 +49,8 @@ def complete(pr: int, observed: str) -> int:
             )
         config = load_project_config(project.primary_checkout)
         runner_enabled = settings_of(connection, project).runner_enabled
+        merged_branch = MergedBranch(repo=project.repo, timeout=timeout, pr=pr, branch=row.branch)
+        _close_the_issue(merged_branch, f"Closed: #{pr} works in production: {observed}")
         _close(connection, item, row, observed, "completed")
     _close_the_production_check_issues(project.repo, pr, observed, timeout)
     close_the_finished_parent_of_branch(project.repo, row.branch, timeout)
@@ -60,7 +64,8 @@ def resolve(pr: int, reason: str, *, migration_applied: bool) -> int:
     """Close the PR's delivery with the reason. A merged delivery whose probes have not passed first
     files the commands of the PR body's section "After the merge" as
     `file_the_after_the_merge_commands` does, so that a failed filing leaves the delivery open for a
-    rerun. A merged delivery also closes its work item as
+    rerun. A merged delivery then closes the issue of the branch as `_close_the_issue` does, which
+    stays open while a filed command is an open sub-issue. A merged delivery also closes its work item as
     `resolved`, closes the PR's production-check issues as `_close_the_production_check_issues` does,
     closes the parent of the branch's backlog issue as `close_the_finished_parent_of_branch` does,
     and runs the cleanup. A delivery that never merged closes alone, so a later delivery
@@ -75,9 +80,13 @@ def resolve(pr: int, reason: str, *, migration_applied: bool) -> int:
         merged = row.stage >= DeliveryStep.MERGED
         if merged and owes_migration(row) and not migration_applied:
             raise YesMergeError(_owed_migration(pr, row.migration_files or ()))
-        if merged and row.stage < DeliveryStep.VERIFIED:
-            for line in file_the_after_the_merge_commands(project.repo, timeout, pr):
-                print(line)
+        if merged:
+            merged_branch = MergedBranch(repo=project.repo, timeout=timeout, pr=pr, branch=row.branch)
+            if row.stage < DeliveryStep.VERIFIED:
+                for line in file_the_after_the_merge_commands(merged_branch):
+                    print(line)
+            ended = f"Closed: the delivery of #{pr} ends without its production check: {reason}"
+            _close_the_issue(merged_branch, ended)
         steps = load_project_config(project.primary_checkout).teardown.steps if merged else []
         _close(connection, item, row, reason, "resolved" if merged else None)
     if not merged:
@@ -87,6 +96,15 @@ def resolve(pr: int, reason: str, *, migration_applied: bool) -> int:
     close_the_finished_parent_of_branch(project.repo, row.branch, timeout)
     clean_up(project.primary_checkout, steps, row.branch, timeout)
     return 0
+
+
+def _close_the_issue(merged_branch: MergedBranch, comment: str) -> None:
+    """Close the branch's backlog issue as `close_the_delivered_issue` does, and print what the close did.
+    A failed GitHub call raises before the close of the delivery, so that a rerun closes both. The runner
+    would replace an open issue whose delivery and work item closed by a new issue."""
+    said = close_the_delivered_issue(merged_branch, comment)
+    if said is not None:
+        print(said)
 
 
 def _close_the_production_check_issues(repo: str, pr: int, note: str, timeout: float) -> None:  # noqa: PLR0913

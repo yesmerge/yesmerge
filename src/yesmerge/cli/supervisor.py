@@ -17,7 +17,14 @@ from typing import TypedDict
 from pydantic import BaseModel
 
 from yesmerge.cli.approvals import resolution_of
-from yesmerge.cli.backlog import BacklogItem, file_issue
+from yesmerge.cli.backlog import (
+    BacklogItem,
+    MergedBranch,
+    close_the_delivered_issue,
+    close_the_finished_parent_of_branch,
+    file_issue,
+    file_the_after_the_merge_commands,
+)
 from yesmerge.cli.backlog_line import blocking_items
 from yesmerge.cli.board_facts import SeenProcesses, last_turn, last_turn_of_session
 from yesmerge.cli.closing import work_item_closing
@@ -28,6 +35,7 @@ from yesmerge.cli.lease import late_worker_of_branch
 from yesmerge.cli.sessions import rest_began
 from yesmerge.cli.sweep import has_worktree
 from yesmerge.domain import board as board_rules
+from yesmerge.domain.after_the_merge import after_the_merge_commands, fenced
 from yesmerge.domain.approvals import covering_kinds, standing_yes
 from yesmerge.domain.backlog import BacklogBody, parse_body
 from yesmerge.domain.deliveries import (
@@ -685,8 +693,20 @@ def _close_the_item_of_the_gone_issue(run: GateRun, subject: _Subject) -> _Done:
 
 
 def _close_as_completed(run: GateRun, subject: _Subject) -> _Done:
-    _close(run, subject.open_item, "completed")
-    return _Done("closed its work item as completed, because its PR merged")
+    """End the task of a PR that merged outside `yesmerge deliver`: file the commands that no session ran
+    and close the issue of the backlog branch. The work item closes last, so that the next pass
+    tries again after a failed GitHub call."""
+    item = subject.open_item
+    if item.pr_number is None:
+        raise YesMergeError(f"the work item of {subject.branch} names no PR")
+    merged = MergedBranch(repo=run.project.repo, timeout=run.timeout, pr=item.pr_number, branch=subject.branch)
+    said = file_the_after_the_merge_commands(merged)
+    closed = close_the_delivered_issue(merged, f"Closed: #{merged.pr} merged.")
+    if closed is not None:
+        said.append(closed)
+    close_the_finished_parent_of_branch(merged.repo, merged.branch, merged.timeout)
+    _close(run, item, "completed")
+    return _Done("; ".join([*said, "closed its work item as completed, because its PR merged"]))
 
 
 def _close_as_abandoned(run: GateRun, subject: _Subject) -> _Done:
@@ -769,7 +789,8 @@ def _file_the_observation_issue(run: GateRun, subject: _Subject) -> _Done:
     """File the production-check issue of the overdue delivery, unless a backlog issue with its
     production-check title exists. A delivery whose every issue with that title closed takes
     the state "observation issue closed, delivery open" instead, so only an open issue reaches the
-    skip. The issue quotes the PR's body as what to look for. For a PR that is gone from GitHub, the
+    skip. The issue quotes the PR's body as what to look for, and names each command of the section
+    "After the merge", which can still wait for the human. For a PR that is gone from GitHub, the
     issue points to the merge commit in place of the PR's title and body."""
     pr = subject.delivered_pr
     if pr is None:
@@ -789,6 +810,7 @@ def _file_the_observation_issue(run: GateRun, subject: _Subject) -> _Done:
         where = f"the merge commit of #{pr} on the default branch, and its change in production"
     else:
         why = f"{owed} Look in production for what the PR's body says the change does:\n\n{_quoted(pull.body)}"
+        why += _commands_to_see(pr, after_the_merge_commands(pull.body))
         where = f'the change of #{pr}, "{pull.title}", in production'
     item = BacklogItem(
         title=title,
@@ -803,6 +825,19 @@ def _file_the_observation_issue(run: GateRun, subject: _Subject) -> _Done:
     return _Done(f"filed #{filed.number}: {title}")
 
 
+def _commands_to_see(pr: int, commands: Sequence[str]) -> str:
+    """The paragraph that tells the worker of a production-check issue to see that each command of the
+    section "After the merge" of PR `pr` ran. Empty without a command."""
+    if not commands:
+        return ""
+    told = (
+        f'See in the comments of #{pr} that each command below of its section "After the merge" ran. Before '
+        f"`yesmerge complete {pr}`, run each command whose output no comment shows, and ask the human to run "
+        "such a command that the section marks `(human)`."
+    )
+    return "\n\n" + "\n\n".join([told, *(fenced(command) for command in commands)])
+
+
 def _quoted(text: str) -> str:
     """The text as a Markdown quote, one `>` per line."""
     return markdown_quote(text.strip() or "The PR's body is empty.")
@@ -812,7 +847,10 @@ _ACTIONS: dict[State, _Action] = {
     State.OBSERVATION_OVERDUE: _Action(
         "file its production-check issue, unless one exists", _file_the_observation_issue
     ),
-    State.MERGED_ITEM_OPEN: _Action("close its work item as completed", _close_as_completed),
+    State.MERGED_ITEM_OPEN: _Action(
+        "file the commands that no session ran, then close its backlog issue and its work item as completed",
+        _close_as_completed,
+    ),
     State.ISSUE_DROPPED_ITEM_OPEN: _Action("close its work item as resolved and settle its note", _close_as_resolved),
     State.PR_CLOSED_ITEM_OPEN: _Action("close its work item as abandoned", _close_as_abandoned),
     State.NO_PR_NO_LEASE_NO_WORKTREE: _Action("close its work item as dropped", _close_as_dropped),

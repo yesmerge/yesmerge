@@ -33,6 +33,7 @@ from yesmerge.domain.backlog import (
     after_with_replacements,
     backlog_line,
     backlog_wait,
+    closes_at_the_merge,
     item_body,
     parse_body,
     with_after,
@@ -1327,3 +1328,19 @@ def test_split_refuses_before_any_write(  # noqa: PLR0913
 )
 def test_the_done_when_line_goes_after_the_source_line_and_replaces_an_earlier_one(body: str, expected: str) -> None:
     assert with_done_when(body, "the end") == expected
+
+
+@pytest.mark.parametrize(
+    ("body", "closes"),
+    [
+        ("Closes #12", True),
+        ("It fixes: acme/widget#12.", True),
+        ("resolved https://github.com/acme/widget/issues/12", True),
+        ("Issue: #12", False),
+        ("Closes #123", False),
+        ("Closes acme/other#12", False),
+        ("It discloses #12", False),
+    ],
+)
+def test_a_body_closes_the_issue_at_the_merge_only_by_a_closing_word_before_its_name(body: str, closes: bool) -> None:
+    assert closes_at_the_merge(body, "acme/widget", 12) is closes

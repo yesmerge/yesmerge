@@ -303,6 +303,8 @@ Invoke the `writing-design-specs` skill, and follow its section *B. The steps of
 4. Commit, push and open the PR.
    - Give the PR the label `tier:auto` or `tier:human`, and write the tier line as the paragraph
      **The tier line.** of *Task tiers* says.
+   - On a branch `backlog/<n>`, name issue n in the PR body as `Issue: #<n>`. Write no word that
+     closes the issue at the merge, such as `Closes`.
    - Name in the PR body each requirement of the issue that the PR leaves out, and why.
    - For a change that skipped stage B, write in the PR body the one sentence that the bullet
      **A design beyond one sentence** of stage B asks for.
@@ -324,6 +326,7 @@ Invoke the `writing-design-specs` skill, and follow its section *B. The steps of
      command under `sudo` or a decision.
    - **A one-off step that the PR's change needs in production**: Write the exact command of each
      such step in the section "After the merge" of the PR body, each in a code block of its own.
+     Write above each code block one line that says what the command does.
      Mark a command that only the human can run with `(human)`. Mark a command that is a
      destructive or irreversible operation with `(destructive)`, such as a `DROP TABLE`. Write a
      change of the machine config, `~/.config/yesmerge/config.toml`, as
@@ -524,6 +527,8 @@ the yes on a PR covers the delivery.
         production as its section *The production check* says.
      5. When the change works, run `yesmerge complete <pr> --observed "<what you saw>"`. When the
         change does not work, go on as the bullet below that names the cause says.
+        When you find a missing action after issue n closed, open issue n again with
+        `gh issue reopen <n>`, and name the action in a comment.
      6. Invoke the `messages-to-the-human` skill, and write the completion note.
      7. Archive the session when the note leaves the human nothing to do and the session has
         `archive_session`, the tool of the Claude app that archives a session. The human still has

@@ -14,6 +14,7 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from functools import cache, partial
 from pathlib import Path
+from typing import Literal
 
 from yesmerge.cli.closing import closing_lines, work_item_closing
 from yesmerge.cli.note import project_database
@@ -28,6 +29,7 @@ from yesmerge.domain.backlog import (
     item_body,
     not_before_text,
     numbers_text,
+    open_sub_issues_text,
     parse_body,
     task_source,
     with_after,
@@ -109,6 +111,20 @@ class BacklogItem(ItemText):
     labels: tuple[str, ...]
     #: The issue whose plan the new issue joins as a sub-issue. None for no plan.
     parent: int | None = None
+
+
+class MergedBranch(FrozenModel):
+    """A merged PR and its branch, whose issue stays open until the delivery of the PR ends."""
+
+    repo: str
+    timeout: float
+    pr: int
+    branch: str
+
+    @property
+    def issue(self) -> int | None:
+        """Issue n of a `backlog/<n>` branch, or None for any other branch."""
+        return backlog_issue(self.branch)
 
 
 class PlanFiling(FrozenModel):
@@ -229,10 +245,13 @@ def file_the_plans(filing: PlanFiling) -> list[str]:
     return [_file_the_plan(filing, plan, filed) for plan in plans]
 
 
-def file_the_after_the_merge_commands(repo: str, timeout: float, pr: int) -> list[str]:
-    """File one `human-action` issue for each command of the section "After the merge" of the body
-    of PR `pr`, whose delivery ends red, and return one line per command. A command that an issue of
-    the repository carries already, by its Source line, is filed already."""
+def file_the_after_the_merge_commands(merged: MergedBranch) -> list[str]:
+    """File one `human-action` issue for each command of the section "After the merge" of the body of
+    the merged PR, when no session ran the commands, and return one line per command. Each issue is a
+    sub-issue of the branch's backlog issue while that issue is open, so that the backlog issue closes
+    at its last sub-issue. A command that an issue of the repository carries already, by its Source
+    line, is filed already."""
+    repo, timeout, pr = merged.repo, merged.timeout, merged.pr
     body = github.pull_request(repo, pr, timeout).body
     commands = after_the_merge_commands(body)
     if not commands:
@@ -241,6 +260,7 @@ def file_the_after_the_merge_commands(repo: str, timeout: float, pr: int) -> lis
             f"that the section names with `yesmerge backlog file --label human-action --from-pr {pr}`"
         )
         return [no_command] if has_after_the_merge(body) else []
+    parent = _open_issue_of(merged)
     filed = _issues_by_source(repo, timeout)
     lines: list[str] = []
     for index, command in enumerate(commands, start=1):
@@ -249,16 +269,26 @@ def file_the_after_the_merge_commands(repo: str, timeout: float, pr: int) -> lis
         if found is None:
             item = BacklogItem(
                 title=f'Run command {index} of the section "After the merge" of #{pr}',
-                why=f"The delivery of #{pr} ended red, so no session ran this command:\n\n{fenced(command)}",
+                why=f"No session ran this command after the merge of #{pr}:\n\n{fenced(command)}",
                 where=f'the section "After the merge" of #{pr}',
                 source=source,
                 labels=(HUMAN_ACTION_LABEL,),
                 from_pr=pr,
+                parent=parent,
             )
             lines.append(f"filed {repo}#{file_issue(repo, timeout, item).number} for {source}")
         else:
+            if parent is not None and found.parent != parent:
+                github.make_sub_issue(repo, found.number, parent, timeout)
             lines.append(f"{repo}#{found.number} holds {source} already")
     return lines
+
+
+def _open_issue_of(merged: MergedBranch) -> int | None:
+    """The backlog issue of the merged branch while the issue is open, or None."""
+    if merged.issue is None or github.named_item_state(merged.repo, merged.issue, merged.timeout) != "open":
+        return None
+    return merged.issue
 
 
 def _issues_by_source(repo: str, timeout: float) -> dict[str, ListedIssue]:
@@ -363,16 +393,16 @@ def _plan_line(plan: ShortPlan, tasks: FiledTasks) -> str:
 def _plan_parent(filing: PlanFiling, plan: ShortPlan) -> int:
     """The parent of the plan: the open issue that `parent` names, issue n of a `backlog/<n>`
     branch, or the issue `Plan <name>` of the spec PR as `_open_plan_issue` finds or opens it. A parent
-    that the spec PR's merge closed opens again first, as `_reopen_a_parent_that_the_merge_closed` does."""
+    that the spec PR's merge closed opens again first, as `_reopen_the_parent` does."""
     if plan.parent is not None:
-        _reopen_a_parent_that_the_merge_closed(filing, plan.parent)
+        _reopen_the_parent(filing, plan.parent)
         _refuse_a_parent_that_is_no_open_issue(
             lambda item: github.issue(filing.repo, item, filing.timeout), plan.parent
         )
         return plan.parent
     number = backlog_issue(filing.branch)
     if number is not None:
-        _reopen_a_parent_that_the_merge_closed(filing, number)
+        _reopen_the_parent(filing, number)
         return number
     mark = f"The plan {plan.name} of spec PR #{filing.pr}."
     spec = next(iter(added_documents(filing.files, filing.specs_dir)), f"spec PR #{filing.pr}")
@@ -382,16 +412,12 @@ def _plan_parent(filing: PlanFiling, plan: ShortPlan) -> int:
     return _open_plan_issue(filing.repo, filing.timeout, new, mark)
 
 
-def _reopen_a_parent_that_the_merge_closed(filing: PlanFiling, parent: int) -> None:
-    """Open the closed issue `parent` again, with a comment that says why, when the merge of the spec
-    PR closed it last, such as by a line `Closes #12` of the PR's body. A parent holds no work of its
-    own, and closes at its last sub-issue. Any other closed parent stays closed."""
-    found = github.named_item(filing.repo, parent, filing.timeout)
-    if found is None or found.pull_request or found.state == "open":
+def _reopen_the_parent(filing: PlanFiling, parent: int) -> None:
+    """Open the issue `parent` again when the merge of the spec PR closed it last, with a comment that
+    says why. A parent holds no work of its own, and closes at its last sub-issue."""
+    merged = MergedBranch(repo=filing.repo, timeout=filing.timeout, pr=filing.pr, branch=filing.branch)
+    if reopen_an_issue_that_the_merge_closed(merged, parent) != "reopened":
         return
-    if github.closing_pull_request(filing.repo, parent, filing.timeout) != filing.pr:
-        return
-    github.reopen_issue(filing.repo, parent, filing.timeout)
     comment = (
         f"Reopened: the merge of #{filing.pr} closed this issue, which takes the tasks of its plan, "
         "and closes at its last sub-issue."
@@ -403,6 +429,24 @@ def _reopen_a_parent_that_the_merge_closed(filing: PlanFiling, parent: int) -> N
             f"reopened {filing.repo}#{parent}, but could not post why: {error}; run "
             f'`gh issue comment {parent} --repo {filing.repo} --body "{comment}"`'
         ) from error
+
+
+def reopen_an_issue_that_the_merge_closed(
+    merged: MergedBranch, number: int
+) -> Literal["open", "reopened", "left closed"]:
+    """Open the closed issue `number` again when the merge of the merged PR closed it last, such as by
+    a line `Closes #12` of the PR's body, and return what the call found or did. Any other closed issue
+    stays closed, such as one that the human closed by hand. A PR, and a number that GitHub holds
+    nothing under, count as closed."""
+    found = github.named_item(merged.repo, number, merged.timeout)
+    if found is None or found.pull_request:
+        return "left closed"
+    if found.state == "open":
+        return "open"
+    if github.closing_pull_request(merged.repo, number, merged.timeout) != merged.pr:
+        return "left closed"
+    github.reopen_issue(merged.repo, number, merged.timeout)
+    return "reopened"
 
 
 def _open_plan_issue(repo: str, timeout: float, new: NewIssue, mark: str) -> int:  # noqa: PLR0913
@@ -841,6 +885,21 @@ def close_the_finished_parent_of_branch(repo: str, branch: str, timeout: float) 
         return
     if said is not None:
         print(said)
+
+
+def close_the_delivered_issue(merged: MergedBranch, comment: str) -> str | None:
+    """Close the backlog issue of the merged branch as completed, after `comment`, and say so. An issue
+    with an open sub-issue stays open, because it closes at its last sub-issue. None for a branch of no
+    backlog issue, and for an issue that is gone from GitHub. The work item stays open for the close of
+    the delivery."""
+    number = merged.issue
+    found = None if number is None else github.named_item(merged.repo, number, merged.timeout)
+    if number is None or found is None:
+        return None
+    if found.state == "open" and found.sub_issues.open:
+        return f"left {merged.repo}#{number} open: it has {open_sub_issues_text(found.sub_issues)}"
+    close = IssueClose(reason="completed", comment=comment, verb="closed", text=f"#{merged.pr} merged")
+    return close_issue_with_comment(merged.repo, merged.timeout, number, close)
 
 
 def _parent_close(repo: str, sub_issues: Sequence[ListedIssue]) -> IssueClose:

@@ -110,9 +110,11 @@ standard, a skill or a prompt gives to `--label`.
    with a tier label.
 4. At stage E, the worker starts the reviewer runs with `yesmerge review launch`.
 5. `yesmerge gate check` prints the checks of the gate.
-6. `yesmerge deliver` merges the PR through the gate, closes the issue of the branch, deploys the
-   merge, and runs the probes, the project's own checks of production after a deploy.
-7. `yesmerge complete` closes the delivery after the change works in production.
+6. `yesmerge deliver` merges the PR through the gate, deploys the merge, and runs the probes, the
+   project's own checks of production after a deploy. It then closes the issue of the branch, unless
+   the section "After the merge" of the PR body holds a command.
+7. `yesmerge complete` closes the delivery after the change works in production, and the issue of the
+   branch when the issue is still open.
 
 ## The agent runs
 
@@ -353,7 +355,8 @@ Commands a worker calls:
 - `yesmerge deliver`, `yesmerge complete` and `yesmerge resolve`: `deliver` merges a PR through the
   gate. `complete` closes its delivery when the change works in production. `resolve` closes a
   failed delivery with its cause, and files the commands of "After the merge" as `human-action`
-  issues for a delivery whose probes have not passed.
+  sub-issues of the branch's issue for a delivery whose probes have not passed. The issue of the
+  branch stays open until its last sub-issue closes.
 - `yesmerge approve`, `yesmerge hold` and `yesmerge approval`: record the human's yes and hold.
   `approval show` prints whether a PR still has the human's yes.
 - `yesmerge answer`: posts the human's answer to a worker's decision brief on an issue or a PR of

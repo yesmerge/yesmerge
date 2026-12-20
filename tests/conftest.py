@@ -1558,7 +1558,7 @@ class FakeGithub:
         ]
 
     def named_item(self, repo: str, number: int, timeout: float) -> Issue | None:
-        if number not in self.issues and number not in self.pull_requests:
+        if number in self.unknown or (number not in self.issues and number not in self.pull_requests):
             return None
         return self.issue(repo, number, timeout)
 
