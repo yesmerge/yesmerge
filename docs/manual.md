@@ -71,8 +71,9 @@ Take these steps on macOS. Each sign-in opens a browser, so you take the sign-in
    `human_github_login_since = <the time from which only you write under the login>`, such as
    `2026-12-19T10:00:00Z`. An older comment of the login then does not count. Without the line
    `human_github_login`, only the answers of `yesmerge answer` count as your words.
-9. Optional, for the Claude app: add the auto mode rule of the section *The archive of a finished
-   session* to `~/.claude/settings.json`.
+9. Optional, for the Claude app: add by hand the auto mode rule of the section *The archive of a
+   finished session*. A session that takes the other steps for you names this step, and leaves it to
+   you.
 
 Claude Code can also take the steps for you, and fit each step to your machine. Paste this prompt
 into a Claude Code session:
