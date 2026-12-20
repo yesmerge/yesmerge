@@ -24,6 +24,10 @@ LAUNCHER_MARKERS = ("uv run", BASH_CALL_MARKER)
 #: Parts of a command line that mean a session waits on a job it started. The MCP servers under
 #: every session do not count.
 JOB_COMMAND_MARKERS = ("codex exec", "claude -p", "pytest", "pre-commit", *LAUNCHER_MARKERS)
+#: The start of a setting of a git hook in the command line of a git call, such as
+#: `-c hook.pre-commit.enabled=false`. The Claude app runs `git fsmonitor--daemon` with this setting under
+#: each of its sessions for hours, and the name of the hook in the setting starts no job.
+_GIT_HOOK_SETTING = "hook.pre-commit."
 #: The session list's words for a process between turns and a finished background session.
 _IDLE = "idle"
 _DONE = "done"
@@ -116,12 +120,18 @@ def runs_a_job(pid: int, folder: Path, processes: Sequence[ProcessRow], project_
     no job, even when its command holds a marker, such as `uv run` of a server."""
     markers = (*JOB_COMMAND_MARKERS, *project_markers)
     serving = _serving_pids(processes, markers)
-    jobs = [row for row in processes if row.pid not in serving and any(marker in row.command for marker in markers)]
+    jobs = [row for row in processes if row.pid not in serving and _holds_a_marker(row.command, markers)]
     insides = {f"{folder}{os.sep}", f"{folder.as_posix()}/"}
     if any(inside in row.command for row in jobs for inside in insides):
         return True
     job_pids = {row.pid for row in jobs}
     return any(row.pid in job_pids for row in _descendants(pid, processes))
+
+
+def _holds_a_marker(command: str, markers: Sequence[str]) -> bool:
+    """Whether a command line holds one of the markers outside a setting of a git hook."""
+    command = command.replace(_GIT_HOOK_SETTING, "")
+    return any(marker in command for marker in markers)
 
 
 def _descendants(pid: int, processes: Sequence[ProcessRow]) -> list[ProcessRow]:

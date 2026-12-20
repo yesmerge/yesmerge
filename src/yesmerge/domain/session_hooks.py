@@ -1,10 +1,12 @@
 """The `SessionStart`, `Stop` and `SessionEnd` entries of the user settings file, which `yesmerge
 standards install` writes.
 
-Every platform gets the `SessionStart` entry. A session that starts outside the repository, such as in
-the parent folder of the checkout, loads no settings of the project, which enable the plugin. Claude Code
-2.1.353 does not load them when the session enters the repository later either. So only the user settings
-file can give such a session the GitHub App.
+Every platform gets the `SessionStart` and the `Stop` entry. A session that starts outside the
+repository, such as in the parent folder of the checkout, loads no settings of the project, which enable
+the plugin. Claude Code 2.1.353 does not load them when the session enters the repository later either.
+So only the user settings file can give such a session the GitHub App and the check of its turn ends. Claude Code runs the `Stop`
+entry in every session of the machine, so `yesmerge hook stop` judges only a session of a registered
+project or with a lease.
 
 The platform `wsl` gets all three entries, because a WSL2 session of the Desktop app loads no plugin.
 

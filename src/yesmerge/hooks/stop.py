@@ -45,6 +45,7 @@ from yesmerge.store.projects import project_at_checkout
 from yesmerge.store.work import (
     find_open_work_item,
     find_work_item_of_pr,
+    has_held_a_lease,
     newest_lease_of_session,
     newest_work_item_of_session,
 )
@@ -80,7 +81,8 @@ _REFUSALS = {
     "turn-end line.",
     turn_end.STALLED_WAIT_REASON: "The turn declares {turn_end_line}, but no job runs under this session's process, "
     "and the session holds no background task and no cron. The check cannot see a detached job, such as a "
-    "`claude --bg` worker or a scheduled wake-up. If you wait on such a job, keep working. If you are stopping, "
+    "`claude --bg` worker or a scheduled wake-up. If you wait on such a job, keep working. To wait for a run of "
+    "GitHub Actions, run `gh run watch <run> --exit-status` in a Bash call. If you are stopping, "
     "end the turn with the turn-end line that fits.",
     turn_end.NO_TURN_END_LINE_REASON: 'The turn ends with no turn-end line. "Continuing…" and a status report are no '
     "turn-end line. Keep working, or end the turn with the turn-end line that says why you stop.",
@@ -173,7 +175,8 @@ def stop(*, plugin: bool) -> int:
     links. A read of the folder's primary checkout that fails logs one line, and the hook then reads
     neither the project nor the branch, whose git call would fail for the same cause, and checks no
     link. The run of the plugin's hook, `plugin`, exits 0 at once while the user settings file runs
-    the hook. A turn end that one hook judged twice would be refused twice."""
+    the hook. A turn end that one hook judged twice would be refused twice. A run of another hook exits 0
+    and logs nothing for a session that `_works_with_yesmerge` leaves out."""
     hook_input = sys.stdin.buffer.read()
     stepped_aside = False
     with logged_failure(_HOOK):
@@ -200,6 +203,8 @@ def stop(*, plugin: bool) -> int:
             with logged_failure(_HOOK):
                 site = _site(checkout)
             branch = _branch(turn, site)
+    if not plugin and not _works_with_yesmerge(turn.session_id, checkout):
+        return 0
     refused_once = turn.stop_hook_active is True
     found = _dead_links(turn.last_assistant_message, checkout)
     session = _waiting_session(turn)
@@ -221,6 +226,17 @@ def stop(*, plugin: bool) -> int:
         return 0
     print(_refusal_text(verdict, found, stdin_readers or []), file=sys.stderr)
     return 2
+
+
+def _works_with_yesmerge(session_id: str, checkout: Path | None) -> bool:
+    """Whether the session's primary checkout `checkout` is a registered project, or the session holds or
+    held a lease. The `Stop` entry of the user settings file runs the hook in every session of the
+    machine. A session that is neither, such as a chat about another repository, knows no turn-end line.
+    False when the read fails, which goes to the hook log."""
+    with logged_failure(_HOOK), open_database() as connection:
+        registered = checkout is not None and project_at_checkout(connection, checkout) is not None
+        return registered or has_held_a_lease(connection, session_id)
+    return False
 
 
 def _refusal_text(verdict: turn_end.StopVerdict, found: tuple[DeadLink, ...], stdin_readers: list[str]) -> str:
