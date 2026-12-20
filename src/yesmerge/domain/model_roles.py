@@ -19,15 +19,19 @@ ModelRole = Literal["claude-strong", "claude-strongest", "codex-fast", "codex-st
 #: with Neon and with Gemini 4 Argon. Neon named every defect that Argon named. Neon also named the escape
 #: that one of the three PRs brought. One Neon run took about 1.45 points of the week of "Gemini Models", so
 #: that week holds about 69 Neon runs. One Argon run took about 6.9 points of the Argon week, which holds about
-#: 14 Argon runs. The role `gemini-fast` names Gemini 4 Hydrogen, whose run takes about 0.77 points of the
-#: same week of "Gemini Models", so that week holds about 130 Hydrogen runs.
+#: 14 Argon runs. The role `gemini-fast` names Gemini Helium, the successor of Gemini 4 Hydrogen. On 2026-12-20,
+#: a measurement replayed round 1 of three merged PRs with both models. Helium named every accepted defect that
+#: Hydrogen named, and two more, of the scores 7 and 8. The three Helium runs cost $1.62 at list price, and the
+#: three Hydrogen runs $2.53. One Helium run took 0.25 to 0.41 points of the same week of "Gemini Models". It
+#: is a range, because two readings of one moment differ by up to 0.5 points. So that week holds at least 240
+#: Helium runs.
 
 MODEL_OF_ROLE: dict[ModelRole, str] = {
     "claude-strong": "claude-opus-5-5",
     "claude-strongest": "claude-fable-5-2",
     "codex-fast": "gpt-6.1-terra",
     "codex-strong": "gpt-6.2-sol",
-    "gemini-fast": "gemini-4-hydrogen-high",
+    "gemini-fast": "gemini-helium-high",
     "gemini-strong": "gemini-4-neon-high",
 }
 
