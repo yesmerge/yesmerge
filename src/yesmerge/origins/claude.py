@@ -28,7 +28,7 @@ from yesmerge.models import (
 )
 from yesmerge.names import MARKETPLACE, PLUGIN_ID, TOOL_NAME
 from yesmerge.origins import processes, transcripts
-from yesmerge.origins.command import CommandTimedOutError, run, shown_command, unreadable
+from yesmerge.origins.command import CommandTimedOutError, run, run_until, shown_command, unreadable
 from yesmerge.origins.jsonl import read_records
 
 SESSION_LIST = ("claude", "agents", "--json")
@@ -313,6 +313,37 @@ def headless_command(session: HeadlessSession, prompt: str) -> list[str]:
         "--",
         prompt,
     ]
+
+
+#: The options of a first turn in the background. The turn gets no tools, because it runs without the
+#: hooks, and so without the guard. The hooks at the start and the end of a session, and the start of the
+#: MCP servers, took more than 10 s on 2026-12-20, in #132. The options hold for this process alone: the
+#: process that goes on with the session has its tools, its hooks and its MCP servers.
+_FIRST_TURN_OPTIONS = ("--tools", "", "--strict-mcp-config", "--settings", json.dumps({"disableAllHooks": True}))
+
+
+class FirstTurn(FrozenModel):
+    """The first turn of a new session that runs before the human opens the session: the session's id,
+    its prompt, its folder and the environment of its process."""
+
+    session_id: str
+    prompt: str
+    folder: Path
+    environment: dict[str, str]
+
+
+def run_first_turn(turn: FirstTurn, timeout: float) -> None:
+    """Run the turn with `claude -p` until the transcript holds Claude's answer, and then end the process,
+    because the Claude app opens no session whose process lives. A turn without an answer within `timeout`
+    seconds raises `YesMergeError`, as `run_until` says."""
+    run_until(
+        ("claude", "-p", "--session-id", turn.session_id, *_FIRST_TURN_OPTIONS),
+        lambda: transcripts.has_answer(turn.session_id),
+        timeout,
+        stdin=turn.prompt,
+        folder=turn.folder,
+        environment=turn.environment,
+    )
 
 
 class _StreamLine(BaseModel):

@@ -1157,6 +1157,7 @@ def claude_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "transcript_files",
         "response_texts",
         "newest_model_response",
+        "has_answer",
         "last_record_at",
         "last_prompt_at",
         "folders_worked_in",

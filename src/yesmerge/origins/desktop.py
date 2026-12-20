@@ -88,21 +88,25 @@ def open_new_session(prompt: str, folder: Path, timeout: float) -> None:
     """Open a new session in the Claude desktop app, at the address of `new_session_url`. A page of the
     dashboard cannot open the address itself, because the browser pane of the app drops an address that
     starts with `claude://`."""
-    address = new_session_url(prompt, folder)
+    _open_address(new_session_url(prompt, folder), timeout)
+
+
+def open_in_app(session_id: str, timeout: float) -> None:
+    """Open the session in the Claude desktop app, at the address of `resume_url`. The CLI's own
+    `claude --desktop --resume` refuses without a terminal, such as in a command of a Claude session, and
+    without a sign-in of the CLI. A machine without the app raises `YesMergeError`."""
+    _open_address(resume_url(session_id), timeout)
+
+
+def _open_address(address: str, timeout: float) -> None:
+    """Open `address` with the program of the platform that opens an address."""
     match current_platform():
         case "macos":
             run(("open", address), timeout)
         case "windows":
-            run_allowing_exits(("explorer", address), timeout, folder, _EXPLORER_EXITS)
+            run_allowing_exits(("explorer", address), timeout, Path.home(), _EXPLORER_EXITS)
         case "linux" | "wsl":
             run(("xdg-open", address), timeout)
-
-
-def open_in_app(session_id: str, timeout: float) -> None:
-    """Open the session in the Claude desktop app on macOS, at the address of `resume_url`. The CLI's own
-    `claude --desktop --resume` refuses without a terminal, such as in a command of a Claude session, and
-    without a sign-in of the CLI. A Mac without the app raises `YesMergeError`."""
-    run(("open", resume_url(session_id)), timeout)
 
 
 def has_banner() -> bool:

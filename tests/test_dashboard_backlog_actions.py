@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from conftest import REMOTE_CONTROL_ID, SESSION_LINK, FakeClaude, FakeGithub, git, session_file_text
+from conftest import CALL_TIMEOUT, REMOTE_CONTROL_ID, SESSION_LINK, FakeClaude, FakeGithub, git, session_file_text
 from dashboard_pages import (
     STATUS_CELL,
     TablePage,
@@ -37,13 +37,14 @@ from widget_board import (
     widget_opened,
 )
 
+from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE
 from yesmerge.config import default_editor_command
-from yesmerge.dashboard import server
+from yesmerge.dashboard import server, step_session
 from yesmerge.dashboard.statuses import RUNNER_OFF
 from yesmerge.domain.backlog import HOLD_LABEL, HUMAN_ACTION_LABEL
 from yesmerge.models import ProcessRow, YesMergeError
-from yesmerge.models.github import OpenPullRequests
-from yesmerge.origins import desktop, github, processes
+from yesmerge.models.github import IssueReference, OpenPullRequests
+from yesmerge.origins import claude, desktop, github, processes
 from yesmerge.origins import git as git_origin
 from yesmerge.prompts import filled_prompt
 from yesmerge.store.approvals import newest_issue_row
@@ -302,37 +303,122 @@ def test_mark_my_step_done_closes_only_the_issues_of_a_human_step(  # noqa: PLR0
     assert 44 not in by_number(backlog(board_client))
 
 
-def test_your_step_opens_a_new_session_on_the_issue_in_the_primary_checkout(  # noqa: PLR0913 -- five fixtures, which a model of the case would only rename
-    board_client: TestClient,
-    board_checkout: Path,
-    board_github: FakeGithub,
-    board_database: sqlite3.Connection,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    board_github.put_issue(backlog_issue(44, (HUMAN_ACTION_LABEL,), 3))
-    read_github_again(board_client, board_database, monkeypatch)
-    opened: list[tuple[str, ...]] = []
+@pytest.fixture
+def opened_addresses(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The addresses that the server opens on a Mac, oldest first."""
+    opened: list[str] = []
 
     def run(command: tuple[str, ...], timeout: float) -> None:
-        opened.append(command)
+        assert command[0] == "open"
+        opened.append(command[1])
 
     monkeypatch.setattr(desktop, "run", run)
     monkeypatch.setattr(desktop, "current_platform", lambda: "macos")
+    return opened
+
+
+@pytest.fixture
+def human_step(  # noqa: PLR0913 -- four fixtures, which a model of the case would only rename
+    board_client: TestClient,
+    board_github: FakeGithub,
+    board_database: sqlite3.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> IssueReference:
+    """An issue of a step that only the human can do, which the board lists."""
+    board_github.put_issue(backlog_issue(44, (HUMAN_ACTION_LABEL,), 3))
+    read_github_again(board_client, board_database, monkeypatch)
+    return IssueReference(repo=REPO, number=44)
+
+
+def test_your_step_opens_the_session_after_its_first_turn(  # noqa: PLR0913 -- five fixtures, which a model of the case would only rename
+    board_client: TestClient,
+    board_checkout: Path,
+    human_step: IssueReference,
+    opened_addresses: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    turns: list[claude.FirstTurn] = []
+
+    def run_first_turn(turn: claude.FirstTurn, timeout: float) -> None:
+        assert 0 < timeout < step_session.OPEN_LIMIT_SECONDS
+        assert opened_addresses == []
+        turns.append(turn)
+
+    monkeypatch.setattr(claude, "run_first_turn", run_first_turn)
+    monkeypatch.setenv(CLAUDE_CONFIG_VARIABLE, "/another/claude-home")
     refused = board_client.post("/api/session/step", json={"repository": REPO, "number": 40})
-    assert (refused.status_code, opened) == (404, [])
-    assert board_client.post("/api/session/step", json={"repository": REPO, "number": 44}).status_code == 200
-    ((program, address),) = opened
+    assert (refused.status_code, turns) == (404, [])
+    answer = board_client.post("/api/session/step", json={"repository": REPO, "number": human_step.number})
+    assert answer.json() == {"status": "started"}
+    (turn,) = turns
+    assert opened_addresses == [desktop.resume_url(turn.session_id)]
+    assert turn.folder == board_checkout
+    assert CLAUDE_CONFIG_VARIABLE not in turn.environment
+    assert turn.prompt.startswith(filled_prompt("step/human_step.md", issue=44, repo=REPO))
+    assert "acme/widget#44, issue, open, by acme (OWNER): " in turn.prompt
+
+
+def test_your_step_leaves_the_prompt_to_the_human_when_the_first_turn_fails(  # noqa: PLR0913 -- five fixtures, which a model of the case would only rename
+    board_client: TestClient,
+    board_checkout: Path,
+    human_step: IssueReference,
+    opened_addresses: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def run_first_turn(turn: claude.FirstTurn, timeout: float) -> None:
+        raise YesMergeError("`claude -p` did not finish within 9 s")
+
+    monkeypatch.setattr(claude, "run_first_turn", run_first_turn)
+    answer = board_client.post("/api/session/step", json={"repository": REPO, "number": human_step.number})
+    assert answer.json() == {"status": "unsent"}
+    (address,) = opened_addresses
     parts = urlsplit(address)
-    assert (program, parts.scheme, parts.netloc, parts.path) == ("open", "claude", "code", "/new")
+    assert (parts.scheme, parts.netloc, parts.path) == ("claude", "code", "/new")
     prompt = filled_prompt("step/human_step.md", issue=44, repo=REPO)
     assert parse_qs(parts.query) == {"q": [prompt], "folder": [str(board_checkout)]}
+
+
+def test_your_step_waits_for_no_read_of_the_issue_past_the_limit(
+    human_step: IssueReference, opened_addresses: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = threading.Event()
+
+    def read(step: IssueReference, timeout: float) -> str:
+        release.wait(CALL_TIMEOUT)
+        return "the issue"
+
+    def run_first_turn(turn: claude.FirstTurn, timeout: float) -> None:
+        pytest.fail("no time is left for a first turn")
+
+    monkeypatch.setattr(step_session, "text_with_comments", read)
+    monkeypatch.setattr(step_session, "OPEN_LIMIT_SECONDS", 0.6)
+    monkeypatch.setattr(claude, "run_first_turn", run_first_turn)
+    assert step_session.open_session(human_step, Path("checkout")) == "unsent"
+    assert not release.is_set()
+    release.set()
+    assert [urlsplit(address).path for address in opened_addresses] == ["/new"]
+
+
+def test_a_failed_open_of_the_step_session_answers_the_failure(
+    board_client: TestClient, human_step: IssueReference, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def run_first_turn(turn: claude.FirstTurn, timeout: float) -> None:
+        pass
+
+    def open_in_app(session_id: str, timeout: float) -> None:
+        raise YesMergeError("`open` exited 1: no app")
+
+    monkeypatch.setattr(claude, "run_first_turn", run_first_turn)
+    monkeypatch.setattr(desktop, "open_in_app", open_in_app)
+    answer = board_client.post("/api/session/step", json={"repository": REPO, "number": human_step.number})
+    assert (answer.status_code, answer.json()) == (502, {"detail": "`open` exited 1: no app"})
 
 
 @pytest.mark.parametrize(
     ("platform", "program"),
     [("macos", "open"), ("windows", "explorer"), ("linux", "xdg-open"), ("wsl", "xdg-open")],
 )
-def test_a_new_session_opens_with_the_program_of_the_platform_that_opens_an_address(
+def test_a_session_opens_with_the_program_of_the_platform_that_opens_an_address(
     platform: str, program: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     opened: list[tuple[str, ...]] = []
@@ -344,7 +430,9 @@ def test_a_new_session_opens_with_the_program_of_the_platform_that_opens_an_addr
     monkeypatch.setattr(desktop, "run_allowing_exits", run)
     monkeypatch.setattr(desktop, "current_platform", lambda: platform)
     desktop.open_new_session("Carry out issue 44", Path("checkout"), 1)
-    assert opened == [(program, desktop.new_session_url("Carry out issue 44", Path("checkout")))]
+    desktop.open_in_app("11111111-2222", 1)
+    new_session = desktop.new_session_url("Carry out issue 44", Path("checkout"))
+    assert opened == [(program, new_session), (program, "claude://resume?session=11111111-2222")]
 
 
 def test_a_closed_issue_that_github_still_lists_leaves_the_page_and_stays_out_after_a_build(

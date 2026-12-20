@@ -14,6 +14,7 @@ import select
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
@@ -473,7 +474,7 @@ def log_detached_end(arguments: Sequence[str]) -> None:
 
 
 class CommandTimedOutError(YesMergeError):
-    """A command of `run`, `run_unstripped`, `run_allowing_exits` or `answer_or_none` that did not
+    """A command of `run`, `run_unstripped`, `run_allowing_exits`, `answer_or_none` or `run_until` that did not
     finish within its timeout, and that this process killed."""
 
 
@@ -809,6 +810,61 @@ def _lines_by_thread(output: IO[bytes], deadline: float) -> Iterator[bytes]:
         if not line.endswith(b"\n"):
             return
         yield line
+
+
+#: How often `run_until` asks whether the command did its work.
+_DONE_CHECK_SECONDS = 0.1
+
+
+def run_until(  # noqa: PLR0913 -- a model of the input, the folder and the environment would serve only the one caller
+    command: Sequence[str],
+    is_done: Callable[[], bool],
+    timeout: float,
+    *,
+    stdin: str,
+    folder: Path,
+    environment: Mapping[str, str],
+) -> None:
+    """Run the command in `folder` on the input `stdin` until `is_done` holds, and then end every process
+    of its group, as `end_group` says. So the caller does not wait for a program that takes long to exit
+    after its work, such as `claude -p`. A program that cannot start, or that exits before `is_done`
+    holds, raises `YesMergeError` naming the command. A program that is not done within `timeout` seconds
+    is killed, gets a line in the log of tool runs, and raises `CommandTimedOutError`."""
+    deadline = time.monotonic() + timeout
+    with tempfile.TemporaryFile() as given, tempfile.TemporaryFile() as output:
+        given.write(stdin.encode(_TEXT_ENCODING))
+        given.seek(0)
+        try:
+            process = subprocess.Popen(
+                runnable(command, environment),
+                stdin=given,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+                env=_without_claude_token(command[0], environment),
+                cwd=folder,
+                **new_group(own_session=True),
+            )
+        except OSError as error:
+            raise _could_not_start(command, error) from error
+        group = join_group(process, command)
+        try:
+            while True:
+                # The exit is read first, so that `is_done` also sees what the program wrote just before it.
+                exited = process.poll() is not None
+                if is_done():
+                    return
+                if exited:
+                    _log_a_signal_kill(command, process.returncode)
+                    output.seek(0)
+                    printed = output.read().decode(_TEXT_ENCODING, _TEXT_ERRORS)
+                    raise _failed(command, process.returncode, printed)
+                if time.monotonic() >= deadline:
+                    raise _timed_out(command, timeout, "finish")
+                time.sleep(_DONE_CHECK_SECONDS)
+        finally:
+            end_group(group)
+            process.wait()
+            close_group(group, wait_until=None)
 
 
 def run_to_its_end(  # noqa: PLR0913 -- a second function with the environment would repeat this one

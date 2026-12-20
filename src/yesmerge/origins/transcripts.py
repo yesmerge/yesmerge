@@ -51,6 +51,8 @@ _REPLY_MARKER = re.compile(r"<!-- reply( \d+)? -->")
 _BACKGROUND = "bg"
 #: The characters that the CLI replaces by `-` in the name of a project folder.
 _NOT_A_LETTER_OR_DIGIT = re.compile(r"[^A-Za-z0-9]")
+#: The stop reason of a model response after which the turn is over.
+_END_OF_TURN = "end_turn"
 #: The folder of a session's subagent transcripts, under the folder named by the session id.
 _SUBAGENTS = "subagents"
 #: The suffix of the file name of a transcript, after the session id.
@@ -216,6 +218,23 @@ def newest_model_response(session_id: str, projects_root: Path = TRANSCRIPTS) ->
     has no model response or no transcript."""
     records = _conversation(transcript_files(session_id, projects_root=projects_root))
     return next(reversed([record for record in records if isinstance(record, ModelResponse)]), None)
+
+
+def has_answer(session_id: str, projects_root: Path = TRANSCRIPTS) -> bool:
+    """Whether the session's transcript holds the text with which Claude ended a turn."""
+    return any(
+        answered
+        for path in transcript_files(session_id, projects_root=projects_root)
+        for answered in read_records(path, _is_answer)
+    )
+
+
+def _is_answer(line: bytes) -> bool:
+    """Whether `line` holds a text of a model response that ended its turn."""
+    if _Line.model_validate_json(line).type != "assistant":
+        return False
+    message = _AnswerLine.model_validate_json(line).message
+    return message.stop_reason == _END_OF_TURN and any(block.type == "text" for block in message.content)
 
 
 def last_record_at(session_id: str, projects_root: Path = TRANSCRIPTS) -> datetime | None:
@@ -824,6 +843,17 @@ class _Block(BaseModel):
 
 
 type _Content = str | list[_Block]
+
+
+class _AnswerMessage(BaseModel):
+    """A model response with the reason why it stopped, such as `tool_use` before a tool call."""
+
+    stop_reason: str | None = None
+    content: list[_Block]
+
+
+class _AnswerLine(BaseModel):
+    message: _AnswerMessage
 
 
 class _Origin(BaseModel):

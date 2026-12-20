@@ -264,6 +264,28 @@ def test_a_stop_hook_refusal_reads_as_one() -> None:
     assert refusal() == StopHookRefusal(uuid="u-refusal", at=AT["refusal"])
 
 
+def answer_line(stop_reason: str | None, block: str) -> str:
+    """One record of a model response that stopped for `stop_reason` and holds one block of the type `block`."""
+    message = {"stop_reason": stop_reason, "content": [{"type": block}]}
+    return json.dumps({"type": "assistant", "uuid": "a-answer", "message": message})
+
+
+@pytest.mark.parametrize(
+    ("lines", "answered"),
+    [
+        ([LINES["typed"], answer_line("end_turn", "thinking"), answer_line("end_turn", "text")], True),
+        ([LINES["typed"], answer_line("end_turn", "thinking")], False),
+        ([LINES["typed"], answer_line("tool_use", "text")], False),
+        ([LINES["queued"], LINES["typed"], LINES["text"]], False),
+    ],
+    ids=["an-answer", "only-thinking", "a-text-before-a-tool-call", "no-stop-reason"],
+)
+def test_a_session_has_an_answer_once_a_text_ends_a_turn(tmp_path: Path, lines: list[str], answered: bool) -> None:
+    assert not transcripts.has_answer(SESSION, tmp_path)
+    write_lines(tmp_path / "-src-widget" / f"{SESSION}.jsonl", lines, time.time())
+    assert transcripts.has_answer(SESSION, tmp_path) == answered
+
+
 def test_the_last_record_is_the_last_of_the_conversation_not_of_the_bookkeeping() -> None:
     assert transcripts.parse_last_record_at(parsed(*LINES)) == AT["stop_hook"]
     assert transcripts.parse_last_record_at([]) is None
