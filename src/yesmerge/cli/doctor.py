@@ -413,7 +413,7 @@ def worktrees_entry_warnings(checkout: Path, worktrees: Path) -> list[str]:
     settings_files = (user_settings, checkout / PROJECT_SETTINGS, checkout / LOCAL_SETTINGS)
     try:
         entries = [entry for path in settings_files for entry in additional_directories(path)]
-    except YesMergeError as error:
+    except (YesMergeError, OSError) as error:
         return [f"warning: the check of the worktrees folder failed: {error}"]
     working_folders = [checkout.resolve(), *((checkout / Path(entry).expanduser()).resolve() for entry in entries)]
     if any(worktrees.is_relative_to(folder) for folder in working_folders):

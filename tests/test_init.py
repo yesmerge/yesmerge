@@ -201,7 +201,10 @@ def test_doctor_project_accepts_each_entry_that_holds_the_worktrees_folder(  # n
     entry: str,
 ) -> None:
     monkeypatch.setenv("HOME", str(checkout.parent))
+    # `Path.expanduser` reads `USERPROFILE` on Windows, not `HOME`.
+    monkeypatch.setenv("USERPROFILE", str(checkout.parent))
     (checkout / "yesmerge.toml").write_text("")
+    assert len(worktrees_entry_lines(checkout, capsys)) == 1
     settings_path = user_settings if settings_file == "user" else checkout / settings_file
     write_additional_directories(settings_path, [entry.format(parent=checkout.parent)])
     assert worktrees_entry_lines(checkout, capsys) == []
@@ -210,6 +213,8 @@ def test_doctor_project_accepts_each_entry_that_holds_the_worktrees_folder(  # n
 def test_doctor_project_asks_for_no_entry_for_worktrees_inside_the_checkout(
     checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    (checkout / "yesmerge.toml").write_text("")
+    assert len(worktrees_entry_lines(checkout, capsys)) == 1
     root = json.dumps(str(checkout / ".claude" / "worktrees"))
     (checkout / "yesmerge.toml").write_text(f"[project]\nworktrees_root = {root}\n")
     assert worktrees_entry_lines(checkout, capsys) == []
@@ -224,6 +229,17 @@ def test_doctor_project_names_settings_that_it_cannot_read(
     assert line.startswith(
         f"warning: the check of the worktrees folder failed: {user_settings} is not a settings file: "
     )
+
+
+def test_doctor_project_names_a_settings_file_whose_read_fails(
+    checkout: Path, user_settings: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (checkout / "yesmerge.toml").write_text("")
+    # The read of a folder as a file raises an `OSError` on every platform.
+    user_settings.mkdir(parents=True)
+    (line,) = worktrees_entry_lines(checkout, capsys)
+    assert line.startswith("warning: the check of the worktrees folder failed: ")
+    assert user_settings.name in line
 
 
 def test_doctor_project_names_the_refused_key(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
