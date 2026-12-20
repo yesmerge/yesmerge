@@ -115,7 +115,7 @@ None.
 | S9 | The inbox lists a decision item for a merged task whose worker ended at `GATE: decision` and whose session no longer works. |
 | S10 | A task whose PR merged and whose delivery closed, but whose issue is open, keeps the state `cannot start`. |
 | S11 | The Tasks tab shows a merged task as `Merged · <the delivery wait>`, in the group of section 3.4, and a finished task as `Done`. Each status has its description line in the row. |
-| S12 | The hover of the description line of a merged task shows the commands of "After the merge", the start of the wait, and the open issues whose After line names the task. |
+| S12 | The hover of the description line of a merged task shows the commands of "After the merge", the start of the wait, and the open backlog issues whose After line names the task. |
 | S13 | A waiting issue names the delivery wait of each item of its After line that has one, such as `waits for #3170: merged, needs your step`. |
 | S14 | The row of a parent whose own work ended, or that never had work of its own, reads `Waits` with `<closed> of <total> sub-issues done`, followed by each sub-issue with a delivery wait in the form of S13. |
 | S15 | The dashboard shows the plan of each open issue that has a sub-issue, with or without the label `backlog`, also when no sub-issue is open. |
