@@ -191,10 +191,21 @@ def test_every_project_lists_its_tasks_in_the_order_of_needs_you_and_a_failed_re
 
 
 @pytest.mark.usefixtures("board_database")
-def test_all_without_json_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
+def test_all_without_json_or_tree_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         main(["inbox", "--all"])
-    assert "--all needs --json" in capsys.readouterr().err
+    assert "--all needs --json or --tree" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("board_database", "gadget")
+def test_the_tree_numbers_the_tasks_of_every_project_in_one_sequence(capsys: pytest.CaptureFixture[str]) -> None:
+    capsys.readouterr()
+    assert main(["inbox", "--tree", "--all"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if line.startswith("**")] == ["**acme/gadget**", "**acme/widget**"]
+    numbered = [line.split()[1:3] for line in lines if line.startswith("  - ")]
+    assert [number for number, _ in numbered] == ["`1`", "`2`", "`3`", "`4`"]
+    assert [name.split("]")[0] for _, name in numbered] == ["[#2", "[#9", "[#2", "[#9"]
 
 
 def row(label: str, ask: AskWords | None, detail: str = "the detail") -> TaskRow:
