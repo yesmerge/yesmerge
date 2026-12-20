@@ -702,23 +702,24 @@ DELAYED_SERVER = (
     "sys.stdin.read()\n"
     "os._exit(0)\n"
 )
-#: The Python source that makes each write to the standard output hold the output for half a second
-#: after the text is out. So the thread of `DELAYED_SERVER` still holds the output when the server
+#: The Python source that makes a write of a thread other than the main thread hold the standard output
+#: until the process ends. So the thread of `DELAYED_SERVER` always holds the output when the server
 #: exits.
-SLOW_OUTPUT = (
-    "import io, sys, time\n"
-    "class SlowOutput(io.FileIO):\n"
+HELD_OUTPUT = (
+    "import io, sys, threading\n"
+    "class HeldOutput(io.FileIO):\n"
     "    def write(self, data):\n"
     "        count = super().write(data)\n"
-    "        time.sleep(0.5)\n"
+    "        if threading.current_thread() is not threading.main_thread():\n"
+    "            threading.Event().wait()\n"
     "        return count\n"
-    "sys.stdout = io.TextIOWrapper(io.BufferedWriter(SlowOutput(1, 'w')))\n"
+    "sys.stdout = io.TextIOWrapper(io.BufferedWriter(HeldOutput(1, 'w')))\n"
 )
 #: The Python source of a server that writes a notice and then sleeps.
 NOTICE_SLEEPER = f"print('notice', flush=True); {SLEEPER}"
 
 
-@pytest.mark.parametrize("server", [DELAYED_SERVER, SLOW_OUTPUT + DELAYED_SERVER], ids=["fast-output", "slow-output"])
+@pytest.mark.parametrize("server", [DELAYED_SERVER, HELD_OUTPUT + DELAYED_SERVER], ids=["free-output", "held-output"])
 def test_the_answer_line_keeps_the_input_open_until_the_answer_and_skips_the_other_lines(server: str) -> None:
     started = time.monotonic()
     line = command_module.answer_line(python_command(server), "one\ntwo\n", CALL_TIMEOUT, is_the_answer)
