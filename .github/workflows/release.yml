@@ -118,19 +118,29 @@ jobs:
           BRANCH: plugin-directory
         run: |
           folder="$RUNNER_TEMP/plugin-directory"
-          if git fetch origin "refs/heads/$BRANCH"; then
-            git worktree add -B "$BRANCH" "$folder" FETCH_HEAD
-          else
-            # Without the branch, the first release starts it. A push after a failed fetch of an
-            # existing branch is no fast-forward, so GitHub refuses the push.
-            git worktree add --orphan -b "$BRANCH" "$folder"
-          fi
-          python3 scripts/directory_plugin.py "$GITHUB_REF_NAME" "$folder"
-          git -C "$folder" add --all
-          # A rerun of the job for the same release changes nothing.
-          if ! git -C "$folder" diff --cached --quiet; then
-            git -C "$folder" -c user.name="github-actions[bot]" \
-              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              commit --quiet --message "The plugin of $GITHUB_REF_NAME"
-          fi
-          git push origin "$BRANCH"
+          tip=unread
+          while true; do
+            earlier_tip="$tip"
+            if git fetch origin "refs/heads/$BRANCH"; then tip="$(git rev-parse FETCH_HEAD)"; else tip=missing; fi
+            # The job of another release can push after this job's fetch. GitHub then refuses the push
+            # of this job, and the job starts again from the new tip. A push that GitHub refuses while
+            # the tip stays the same has another cause, so the job fails.
+            if [ "$tip" = "$earlier_tip" ]; then exit 1; fi
+            if [ "$tip" = missing ]; then
+              # Without the branch, the first release starts it. A push after a failed fetch of an
+              # existing branch is no fast-forward, so GitHub refuses the push, and the job fetches again.
+              git worktree add --orphan -b "$BRANCH" "$folder"
+            else
+              git worktree add -B "$BRANCH" "$folder" "$tip"
+            fi
+            python3 scripts/directory_plugin.py "$GITHUB_REF_NAME" "$folder"
+            git -C "$folder" add --all
+            # A rerun of the job for the same release changes nothing, and neither does an older release.
+            if ! git -C "$folder" diff --cached --quiet; then
+              git -C "$folder" -c user.name="github-actions[bot]" \
+                -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+                commit --quiet --message "The plugin of $GITHUB_REF_NAME"
+            fi
+            if git push origin "$BRANCH"; then break; fi
+            git worktree remove --force "$folder"
+          done
