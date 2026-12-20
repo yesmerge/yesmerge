@@ -138,6 +138,8 @@ GIGABYTE = 1024**3
 OWN_PROJECT_CONFIG = Path(__file__).parents[1] / "yesmerge.toml"
 #: The repository that the guard of every test sees as the source of the installed tool.
 TOOL_REPOSITORY = "https://github.com/msoikis/devcycle"
+#: The link of a comment, for a test that needs no link of its own.
+COMMENT_URL = "https://github.com/acme/widget/pull/7#issuecomment-1"
 #: When the fake GitHub opened issue 0. Issue n opened n minutes later.
 FIRST_ISSUE_OPENED = datetime(2026, 9, 1, tzinfo=UTC)
 #: How the fake GitHub answers the merge call: it merges and says so, refuses, merges and loses the

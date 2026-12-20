@@ -348,12 +348,12 @@ Commands a worker calls:
   `yesmerge comments` then marks as the human's words. A launch then takes over the worker that rests
   at the answered stop.
 - `yesmerge comments`: prints an issue or a PR with its body and only the comments and the reviews
-  of the repository's owner, members and collaborators. The guard sends a `gh` read of comments or
-  reviews here. The GitHub origin keeps only the text of these authors, except in the titles of the
-  history tab. Its lists of the backlog, of a label's issues and of the open PRs leave out a
-  stranger's item, so a runner pass never picks a stranger's issue or PR from them. The list of
-  sub-issues, the list of open items and the read of one issue or PR keep a stranger's item, with a
-  note in place of its title, and of its body where the read gives one.
+  of the repository's owner, members and collaborators, each with its link. The guard sends a `gh`
+  read of comments or reviews here. The GitHub origin keeps only the text of these authors, except
+  in the titles of the history tab. Its lists of the backlog, of a label's issues and of the open
+  PRs leave out a stranger's item, so a runner pass never picks a stranger's issue or PR from them.
+  The list of sub-issues, the list of open items and the read of one issue or PR keep a stranger's
+  item, with a note in place of its title, and of its body where the read gives one.
 - `yesmerge confirm`: gives the reason for a command that the guard warned on.
 - `yesmerge heartbeat`: waits for a long job, and prints the newest line of its log, and a stall
   when the log stayed unchanged for two heartbeats.

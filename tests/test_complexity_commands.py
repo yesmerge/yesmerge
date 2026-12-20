@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import pytest
-from conftest import FakeGithub, MakeRepository, RegisteredCheckout, git, stored_answer
+from conftest import COMMENT_URL, FakeGithub, MakeRepository, RegisteredCheckout, git, stored_answer
 
 from yesmerge.cli import challenge, main
 from yesmerge.cli import measure as measure_module
@@ -825,7 +825,14 @@ def test_a_checkpoint_demotes_a_tier_auto_pr_under_a_path_of_an_own_item(  # noq
     pull_request_7.head_sha = git(checkout, "rev-parse", "HEAD")
     pull_request_7.changed_files[7] = ["app/edited.py"]
     pull_request_7.conversation[7] = [
-        Comment(id=key, body=body, author="msoikis", author_role="OWNER", created_at=datetime(2026, 10, 20, tzinfo=UTC))
+        Comment(
+            id=key,
+            url=COMMENT_URL,
+            body=body,
+            author="msoikis",
+            author_role="OWNER",
+            created_at=datetime(2026, 10, 20, tzinfo=UTC),
+        )
         for key, body in enumerate(comments)
     ]
     assert run("checkpoint", "--kind", "feature") == 0
@@ -907,7 +914,14 @@ def test_summary_edits_its_comment_and_deletes_the_duplicates(  # noqa: PLR0913
     give_pr_7(database)
     pull_request_7.head_sha = git(checkout, "rev-parse", "HEAD")
     pull_request_7.conversation[7] = [
-        Comment(id=key, body=body, author="msoikis", author_role="OWNER", created_at=datetime(2026, 10, 20, tzinfo=UTC))
+        Comment(
+            id=key,
+            url=COMMENT_URL,
+            body=body,
+            author="msoikis",
+            author_role="OWNER",
+            created_at=datetime(2026, 10, 20, tzinfo=UTC),
+        )
         for key, body in [(1, "<!-- complexity-summary -->\nold"), (2, "<!-- complexity-summary -->"), (3, "hi")]
     ]
     capsys.readouterr()

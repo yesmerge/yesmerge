@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from conftest import FakeGithub, Human, RegisteredCheckout
+from conftest import COMMENT_URL, FakeGithub, Human, RegisteredCheckout
 
 from yesmerge.cli import main
 from yesmerge.domain.answers import answer_text
@@ -36,7 +36,12 @@ def answers(connection: sqlite3.Connection) -> list[tuple[object, ...]]:
 
 def agents_comment(comment_id: int, body: str) -> Comment:
     return Comment(
-        id=comment_id, body=body, author="acme-agents", author_role="COLLABORATOR", created_at=datetime.now(UTC)
+        id=comment_id,
+        url=COMMENT_URL,
+        body=body,
+        author="acme-agents",
+        author_role="COLLABORATOR",
+        created_at=datetime.now(UTC),
     )
 
 

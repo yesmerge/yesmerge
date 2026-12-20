@@ -441,6 +441,8 @@ class Comment(_GithubAnswer):
     """A comment of a PR's or an issue's conversation, as against a review comment on a PR's diff."""
 
     id: int
+    #: The comment's page on GitHub, a link that ends with `id`.
+    url: str = Field(validation_alias="html_url")
     body: str
     author: str = Field(validation_alias=AliasPath("user", "login"))
     author_role: AuthorRole = Field(validation_alias="author_association")
@@ -453,6 +455,8 @@ class DiffComment(_GithubAnswer):
     line the PR no longer changes, and gives no `original_line` to a comment on a file."""
 
     id: int
+    #: The comment's page on GitHub, a link that ends with `id`.
+    url: str = Field(validation_alias="html_url")
     in_reply_to_id: int | None = None
     path: str
     line: int | None
@@ -469,6 +473,8 @@ class PullRequestReview(_GithubAnswer):
     on the diff. GitHub names the time of the submission `submitted_at`."""
 
     id: int
+    #: The review's page on GitHub, a link that ends with `id`.
+    url: str = Field(validation_alias="html_url")
     body: str
     author: str = Field(validation_alias=AliasPath("user", "login"))
     author_role: AuthorRole = Field(validation_alias="author_association")
