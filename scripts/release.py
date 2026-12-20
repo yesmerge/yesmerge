@@ -9,9 +9,9 @@ before it. When the deploy started at the merge commit, `deploy` chooses the tag
 
 1. When release tags `vX.Y.Z` name `HEAD` already, `deploy` takes the tag of the highest version.
 2. When `HEAD` reaches no release tag, `deploy` exits with an error.
-3. When the package is unchanged since the newest tag that `HEAD` reaches, `deploy` takes that tag if
-   the machine holds another release, such as the one before a release on PyPI, whose tag a person
-   pushes by hand. If the machine holds the release of that tag, `deploy` installs nothing and exits 0.
+3. When the package is unchanged since the newest tag that `HEAD` reaches, `deploy` installs nothing
+   and exits 0 if the machine holds the release of that tag. Otherwise `deploy` takes that tag. An
+   example is the delivery after the maintainer pushed the tag of a PyPI release by hand.
 4. Otherwise `deploy` raises the middle number of the newest tag by one, sets the last number to 0,
    and tags `HEAD` with the result.
 
