@@ -497,9 +497,8 @@ the yes on a PR covers the delivery.
    `yesmerge evidence run <pr>`, record stage D again, and run `yesmerge deliver <pr>` again in the
    primary checkout. When the two sides made design decisions that cannot both stay, and no check
    shows which one is right, stop with a decision brief and `GATE: decision`.
-3. Close the delivery as the bullet below that matches the command's output says. A probe is one
-   check that the command of the setting `[deliver] verify` runs against production.
-   - **The command printed that the PR is delivered and its probes passed.**
+3. Close the delivery as the bullet below that matches the command's output says.
+   - **The command printed that the PR is delivered.**
      1. Run each command of the section "After the merge" of the PR body, in the listed order. Ask
         the human to run each command marked `(human)`, and run the next command after the human
         says that the command ran. After the last command, or at the first command that fails,

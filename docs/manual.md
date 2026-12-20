@@ -2161,12 +2161,13 @@ was, and `claude --resume` still resumes the session.
 ## Deliveries
 
 A delivery row records one attempt to merge and deploy a PR, from its start to its close. Its step
-counts up: 0 prepared, 1 merged, 2 deployed, 3 migrated and 4 verified. Step 4 means that the
-probes passed, and a failed verification leaves the row at step 3. A row blocks the next merge of its
-project from its merge until its probes pass. A blocking row is stuck when its merge lies further
-back than the sum of the timeouts of the `[deliver]` steps in `yesmerge.toml`. Only one delivery of
-a project opens at a time: the opening refuses while another delivery has a live owner process or
-blocks.
+counts up: 0 prepared, 1 merged, 2 deployed, 3 migrated and 4 verified. Step 4 means that the probes
+passed, or that the project names no `[deliver] verify`. In the second case, `yesmerge deliver` says
+that no probe ran. A failed verification leaves the row at step 3. A row blocks the next merge of
+its project from its merge until its probes pass. A blocking row is stuck when its merge lies
+further back than the sum of the timeouts of the `[deliver]` steps in `yesmerge.toml`. Only one
+delivery of a project opens at a time: the opening refuses while another delivery has a live owner
+process or blocks.
 
 - `yesmerge deliver <pr>` runs in the primary checkout and carries the PR's delivery as far as it
   goes. It opens the row, or resumes the PR's open row at its step, and refuses while another

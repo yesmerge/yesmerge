@@ -478,10 +478,17 @@ def manifest(plans_dir: Path | None, read_facts: Callable[[], ManifestFacts]) ->
     return CheckOutcome(passed=True, detail=f"the plan reader reads {', '.join(plan.path for plan in plans)}")
 
 
-def migrations(carried: Sequence[str], other_deliveries: Sequence[DeliveryFacts]) -> CheckOutcome:
+#: What the gate and `yesmerge deliver` say of a project that sets no glob, so that no file was looked at.
+NO_MIGRATIONS_GLOB = "the project names no [deliver] migrations"
+
+
+def migrations(glob: str | None, carried: Sequence[str], other_deliveries: Sequence[DeliveryFacts]) -> CheckOutcome:
     """A PR that carries a migration file fails while the open delivery of another PR carries
     migration files and stands below step 3, which applies them. The check reads no tier,
-    because the human list of the development-cycle standard says which migration needs tier human."""
+    because the human list of the development-cycle standard says which migration needs tier human.
+    A project without a migration glob passes, and the detail says that no glob names the files."""
+    if glob is None:
+        return CheckOutcome(passed=True, detail=NO_MIGRATIONS_GLOB)
     if not carried:
         return CheckOutcome(passed=True, detail="no migration")
     owed = [row for row in other_deliveries if owes_migration(row)]
