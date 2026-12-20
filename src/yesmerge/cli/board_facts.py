@@ -191,8 +191,8 @@ def _refresh_pull_request_copies(run: GateRun, pulls: Sequence[OpenPullRequest])
 
 
 def _issue_plans(run: GateRun) -> tuple[IssuePlanFacts, ...]:
-    """The plan of each ancestor of an open backlog issue, at every level of sub-issues, in the order of
-    their numbers, with every sub-issue of the ancestor."""
+    """The plan of each open issue that has a sub-issue, and of each ancestor of an open backlog issue at
+    every level of sub-issues, in the order of their numbers, with every sub-issue of the parent."""
     names = issue_plan_names(run, run.read(BACKLOG_ISSUES, ""))
     return tuple(
         IssuePlanFacts(parent=parent, name=name, sub_issues=tuple(run.read(SUB_ISSUES, f"{SUB_ISSUES_KEY}{parent}")))
@@ -201,15 +201,14 @@ def _issue_plans(run: GateRun) -> tuple[IssuePlanFacts, ...]:
 
 
 def issue_plan_names(run: GateRun, issues: Iterable[IssueSummary]) -> dict[int, str]:
-    """The plan name of each ancestor of the issues of `issues`, its parent, the parent's parent and so on,
-    by the ancestor's number, in the order of the numbers. An ancestor may lack the label `backlog`, so
-    the list of the open items gives the ancestor's title. GitHub is read only when an issue has a
-    parent, and for the parent of each ancestor that `issues` does not hold."""
+    """The plan name of each open issue that has a sub-issue, and of each ancestor of the issues of `issues`,
+    its parent, the parent's parent and so on, by the parent's number, in the order of the numbers. A
+    parent may lack the label `backlog`, so the list of the open items gives the parent's title. GitHub
+    is also read for the parent of each ancestor that `issues` does not hold."""
     ancestors = _ancestors(run, {issue.number: issue.parent for issue in issues})
-    if not ancestors:
-        return {}
+    open_parents = {item.number for item in run.open_items if item.sub_issues is not None and item.sub_issues.total > 0}
     titles = {item.number: item.title for item in run.open_items}
-    return {number: issue_plan_name(number, titles.get(number)) for number in sorted(ancestors)}
+    return {number: issue_plan_name(number, titles.get(number)) for number in sorted(ancestors | open_parents)}
 
 
 def _ancestors(run: GateRun, parents: Mapping[int, int | None]) -> set[int]:

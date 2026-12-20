@@ -202,7 +202,8 @@ class BoardFacts(FrozenModel):
 
     now: AwareDatetime
     open_pull_requests: tuple[OpenPullRequest, ...]
-    #: Each ancestor of an open backlog issue, at every level of sub-issues, by the ancestor's number.
+    #: Each open issue that has a sub-issue, and each ancestor of an open backlog issue at every level of
+    #: sub-issues, by the parent's number.
     #: Empty unless the caller asked for the plans of parent issues.
     issue_plans: tuple[IssuePlanFacts, ...] = ()
     #: The facts of the `backlog/<n>` branch of each sub-issue of `issue_plans`, of each open PR's head branch, of each other branch whose worker asked a
@@ -231,9 +232,11 @@ class BoardRow(FrozenModel):
     pr: int | None
     #: When the row entered its state, or when the wait of a merged row began. None when no fact dates it.
     since: datetime | None
-    #: What a waiting row, or a blocked sub-issue that has sub-issues of its own, waits for, why a
+    #: What a waiting row, or a row that `waits_on_sub_issues`, waits for, why a
     #: sub-issue cannot start, or the description line of a merged row. Empty on every other row.
     detail: str = ""
+    #: The row is a blocked sub-issue that has sub-issues of its own.
+    waits_on_sub_issues: bool = False
     #: The open sub-issues that wait on the sub-issue, over the After lines of open sub-issues. A
     #: closed sub-issue blocks 0.
     blocks: int = 0

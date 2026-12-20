@@ -8,9 +8,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from yesmerge.domain.approvals import is_held
-from yesmerge.domain.backlog import DONE_STATES, merged_pull_request_text, open_sub_issues_text, parse_body
+from yesmerge.domain.backlog import DONE_STATES, merged_pull_request_text, parse_body
 from yesmerge.domain.display import cut_text
-from yesmerge.domain.kinds import backlog_branch
+from yesmerge.domain.kinds import backlog_branch, backlog_issue
 from yesmerge.domain.markdown import PLAIN_LINE_LENGTH, plain_line
 from yesmerge.domain.runner import RELAUNCHES_PER_DAY
 from yesmerge.domain.turn_end import (
@@ -38,7 +38,7 @@ from yesmerge.models.board import (
 )
 from yesmerge.models.deliveries import DeliveryStep
 from yesmerge.models.gate import ApprovalReason, GateResult
-from yesmerge.models.github import BranchPullRequest, ListedIssue, OpenPullRequest, SubIssueCount
+from yesmerge.models.github import BranchPullRequest, IssueSummary, ListedIssue, OpenPullRequest, SubIssueCount
 from yesmerge.models.launch_notes import LaunchNote, LaunchNoteKind
 from yesmerge.models.tier_changes import Tier
 
@@ -60,9 +60,6 @@ _SHOWN_NOTES: frozenset[LaunchNoteKind] = frozenset({"throttled", "capped"})
 _HUMAN_STOP_LINES = frozenset({DECISION_TURN_END_LINE, HOLD_TURN_END_LINE})
 #: The id of the row of a branch on no plan that has no PR.
 NO_PULL_REQUEST_ID = "—"
-#: The start of the words that say what a parent issue waits for, which the count of its open
-#: sub-issues follows.
-PARENT_WAIT_PREFIX = "as a parent with "
 #: The short words of each delivery wait, which a waiting issue and a parent name the merged task with.
 _DELIVERY_WAIT_WORDS: dict[DeliveryWait, str] = {
     "delivering": "merged, its delivery runs",
@@ -100,6 +97,9 @@ class _Subject:
     wanting_a_yes: frozenset[int]
     #: The sub-issue of a parent issue's plan. None for a row on no plan.
     issue: ListedIssue | None = None
+    #: What a sub-issue that has sub-issues of its own waits for, by `parent_wait_text`. Empty on every
+    #: other row.
+    parent_wait: str = ""
 
     @property
     def merged_task(self) -> MergedTaskFacts | None:
@@ -167,6 +167,7 @@ def issue_plan_board(plan: IssuePlanFacts, facts: BoardFacts) -> PlanBoard:
                 plan_added_at=issue.created_at,
                 wanting_a_yes=wanting,
                 issue=issue,
+                parent_wait=parent_wait_text(issue, facts) if issue.sub_issues.total > 0 else "",
             ),
             task_id,
             issue.title,
@@ -290,7 +291,7 @@ def asks_a_decision(facts: BranchFacts) -> bool:
 def delivery_wait(facts: BranchFacts, task: MergedTaskFacts) -> DeliveryWait:
     """What the merged task `task` of the branch waits for: the first wait whose rule holds."""
     unverified = task.row.stage < DeliveryStep.VERIFIED
-    works = _still_works(facts)
+    works = still_works(facts)
     if unverified and task.owner_lives:
         return "delivering"
     if asks_a_decision(facts) and not works:
@@ -305,6 +306,32 @@ def delivery_wait(facts: BranchFacts, task: MergedTaskFacts) -> DeliveryWait:
 def delivery_wait_words(wait: DeliveryWait) -> str:
     """The words that tell a reader of another row what the merged task waits for."""
     return _DELIVERY_WAIT_WORDS[wait]
+
+
+def waited_items_text(numbers: Sequence[int], facts: BoardFacts) -> str:
+    """The issues and PRs that a row waits for, such as `#41, #42`. A merged task among them names its
+    delivery wait, and a semicolon then ends each item, as in `#41: merged, needs your step; #42`."""
+    merged = _merged_tasks_by_issue(facts)
+    return ("; " if merged.keys() & set(numbers) else ", ").join(merged.get(one, f"#{one}") for one in numbers)
+
+
+def parent_wait_text(parent: IssueSummary, facts: BoardFacts) -> str:
+    """What the issue `parent` waits for: its closed sub-issues of all, then each sub-issue with a delivery
+    wait, such as `9 of 10 sub-issues done · #41: merged, needs your step`."""
+    merged = _merged_tasks_by_issue(facts)
+    sub_issues = next((plan.sub_issues for plan in facts.issue_plans if plan.parent == parent.number), ())
+    waits = (merged[issue.number] for issue in sub_issues if issue.number in merged)
+    return " · ".join((f"{parent.sub_issues.closed_of_total} sub-issues done", *waits))
+
+
+def _merged_tasks_by_issue(facts: BoardFacts) -> dict[int, str]:
+    """Each issue whose PR merged and whose delivery is open, with its delivery wait, such as `#41: merged,
+    needs your step`, by the issue's number."""
+    return {
+        number: f"#{number}: {delivery_wait_words(delivery_wait(branch, branch.delivery))}"
+        for name, branch in facts.branches.items()
+        if branch.delivery is not None and (number := backlog_issue(name)) is not None
+    }
 
 
 def is_human_stop(line: str | None, wanting: Set[int]) -> bool:
@@ -380,6 +407,7 @@ def _row(subject: _Subject, task_id: str, title: str) -> BoardRow:
         pr=subject.pr,
         since=since,
         detail=detail,
+        waits_on_sub_issues=state == "blocked" and _parent_count(subject.issue) is not None,
         failing_checks=_failing_checks(facts.gate),
         wedge=None if holder is None else holder.wedge,
         launch_note=note if state in TRIED_BY_A_PASS and note is not None and note.kind in _SHOWN_NOTES else None,
@@ -436,7 +464,7 @@ def _open_pull_request_state(subject: _Subject) -> BoardState | None:
     reason = approval_reason(facts.gate)
     deliverable = ready and reason == "ok"
     line = facts.last_turn_end_line
-    if ready and reason == "want-of-yes" and not _still_works(facts):
+    if ready and reason == "want-of-yes" and not still_works(facts):
         return "waiting for the human"
     if facts.kept:
         return "in review"
@@ -447,7 +475,7 @@ def _open_pull_request_state(subject: _Subject) -> BoardState | None:
     return "waiting" if line is not None and line.startswith(WAITING_PREFIX) else "orphaned"
 
 
-def _still_works(facts: BranchFacts) -> bool:
+def still_works(facts: BranchFacts) -> bool:
     """Whether the branch's session still works: a holder drives the branch, or a live holder keeps
     the branch after a turn that ended at `GATE: waiting`. A job of such a session still runs."""
     line = facts.last_turn_end_line
@@ -543,7 +571,7 @@ def _wait_text(wait: DeliveryWait, facts: BranchFacts, task: MergedTaskFacts) ->
         case "your decision":
             return f"{merged}, the worker asks: {_question(facts)}"
         case "delivery failed":
-            works = ", and its session works on it" if _still_works(facts) else ""
+            works = ", and its session works on it" if still_works(facts) else ""
             return f"{merged}, but its delivery stopped at step {int(task.row.stage)}{works}"
         case "checking":
             return f"#{task.row.pr_number} is live, only the production check is left"
@@ -578,12 +606,12 @@ def _parent_count(issue: ListedIssue | None) -> SubIssueCount | None:
 
 
 def _detail(state: BoardState, subject: _Subject) -> str:
-    facts, parent_count = subject.facts, _parent_count(subject.issue)
+    facts = subject.facts
     if state == "waiting" and facts.last_turn is not None:
         what = waited_job(facts.last_turn.turn_end_line)
         return f"its worker waits for {what}, resumed {facts.relaunches_today} of {RELAUNCHES_PER_DAY} times today"
-    if state == "blocked" and parent_count is not None:
-        return f"{PARENT_WAIT_PREFIX}{open_sub_issues_text(parent_count)}"
+    if state == "blocked":
+        return subject.parent_wait
     if state == "cannot start" and subject.issue is not None and subject.pull is not None:
         return merged_pull_request_text(subject.issue.number, subject.pull.number)
     return ""

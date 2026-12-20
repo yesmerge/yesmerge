@@ -394,7 +394,9 @@ def test_the_board_prints_a_parent_issues_plan_and_takes_its_number(
     assert printed(capsys, "board", "50") == section
     assert printed(capsys, "board", "#50") == section
     assert main(["board", "#51"]) == 1
-    assert capsys.readouterr().err == "yesmerge: issue #51 holds no open backlog issue at any level of sub-issues\n"
+    assert capsys.readouterr().err == (
+        "yesmerge: issue #51 is no open issue with a sub-issue, and holds no open backlog issue at any level\n"
+    )
     opened = local_clock(widget_opened(fake), fake.now)
     assert asks(capsys)[:2] == [
         f"#6  tier -  has no tier since {opened}  blocks=1  Approve the implementation",
@@ -450,7 +452,7 @@ def test_the_board_prints_the_plan_of_the_parent_of_a_parent_issue(
     assert printed(capsys, "board", "60") == [
         "#60 The goal:",
         "  #50  The parent plan                                    human blocked              —       since 1 d    blocks=0",
-        "       as a parent with 2 open sub-issues of 3",
+        "       1 of 3 sub-issues done",
         "critical path: #52 -> #53",
         "bottleneck: #50 blocks the most (0) and no task is ready to merge except for the human's yes",
     ]

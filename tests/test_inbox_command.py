@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from board_samples import merged_task
 from conftest import REMOTE_CONTROL_ID, SESSION_LINK, FakeClaude, FakeGithub, git, session_file_text
 from widget_board import (
     PULL_REQUEST_BODY,
@@ -29,6 +30,7 @@ from yesmerge.domain.backlog import HUMAN_ACTION_LABEL
 from yesmerge.domain.leases import CALLER_SESSION_VARIABLE
 from yesmerge.models import YesMergeError
 from yesmerge.models.board import AskWords, BranchFacts, LastTurn, NeedsYouRow
+from yesmerge.models.deliveries import DeliveryStep
 from yesmerge.models.tier_changes import TierState
 from yesmerge.models.work import Closing, LeaseEnd
 from yesmerge.origins import desktop
@@ -235,6 +237,14 @@ def row(label: str, ask: AskWords | None, detail: str = "the detail") -> TaskRow
         asks=asks,
         pr=None if ask == "Decide" else 5,
         activity=Activity(text="", tone="idle", times=()),
+    )
+
+
+def test_the_whole_ask_of_a_merged_task_that_needs_your_step_holds_its_commands() -> None:
+    task = merged_task(DeliveryStep.VERIFIED, commands=("set-it", "read-it"), lines_above=("", ""))
+    sources = AskSources(BranchFacts(branch="widget/T5", delivery=task), lambda pr: "", "The body of #50.")
+    assert whole_ask(row("Merged · your step", None), sources) == (
+        "the detail\n\n```\nset-it\n```\n\n```\nread-it\n```"
     )
 
 

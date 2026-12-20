@@ -28,6 +28,7 @@ from yesmerge.cli.session_open import (
 from yesmerge.config import load_machine_config
 from yesmerge.dashboard.board import ProjectBoard, every_project_board, project_board, with_page_reads
 from yesmerge.dashboard.tasks import Filters, TaskRow, board_page, project_rows, task_rows
+from yesmerge.domain.after_the_merge import fenced
 from yesmerge.domain.leases import CALLER_SESSION_VARIABLE
 from yesmerge.domain.stop_notices import session_link
 from yesmerge.domain.turn_end import approval_pr
@@ -219,7 +220,7 @@ def whole_ask(row: TaskRow, sources: AskSources) -> str:
     """The whole ask by the ask of the row's highest-ranked item, or by its status label when the row
     has no ask."""
     if not row.asks:
-        return _joined(sources.issue_body) if row.status.label == "Your step" else _look(row, sources.facts)
+        return _ask_of_the_status(row, sources)
     item = row.asks[0].item
     match item.ask:
         case "Approve the spec" | "Approve the implementation":
@@ -230,6 +231,17 @@ def whole_ask(row: TaskRow, sources: AskSources) -> str:
             return _joined(item.text)
         case _:
             return _look(row, sources.facts)
+
+
+def _ask_of_the_status(row: TaskRow, sources: AskSources) -> str:
+    """The whole ask of a row without an item: the issue of a step that only the human can do, the commands
+    that finish a merged task, or what `_look` gives."""
+    task = sources.facts.delivery
+    if row.status.label == "Your step":
+        return _joined(sources.issue_body)
+    if row.status.label == "Merged · your step" and task is not None:
+        return _joined(row.status.detail, *map(fenced, task.commands))
+    return _look(row, sources.facts)
 
 
 def _approval(item: NeedsYouRow, sources: AskSources) -> str:

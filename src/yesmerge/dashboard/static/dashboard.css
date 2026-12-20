@@ -415,7 +415,10 @@ tr.task-row.tree-hidden { display: none; }
 .status-running { background: rgba(42, 93, 176, 0.16); color: var(--blue); }
 .status-up-next, .status-waiting { background: rgba(127, 127, 127, 0.16); }
 .status-done { background: rgba(30, 125, 50, 0.16); color: var(--green); }
-.status-detail { display: block; font-size: 12px; color: var(--grey); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status-detail {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere;
+  font-size: 12px; color: var(--grey);
+}
 .dep-chip {
   display: inline-block; margin: 0 4px 2px 0; padding: 1px 6px; border-radius: 4px; font-size: 12px; font-weight: 600;
   background: rgba(127, 127, 127, 0.16);
