@@ -22,7 +22,7 @@ last column names it, and exits 1 when a required row fails.
 | `git` | the worktrees, the branches and the merges | `yesmerge doctor` |
 | `gh` 2.94.0 or newer, signed in to GitHub with `gh auth login` | every read and write of a PR, an issue or a label; `yesmerge backlog file --parent` runs `gh issue edit --parent`, which gh 2.94.0 added | `yesmerge doctor` checks the program, its version and `gh auth status` |
 | A GitHub repository for each project | the PRs, the issues and the merge gate live on GitHub | `yesmerge project add` |
-| uv 0.9.17 or newer | the install below; `uv self update` updates an older uv, and uv fetches the newest Python, such as 3.15, for the tool when the machine has no Python 3.14 or newer | `yesmerge doctor` checks the program, not its version |
+| uv 0.9.17 or newer | the install below; `uv self update` updates an older uv, and uv fetches a Python for the tool when the machine has no Python 3.14 or newer | `yesmerge doctor` checks the program, not its version |
 | 3 GB of free memory for a worker | `yesmerge runner launch` and the runner refuse a launch below it, as *The memory of a launch* says | nothing |
 
 Two more CLIs are optional. Each one adds a reviewer of another model family:
@@ -38,12 +38,12 @@ family.
 
 ## Install
 
-Take these steps on macOS. Each sign-in opens a browser, so you take the sign-ins yourself. On
-Linux, step 2 differs. Install `git` from the package archive of your distribution, such as with
-`sudo apt install git`. Install `gh` as [its page for
-Linux](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) says. Install uv as [its install
-page](https://docs.astral.sh/uv/getting-started/installation/) says. Then run the last three commands of
-step 2.
+Take these steps on macOS. Each sign-in opens a browser, so you take the sign-ins yourself. On native
+Windows, take them with the changes that *Install on native Windows* lists. On Linux, step 2 differs.
+Install `git` from the package archive of your distribution, such as with `sudo apt install git`. Install
+`gh` as [its page for Linux](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) says. Install uv
+as [its install page](https://docs.astral.sh/uv/getting-started/installation/) says. Then run the last
+three commands of step 2.
 
 1. Install Claude Code, and sign in with your Claude subscription. Its installer puts `claude` into
    `~/.local/bin`, where `uv tool install` later puts `yesmerge` too. When the installer says that
@@ -61,7 +61,9 @@ step 2.
    ```
 
 3. Install YesMerge: `uv tool install yesmerge`. The tool runs on a Python 3.14 or newer of the
-   machine. When the machine has none, uv fetches the newest Python, such as 3.15.
+   machine. When the machine has only an older Python, uv fetches Python 3.14. A new Mac after step 2
+   is such a machine, because Apple's Command Line Tools, which Homebrew needs, hold Python 3.9. When
+   the machine has no Python at all, uv fetches the newest Python, such as 3.15.
 4. Write the standards, the skills and the hook below the home folder: `yesmerge standards install`
 5. Create the long-lived token with `claude setup-token`, which opens a browser and prints the token.
    Create the folder with `mkdir -p ~/.config/yesmerge`, and write the token into
@@ -87,6 +89,36 @@ into a Claude Code session:
 
 > Install YesMerge as the section *Install* of `docs/manual.md` of
 > https://github.com/yesmerge/yesmerge says, and run `yesmerge doctor` at the end.
+
+### Install on native Windows
+
+Run the commands in PowerShell, and change these steps of the section *Install*:
+
+- **Step 1, Claude Code**: Run `irm https://claude.ai/install.ps1 | iex`. Sign in after step 2, in the
+  new window that step 2 opens.
+- **Step 2, the other programs**: Install Git for Windows from [its download
+  page](https://git-scm.com/downloads/win), with its default options, and the `.msi` file of `gh` from
+  [cli.github.com](https://cli.github.com). Install uv with the command below. The command also adds
+  `~/.local/bin`, the folder of `claude` and `yesmerge`, to the PATH. Then open a new PowerShell window,
+  so that the PATH holds each program, and run the last three commands of step 2.
+
+  ```powershell
+  powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+  ```
+
+- **Step 5, the token**: Create the token with `claude setup-token`, then write the file with these
+  commands. The second command asks for the token, so the history of the shell does not keep it:
+
+  ```powershell
+  mkdir -Force "$HOME\.config\yesmerge"
+  Set-Content "$HOME\.config\yesmerge\worker.env" "CLAUDE_CODE_OAUTH_TOKEN=$(Read-Host 'The token')"
+  ```
+
+  Write the file with no `>` of Windows PowerShell 5.1, because that operator writes UTF-16, which
+  YesMerge does not read.
+
+Windows PowerShell 5.1 knows no `&&`. Run the two commands of a line such as
+`cd ~/dev/newproject && claude` one after the other.
 
 ## A GitHub App for the agents
 
