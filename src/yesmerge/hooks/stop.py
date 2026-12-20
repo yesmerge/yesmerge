@@ -92,9 +92,10 @@ _REFUSALS = {
     turn_end.YES_ARRIVED_REASON: "The turn declares {turn_end_line}, but the human's yes on the PR is already "
     "recorded at the commit of this session's folder, and no session delivered the PR. Run `yesmerge gate check` "
     "on the PR, and deliver it as stage G of the cycle standard says. When the yes does not cover the PR, or "
-    "`yesmerge deliver` leaves the delivery to another session, end the turn again with {turn_end_line}.",
+    "`yesmerge deliver` leaves the delivery to another session, end the turn again with the same turn-end line.",
     turn_end.DEAD_LINK_REASON: "The last message holds links that lead nowhere in the Claude app, which opens a link "
-    "to a file from the primary checkout. Write each link below again, then end the turn again with {turn_end_line}.",
+    "to a file from the primary checkout. Write each link below again, then end the turn again with the same "
+    "turn-end line.",
 }
 _DECLARATION_WIDTH = max(len(declaration) for declaration, _ in turn_end.TURN_END_TABLE)
 _TURN_END_FORMS_TEXT = "\n".join(
