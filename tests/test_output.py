@@ -11,13 +11,13 @@ from typing import Literal
 import pytest
 from conftest import CALL_TIMEOUT
 
-from yesmerge.cli.output import keep_running_without_a_reader
+from yesmerge.output import keep_running_without_a_reader
 
 #: A program that prints as a command does, and then finishes its work: it writes the file that its argument names.
 PROGRAM = """
 import sys
 from pathlib import Path
-from yesmerge.cli.output import keep_running_without_a_reader
+from yesmerge.output import keep_running_without_a_reader
 keep_running_without_a_reader()
 {prints}
 Path(sys.argv[1]).write_text("finished")

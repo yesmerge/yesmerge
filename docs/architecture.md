@@ -26,6 +26,8 @@ standard, a skill or a prompt gives to `--label`.
   current folder on Windows. It holds the shell that runs a project's steps on each platform, the
   folder of a headless run's temporary folders, and the program `openssl`, on Windows the one of Git
   for Windows.
+- `src/yesmerge/output.py`: the standard output and the standard error of each command, which keep the
+  command running after its reader closed the pipe, such as `head` in `yesmerge complete | head`.
 - `src/yesmerge/origins/`: one module per outside system, such as git, GitHub, Claude Code or
   launchd. `launchd.py`, `systemd.py` and `task_scheduler.py` are the schedulers of the scheduled
   jobs, behind the interface `Scheduler` of `src/yesmerge/cli/service.py`.
