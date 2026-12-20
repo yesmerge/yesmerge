@@ -1018,7 +1018,7 @@ stay.
 ## The board and the inbox
 
 Both commands act on the project whose repository holds the current folder, except
-`yesmerge inbox --all --json` and `yesmerge inbox open`. They read the database, the session list,
+`yesmerge inbox --all` and `yesmerge inbox open`. They read the database, the session list,
 the process table and the transcripts, and read GitHub through copies at most the board's maximum
 age old.
 
@@ -1060,7 +1060,13 @@ age old.
   The JSON lists under `problems` each board read, each read of a PR body, each read of a session
   file and a read of the session list or the process table that failed, with its project. A failed read of one task leaves that part of the task
   empty, and keeps the task. The command still exits 0. The command refuses `--all` without
-  `--json`.
+  `--json` or `--tree`.
+- `yesmerge inbox --tree` prints the same tasks as markdown, short enough for a phone:
+  each project, its plans, and the tasks of each plan, numbered in one sequence. A project and a plan
+  stand where their first task stands in the order of the JSON. A line shows the task's number or
+  branch, its title, its status, whether you hold it, how many tasks wait for it, and a link to its
+  session when the session has Remote Control. The problems follow the tree.
+  `yesmerge inbox --all --tree` lists the tasks of every registered project.
 - `yesmerge inbox open <task>` opens the session of one task of any registered project. `<task>` is
   the task id that `yesmerge inbox --json` prints. The command opens the task's own session,
   also after you answered the task in another session. The dashboard opens that other session then.
@@ -1076,8 +1082,10 @@ age old.
 
 The skill `/yesmerge:needs-me` shows the same tasks in a Claude session. Ask "what needs me" in a
 session of a project that enables the plugin, also from your phone when the session has Remote
-Control. The session lists the tasks of every registered project by project and plan. Pick a task,
-and the skill opens the task's own session on the computer, in which you answer. Say that a step of
+Control. The session shows the tree of `yesmerge inbox --all --tree`. Reply with the number of a task,
+and the skill opens the task's own session on the computer, turns on Remote Control for it, and gives
+you its link, so that you can answer on the phone. The skill connects a session only in a session of
+the Claude desktop app, and the app can ask you to approve the connection. Say that a step of
 yours is done, and the skill closes its issue.
 
 The last turn-end line of a work item comes from the transcript of the session of its newest lease
