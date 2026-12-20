@@ -71,6 +71,9 @@ Take these steps on macOS. Each sign-in opens a browser, so you take the sign-in
    `human_github_login_since = <the time from which only you write under the login>`, such as
    `2026-12-19T10:00:00Z`. An older comment of the login then does not count. Without the line
    `human_github_login`, only the answers of `yesmerge answer` count as your words.
+9. Optional, for the Claude app: add by hand the auto mode rule of the section *The archive of a
+   finished session*. A session that takes the other steps for you names this step, and leaves it to
+   you.
 
 Claude Code can also take the steps for you, and fit each step to your machine. Paste this prompt
 into a Claude Code session:
@@ -320,6 +323,30 @@ machine config, with the time of `human_github_login_since` when the config sets
 exits 1 when `human_github_login` is set while the owner of a registered project has no App, because
 the agents' comments there carry your login. A machine config without `human_github_login` gets a
 warning and fails nothing. The doctor never prints a token.
+
+### The archive of a finished session
+
+At the end of a delivery that leaves you nothing to do, a session of the Claude app archives itself.
+In auto mode, a classifier of Claude Code judges that call, and can deny it. The finished session then
+stays open in the sidebar, and the app asks you whether Claude may archive it. To let the call pass,
+add this rule to `~/.claude/settings.json`:
+
+```json
+{
+  "autoMode": {
+    "allow": [
+      "$defaults",
+      "Archiving the agent's own session after its PR is merged"
+    ]
+  }
+}
+```
+
+Keep `"$defaults"` in the list, because a list without it drops the built-in rules of Claude Code. The
+rule loosens the permission checks of each session on the machine, so only you add it, and
+`yesmerge standards install` does not. For sessions in WSL2, add the rule to the file in the home
+folder of WSL2. `yesmerge doctor` prints a warning while the file lacks exactly this rule, and the
+warning fails nothing. When you never run the Claude app in auto mode, you can ignore the warning.
 
 ## Uninstall
 
