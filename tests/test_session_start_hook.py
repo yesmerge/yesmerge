@@ -147,11 +147,11 @@ def make_checkout(tmp_path: Path) -> Callable[[str], Path]:
     return make
 
 
-def app_of_a_command(environment_file: Path, folder: Path) -> str:
-    """The `gh` folder, the token variable and the count of git settings of a shell in `folder` that runs
-    the file first, as Claude Code runs it before each Bash command."""
-    script = f'. "{environment_file.as_posix()}"; echo "${{{GH_FOLDER_VARIABLE}-none}} ${{GH_TOKEN-none}} ${{GIT_CONFIG_COUNT-0}}"'
-    return subprocess.run(["sh", "-c", script], cwd=folder, capture_output=True, text=True, check=True).stdout.strip()
+def app_of_a_command(environment_file: Path, folder: Path, command: str = "true") -> str:
+    """The `gh` folder, the token variable and the count of git settings after `command` in a shell in
+    `folder` that runs the file first, as Claude Code runs it before each Bash command."""
+    script = f'. "{environment_file.as_posix()}"; {command} && echo "${{{GH_FOLDER_VARIABLE}-none}} ${{GH_TOKEN-none}} ${{GIT_CONFIG_COUNT-0}}"'
+    return subprocess.run(["bash", "-c", script], cwd=folder, capture_output=True, text=True, check=True).stdout.strip()
 
 
 @only_on_posix
@@ -181,6 +181,9 @@ def test_a_session_that_starts_outside_gets_the_app_of_the_folder_of_each_comman
     assert app_of_a_command(environment_file, in_gadgets) == f"{gadgets} none 4"
     assert app_of_a_command(environment_file, tmp_path) == "none human 0"
     assert app_of_a_command(environment_file, other) == "none human 0"
+    assert app_of_a_command(environment_file, tmp_path, f'cd "{in_acme}"') == f"{acme} none 4"
+    assert app_of_a_command(environment_file, in_acme, f'cd "{in_gadgets}"') == f"{gadgets} none 4"
+    assert app_of_a_command(environment_file, tmp_path, "! cd missing 2> /dev/null") == "none human 0"
 
 
 @pytest.mark.parametrize("case", ["no-app", "worker", "worker-outside"])

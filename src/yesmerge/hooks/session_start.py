@@ -8,10 +8,10 @@ last token while it lives, then fails with `HTTP 401`, and never writes as the h
 
 A session can start in a folder without a repository of an owner with an App, such as the parent
 folder of the checkout, and enter such a repository later. The hook then writes the lines of
-`folder_exports`, which pick the App at each Bash command by the repository of the command's folder. The
-event CwdChanged of Claude Code cannot do this job, because the next Bash command does not wait for its
-hook. The lines read the folder before the command runs, so a `gh` call after a `cd` in the same command
-still signs in by the folder before the `cd`.
+`folder_exports`, which pick the App by the repository of the shell's folder, at the start of each Bash
+command and after each `cd` in the command. The event CwdChanged of Claude Code cannot do this job,
+because the next Bash command does not wait for its hook. A call in a folder outside the repository that
+names the repository in its arguments, such as `gh pr comment --repo`, still signs in as the human.
 
 The hook writes nothing when this machine has no App, and when the session already runs with the App,
 such as a worker. When Claude Code names no such file, or the hook cannot write it, the hook prints
@@ -76,16 +76,20 @@ def app_exports(environment: Mapping[str, str], gh_folder: Path) -> list[str]:
 
 
 def folder_exports(environment: Mapping[str, str], owners: Iterable[str]) -> list[str]:
-    """The shell lines that run the lines of `app_exports` for the owner, among `owners` in lower case,
-    of the `origin` remote of the shell's folder. In a folder without such a repository they change
-    nothing. None when `environment` already holds the App of each of `owners`."""
+    """The lines for bash and zsh that run the lines of `app_exports` for the owner, among `owners` in
+    lower case, of the `origin` remote of the shell's folder. The lines run them at once, and again after
+    each `cd`. In a folder without such a repository they change nothing. None when `environment`
+    already holds the App of each of `owners`."""
     cases = [
         line
         for owner in owners
         if (lines := app_exports(environment, app_folder(owner).gh))
         for line in (f"*github.com[:/]{shlex.quote(owner)}/*)", *lines, ";;")
     ]
-    return [f"case {_ORIGIN_IN_LOWER_CASE} in", *cases, "esac"] if cases else []
+    if not cases:
+        return []
+    pick_app = ["yesmerge_pick_app() {", f"case {_ORIGIN_IN_LOWER_CASE} in", *cases, "esac", "}"]
+    return [*pick_app, 'function cd { builtin cd "$@" && yesmerge_pick_app; }', "yesmerge_pick_app"]
 
 
 def _export(lines: list[str], owners: str) -> None:
