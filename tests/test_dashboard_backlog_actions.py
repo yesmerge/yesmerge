@@ -328,6 +328,25 @@ def test_your_step_opens_a_new_session_on_the_issue_in_the_primary_checkout(  # 
     assert parse_qs(parts.query) == {"q": [prompt], "folder": [str(board_checkout)]}
 
 
+@pytest.mark.parametrize(
+    ("platform", "program"),
+    [("macos", "open"), ("windows", "explorer"), ("linux", "xdg-open"), ("wsl", "xdg-open")],
+)
+def test_a_new_session_opens_with_the_program_of_the_platform_that_opens_an_address(
+    platform: str, program: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[tuple[str, ...]] = []
+
+    def run(command: tuple[str, ...], *_rest: object) -> None:
+        opened.append(command)
+
+    monkeypatch.setattr(desktop, "run", run)
+    monkeypatch.setattr(desktop, "run_allowing_exits", run)
+    monkeypatch.setattr(desktop, "current_platform", lambda: platform)
+    desktop.open_new_session("Carry out issue 44", Path("checkout"), 1)
+    assert opened == [(program, desktop.new_session_url("Carry out issue 44", Path("checkout")))]
+
+
 def test_a_closed_issue_that_github_still_lists_leaves_the_page_and_stays_out_after_a_build(
     board_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

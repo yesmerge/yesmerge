@@ -267,10 +267,14 @@
 
   async function refetchPageBody() {
     const generation = ++latestRefetchGeneration;
-    const response = await fetch("/board/fragment" + currentQuery());
-    if (generation !== latestRefetchGeneration || !response.ok) return;
-    const text = await response.text();
+    const text = await fetch("/board/fragment" + currentQuery())
+      .then((response) => (response.ok ? response.text() : null))
+      .catch(() => null);
     if (generation !== latestRefetchGeneration) return;
+    if (text === null) {
+      dropRowAfterRefetch();
+      return;
+    }
     // The fragment holds the header and the list in one response, and each goes to its own
     // slot around the filters form and the bulk bar, which the refetch leaves alone.
     const fragment = document.createElement("template");
@@ -371,6 +375,14 @@
     filtersForm.querySelectorAll("select, input[type=search]").forEach((field) => { field.value = ""; });
     rowAfterRefetch = { target, label };
     showAddress(document.getElementById("task-list").dataset.clearUrl);
+  }
+
+  // A failed reading ends the wait, so that a later reading does not scroll the page unasked.
+  function dropRowAfterRefetch() {
+    if (!rowAfterRefetch) return;
+    const { target, label } = rowAfterRefetch;
+    rowAfterRefetch = null;
+    showToast("The list did not load.", { label: "Try again", run: () => clearFiltersAndGoTo(target, label) });
   }
 
   function goToRowAfterRefetch() {
