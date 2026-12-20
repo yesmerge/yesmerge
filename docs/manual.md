@@ -89,10 +89,15 @@ Run the commands in PowerShell, and change these steps of the section *Install*:
 - **Step 1, Claude Code**: Run `irm https://claude.ai/install.ps1 | iex`. Sign in after step 2, in the
   new window that step 2 opens.
 - **Step 2, the other programs**: Install Git for Windows from [its download
-  page](https://git-scm.com/downloads/win), with its default options, and the MSI of `gh` from
-  [cli.github.com](https://cli.github.com). Install uv with `irm https://astral.sh/uv/install.ps1 | iex`,
-  which also adds `~/.local/bin`, the folder of `claude` and `yesmerge`, to the PATH. Then open a new
-  PowerShell window, so that the PATH holds each program, and run the last three commands of step 2.
+  page](https://git-scm.com/downloads/win), with its default options, and the `.msi` file of `gh` from
+  [cli.github.com](https://cli.github.com). Install uv with the command below. The command also adds
+  `~/.local/bin`, the folder of `claude` and `yesmerge`, to the PATH. Then open a new PowerShell window,
+  so that the PATH holds each program, and run the last three commands of step 2.
+
+  ```powershell
+  powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+  ```
+
 - **Step 5, the token**: Create the token with `claude setup-token`, then write the file with these
   commands. The second command asks for the token, so the history of the shell does not keep it:
 
