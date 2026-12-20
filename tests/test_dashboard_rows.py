@@ -14,7 +14,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from conftest import CALL_TIMEOUT, FakeClaude, FakeGithub, MakeRepository, change_settings, write_transcript
+from conftest import CALL_TIMEOUT, FakeClaude, FakeGithub, MakeRepository, change_settings, git, write_transcript
 from dashboard_pages import (
     ACTIVITY_CELL,
     HAND,
@@ -50,6 +50,7 @@ from widget_board import (
     HEAD,
     REPO,
     THROTTLE,
+    add_open_delivery,
     add_other_issue,
     backlog_issue,
     open_lease,
@@ -289,6 +290,22 @@ def test_the_plan_grouping_without_a_parent_issue_shows_one_backlog_section_per_
     assert list(groups_of(page).values()) == [
         ["widget/T2", "fix/typo", "backlog/40", "backlog/41", "backlog/42", "backlog/43"],
     ]
+
+
+def test_an_open_delivery_on_no_plan_has_no_row_on_the_tasks_tab(  # noqa: PLR0913 -- five fixtures
+    board_client: TestClient,
+    board_database: sqlite3.Connection,
+    board_github: FakeGithub,
+    board_checkout: Path,
+    tmp_path: Path,
+) -> None:
+    """PR #1 of `widget/T1` merged. The worktree of the branch stays on the list of the worktrees without a row."""
+    worktree = tmp_path / "worktrees" / "T1"
+    git(board_checkout, "worktree", "add", "-b", "widget/T1", str(worktree))
+    add_open_delivery(board_database, "widget/T1", 1, board_github.now - timedelta(minutes=12))
+    board = project_board(board_database, list_projects(board_database)[0])
+    assert (board.problem, list(board.other_worktrees)) == (None, ["widget/T1"])
+    assert "widget/T1" not in by_branch(board_rows(board_client))
 
 
 #: The bottleneck of a plan in which no task waits for the human's yes.

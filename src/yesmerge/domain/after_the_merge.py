@@ -15,6 +15,8 @@ _CODE_BLOCK = re.compile(
 #: The mark of a command of the section that is a destructive or irreversible operation, item 6 of the
 #: tier-human list, in lower case.
 _DESTRUCTIVE_MARK = "(destructive)"
+#: The marks of a command, which do not say what the command does.
+_MARKS = frozenset({_DESTRUCTIVE_MARK, "(human)"})
 #: An SQL statement that deletes rows, a column or a table: item 6 even without the mark.
 _DELETING_SQL = re.compile(r"\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA|COLUMN)|DELETE\s+FROM|TRUNCATE)\b", re.IGNORECASE)
 
@@ -40,12 +42,35 @@ def after_the_merge_commands(body: str) -> tuple[str, ...]:
     """The text of each fenced code block of the body's section "After the merge", in order, without
     a block that holds only blank lines. The section ends at the next heading of its level or a
     higher level. A `#` line inside a code block is no heading."""
+    return tuple(command for _, command in _described_commands(body))
+
+
+def lines_above_the_commands(body: str) -> tuple[str, ...]:
+    """The last line of text above each command of `after_the_merge_commands`, in the same order, which
+    says what the command does. The line is empty for a command with no text between its code block
+    and the code block above, or the heading of the section. A line that holds only a mark, such as `(human)`, is no such text."""
+    return tuple(line for line, _ in _described_commands(body))
+
+
+def _described_commands(body: str) -> list[tuple[str, str]]:
+    """Each command of the section "After the merge", with the last line of text above it."""
     span = _section_span(_without_code_blocks(body))
     if span is None:
-        return ()
-    blocks = _CODE_BLOCK.finditer(body.replace("\r\n", "\n"))
-    commands = (block["text"].strip() for block in blocks if span[0] <= block.start() < span[1])
-    return tuple(command for command in commands if command)
+        return []
+    section = body.replace("\r\n", "\n")[slice(*span)]
+    blocks = list(_CODE_BLOCK.finditer(section))
+    text_starts = [0, *(block.end() for block in blocks)]
+    described = (
+        (_last_text_line(section[start : block.start()]), block["text"].strip())
+        for start, block in zip(text_starts, blocks, strict=False)
+    )
+    return [(line, command) for line, command in described if command]
+
+
+def _last_text_line(text: str) -> str:
+    """The last line of `text` that holds more than a mark of a command, or empty."""
+    lines = [line.strip() for line in text.splitlines()]
+    return next((line for line in reversed(lines) if line.lower() not in {"", *_MARKS}), "")
 
 
 def fenced(command: str) -> str:

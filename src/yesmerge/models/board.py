@@ -33,8 +33,11 @@ BoardState = Literal[
     "ready",
     "cannot start",
 ]
-#: The states of a task whose branch has merged. The issue of a task that cannot start is still open.
-MERGED_STATES: frozenset[BoardState] = frozenset({"merged", "done", "cannot start"})
+#: The states of a task that no delivery holds open after its merge. The issue of a task that cannot start
+#: is still open.
+FINISHED_STATES: frozenset[BoardState] = frozenset({"done", "cannot start"})
+#: What a merged task waits for before it is done.
+DeliveryWait = Literal["delivering", "your step", "your decision", "delivery failed", "checking"]
 #: The kind of an item that asks the human.
 ItemKind = Literal["waiting", "untiered", "stalled", "decision", "answered"]
 AskWords = Literal[
@@ -92,10 +95,26 @@ class LastTurn(FrozenModel):
     last_response: bool
 
 
+class MergedTaskFacts(FrozenModel):
+    """What the board reads of a branch whose PR merged and whose delivery is still open."""
+
+    row: DeliveryFacts
+    #: The `yesmerge deliver` process that the delivery names its owner still runs.
+    owner_lives: bool
+    #: The title of the merged PR, or the branch's name for a PR that is gone from GitHub.
+    pr_title: str
+    #: The commands of the section "After the merge" of the PR body.
+    commands: tuple[str, ...]
+    #: The line above each command of `commands`, by `lines_above_the_commands`.
+    lines_above: tuple[str, ...]
+    #: An open production-check issue names the PR, and the supervisor step did not file the issue.
+    production_check: bool
+
+
 class BranchFacts(FrozenModel):
     """What the board reads of one branch: a sub-issue's branch, the head branch of an open PR, a
-    branch whose worker asked a decision before it opened a PR, or the branch of another open work
-    item."""
+    branch whose worker asked a decision before it opened a PR, the branch of an open delivery after
+    the merge, or the branch of another open work item."""
 
     branch: str
     #: Every PR whose head is the branch, as GitHub lists them. Read for the branch of a sub-issue only.
@@ -143,6 +162,9 @@ class BranchFacts(FrozenModel):
     #: The relaunches of the work item since local midnight.
     relaunches_today: int = 0
     launch_note: LaunchNote | None = None
+    #: The open delivery of the branch after its merge. None without one, and when the caller did not ask
+    #: for the plans of parent issues.
+    delivery: MergedTaskFacts | None = None
 
     @property
     def last_turn_end_line(self) -> str | None:
@@ -183,8 +205,8 @@ class BoardFacts(FrozenModel):
     #: Each ancestor of an open backlog issue, at every level of sub-issues, by the ancestor's number.
     #: Empty unless the caller asked for the plans of parent issues.
     issue_plans: tuple[IssuePlanFacts, ...] = ()
-    #: The facts of the `backlog/<n>` branch of each sub-issue of `issue_plans`, of each open PR's head branch, and of each other branch whose worker asked a
-    #: decision before it opened a PR, by branch.
+    #: The facts of the `backlog/<n>` branch of each sub-issue of `issue_plans`, of each open PR's head branch, of each other branch whose worker asked a
+    #: decision before it opened a PR, and of the branch of each open delivery after the merge, by branch.
     branches: dict[str, BranchFacts]
     #: The facts of the branch of each other open work item, by branch. The board gives these branches
     #: no row.
@@ -194,7 +216,8 @@ class BoardFacts(FrozenModel):
 
 
 class BoardRow(FrozenModel):
-    """One sub-issue of a parent issue, or one open PR or one asking branch on no plan, in its state."""
+    """One sub-issue of a parent issue, or one open PR, one asking branch or one open delivery after the
+    merge on no plan, in its state."""
 
     branch: str
     #: `#<n>` for a sub-issue n or a PR n on no plan, or `—` for a branch on no plan that has no PR.
@@ -203,11 +226,13 @@ class BoardRow(FrozenModel):
     #: The work item's tier of a sub-issue or of a PR on no plan, or human when it has none.
     tier: Tier
     state: BoardState
+    #: What a merged row waits for. None on every other row.
+    delivery_wait: DeliveryWait | None = None
     pr: int | None
-    #: When the row entered its state. None when no fact dates the entry.
+    #: When the row entered its state, or when the wait of a merged row began. None when no fact dates it.
     since: datetime | None
-    #: What a waiting row, or a blocked sub-issue that has sub-issues of its own, waits for, or why a
-    #: sub-issue cannot start. Empty on every other row.
+    #: What a waiting row, or a blocked sub-issue that has sub-issues of its own, waits for, why a
+    #: sub-issue cannot start, or the description line of a merged row. Empty on every other row.
     detail: str = ""
     #: The open sub-issues that wait on the sub-issue, over the After lines of open sub-issues. A
     #: closed sub-issue blocks 0.
@@ -237,20 +262,21 @@ class PlanBoard(FrozenModel):
     tasks: SubIssueCount = NO_SUB_ISSUES
 
     @property
-    def all_merged(self) -> bool:
-        """Whether every row merged and no open sub-issue, at any level of sub-issues, is left on the
+    def all_finished(self) -> bool:
+        """Whether every row is finished and no open sub-issue, at any level of sub-issues, is left on the
         critical path."""
-        return not self.critical_path and all(row.state in MERGED_STATES for row in self.rows)
+        return not self.critical_path and all(row.state in FINISHED_STATES for row in self.rows)
 
 
 class Board(FrozenModel):
-    """The plan of each parent issue that has an unmerged sub-issue, a plan whose every sub-issue merged
-    only when the caller asks for the finished plans, and each open PR and each asking branch on no
-    plan."""
+    """The plan of each parent issue that has an unfinished sub-issue, a plan whose every sub-issue is
+    finished only when the caller asks for the finished plans, and each open PR, each asking branch and
+    each open delivery after the merge on no plan."""
 
     #: The plan of each parent issue of `BoardFacts.issue_plans`.
     issue_plans: tuple[PlanBoard, ...] = ()
-    #: Each open PR and each asking branch that is no sub-issue of `issue_plans`.
+    #: Each open PR, each asking branch and each open delivery after the merge that is no sub-issue of
+    #: `issue_plans`.
     unplanned: tuple[BoardRow, ...]
 
     @property

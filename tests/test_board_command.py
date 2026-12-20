@@ -14,6 +14,7 @@ from board_samples import sub_issue
 from conftest import FakeClaude, FakeGithub, MakeRepository, RegisteredCheckout, git, guard_a_write
 from sample_rows import insert
 from widget_board import (
+    add_open_delivery,
     add_other_issue,
     add_widget_pull_requests,
     add_widget_work,
@@ -25,6 +26,8 @@ from widget_board import (
 )
 
 from yesmerge.cli import main
+from yesmerge.domain.backlog import ItemText, item_body
+from yesmerge.domain.deliveries import OBSERVATION_SOURCE, production_check_title
 from yesmerge.domain.display import local_clock
 from yesmerge.domain.leases import SESSION_END
 from yesmerge.domain.tiers import CHALLENGE_REASON_PREFIX, answer_reason_words
@@ -106,7 +109,7 @@ PR_9 = (
 def test_without_a_parent_issue_the_board_prints_the_rows_on_no_plan(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert printed(capsys, "board") == ["no plan has an unmerged task", "On no plan:", *PR_2_WAITS, PR_9]
+    assert printed(capsys, "board") == ["no plan has an unfinished task", "On no plan:", *PR_2_WAITS, PR_9]
 
 
 @pytest.mark.usefixtures("database")
@@ -380,7 +383,7 @@ def test_the_board_prints_a_parent_issues_plan_and_takes_its_number(
     add_parent_plan(fake)
     section = [
         "#50 The parent plan:",
-        "  #51  Issue 51                                           human merged               #5      since 3 d    blocks=0",
+        "  #51  Issue 51                                           human done                 #5      since 3 d    blocks=0",
         "  #52  Issue 52                                           human orphaned             #6      since 1 d    blocks=1",
         "  #53  Issue 53                                           human blocked              —       since 1 d    blocks=0",
         "critical path: #52 -> #53",
@@ -396,6 +399,43 @@ def test_the_board_prints_a_parent_issues_plan_and_takes_its_number(
     assert asks(capsys)[:2] == [
         f"#6  tier -  has no tier since {opened}  blocks=1  Approve the implementation",
         f"#2  tier human  waits for your yes since {opened}  Approve the implementation",
+    ]
+
+
+def test_the_board_prints_what_each_open_delivery_waits_for(
+    fake: FakeGithub, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The merge closed issue #51, and the supervisor step filed the production check of its PR #5 while
+    the command still waits. Stage G filed the production check of PR #7 after the command of #7 ran. PR #8
+    is gone from GitHub."""
+    add_parent_plan(fake)
+    merged_at = fake.now - timedelta(minutes=12)
+    for pr, branch in ((5, "backlog/51"), (7, "fix/label"), (8, "fix/gone")):
+        fake.add(pr, branch, "MERGED", widget_opened(fake))
+        fake.bodies[pr] = "## After the merge\n\nSet the repository for the reports:\n\n```bash\nset-it\n```\n"
+        add_open_delivery(database, branch, pr, merged_at)
+    fake.gone_pull_requests.add(8)
+    for number, pr, source in ((95, 5, OBSERVATION_SOURCE), (96, 7, "stage G of #7")):
+        fake.put_issue(
+            sub_issue(number).model_copy(
+                update={
+                    "title": production_check_title(pr),
+                    "body": item_body(ItemText(why="why", where="where", source=source)),
+                    "parent": None,
+                }
+            )
+        )
+    whole = printed(capsys, "board")
+    start = whole.index("#50 The parent plan:") + 1
+    assert whole[start : start + 2] == [
+        "  #51  Issue 51                                           human merged · your step   #5      since 12 min blocks=0",
+        "       #5 is merged, run 1 command to finish: set the repository for the reports",
+    ]
+    assert whole[whole.index(PR_9) + 1 :] == [
+        "  #7   PR 7                                               human merged · checking    #7      since 12 min blocks=0",
+        "       #7 is live, only the production check is left",
+        "  #8   fix/gone                                           human merged · checking    #8      since 12 min blocks=0",
+        "       #8 is live, only the production check is left",
     ]
 
 

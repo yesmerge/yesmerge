@@ -8,7 +8,8 @@ from typing import cast
 from yesmerge.domain.backlog import ItemText, item_body
 from yesmerge.domain.kinds import backlog_branch
 from yesmerge.models.approvals import Approval, Decision
-from yesmerge.models.board import BoardFacts, BranchFacts, Holder, IssuePlanFacts, LastTurn
+from yesmerge.models.board import BoardFacts, BranchFacts, Holder, IssuePlanFacts, LastTurn, MergedTaskFacts
+from yesmerge.models.deliveries import DeliveryFacts, DeliveryStep
 from yesmerge.models.gate import ApprovalReason, GateCheck, GateResult
 from yesmerge.models.github import (
     NO_SUB_ISSUES,
@@ -145,6 +146,42 @@ def turn(turn_end_line: str, at: datetime = NOW, text: str = "") -> LastTurn:
     return LastTurn(
         turn_end_line=turn_end_line, at=at, text=text or f"The brief.\n\n{turn_end_line}", last_response=True
     )
+
+
+def delivery(stage: DeliveryStep, **fields: object) -> DeliveryFacts:
+    """An open delivery at `stage`, whose PR merged at `OPENED`."""
+    row: dict[str, object] = {
+        "id": int(stage) + 1,
+        "work_item_id": int(stage) + 1,
+        "evaluated_head": HEAD,
+        "stage": stage,
+        "merge_sha": HEAD,
+        "merged_at": OPENED,
+        "deployed_at": OPENED,
+        "verification": None,
+        "note": None,
+        "closed_at": None,
+        "owner_pid": None,
+        "owner_started_at": None,
+        "migration_files": [],
+        "pr_number": 100 + int(stage),
+        "branch": f"delivered/{int(stage)}",
+        "outcome": None,
+    }
+    return DeliveryFacts.model_validate(row | fields)
+
+
+def merged_task(stage: DeliveryStep, **fields: object) -> MergedTaskFacts:
+    """The open delivery of PR #7 at `stage`, whose owner is gone and whose PR body holds no command."""
+    task = {
+        "row": delivery(stage, pr_number=7),
+        "owner_lives": False,
+        "pr_title": "PR 7",
+        "commands": (),
+        "lines_above": (),
+        "production_check": False,
+    }
+    return MergedTaskFacts.model_validate(task | fields)
 
 
 def board_facts(

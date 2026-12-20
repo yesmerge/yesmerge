@@ -14,8 +14,10 @@ from board_samples import (
     RUNS,
     approval,
     board_facts,
+    delivery,
     gate,
     issue_plan,
+    merged_task,
     open_pull,
     pull,
     sub_issue,
@@ -28,6 +30,8 @@ from board_samples import (
 from yesmerge.domain.board import (
     answers_the_stop,
     board,
+    delivery_wait,
+    delivery_wait_words,
     issue_plan_board,
     launch_note_text,
     runs_as_a_worker,
@@ -35,7 +39,9 @@ from yesmerge.domain.board import (
 from yesmerge.domain.turn_end import TurnEndLine
 from yesmerge.domain.wedge import STALL
 from yesmerge.models import ClaudeSession, ProcessRow, YesMergeError
-from yesmerge.models.board import BoardRow, BranchFacts
+from yesmerge.models.answers import HumanAnswer
+from yesmerge.models.board import BoardRow, BranchFacts, DeliveryWait, MergedTaskFacts
+from yesmerge.models.deliveries import DeliveryStep, Probe, Verification
 from yesmerge.models.github import Closing, OpenPullRequest, SubIssueCount
 from yesmerge.models.launch_notes import LaunchNote, LaunchNoteKind
 from yesmerge.models.work import WorkItem
@@ -93,7 +99,28 @@ def row_of(facts: BranchFacts, **setup: Unpack[Setup]) -> BoardRow:
             branch(pull_requests=(pull(7, merged=True),), work_item=work_item("completed")), CLOSED, "done", id="done"
         ),
         pytest.param(
-            branch(pull_requests=(pull(7, merged=True),), work_item=work_item()), CLOSED, "merged", id="merged"
+            branch(pull_requests=(pull(7, merged=True),), work_item=work_item("resolved")),
+            CLOSED,
+            "done",
+            id="done-with-a-resolved-work-item",
+        ),
+        pytest.param(
+            branch(pull_requests=(pull(7, merged=True),), delivery=merged_task(DeliveryStep.VERIFIED)),
+            CLOSED,
+            "merged",
+            id="merged-with-an-open-delivery-and-a-closed-issue",
+        ),
+        pytest.param(
+            branch(pull_requests=(pull(7, merged=True),), delivery=merged_task(DeliveryStep.MERGED)),
+            {},
+            "merged",
+            id="merged-with-an-open-delivery-and-an-open-issue",
+        ),
+        pytest.param(
+            branch(pull_requests=(pull(8),), delivery=merged_task(DeliveryStep.VERIFIED)),
+            {},
+            "orphaned",
+            id="a-later-open-pr-of-a-branch-with-an-open-delivery",
         ),
         pytest.param(
             branch(pull_requests=(pull(7, merged=True),), work_item=work_item("completed")),
@@ -230,6 +257,171 @@ def test_the_row_names_since_when_and_what_a_waiting_row_waits_for_or_why_a_row_
     assert (row.since, row.detail) == (since, detail)
 
 
+#: The worker asked a decision after the merge of PR #7, or before it.
+ASKED_AFTER, ASKED_BEFORE = (
+    turn("GATE: decision", NOW - timedelta(hours=3), "Run it **now**?\n\nGATE: decision"),
+    turn("GATE: decision", OPENED - timedelta(hours=1)),
+)
+#: One command of "After the merge", with the line above it.
+ONE_COMMAND = {"commands": ("restart it",), "lines_above": ("Restart the **dashboard**:",)}
+STOPPED = merged_task(DeliveryStep.DEPLOYED)
+VERIFIED = merged_task(DeliveryStep.VERIFIED)
+OWES_A_COMMAND = merged_task(DeliveryStep.VERIFIED, **ONE_COMMAND)
+
+
+@pytest.mark.parametrize(
+    ("facts", "task", "wait"),
+    [
+        pytest.param(
+            branch(last_turn=ASKED_AFTER),
+            merged_task(DeliveryStep.MERGED, owner_lives=True),
+            "delivering",
+            id="the-owner-of-the-delivery-lives",
+        ),
+        pytest.param(branch(last_turn=ASKED_AFTER), STOPPED, "your decision", id="asks-about-a-stopped-delivery"),
+        pytest.param(branch(last_turn=ASKED_AFTER), OWES_A_COMMAND, "your decision", id="asks-about-a-command"),
+        pytest.param(branch(last_turn=ASKED_BEFORE), OWES_A_COMMAND, "your step", id="asked-before-the-merge"),
+        pytest.param(
+            branch(last_turn=ASKED_AFTER, holder=LIVES_IN_A_TURN), STOPPED, "delivery failed", id="fixes-the-delivery"
+        ),
+        pytest.param(branch(), STOPPED, "delivery failed", id="nobody-works-on-a-stopped-delivery"),
+        pytest.param(branch(holder=RUNS), VERIFIED, "checking", id="no-command"),
+        pytest.param(
+            branch(),
+            merged_task(DeliveryStep.VERIFIED, **ONE_COMMAND, production_check=True),
+            "checking",
+            id="a-production-check-issue-after-the-commands",
+        ),
+        pytest.param(branch(holder=RUNS), OWES_A_COMMAND, "delivering", id="the-session-runs-the-command"),
+        pytest.param(
+            branch(holder=LIVES, last_turn=turn("GATE: waiting the backfill")),
+            OWES_A_COMMAND,
+            "delivering",
+            id="a-job-of-the-session-runs",
+        ),
+        pytest.param(branch(holder=LIVES, last_turn=turn("GATE: done")), OWES_A_COMMAND, "your step", id="your-step"),
+    ],
+)
+def test_a_merged_task_takes_the_first_delivery_wait_whose_rule_holds(
+    facts: BranchFacts, task: MergedTaskFacts, wait: DeliveryWait
+) -> None:
+    assert delivery_wait(facts.model_copy(update={"delivery": task}), task) == wait
+
+
+PROBED = NOW - timedelta(hours=20)
+VERIFICATION = Verification(measured_at=PROBED, probes=(Probe(name="http", passed=True, detail="200"),))
+ANSWER = HumanAnswer(
+    id=1,
+    project_id=1,
+    number=7,
+    comment_id=1,
+    said_at=NOW,
+    words="Now.",
+    said_in_session="session-2",
+    body="Now.",
+    recorded_at=NOW,
+)
+
+
+@pytest.mark.parametrize(
+    ("facts", "task", "since", "detail"),
+    [
+        pytest.param(
+            branch(),
+            merged_task(DeliveryStep.MERGED, owner_lives=True),
+            OPENED,
+            "#7 is merged, the deploy and its checks are running",
+            id="delivering",
+        ),
+        pytest.param(
+            branch(holder=RUNS),
+            OWES_A_COMMAND,
+            OPENED,
+            '#7 is merged, its session runs the commands of "After the merge"',
+            id="delivering-at-step-4",
+        ),
+        pytest.param(
+            branch(last_turn=turn("GATE: done", ASKED_AFTER.at)),
+            OWES_A_COMMAND,
+            ASKED_AFTER.at,
+            "#7 is merged, run 1 command to finish: restart the dashboard",
+            id="your-step",
+        ),
+        pytest.param(
+            branch(),
+            merged_task(DeliveryStep.VERIFIED, commands=("one\ntwo", "three"), lines_above=("", "Say three")),
+            OPENED,
+            "#7 is merged, run 2 commands to finish: one",
+            id="your-step-without-a-line-above-the-command",
+        ),
+        pytest.param(
+            branch(),
+            merged_task(DeliveryStep.VERIFIED, commands=("one",), lines_above=("GitHub needs the new label",)),
+            OPENED,
+            "#7 is merged, run 1 command to finish: GitHub needs the new label",
+            id="your-step-that-starts-with-a-name",
+        ),
+        pytest.param(
+            branch(last_turn=ASKED_AFTER),
+            STOPPED,
+            ASKED_AFTER.at,
+            "#7 is merged, the worker asks: Run it now?",
+            id="your-decision",
+        ),
+        pytest.param(
+            branch(last_turn=ASKED_AFTER, newer_answer=ANSWER),
+            STOPPED,
+            ASKED_AFTER.at,
+            "#7 is merged, you answered it in another session",
+            id="your-decision-answered",
+        ),
+        pytest.param(
+            branch(), STOPPED, OPENED, "#7 is merged, but its delivery stopped at step 2", id="delivery-failed"
+        ),
+        pytest.param(
+            branch(holder=RUNS),
+            STOPPED,
+            OPENED,
+            "#7 is merged, but its delivery stopped at step 2, and its session works on it",
+            id="delivery-failed-and-in-work",
+        ),
+        pytest.param(
+            branch(),
+            merged_task(
+                DeliveryStep.VERIFIED, row=delivery(DeliveryStep.VERIFIED, pr_number=7, verification=VERIFICATION)
+            ),
+            PROBED,
+            "#7 is live, only the production check is left",
+            id="checking",
+        ),
+        pytest.param(
+            branch(), VERIFIED, OPENED, "#7 is live, only the production check is left", id="checking-without-a-probe"
+        ),
+    ],
+)
+def test_a_merged_row_names_its_wait_since_the_wait_began(  # noqa: PLR0913 -- the facts and the three values of a case
+    facts: BranchFacts, task: MergedTaskFacts, since: datetime, detail: str
+) -> None:
+    row = row_of(facts.model_copy(update={"pull_requests": (pull(7, merged=True),), "delivery": task}))
+    assert (row.state, row.pr) == ("merged", 7)
+    assert (row.since, row.detail) == (since, detail)
+
+
+def test_the_words_of_a_delivery_wait_say_what_a_merged_task_needs() -> None:
+    assert delivery_wait_words("your step") == "merged, needs your step"
+
+
+def test_the_branch_of_an_open_delivery_on_no_plan_has_a_row_unless_an_open_pr_shows_it() -> None:
+    """The list of the open PRs may still hold a PR that just merged, such as #7 of `fix/b`."""
+    facts = board_facts(
+        {"fix/a": branch(delivery=VERIFIED), "fix/b": branch(delivery=VERIFIED)}, [open_pull(7, "fix/b")]
+    )
+    assert [(row.branch, row.task_id, row.title, row.state, row.pr) for row in board(facts).unplanned] == [
+        ("fix/b", "#7", "PR 7", "merged", 7),
+        ("fix/a", "#7", "PR 7", "merged", 7),
+    ]
+
+
 #: The moments of a started row, each later than the PR's opening: its lease began, its session ended
 #: the turn of its last turn-end line, and its session last acted.
 HELD, ASKED, ACTED = (NOW - timedelta(hours=hours) for hours in (5, 3, 1))
@@ -336,7 +528,7 @@ def test_every_merged_sub_issue_leaves_no_critical_path() -> None:
     parent = issue_plan(sub_issue(51, closing="closed as completed"))
     facts = board_facts({"backlog/51": branch(pull_requests=(pull(1, merged=True),))}, issue_plans=[parent])
     result = issue_plan_board(parent, facts)
-    assert (result.critical_path, result.bottleneck, result.all_merged) == (
+    assert (result.critical_path, result.bottleneck, result.all_finished) == (
         (),
         "bottleneck: every task has merged or closed",
         True,
@@ -351,7 +543,7 @@ def test_an_open_sub_issue_whose_pr_merged_cannot_start_and_holds_its_siblings_b
         ("#51", "cannot start", 1, ()),
         ("#52", "blocked", 0, ("#51",)),
     ]
-    assert (result.critical_path, result.all_merged) == (("#51", "#52"), False)
+    assert (result.critical_path, result.all_finished) == (("#51", "#52"), False)
 
 
 def test_a_plan_whose_only_open_sub_issue_cannot_start_stays_on_the_board() -> None:
@@ -397,7 +589,7 @@ def test_a_merged_sub_issue_whose_own_plan_has_open_tasks_keeps_its_place_in_its
         (branch(pull_requests=(pull(4, merged=True),)), None, ("blocked", OPEN_PARENT, NOW)),
         (branch(pull_requests=(pull(4, closed=True),)), None, ("blocked", OPEN_PARENT, NOW)),
         (branch(work_item=work_item("completed")), None, ("blocked", OPEN_PARENT, OPENED)),
-        (branch(pull_requests=(pull(4, merged=True),)), "closed as completed", ("merged", "", NOW)),
+        (branch(pull_requests=(pull(4, merged=True),)), "closed as completed", ("done", "", NOW)),
         (branch(pull_requests=(pull(4),), holder=RUNS), None, ("in review", "", OPENED)),
     ],
     ids=["merged-pr", "closed-pr", "completed-work", "closed-issue", "open-pr"],
@@ -442,7 +634,7 @@ def test_a_plan_whose_only_task_merged_with_open_tasks_of_its_own_is_unfinished(
     merged = {"backlog/50": branch(pull_requests=(pull(4, merged=True),))}
     facts = board_facts(merged, issue_plans=[parent, grandparent])
     result = issue_plan_board(grandparent, facts)
-    assert (result.all_merged, result.critical_path) == (False, ("#51",))
+    assert (result.all_finished, result.critical_path) == (False, ("#51",))
     assert result.bottleneck.startswith("bottleneck: #50 blocks the most (0)")
     assert [plan.plan for plan in board(facts).issue_plans] == ["#50 The parent", "#60 The parent"]
 
@@ -589,7 +781,7 @@ def test_a_parent_issues_plan_counts_blocks_and_finds_the_critical_path_from_the
     result = issue_plan_board(parent, board_facts(branches, issue_plans=[parent]))
     assert [(row.task_id, row.state, row.blocks, row.blocked_by) for row in result.rows] == [
         ("#51", "done", 0, ()),
-        ("#52", "merged", 0, ()),
+        ("#52", "done", 0, ()),
         ("#53", "ready", 1, ()),
         ("#54", "blocked", 0, ("#53",)),
         ("#55", "ready", 0, ()),

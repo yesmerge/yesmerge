@@ -79,12 +79,12 @@ def _gathered() -> tuple[BoardFacts, GateRun]:
 
 
 def _board_text(facts: BoardFacts, plan: str | None) -> str:
-    """The named plan's board, or the board of each parent issue's plan with an unmerged sub-issue, and
+    """The named plan's board, or the board of each parent issue's plan with an unfinished sub-issue, and
     then the rows on no plan."""
     if plan is not None:
         return _plan_text(_named_plan_board(facts, plan), facts.now)
     whole = board_rules.board(facts)
-    sections = [_plan_text(one, facts.now) for one in whole.issue_plans] or ["no plan has an unmerged task"]
+    sections = [_plan_text(one, facts.now) for one in whole.issue_plans] or ["no plan has an unfinished task"]
     if whole.unplanned:
         sections += ["On no plan:", *(line for row in whole.unplanned for line in _row_lines(row, facts.now))]
     return "\n".join(sections)
@@ -112,7 +112,9 @@ def _row_lines(row: BoardRow, now: datetime) -> list[str]:
     since = "—" if row.since is None else span_text(now - row.since, 1)
     pr = "—" if row.pr is None else f"#{row.pr}"
     note = row.launch_note
-    state = row.state if note is None else f"{row.state} ({board_rules.launch_note_text(note, now)})"
+    state = row.state if row.delivery_wait is None else f"{row.state} · {row.delivery_wait}"
+    if note is not None:
+        state = f"{state} ({board_rules.launch_note_text(note, now)})"
     title = f"{row.title:<{_BOARD_TITLE_WIDTH}.{_BOARD_TITLE_WIDTH}}"
     line = f"  {row.task_id:<4} {title} {row.tier:<5} {state:<20} {pr:<7} since {since:<6} blocks={row.blocks}"
     return [line, f"{_DETAIL_INDENT}{row.detail}"] if row.detail else [line]
