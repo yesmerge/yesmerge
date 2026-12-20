@@ -1,9 +1,9 @@
 """The body of a backlog item, in both directions: the text that `yesmerge backlog file` writes, with
 an optional quote of the human's words, the recurrence line that `yesmerge backlog seen` adds, the
 `after` line that names the items the issue waits for, the not-before line, the Forecast line of a
-plan task, the From line that names the pull request the issue came from, and the parser that reads
-a body back. The module also holds the labels
-of a backlog issue, the waits that keep a runner pass from starting an issue, and the order in which
+plan task, the From line that names the pull request the issue came from, the Replaces line that names
+the issue whose place a new issue takes, and the parser that reads a body back. The module also holds
+the labels of a backlog issue, the waits that keep a runner pass from starting an issue, and the order in which
 passes start the issues."""
 
 import re
@@ -44,6 +44,10 @@ _NOT_BEFORE_LABEL = r"^(?:\*\*)?Not before:(?:\*\*)?"
 _NOT_BEFORE = re.compile(rf"{_NOT_BEFORE_LABEL}[ \t]*(.*?)[ \t]*$", re.MULTILINE)
 #: The local time that `item_body` writes in the not-before line, `YYYY-MM-DD HH:MM`.
 _NOT_BEFORE_FORMAT = "%Y-%m-%d %H:%M"
+#: The line of an issue that a runner pass filed in place of an issue whose PR merged.
+_REPLACES = re.compile(r"^\*\*Replaces:\*\* #(\d+)\..*$", re.MULTILINE)
+#: The Replaces line with the blank lines before it, which `with_replaces` replaces.
+_REPLACES_WITH_BLANKS = re.compile(r"\n*^\*\*Replaces:\*\*.*$", re.MULTILINE)
 _FROM = re.compile(r"^\*\*From:\*\* #(\d+)[ \t]*$", re.MULTILINE)
 _FORECAST = re.compile(r"^\*\*Forecast:\*\*[ \t]*(\d+) net source lines[ \t]*$", re.MULTILINE)
 _WHERE = re.compile(r"^\*\*Where:\*\*(.*)$", re.MULTILINE)
@@ -72,8 +76,8 @@ class Recurrence(FrozenModel):
 
 class BacklogBody(FrozenModel):
     """The lines of a body that YesMerge reads back: the recurrences, the `after` line, the not-before
-    line, the From line, the paths of the Where line, the Why text, the Source line and the Forecast
-    line."""
+    line, the From line, the Replaces line, the paths of the Where line, the Why text, the Source line
+    and the Forecast line."""
 
     recurrences: tuple[Recurrence, ...]
     #: The named items of the `after` line, the issues and PRs that the issue waits for.
@@ -85,6 +89,8 @@ class BacklogBody(FrozenModel):
     not_before_problem: str | None = None
     #: The pull request of the From line, from whose work an agent filed the issue.
     from_pr: int | None = None
+    #: The issue of the Replaces line, whose place this issue takes.
+    replaces: int | None = None
     #: The file paths that the Where line names, in their order.
     paths: tuple[str, ...] = ()
     why: str | None = None
@@ -142,6 +148,19 @@ def with_after(body: str, after: Sequence[int]) -> str:
     """The body with its `after` line naming `after`, or without an `after` line when `after` is
     empty. A new line goes after the Source line, or after the last field when the body has none."""
     return _with_line(body, _AFTER_WITH_BLANKS, f"**After:** {numbers_text(after)}" if after else None)
+
+
+def with_replaces(body: str, issue: int, pr: int) -> str:
+    """The body of open issue `issue`, whose PR `pr` merged, as the body of the new issue that takes
+    its place: with one Replaces line, which tells the worker which steps to build, and with `issue` in
+    the `after` line, so that no worker starts on the new issue before `issue` closes."""
+    line = (
+        f"**Replaces:** #{issue}. #{pr} merged, but #{issue} stayed open, and no worker starts on the branch of a "
+        f"merged PR. Read #{issue} with its comments, and build only the steps of #{issue} that the default branch "
+        f"does not hold yet. File every other change as an issue of its own. When no step is left, drop this issue."
+    )
+    after = dict.fromkeys((*parse_body(body).after, issue))
+    return _with_line(with_after(body, tuple(after)), _REPLACES_WITH_BLANKS, line)
 
 
 def after_with_replacements(after: Sequence[int], dropped: int, replacements: Sequence[int]) -> tuple[int, ...]:
@@ -217,6 +236,7 @@ def parse_body(body: str) -> BacklogBody:
     named = () if after is None else tuple(int(number) for number in re.findall(r"\d+", after[1]))
     not_before, not_before_problem = _not_before(text)
     from_line = _FROM.search(fields)
+    replaces = _REPLACES.search(fields)
     where = _WHERE.search(fields)
     why = _WHY.search(fields)
     source = _SOURCE.search(fields)
@@ -227,6 +247,7 @@ def parse_body(body: str) -> BacklogBody:
         not_before=not_before,
         not_before_problem=not_before_problem,
         from_pr=None if from_line is None else int(from_line[1]),
+        replaces=None if replaces is None else int(replaces[1]),
         paths=() if where is None else where_paths(where[1]),
         why=None if why is None else why[1],
         source=None if source is None else source[1],
@@ -307,9 +328,12 @@ def open_sub_issues_text(count: SubIssueCount) -> str:
 
 
 def merged_pull_request_text(issue: int, pr: int) -> str:
-    """Why no pass starts the open issue `issue`, whose PR `pr` merged, and the way out."""
+    """Why no pass starts the open issue `issue`, whose PR `pr` merged, what replaces the issue, and the
+    way out for the issue that no pass replaces."""
     return (
-        f"its PR #{pr} merged, so the issue cannot start; file the remaining steps as a new issue, then run "
+        f"its PR #{pr} merged, so the issue cannot start. A runner pass that may start the issues of the backlog files "
+        "a new issue in its place, once nothing else holds the issue back. When its parent is in another repository, "
+        "file the steps that are left as a new issue yourself. Then run "
         f'`yesmerge backlog drop {issue} --reason "<why>" --replaced-by <the new issue>`'
     )
 

@@ -291,7 +291,9 @@ in place of a new job.
      Claude CLI and keeps its sessions, because a worker gets the environment of the host, not of its
      `claude --bg` call. Each call also gives its worker the variables of the machine's and the
      project's environment files, the token among them, in the `env` of a settings file of its own.
-     The pass then stops each wedged worker and each worker that sat idle too long.
+     The pass then stops each wedged worker and each worker that sat idle too long. While the
+     project's backlog switch is on, the pass also files a new issue in place of each open backlog
+     issue whose PR merged, in `src/yesmerge/cli/replacement.py`.
   4. Before its first launch, the pass takes a usage sample, the Claude subscription's usage at
      this moment, from one Haiku turn of `claude -p`. The sample of a headless run, such as a
      reviewer run, holds back that turn by the sampler's shortest gap, as the sampler's own row does. The pass starts a worker on each open PR that
