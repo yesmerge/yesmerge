@@ -64,8 +64,8 @@ standard, a skill or a prompt gives to `--label`.
   environment of the repository's owner. Each `gh` read of `github.py` and each read of the `origin`
   remote in `git.py` runs without every App, under the human's own sign-in of gh or git. A worker and a
   headless run get the App of their project's owner from `src/yesmerge/cli/worker_start.py`, and a
-  session that the human opens gets it from the SessionStart hook. The runner pass renews each token
-  among its machine steps.
+  session that the human opens gets it from the SessionStart hook, also when the session starts outside
+  the repository and enters it later. The runner pass renews each token among its machine steps.
 - `src/yesmerge/workers/`: the settings files of the agent runs, and the code that fills the prompt
   of a worker.
 - `src/yesmerge/standards/`, `plugin/skills/` and `src/yesmerge/prompts/`: the instructions
@@ -348,12 +348,12 @@ Commands a worker calls:
   `yesmerge comments` then marks as the human's words. A launch then takes over the worker that rests
   at the answered stop.
 - `yesmerge comments`: prints an issue or a PR with its body and only the comments and the reviews
-  of the repository's owner, members and collaborators. The guard sends a `gh` read of comments or
-  reviews here. The GitHub origin keeps only the text of these authors, except in the titles of the
-  history tab. Its lists of the backlog, of a label's issues and of the open PRs leave out a
-  stranger's item, so a runner pass never picks a stranger's issue or PR from them. The list of
-  sub-issues, the list of open items and the read of one issue or PR keep a stranger's item, with a
-  note in place of its title, and of its body where the read gives one.
+  of the repository's owner, members and collaborators, each with its link. The guard sends a `gh`
+  read of comments or reviews here. The GitHub origin keeps only the text of these authors, except
+  in the titles of the history tab. Its lists of the backlog, of a label's issues and of the open
+  PRs leave out a stranger's item, so a runner pass never picks a stranger's issue or PR from them.
+  The list of sub-issues, the list of open items and the read of one issue or PR keep a stranger's
+  item, with a note in place of its title, and of its body where the read gives one.
 - `yesmerge confirm`: gives the reason for a command that the guard warned on.
 - `yesmerge heartbeat`: waits for a long job, and prints the newest line of its log, and a stall
   when the log stayed unchanged for two heartbeats.
@@ -398,12 +398,14 @@ Commands that read, print or set up:
   reads the current project's board with `project_board`, or with `--all` every board with
   `every_project_board`, both of `src/yesmerge/dashboard/board.py`. Then it calls `with_page_reads`
   of the same file, and `project_rows` and `board_page` of `src/yesmerge/dashboard/tasks.py`.
+  `src/yesmerge/cli/inbox_tree.py` writes the same tasks as the markdown tree of
+  `yesmerge inbox --tree`.
   `yesmerge inbox open <task>` opens the session of one task in the Claude app, or prints its
   `claude --resume` command. The command and the dashboard's server share
   `src/yesmerge/cli/session_open.py`, which finds the newest session of a branch, refuses the open
   while another interactive session works in the branch's worktree, and stops a session's live worker.
-  The skill `needs-me` reads the JSON, shows the tasks to the human in a session, and opens the
-  session of the task that the human picks.
+  The skill `needs-me` shows the tree to the human in a session, opens the session of the task that the
+  human picks, and turns on its Remote Control with a tool of the Claude desktop app.
 - `yesmerge awaiting` and `yesmerge deliveries`: print the delivery that blocks the next merge, and
   every delivery of the project.
 - `yesmerge history`, `yesmerge escapes`, `yesmerge confirmations` and `yesmerge sessions`: closed

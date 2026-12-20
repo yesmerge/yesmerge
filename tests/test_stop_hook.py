@@ -823,10 +823,12 @@ def test_a_dead_link_of_the_last_message_refuses_the_end_and_names_the_link(
 ) -> None:
     """The hook resolves a link against the primary checkout, as the app does, also for a session in
     a worktree. The link to `yesmerge.toml`, a file of the primary checkout, opens."""
-    message = "See [the config](yesmerge.toml) and\n[the mockup](docs/only-on-the-branch.md).\n\nGATE: approval #7"
+    approval = "GATE: approval [#7](https://github.com/acme/widget/pull/7)"
+    message = f"See [the config](yesmerge.toml) and\n[the mockup](docs/only-on-the-branch.md).\n\n{approval}"
     hook = run_hook("blocking", last_assistant_message=message, cwd=str(worktree))
     assert hook.status == 2
-    assert "end the turn again with GATE: approval #7" in hook.err
+    assert "end the turn again with the same turn-end line" in hook.err
+    assert "GATE: approval #7" not in hook.err, "the refusal would tell the session to drop the PR's link"
     assert (
         "  line 2: [the mockup](docs/only-on-the-branch.md) leads nowhere in the Claude app: no such file" in hook.err
     )

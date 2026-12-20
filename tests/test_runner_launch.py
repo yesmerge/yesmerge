@@ -15,6 +15,7 @@ from typing import NoReturn
 import pytest
 from conftest import (
     CALL_TIMEOUT,
+    COMMENT_URL,
     GIGABYTE,
     STARTED_SETTINGS,
     FakeClaude,
@@ -851,12 +852,15 @@ def test_a_resume_puts_the_comments_since_the_last_prompt_before_the_prompt(  # 
 
     def comment(number: int, body: str, minutes: int) -> Comment:
         at = last_turn + timedelta(minutes=minutes)
-        return Comment(id=number * 100 + minutes, body=body, author="msoikis", author_role="OWNER", created_at=at)
+        return Comment(
+            id=number * 100 + minutes, url=COMMENT_URL, body=body, author="msoikis", author_role="OWNER", created_at=at
+        )
 
     def on_diff(body: str, minutes: int) -> DiffComment:
         at = last_turn + timedelta(minutes=minutes)
         return DiffComment(
             id=900 + minutes,
+            url=COMMENT_URL,
             in_reply_to_id=None,
             path="a.py",
             line=3,

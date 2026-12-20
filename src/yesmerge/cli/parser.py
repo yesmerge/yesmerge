@@ -311,14 +311,20 @@ def add_board_command(board_parser: argparse.ArgumentParser) -> None:
 
 
 def add_inbox_command(inbox_parser: argparse.ArgumentParser) -> None:
-    inbox_parser.add_argument(
+    output = inbox_parser.add_mutually_exclusive_group()
+    output.add_argument(
         "--json",
         action="store_true",
         help="print as JSON each task of the dashboard's group Needs you, with its task id, its session, its whole "
         "ask and its Remote Control links",
     )
+    output.add_argument(
+        "--tree",
+        action="store_true",
+        help="print the same tasks as a markdown tree of projects, plans and numbered tasks",
+    )
     inbox_parser.add_argument(
-        "--all", action="store_true", help="with --json, list the tasks of every registered project"
+        "--all", action="store_true", help="with --json or --tree, list the tasks of every registered project"
     )
     set_run(inbox_parser, partial(_run_inbox, inbox_parser))
     open_parser = inbox_parser.add_subparsers(dest="action").add_parser(
@@ -346,15 +352,18 @@ def _open_task(arguments: argparse.Namespace) -> int:
 
 
 def _run_inbox(inbox_parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> int:
-    """Run `yesmerge inbox` as its flags say. Refuses `--all` without `--json`."""
-    if arguments.json:
+    """Run `yesmerge inbox` as its flags say. Refuses `--all` without `--json` or `--tree`."""
+    if arguments.json or arguments.tree:
         # `cli/inbox.py` imports `yesmerge.dashboard`, which loads the web libraries, so only this run
         # imports it.
-        from yesmerge.cli import inbox
+        from yesmerge.cli import inbox, inbox_tree
 
-        return inbox.inbox_json(every_project=arguments.all)
+        if arguments.json:
+            return inbox.inbox_json(every_project=arguments.all)
+        inbox_tree.print_markdown(inbox_tree.inbox_tree(inbox.read_inbox(every_project=arguments.all)))
+        return 0
     if arguments.all:
-        inbox_parser.error("--all needs --json")
+        inbox_parser.error("--all needs --json or --tree")
     return board.inbox()
 
 

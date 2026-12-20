@@ -16,7 +16,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 import pytest
-from conftest import CALL_TIMEOUT, FakeDesktop, FakeGithub, FakeSlack, MakeRepository, git
+from conftest import CALL_TIMEOUT, COMMENT_URL, FakeDesktop, FakeGithub, FakeSlack, MakeRepository, git
 from sample_rows import VALID_ROWS, insert
 
 from yesmerge import config, notices
@@ -1138,7 +1138,9 @@ def file_a_moved_review(scene: Scene, task: int) -> None:
     scene.github.issues[task] = (f"Task {task}", "")
     scene.github.labels[task] = []
     body = f"[Claude] Public task: acme/widget#{task}"
-    scene.github.conversation[1] = [Comment(id=1, body=body, author="acme", author_role="OWNER", created_at=NOW)]
+    scene.github.conversation[1] = [
+        Comment(id=1, url=COMMENT_URL, body=body, author="acme", author_role="OWNER", created_at=NOW)
+    ]
 
 
 def state_and_close_of(scene: Scene, message: str) -> tuple[SignatureState, datetime | None]:

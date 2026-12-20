@@ -120,7 +120,7 @@ take the step before you end the turn.
 
 | Turn-end line | End the turn with this line when |
 |---|---|
-| `GATE: approval #<pr>` | you sent the approval request of that PR and wait for the human's yes |
+| `GATE: approval [#<pr>](https://github.com/<owner>/<repo>/pull/<pr>)` | you sent the approval request of that PR and wait for the human's yes |
 | `GATE: decision` | you sent a decision brief and wait for the human's answer |
 | `GATE: hold` | the human asked you to stop, to wait or to hold |
 | `GATE: reply` | you answered a message of the human, and the answer asks for no blocking decision |
@@ -420,7 +420,7 @@ from stage E to stage G.
    in the message, so that the human's yes on the PR covers it.
 4. When the PR changed anything that the UI shows, keep the stage-D server running until the human
    answers the message, so that the links of its pages work. Then stop the server.
-5. End the turn with `GATE: approval #<pr>` after an approval request, and with `GATE: decision`
+5. End the turn with the `GATE: approval` line after an approval request, and with `GATE: decision`
    after a decision brief.
 
 ### When the human answers
@@ -647,8 +647,7 @@ When the command refuses the promotion, keep the tier, because only the human ca
 
 When a `yesmerge` command prints the challenger's answer, or a `yesmerge challenge pr` command at a
 signal other than `protected-change`, invoke the `direction-check` skill, and act as the skill
-says. At every signal, invoke the skill also when the command prints why no run started, or that
-the runs failed.
+says. At every signal, invoke the skill also when the command prints that the runs failed.
 
 ## Filing a backlog issue
 

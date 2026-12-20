@@ -16,7 +16,7 @@ from typing import NoReturn
 
 import psutil
 import pytest
-from conftest import CALL_TIMEOUT, FakeMachine, Human, RegisteredCheckout, checkpoint_row
+from conftest import CALL_TIMEOUT, COMMENT_URL, FakeMachine, Human, RegisteredCheckout, checkpoint_row
 from conftest import git as run_git
 from platform_marks import SIGKILL_EXIT_STATUS, only_on_posix
 from programs import PYTHON_PROGRAM, SLEEPER, python_command
@@ -376,7 +376,14 @@ BRANCH_ISSUE = Issue(
 UNMATCHED = "[Claude] Own item 12 does not match: the PR renames a variable"
 #: The conversation of the PR under review: the comment of `UNMATCHED`, and one other comment.
 CONVERSATION = [
-    Comment(id=key, body=body, author="msoikis", author_role="OWNER", created_at=datetime(2026, 10, 20, tzinfo=UTC))
+    Comment(
+        id=key,
+        url=COMMENT_URL,
+        body=body,
+        author="msoikis",
+        author_role="OWNER",
+        created_at=datetime(2026, 10, 20, tzinfo=UTC),
+    )
     for key, body in [(1, "[Claude] Tier check: none"), (2, UNMATCHED)]
 ]
 
@@ -1848,6 +1855,7 @@ def diff_comment(comment_id: int, body: str, reply_to: int | None = None) -> Dif
     return DiffComment.model_validate(
         {
             "id": comment_id,
+            "html_url": COMMENT_URL,
             "in_reply_to_id": reply_to,
             "path": "src/a.py",
             "line": 3,
@@ -2144,7 +2152,7 @@ def test_review_3_without_a_keep_or_a_rewrite_at_the_signal_second_review_is_ref
         f"yesmerge: review 3 of PR #{PR} runs only after the challenger answered keep or change, rewrite at the "
         f"signal second-review after the newest round 1, and PR #{PR} holds no such answer; "
         f"run `yesmerge challenge pr {PR} --signal second-review` first. When the human authorized the review, "
-        "such as after a challenger command that printed `no run:`, pass --quote with the human's whole message\n"
+        "such as after the challenger answered `change`, pass --quote with the human's whole message\n"
     )
     assert arm.commands == []
 
@@ -2183,7 +2191,7 @@ def test_review_3_runs_without_an_answer_of_the_challenger_on_the_quote_of_the_h
     launches_in_process: list[Sequence[str]],
     human: Human,
 ) -> None:
-    """At a score of 9 the challenger starts no run, so the human's message alone lets the round's launch
+    """No answer of the challenger stands, so the human's message alone lets the round's launch
     and the launch of its reviewer run start review 3."""
     recorded_review(SERIOUS_FIXED)
     recorded_review(SERIOUS_FIXED, review_number=2, minutes=10)
@@ -2678,15 +2686,15 @@ def gemini_reading(argon_used: float, models_used: float) -> list[Sample]:
 @pytest.mark.parametrize(
     ("spec_pr", "argon_used", "models_used", "skipped"),
     [(False, 0, 100, True), (False, 100, 40, False), (True, 0, 100, False), (True, 100, 100, False)],
-    ids=["hydrogen-at-a-full-week", "hydrogen-over-the-pace-line", "spec-pr", "spec-pr-of-two-full-weeks"],
+    ids=["fast-role-at-a-full-week", "fast-role-over-the-pace-line", "spec-pr", "spec-pr-of-two-full-weeks"],
 )
 @pytest.mark.usefixtures("comments", "launches_in_process")
-def test_round_1_skips_a_hydrogen_run_by_the_week_of_gemini_models_alone(  # noqa: PLR0913 -- the fixtures and the parametrized case
+def test_round_1_skips_a_fast_gemini_run_by_the_week_of_gemini_models_alone(  # noqa: PLR0913 -- the fixtures and the parametrized case
     monkeypatch: pytest.MonkeyPatch, checkout: Path, spec_pr: bool, argon_used: float, models_used: float, skipped: bool
 ) -> None:
     """One day into the week, the pace line stands at 28.6%, which skips no run. A full week of "Gemini
-    Models" skips the Hydrogen run. Round 1 skips no run of the strong Gemini role of a spec PR, which
-    falls back to Hydrogen instead."""
+    Models" skips the run of the fast Gemini role. Round 1 skips no run of the strong Gemini role of a
+    spec PR, which falls back to the fast role instead."""
     with (checkout / "yesmerge.toml").open("a") as config:
         config.write('[review.round1]\nall = ["claude", "gemini"]\n')
     with open_database() as connection:
@@ -2947,7 +2955,7 @@ FINDING_OF_A: dict[str, object] = {"path": "src/a.py", "line": 1, "tag": "nit", 
 
 
 @pytest.mark.usefixtures("gemini_pr")
-def test_a_spec_pr_neon_run_at_the_usage_limit_runs_again_on_hydrogen(
+def test_a_spec_pr_neon_run_at_the_usage_limit_runs_again_on_the_fast_role(
     comments: FakeComments, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     arm = FakeStrongQuotaArm("SUCCESS", [FINDING_OF_A])
@@ -2962,7 +2970,7 @@ def test_a_spec_pr_neon_run_at_the_usage_limit_runs_again_on_hydrogen(
 
 
 @pytest.mark.usefixtures("gemini_pr", "comments")
-def test_a_hydrogen_run_at_the_usage_limit_gets_no_second_launch(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_fast_gemini_run_at_the_usage_limit_gets_no_second_launch(monkeypatch: pytest.MonkeyPatch) -> None:
     arm = FakeStrongQuotaArm("SUCCESS", [FINDING_OF_A])
     arm.quota_models = frozenset({MODEL_OF_ROLE["gemini-fast"]})
     assert launch(monkeypatch, arm, "gemini") == 1
@@ -3014,7 +3022,7 @@ def test_a_gemini_run_that_found_its_servers_unavailable_logs_its_spent_retries_
     ids=["week-full", "week-holds-a-run", "newest-reading-failed"],
 )
 @pytest.mark.usefixtures("gemini_pr", "comments")
-def test_a_spec_pr_neon_run_starts_on_hydrogen_while_the_week_holds_less_than_a_run(  # noqa: PLR0913 -- the fixtures and the parametrized case
+def test_a_spec_pr_neon_run_starts_on_the_fast_role_while_the_week_holds_less_than_a_run(  # noqa: PLR0913 -- the fixtures and the parametrized case
     monkeypatch: pytest.MonkeyPatch, percent: float, failed_after: bool, model: str
 ) -> None:
     gemini_models_reading(percent, failed_after=failed_after)

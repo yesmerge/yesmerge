@@ -7,7 +7,6 @@ exited with an error that a further run can cure. The command acts on the projec
 folder, and the run reads the current folder's checkout."""
 
 import shutil
-import sys
 import tempfile
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
@@ -51,7 +50,6 @@ from yesmerge.domain.direction import (
     is_answered,
     read_answer,
     run_name,
-    stop_without_run,
     stored_answer,
     verdict_text,
 )
@@ -107,8 +105,6 @@ KEEP_STEP = (
     "read the notes of the challenger's report under the heading `## Notes for the implementer`, "
     "act on each note by your own judgment, such as by a backlog issue, and continue the cycle"
 )
-#: The first words of the line that the command prints when a rule stops the run, a row of `NEXT_STEP_SECTION`.
-NO_RUN = "no run:"
 #: The first words of the line that the command prints when the last two runs failed, a row of `NEXT_STEP_SECTION`.
 FAILED_RUNS = "two runs of the challenger failed:"
 #: The first words of the line that the command prints when every run exited with an error, such as
@@ -163,8 +159,7 @@ class ChallengeCase:
 
 
 def challenge_pr(request: PullRequestChallenge) -> int:
-    """Find the event, start the run unless a rule stops it, act on the answer, and print what the
-    command did. Exit 1 when no run answered, and after the acts when the report did not reach the
+    """Find the event, start the run, act on the answer, and print what the command did. Exit 1 when no run answered, and after the acts when the report did not reach the
     pull request in full. When no run answered, a tier-auto pull request moves to tier human, unless
     every run exited with an error. An error outside the change, such as an API error, keeps the
     tier. The gate then prints the command again for an event without an answer. A later call can
@@ -174,13 +169,6 @@ def challenge_pr(request: PullRequestChallenge) -> int:
         case = _case(records, request, signal)
         environment = arm_environment(records.project)
     checkout = records.checkout
-    stop = stop_without_run(None if case.event is None else case.event.score)
-    if stop is not None:
-        print(f"{NO_RUN} {stop}")
-        _post_no_run_notice(case, stop)
-        _to_human(case, TRIGGER_OF_SIGNAL[case.signal], stop)
-        print(next_step_of_row(NO_RUN))
-        return 0
     attempts = _attempts(case, request, checkout, environment)
     store_failed_runs(_subject(case), attempts)
     last = attempts[-1]
@@ -349,7 +337,8 @@ def _act(case: ChallengeCase, run: RunReport, answered: ReportAnswer) -> int:
     """Store the answer, post the report and act on the answer. When the report did not reach the
     pull request in full, print the command that reads the stored report before the acts, and exit 1
     after them, since the human then misses some or all of the report."""
-    answer = stored_answer(case.signal, answered.answer)
+    score = None if case.event is None else case.event.score
+    answer = stored_answer(case.signal, answered.answer, score)
     with project_database() as (connection, _):
         stored = add_challenge(
             connection,
@@ -454,25 +443,6 @@ def _to_human(case: ChallengeCase, trigger: str, reason: str) -> None:
 def _heading(signal: PullRequestSignal) -> str:
     """The name of the run at the start of a comment on the pull request, such as "The small-change check"."""
     return run_name(signal).capitalize()
-
-
-def _post_no_run_notice(case: ChallengeCase, stop: str) -> None:
-    """Post the notice that the event reaches the human without a run, unless the same notice of the
-    event stands on the pull request already. An event without an answer stays without one, so each
-    later call of `challenge_unanswered_events` stops the event again. A failed read of the comments
-    prints the failure and posts the notice. The first line of the notice ends with the event's key,
-    because the words of an event can name two events, such as round 2 of each cycle of stage E."""
-    key = "" if case.event is None else f" · event `{case.event.key}`"
-    first_line = f"**{_heading(case.signal)}, no run** · {_event_words(case)} · answer none{key}"
-    try:
-        standing = github.comments_by_marker(case.project.repo, case.pr, first_line, case.timeout)
-    except YesMergeError as error:
-        print(f"could not read the comments of #{case.pr}, so the command posts the notice: {error}", file=sys.stderr)
-        standing = []
-    if standing:
-        print(f"the notice of the stopped run stands on #{case.pr} already, comment {standing[0].id}")
-        return
-    _comment(case, f"{first_line}\n\n{stop}.")
 
 
 def _comment(case: ChallengeCase, body: str) -> bool:

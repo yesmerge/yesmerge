@@ -1018,7 +1018,7 @@ def test_the_gemini_seat_adds_a_third_inventor_whose_printed_report_the_judge_re
     assert sum(f"**Inventor {GEMINI}**" in comment for _, comment in fake_github.comments) == 1
 
 
-HYDROGEN = MODEL_OF_ROLE["gemini-fast"]
+GEMINI_FAST = MODEL_OF_ROLE["gemini-fast"]
 
 
 def full_gemini_models_week(database: sqlite3.Connection) -> None:
@@ -1043,7 +1043,7 @@ def full_gemini_models_week(database: sqlite3.Connection) -> None:
     ids=["neon-run-at-the-usage-limit", "week-full"],
 )
 @pytest.mark.usefixtures("direction_issue", "fake_github")
-def test_the_gemini_inventor_runs_on_hydrogen_when_the_week_cannot_hold_it(  # noqa: PLR0913 -- the fixtures and the parametrized case
+def test_the_gemini_inventor_runs_on_the_fast_role_when_the_week_cannot_hold_it(  # noqa: PLR0913 -- the fixtures and the parametrized case
     database: sqlite3.Connection,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1061,7 +1061,7 @@ def test_the_gemini_inventor_runs_on_hydrogen_when_the_week_cannot_hold_it(  # n
         {
             FABLE: [(0, "Fable designs\n")],
             GEMINI: list(neon_runs),
-            HYDROGEN: [(0, "Hydrogen designs")],
+            GEMINI_FAST: [(0, "Fast Gemini designs")],
             OPUS: [(0, judge_with_data("R", "ABC"))],
         }
     )
@@ -1069,7 +1069,7 @@ def test_the_gemini_inventor_runs_on_hydrogen_when_the_week_cannot_hold_it(  # n
     assert main(["challenge", "designs", "--challenge", str(challenger)]) == 0
     assert len(runs.prompts.get(GEMINI, [])) == len(neon_runs)
     inventors = database.execute("SELECT model FROM challenges WHERE kind = 'inventor' ORDER BY model").fetchall()
-    assert inventors == [(FABLE,), (HYDROGEN,)]
+    assert inventors == [(FABLE,), (GEMINI_FAST,)]
     assert database.execute("SELECT model FROM failed_challenge_runs").fetchall() == failed
 
 

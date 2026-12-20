@@ -104,12 +104,12 @@ def after_the_new_comments(
 
 
 def quoted_comment(number: int, comment: Comment | DiffComment | PullRequestReview, marks: HumanMarks) -> str:
-    """A comment or a review on issue or PR `number`, quoted whole with its author and time, and a
-    diff comment with its file and line. A comment of the human's words in `marks` carries the mark
-    of `comment_writer`."""
+    """A comment or a review on issue or PR `number`, quoted whole with its author, its time and its
+    link, and a diff comment with its file and line. A reply on a review thread needs the id that ends
+    the link. A comment of the human's words in `marks` carries the mark of `comment_writer`."""
     kind = "Review" if isinstance(comment, PullRequestReview) else "Comment"
     writer_and_time = author_and_time(comment, marks)
-    return f"{kind} on #{number}{_place(comment)} {writer_and_time}:\n\n{markdown_quote(comment.body)}"
+    return f"{kind} on #{number}{_place(comment)} {writer_and_time}, {comment.url}\n\n{markdown_quote(comment.body)}"
 
 
 def _place(comment: Comment | DiffComment | PullRequestReview) -> str:

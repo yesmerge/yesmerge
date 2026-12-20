@@ -6,7 +6,7 @@ from functools import partial
 from pathlib import Path
 
 import pytest
-from conftest import OWN_PROJECT_CONFIG
+from conftest import COMMENT_URL, OWN_PROJECT_CONFIG
 from test_direction import answer_row, finding
 
 from yesmerge.domain import gate
@@ -373,7 +373,14 @@ TAX_HIT = 'src/tax/rate.py (list item 13: "a change of the tax rules")'
 def _comments(*bodies: str) -> Callable[[], list[Comment]]:
     return lambda: [
         Comment.model_validate(
-            {"id": number, "body": body, "user": {"login": "msoikis"}, "author_association": "OWNER", "created_at": NOW}
+            {
+                "id": number,
+                "html_url": COMMENT_URL,
+                "body": body,
+                "user": {"login": "msoikis"},
+                "author_association": "OWNER",
+                "created_at": NOW,
+            }
         )
         for number, body in enumerate(bodies)
     ]
