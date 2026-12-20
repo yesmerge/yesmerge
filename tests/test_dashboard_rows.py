@@ -1082,7 +1082,7 @@ def test_needs_you_ranks_the_rows_by_their_wait_and_folds_each_ask_into_its_row(
     ]
 
 
-def test_a_human_action_issue_is_your_step_whose_status_starts_a_session(  # noqa: PLR0913
+def test_a_human_action_issue_is_your_step_whose_status_starts_a_session(  # noqa: PLR0913 -- four fixtures, which a model of the case would only rename
     board_client: TestClient,
     board_github: FakeGithub,
     board_database: sqlite3.Connection,
