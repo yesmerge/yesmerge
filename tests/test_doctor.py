@@ -312,7 +312,6 @@ def test_doctor_warns_about_a_user_settings_file_that_lacks_the_entry(  # noqa: 
     settings_bytes: bytes | None,
     warning: str,
     capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # The doctor warns about the MessageDisplay, the SessionStart, the Stop and the SessionEnd entry, or once
     # about a file that it cannot read.

@@ -278,8 +278,8 @@ session of the machine. The entry judges only a session in a registered project,
 held a lease.
 
 The `SessionEnd` entry ends the lease of the session that ends. Claude Code gives all `SessionEnd` hooks
-together 1.5 seconds, then cancels them. Only the timeout of a hook in a settings file raises that limit. The
-timeout of a plugin's hook does not raise it. So the plugin's hook alone can be cancelled on a slow machine,
+together 1.5 seconds, then cancels them. The timeout of a hook in a settings file raises that limit, and the
+timeout of a plugin's hook does not. So the plugin's hook alone can be cancelled on a slow machine,
 such as on native Windows, and the lease then stays open until the runner's next pass ends it.
 
 A second run replaces each installed file and each link, and removes the installed folder and the
