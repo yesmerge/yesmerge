@@ -19,12 +19,5 @@
   "icon": "./.claude-plugin/icon.png",
   "documentationUrl": "https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md",
   "supportUrl": "https://github.com/yesmerge/yesmerge/issues",
-  "privacyPolicyUrl": "https://github.com/yesmerge/yesmerge/blob/main/plugin/README.md#privacy",
-  "network": {
-    "hosts": [
-      "api.github.com",
-      "hooks.slack.com",
-      "ntfy.sh"
-    ]
-  }
+  "privacyPolicyUrl": "https://github.com/yesmerge/yesmerge/blob/main/plugin/README.md#privacy"
 }
