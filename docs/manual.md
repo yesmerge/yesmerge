@@ -39,10 +39,11 @@ family.
 ## Install
 
 Take these steps on macOS. Each sign-in opens a browser, so you take the sign-ins yourself. On
-Linux, step 2 differs: install `git` from the package archive of your distribution, such as with
-`sudo apt install git`, `gh` as [its page for Linux](https://github.com/cli/cli/blob/trunk/docs/install_linux.md)
-says, and uv as [its install page](https://docs.astral.sh/uv/getting-started/installation/) says. Then
-run the last three commands of step 2.
+Linux, step 2 differs. Install `git` from the package archive of your distribution, such as with
+`sudo apt install git`. Install `gh` as [its page for
+Linux](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) says. Install uv as [its install
+page](https://docs.astral.sh/uv/getting-started/installation/) says. Then run the last three commands of
+step 2.
 
 1. Install Claude Code, and sign in with your Claude subscription. Its installer puts `claude` into
    `~/.local/bin`, where `uv tool install` later puts `yesmerge` too. When the installer says that
@@ -449,8 +450,9 @@ yesmerge runner launch backlog/1
 yesmerge runner launch backlog/2
 ```
 
-When the second launch prints `throttled` and the free memory, run it again after the first worker
-ends, or lower the floor as *The memory of a launch* says.
+When a launch prints `throttled` and the free memory, free memory on the machine, or lower the floor as
+*The memory of a launch* says. While the first worker runs, you can also wait for its end. Then run the
+launch again.
 
 The worker of the small fix opens a PR at tier auto, records the tests and the reviews, and merges
 the PR with `yesmerge deliver`. The worker of the schema migration opens a PR at tier human and
@@ -1249,10 +1251,10 @@ next refusal of the branch gets its notice at once.
 
 ### The memory of a launch
 
-A launch needs free memory: the floor, plus the part of its peak that each running worker has not
-reached yet. A launch with less free memory is refused with a throttled note, such as
-`backlog/1 is throttled: 2.3 GB free, needs 3.0 GB`. Run the launch again when the memory is free.
-Two keys of the machine config set the two amounts, in GB:
+A launch needs an amount of free memory, the floor. Each running worker adds the memory that the worker
+can still grow by until its peak. `yesmerge runner launch` and the runner refuse a launch with less free
+memory, such as with `backlog/1 is throttled: 2.3 GB free, needs 3.0 GB`, and write a throttled note. Run
+the launch again when the memory is free. Two keys of the machine config set the two amounts, in GB:
 
 | Key | Default | Meaning |
 |---|---|---|
