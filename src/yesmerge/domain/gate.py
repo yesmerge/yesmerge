@@ -165,7 +165,7 @@ def intake_line(body: str, intake: Tier, human_list: EffectiveList) -> CheckOutc
 
 
 def issue_stays_open(repo: str, branch: str, read_merge_text: Callable[[], str]) -> CheckOutcome:
-    """A PR of a `backlog/<n>` branch fails when its body or a commit message closes issue n of `repo` at
+    """A PR of a `backlog/<n>` branch fails when its title, its body or a commit message closes issue n of `repo` at
     the merge, because issue n stays open until the delivery of the PR ends. Only a PR of such a branch
     reads the text."""
     number = backlog_issue(branch)
@@ -178,7 +178,7 @@ def issue_stays_open(repo: str, branch: str, read_merge_text: Callable[[], str])
 
 def _closing_word_detail(number: int) -> str:
     return (
-        f"the PR body or a commit message closes #{number} at the merge, by a word such as `Closes`; write "
+        f"the title, the body or a commit message of the PR closes #{number} at the merge, by a word such as `Closes`; write "
         f"`Issue: #{number}` in its place, because YesMerge closes the issue once its work ends"
     )
 
@@ -475,8 +475,8 @@ def carried_migrations(files: Sequence[ChangedFile], glob: str | None) -> tuple[
 
 @dataclass(frozen=True)
 class ManifestFacts:
-    """What `manifest` reads of a PR: its repository, its changed files, the read of its body with its
-    commit messages, and the read of a file's text at the PR's head. Both reads run only for a plan
+    """What `manifest` reads of a PR: its repository, its changed files, the read of its title and its body
+    with its commit messages, and the read of a file's text at the PR's head. Both reads run only for a plan
     document that the PR adds."""
 
     repo: str
@@ -487,8 +487,8 @@ class ManifestFacts:
 
 def manifest(plans_dir: Path | None, read_facts: Callable[[], ManifestFacts]) -> CheckOutcome:
     """A PR fails when a plan document that it adds directly in `plans_dir` holds a short manifest
-    that the plan reader refuses, with the reader's message. It fails also when the PR's body or a commit
-    message closes the parent that a plan names, because a closed parent takes no sub-issue. The check reads the documents that the
+    that the plan reader refuses, with the reader's message. It fails also when the PR's title, its body or a
+    commit message closes the parent that a plan names, because a closed parent takes no sub-issue. The check reads the documents that the
     filing of `yesmerge deliver` reads after the merge, so a refused manifest shows before the merge.
     A project without `[project] plans_dir` passes without reading a fact."""
     if plans_dir is None:

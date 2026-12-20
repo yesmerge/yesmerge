@@ -244,9 +244,9 @@ class PullRequestFacts:
 
     @property
     def merge_text(self) -> str:
-        """The PR's body and the message of each of its commits, the texts whose closing words, such as
-        `Closes #12`, GitHub follows at the merge."""
-        return "\n\n".join([self.pull_request.body, *self._comparison.messages])
+        """The PR's title, its body and the message of each of its commits, the texts whose closing words,
+        such as `Closes #12`, GitHub follows at the merge. The message of the merge commit holds the title."""
+        return "\n\n".join([self.pull_request.title, self.pull_request.body, *self._comparison.messages])
 
     def check_runs(self) -> list[CheckRun]:
         """The newest run of each check of each check suite at the PR's head, as `github.check_runs`

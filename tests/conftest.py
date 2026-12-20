@@ -1298,6 +1298,8 @@ class FakeGithub:
         #: The paths that the comparison of two commits lists.
         self.compared_paths: tuple[str, ...] = ()
         self.commit_messages: tuple[str, ...] = ()
+        #: The title of each PR whose title is not `PR <number>`.
+        self.titles: dict[int, str] = {}
         #: Whether every branch exists on GitHub. Otherwise only the branches of a PR exist.
         self.every_branch_pushed = True
         #: When an issue opened, where a test sets it. Otherwise issue `n` opened `n` minutes after
@@ -1660,7 +1662,7 @@ class FakeGithub:
             pull_requests=tuple(
                 OpenPullRequest(
                     number=number,
-                    title=f"PR {number}",
+                    title=self.titles.get(number, f"PR {number}"),
                     head_branch=branch,
                     head_sha=self._head(number),
                     draft=number in self.drafts,
@@ -1686,7 +1688,7 @@ class FakeGithub:
         merged = state == "MERGED"
         return PullRequest(
             number=number,
-            title=f"PR {number}",
+            title=self.titles.get(number, f"PR {number}"),
             body=self.bodies.get(number, ""),
             state=state,
             draft=number in self.drafts,
@@ -1708,7 +1710,7 @@ class FakeGithub:
         pulls = tuple(
             BranchPullRequest(
                 number=number,
-                title=f"PR {number}",
+                title=self.titles.get(number, f"PR {number}"),
                 draft=number in self.drafts,
                 created_at=opened,
                 closed_at=None if state == "OPEN" else self.closed_at.get(number, opened),

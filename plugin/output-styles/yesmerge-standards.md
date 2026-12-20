@@ -303,8 +303,9 @@ Invoke the `writing-design-specs` skill, and follow its section *B. The steps of
 4. Commit, push and open the PR.
    - Give the PR the label `tier:auto` or `tier:human`, and write the tier line as the paragraph
      **The tier line.** of *Task tiers* says.
-   - On a branch `backlog/<n>`, name issue n in the PR body as `Issue: #<n>`. Write in the PR body
-     and in each commit message no word that closes the issue at the merge, such as `Closes`.
+   - On a branch `backlog/<n>`, name issue n in the PR body as `Issue: #<n>`. Write in the PR
+     title, the PR body and each commit message no word that closes the issue at the merge, such as
+     `Closes`.
    - Name in the PR body each requirement of the issue that the PR leaves out, and why.
    - For a change that skipped stage B, write in the PR body the one sentence that the bullet
      **A design beyond one sentence** of stage B asks for.

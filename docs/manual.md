@@ -2222,8 +2222,8 @@ blocks.
 **The issue of the PR.** Issue n of a `backlog/<n>` branch stays open while its merged PR still needs an
 action, so that the issues that wait for issue n, and its parent, keep waiting.
 
-- **At the merge**: The gate's check `issue_stays_open` refuses a PR whose body or commit message closes
-  issue n, such as by a line `Closes #12`, and asks for `Issue: #12`. The check `manifest` refuses a PR that
+- **At the merge**: The gate's check `issue_stays_open` refuses a PR whose title, body or commit message
+  closes issue n, such as by a line `Closes #12`, and asks for `Issue: #12`. The check `manifest` refuses a PR that
   closes the parent that an added plan names.
 - **With commands**: When the section "After the merge" of the PR body holds a command,
   `yesmerge deliver` posts one comment on issue n, `Merged in #<pr>.`, with each command.

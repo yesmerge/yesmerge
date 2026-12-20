@@ -968,13 +968,15 @@ def test_the_issue_of_a_backlog_branch_stays_open_until_the_probes_pass_or_its_c
     assert (site.hub.comments, site.hub.closed.get(31)) == (expected.comments, expected.after)
 
 
-@pytest.mark.parametrize("place", ["body", "commit message"])
+@pytest.mark.parametrize("place", ["title", "body", "commit message"])
 def test_a_pr_that_closes_its_backlog_issue_at_the_merge_does_not_merge(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
     site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str], place: str
 ) -> None:
     add_backlog_pr(site, database)
     file_issue_31(site.hub, None, NO_SUB_ISSUES)
-    if place == "body":
+    if place == "title":
+        site.hub.titles[9] = "Fix #31: show the total"
+    elif place == "body":
         site.hub.bodies[9] += "\n\nCloses #31"
     else:
         site.hub.commit_messages = ("Show the total", "Read the orders\n\nCloses #31")

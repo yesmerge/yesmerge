@@ -1214,8 +1214,8 @@ def test_a_plan_that_the_pr_adds_needs_a_manifest_that_the_plan_reader_reads(  #
 
 
 CLOSES_31 = (
-    "the PR body or a commit message closes #31 at the merge, by a word such as `Closes`; write `Issue: #31` in "
-    "its place, because YesMerge closes the issue once its work ends"
+    "the title, the body or a commit message of the PR closes #31 at the merge, by a word such as `Closes`; write "
+    "`Issue: #31` in its place, because YesMerge closes the issue once its work ends"
 )
 
 
