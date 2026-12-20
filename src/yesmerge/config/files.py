@@ -2,6 +2,7 @@
 `yesmerge.toml`, and a dotenv file of `KEY=value` lines, such as the file that `[attention]` names
 for the Slack webhook and the files that `[usage] worker_environment_file` and `[runner] environment_file` name for the workers."""
 
+import codecs
 import re
 import tomllib
 from collections.abc import Sequence
@@ -18,6 +19,8 @@ _UNKNOWN_KEY = "extra_forbidden"
 QUOTES = ('"', "'")
 #: The start of an inline comment in an unquoted dotenv value: a `#` after a space or a tab.
 INLINE_COMMENT = re.compile(r"\s#")
+#: The byte order marks that start a UTF-16 file, such as a file that `>` of Windows PowerShell 5.1 wrote.
+_UTF16_MARKS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 
 
 def load_toml_model[Model: BaseModel](path: Path, model: type[Model]) -> Model:
@@ -65,14 +68,32 @@ def _validated[Model: BaseModel](path: Path, model: type[Model], values: dict[st
 def dotenv_values(path: Path) -> dict[str, str]:
     """The values that the file sets. A line may start with `export ` and quote its value. A line
     that starts with `#` sets nothing. The names stand in the order of their last lines. A missing
-    file raises `OSError`."""
+    file raises `OSError`, and a file that `_dotenv_text` cannot decode raises `YesMergeError`."""
     values: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in _dotenv_text(path).splitlines():
         name, equals, value = line.strip().removeprefix("export ").partition("=")
         if equals and not name.startswith("#"):
             values.pop(name.strip(), None)
             values[name.strip()] = dotenv_value(value)
     return values
+
+
+def _dotenv_text(path: Path) -> str:
+    """The text of the dotenv file without its byte order mark. The file is UTF-16 when it starts with
+    a mark of `_UTF16_MARKS`, and else UTF-8. A file that does not decode raises `YesMergeError` that
+    names the file and the repair, and quotes no byte of the file, because the file holds secrets. A
+    NUL character shows a wrong decoding too, such as of a UTF-8 file to which `>>` of Windows
+    PowerShell 5.1 added a line in UTF-16."""
+    content = path.read_bytes()
+    encoding = "utf-16" if content.startswith(_UTF16_MARKS) else "utf-8-sig"
+    refusal = f"{path} is neither UTF-8 nor UTF-16 with a byte order mark; write the file again as UTF-8"
+    try:
+        text = content.decode(encoding)
+    except UnicodeDecodeError as error:
+        raise YesMergeError(refusal) from error
+    if "\0" in text:
+        raise YesMergeError(refusal)
+    return text
 
 
 def first_dotenv_value(env_file: Path, variables: Sequence[str]) -> str | None:

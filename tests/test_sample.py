@@ -3,10 +3,12 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
 from conftest import FakeGithub, RegisteredCheckout, git
+from packaging.specifiers import SpecifierSet
 
 from yesmerge.cli import main
 from yesmerge.cli.sample import (
@@ -50,6 +52,9 @@ MANUAL = Path(__file__).parents[1] / "docs" / "manual.md"
 #: of v1.3.0 fails there with "invalid array length -delta * delta" (#3053).
 GOCOVER_COBERTURA_PROVEN_UNDER_GO_1_27 = (1, 6, 0)
 
+#: The complexipy of the Python sample. PyPI holds no wheel of it for Python 3.15 on macOS and on Linux for arm64.
+COMPLEXIPY_WITHOUT_WHEELS_FOR_3_15 = "complexipy==7.0.1"
+
 
 @pytest.fixture
 def git_identity(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -90,6 +95,18 @@ def test_create_writes_the_sample_as_a_new_repository_whose_tests_pass(
         check=False,
     )
     assert tests.returncode == 0, tests.stdout
+
+
+def test_the_sample_takes_no_python_for_which_its_pinned_complexipy_lacks_wheels() -> None:
+    # On a machine without a C compiler, `uv sync` under Python 3.15 failed at the build of complexipy (#102).
+    project = tomllib.loads((SAMPLE_FOLDERS["python"] / "pyproject.toml").read_text(encoding="utf-8"))
+    assert COMPLEXIPY_WITHOUT_WHEELS_FOR_3_15 in project["dependency-groups"]["dev"]
+    pythons = SpecifierSet(project["project"]["requires-python"])
+    assert [python for python in ("3.12", "3.13", "3.14.11", "3.15.0") if python in pythons] == [
+        "3.12",
+        "3.13",
+        "3.14.11",
+    ]
 
 
 @pytest.mark.usefixtures("git_identity")

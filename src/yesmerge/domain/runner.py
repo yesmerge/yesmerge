@@ -13,23 +13,19 @@ from pydantic import AwareDatetime
 from yesmerge.config import MachineConfig
 from yesmerge.domain.clock import local_day_start, next_local_day_start
 from yesmerge.domain.direction import CLOUDFLARE_BLOCK, LOGIN_COMMAND
-from yesmerge.domain.turn_end import DECISION_TURN_END_LINE, DONE_TURN_END_LINE, HOLD_TURN_END_LINE
+from yesmerge.domain.leases import rest_verdict, started_no_worker
+from yesmerge.domain.turn_end import DECISION_TURN_END_LINE, HOLD_TURN_END_LINE
 from yesmerge.models import FrozenModel, MemoryPressure, PhysicalMemory
 from yesmerge.models.github import TIER_LABEL_PREFIX, Issue, OpenItem
 from yesmerge.models.work import Lease
 
-#: The relaunch cap allows a relaunch at most once an hour and three times a local day.
+#: The relaunch cap allows a relaunch at most once an hour and three times a local day. The day counts no
+#: launch that started no worker. The hour counts such a relaunch too, so that a pass waits an hour after it.
 #: A launch after new input passes the hour window, as `relaunch_limit` says.
 RELAUNCH_INTERVAL = timedelta(hours=1)
 RELAUNCHES_PER_DAY = 3
 #: The start of the reason of the throttled note that the daily cap writes.
 DAILY_CAP_REACHED = "the daily cap of backlog and tier-auto starts is reached"
-#: A pass stops the runner's worker that has rested this long since its turn ended at a stop for the human,
-#: at `GATE: done` or with no turn-end line. Its process holds memory a launch needs, and a relaunch
-#: resumes its session.
-IDLE_STOP = timedelta(minutes=30)
-#: What happens to the runner's own worker at rest, as `rest_verdict` says.
-type RestVerdict = Literal["stop", "takeover", "keep"]
 #: The scheduled runner job starts a pass this often.
 PASS_INTERVAL = timedelta(seconds=300)
 #: A pass starts no launch once it has run this long. A branch that the budget leaves waits for the next pass.
@@ -71,20 +67,6 @@ class MachineReading(FrozenModel):
     #: judges a launch.
     pressure: MemoryPressure | None
     memory: PhysicalMemory
-
-
-def rest_verdict(turn_end_line: str | None, human_stop: bool, rested: timedelta) -> RestVerdict:
-    """What happens to the runner's own worker that has rested for `rested`, as `rest_began_at_turn_end`
-    of `yesmerge.cli.sessions` reads the rest, at its last turn-end line or with no turn-end line. A worker
-    at a turn-end line that is no stop for the human and not `GATE: done` waits on no one, so a launch takes the
-    worker over at any rest. Every other worker stops after `IDLE_STOP`, before the launches of the
-    pass. Before that, a launch takes over a worker at `GATE: done`, and keeps a worker at a stop for
-    the human or with no turn-end line. The takeover is `takeover` of `yesmerge.domain.leases`."""
-    if turn_end_line is not None and not human_stop and turn_end_line != DONE_TURN_END_LINE:
-        return "takeover"
-    if rested >= IDLE_STOP:
-        return "stop"
-    return "takeover" if turn_end_line == DONE_TURN_END_LINE else "keep"
 
 
 def idle_stop_reason(turn_end_line: str | None, human_stop: bool, rested: timedelta) -> str | None:
@@ -141,13 +123,14 @@ def after_wait_end(items: Iterable[Issue | None]) -> datetime | None:
 
 def relaunches_today(leases: Sequence[Lease], now: datetime) -> list[datetime]:
     """When each relaunch of the work item since the local midnight before `now` started, the oldest
-    first."""
-    return [start for start in _relaunch_starts(leases) if start >= local_day_start(now)]
+    first. A launch that started no worker counts neither as a relaunch nor as the first launch."""
+    with_a_worker = [lease for lease in leases if not started_no_worker(lease)]
+    return [start for start in _relaunch_starts(with_a_worker) if start >= local_day_start(now)]
 
 
 def _relaunch_starts(leases: Sequence[Lease]) -> list[datetime]:
-    """When each relaunch of the work item started, the oldest first. The relaunches are the leases
-    that the runner opened, the item's first lease left out."""
+    """When each relaunch of the work item started, the oldest first. The relaunches are those of
+    `leases` that the runner opened, the first one of `leases` left out."""
     return sorted(lease.started_at for lease in leases[1:] if lease.acquired_by == "runner")
 
 
