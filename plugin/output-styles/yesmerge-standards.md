@@ -262,8 +262,8 @@ Take these steps before you touch the code or run any script.
 2. Run `yesmerge work start <branch>`. The command creates the branch's worktree, runs the
    `[setup]` steps of `yesmerge.toml` in the worktree, and prints the worktree's path.
 3. Run `cd <the path that the command printed>`. Use `cd` in place of the tool `EnterWorktree`,
-   which waits for the human's permission. When a later command runs in another folder, start each
-   command with `cd <that path> && `.
+   which waits for the human's permission. When the next command does not start in the worktree,
+   start each command with `cd <the worktree's path> && `.
 
 ## B. Design spec and plan
 
