@@ -501,6 +501,20 @@ def complete_the_delivery(connection: sqlite3.Connection, branch: str) -> None:
     )
 
 
+@pytest.mark.usefixtures("parent_issues")
+def test_a_merge_outside_the_delivery_claims_no_production_check(
+    board_client: TestClient, board_github: FakeGithub, board_database: sqlite3.Connection
+) -> None:
+    """The delivery of PR #78 closed before the merge, and the supervisor step closed the work item as
+    completed after a merge on GitHub."""
+    board_github.add(78, "backlog/48", "MERGED", widget_opened(board_github))
+    add_open_delivery(board_database, "backlog/48", 78, board_github.now)
+    complete_the_delivery(board_database, "backlog/48")
+    board_database.execute("UPDATE deliveries SET stage = 0, merge_sha = NULL, merged_at = NULL")
+    row = by_branch(board_rows(board_client))["backlog/48"]
+    assert row.cells[STATUS_CELL] == "Done #78 is merged"
+
+
 def test_an_open_parent_issue_shows_its_plan_after_its_every_sub_issue_closed(
     board_client: TestClient, board_github: FakeGithub
 ) -> None:

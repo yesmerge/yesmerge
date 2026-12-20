@@ -51,6 +51,7 @@ from yesmerge.models.board import (
     PlanBoard,
     WorkerActivity,
 )
+from yesmerge.models.deliveries import DeliveryStep
 from yesmerge.models.github import BacklogIssue, SubIssueCount
 from yesmerge.models.launch_notes import LaunchNote, LaunchNoteKind
 from yesmerge.models.tier_changes import Tier
@@ -299,7 +300,9 @@ def _board(  # noqa: PLR0913
     listed = inbox_rules.inbox(facts, whole)
     awaiting = inbox_rules.awaiting_the_human(listed)
     open_pulls = {pull.head_branch: pull for pull in facts.open_pull_requests}
-    completed = {row.pr_number for row in facts.deliveries if row.outcome == "completed"}
+    completed = {
+        row.pr_number for row in facts.deliveries if row.outcome == "completed" and row.stage == DeliveryStep.VERIFIED
+    }
 
     def view(row: BoardRow) -> RowView:
         branch = facts.branches[row.branch]
