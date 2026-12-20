@@ -104,6 +104,8 @@ Then run this check:
   request, a row of the worktree's database or a GitHub issue.
 - **The files of Claude Code**: When the check needs files under `~/.claude`, such as transcripts,
   copy them with `cp`. The Claude app refuses to open a transcript that has a second hard link.
+- **A session of the Claude app**: Leave Remote Control on in a session that you started for the
+  check, because turning it off waits for the human's permission.
 - **The neighboring case**: Exercise one neighboring case, such as the filter beside a changed
   filter.
 - **The failure path**: When the change refuses or fails on some input, exercise the failure
