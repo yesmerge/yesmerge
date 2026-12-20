@@ -30,6 +30,7 @@ from yesmerge.origins import claude, git, processes, transcripts
 from yesmerge.services.github_cache import (
     BACKLOG_ISSUES,
     BRANCHES,
+    CHECK_RUNS,
     DIFF,
     FILES,
     ISSUE,
@@ -117,13 +118,16 @@ def board_facts(run: GateRun, seen: SeenProcesses, *, with_issue_plans: bool = F
 
 def _refresh_pull_request_copies(run: GateRun, pulls: Sequence[OpenPullRequest]) -> None:
     """Ask GitHub in parallel for each stale copy that the gate reads of each open PR: the PR, its files,
-    its diff, its review threads and the issue of its backlog branch. The gate of each PR then finds
-    them young. A run without a cache keeps no copy, and asks nothing ahead."""
+    its diff, its review threads, the issue of its backlog branch, and the check runs at its head when
+    the project names a CI job. The gate of each PR then finds them young. A run without a cache keeps
+    no copy, and asks nothing ahead."""
     cache = run.cache
     if cache is None:
         return
     numbers = [str(pull.number) for pull in pulls]
     issues = [f"{ISSUE_KEY}{issue}" for pull in pulls if (issue := backlog_issue(pull.head_branch)) is not None]
+    checks = run.config.checks
+    heads = [pull.head_sha for pull in pulls] if checks is not None and checks.ci_jobs else []
     refresh_copies(
         cache,
         [
@@ -132,6 +136,7 @@ def _refresh_pull_request_copies(run: GateRun, pulls: Sequence[OpenPullRequest])
             *calls_for_stale_copies(cache, DIFF, numbers, run.max_age),
             *calls_for_stale_copies(cache, REVIEW_THREADS, numbers, run.max_age),
             *calls_for_stale_copies(cache, ISSUE, issues, run.max_age),
+            *calls_for_stale_copies(cache, CHECK_RUNS, heads, run.max_age),
         ],
     )
 
