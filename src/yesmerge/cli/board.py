@@ -97,7 +97,9 @@ def _named_plan_board(facts: BoardFacts, name: str) -> PlanBoard:
         raise YesMergeError(f"{name} is no issue number; name a plan by its parent issue, such as #740")
     parents = {plan.parent: plan for plan in facts.issue_plans}
     if int(number) not in parents:
-        raise YesMergeError(f"issue #{number} holds no open backlog issue at any level of sub-issues")
+        raise YesMergeError(
+            f"issue #{number} is no open issue with a sub-issue, and holds no open backlog issue at any level"
+        )
     return board_rules.issue_plan_board(parents[int(number)], facts)
 
 

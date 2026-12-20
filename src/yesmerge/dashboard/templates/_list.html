@@ -49,7 +49,7 @@
     {%- else %}
     <span class="status status-{{ row.status.group }}">{{ row.status.label }}</span>
     {%- endif %}
-    {% if row.status.detail %}<span class="status-detail" data-hint="{{ row.status.detail }}">{{ row.status.detail }}</span>{% endif %}
+    {% if row.status.detail %}<span class="status-detail" data-hint="{{ row.status.detail }}{% if row.status.hint %}&#10;{{ row.status.hint }}{% endif %}">{{ row.status.detail }}</span>{% endif %}
   </td>
   <td class="row-deps">
     {%- for dependency in row.depends_on %}

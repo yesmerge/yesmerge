@@ -18,7 +18,6 @@ from typing import Literal
 from yesmerge.dashboard.board import IssuePlan, ProjectBoard
 from yesmerge.dashboard.tasks import Filters, ProjectRows, TaskRow, and_list, listed
 from yesmerge.domain.backlog import backlog_wait
-from yesmerge.domain.board import PARENT_WAIT_PREFIX
 from yesmerge.domain.kinds import backlog_branch
 from yesmerge.models import FrozenModel
 
@@ -52,7 +51,7 @@ class Card(FrozenModel):
     @property
     def waits_on_sub_issues(self) -> bool:
         """The row of the card waits only for the sub-issues of its plan."""
-        return self.row is not None and self.row.status.detail.startswith(PARENT_WAIT_PREFIX)
+        return self.row is not None and self.row.status.waits_on_sub_issues
 
 
 class Edge(FrozenModel):
@@ -217,7 +216,7 @@ class _ProjectGraph:
             key=plan.key(self.repo),
             title=plan.name,
             subtitle=plan.subtitle(self.repo),
-            merged=tuple(row.id for row in rows if row.plan == plan.name and row.status.label == "Merged"),
+            merged=tuple(row.id for row in rows if row.plan == plan.name and row.status.label == "Done"),
             columns=columns,
             loose=loose,
         )

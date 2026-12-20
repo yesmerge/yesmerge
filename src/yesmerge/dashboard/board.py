@@ -12,7 +12,7 @@ and from the branch's facts. That `TaskRow` also takes the issue fields of the o
 its `backlog/<n>` branch, when the backlog lists that issue. Each `BacklogEntry` whose branch got no
 `TaskRow` from a `RowView` becomes a `TaskRow` of its own, with the status of `BacklogEntry.status`."""
 
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from functools import cache
@@ -31,6 +31,7 @@ from yesmerge.dashboard.statuses import (
     BacklogStatus,
     Status,
     idle_session_words,
+    parent_status,
     up_next,
 )
 from yesmerge.domain import board as board_rules
@@ -105,6 +106,10 @@ class RowView(FrozenModel):
     #: The title of the row's PR, and when the PR opened. Empty and None without a PR.
     pr_title: str = ""
     pr_opened_at: datetime | None = None
+    #: The words of the open siblings that the row waits for, by `waited_items_text`. Empty without one.
+    waits_for: str = ""
+    #: `yesmerge complete` closed the delivery of the row's PR.
+    checked_in_production: bool = False
 
 
 class ShownAsk(FrozenModel):
@@ -152,7 +157,7 @@ class IssuePlan(FrozenModel):
     @property
     def progress(self) -> str:
         """`k of n done`, from the count of the plan's closed tasks."""
-        return f"{self.sub_issues.closed} of {self.sub_issues.total} done"
+        return f"{self.sub_issues.closed_of_total} done"
 
     def key(self, repo: str) -> str:
         """The key of the plan's section in Group by Plan and of its band in the Graph view."""
@@ -180,8 +185,7 @@ class ProjectBoard(FrozenModel):
     asks: tuple[ShownAsk, ...]
     #: The oldest issue first.
     backlog: tuple[BacklogEntry, ...]
-    #: The plan of each ancestor of a backlog issue, at every level of sub-issues, in the order of their
-    #: numbers.
+    #: The plan of each parent issue of `BoardFacts.issue_plans`, in the order of their numbers.
     issue_plans: tuple[IssuePlan, ...] = ()
     #: The backlog issues in the order that runner passes start them.
     backlog_line: tuple[int, ...] = ()
@@ -296,6 +300,7 @@ def _board(  # noqa: PLR0913
     listed = inbox_rules.inbox(facts, whole)
     awaiting = inbox_rules.awaiting_the_human(listed)
     open_pulls = {pull.head_branch: pull for pull in facts.open_pull_requests}
+    completed = {row.pr_number for row in facts.deliveries if row.outcome == "completed"}
 
     def view(row: BoardRow) -> RowView:
         branch = facts.branches[row.branch]
@@ -311,6 +316,8 @@ def _board(  # noqa: PLR0913
             waits_for_you=inbox_rules.waits_for_you(row, branch, awaiting),
             pr_title="" if pull is None else pull.title,
             pr_opened_at=None if pull is None else pull.created_at,
+            waits_for=board_rules.waited_items_text([int(one.removeprefix("#")) for one in row.blocked_by], facts),
+            checked_in_production=row.pr in completed,
         )
 
     return ProjectBoard(
@@ -320,8 +327,7 @@ def _board(  # noqa: PLR0913
         issue_plans=tuple(
             _issue_plan(parent, one, view) for parent, one in zip(facts.issue_plans, whole.issue_plans, strict=True)
         ),
-        # The Tasks tab has no status yet for a merged task on no plan, so the board leaves out its row.
-        unplanned=tuple(view(row) for row in whole.unplanned if row.delivery_wait is None),
+        unplanned=tuple(map(view, whole.unplanned)),
         worktrees={
             branch: path for branch, path in worktrees.items() if path.resolve() != project.primary_checkout.resolve()
         },
@@ -417,23 +423,28 @@ def _backlog_statuses(
         facts = board.facts.branches.get(branch) or board.facts.other_work_branches.get(branch)
         lease = _lease_status(leases.get(branch), facts)
         work = lease or starts.get(number) or _launch_note_status(notes.get(branch))
-        waiting = _waiting(item, board.blocking_named_items, blocked_by.get(branch, ()))
+        waiting = _waiting(item, board, blocked_by.get(branch, ()))
         return work or waiting or queue().get(number, OUT_OF_LINE)
 
     return status
 
 
-def _waiting(item: BacklogEntry, blocking: Collection[int], blocked_by: Sequence[str]) -> BacklogStatus | None:
+def _waiting(item: BacklogEntry, board: ProjectBoard, blocked_by: Sequence[str]) -> BacklogStatus | None:
     """What an issue with no work waits for before a runner pass may start it, as `backlog_wait` says.
     An issue that only the human can finish reads `YOUR_STEP` once its After line holds it back no more.
     A sub-issue that waits for its After line reads Blocked while `blocked_by`, the ids of its open
     sibling sub-issues, holds one, and names every item of the line that holds it back.
     None for an issue that a pass may start."""
+    blocking = board.blocking_named_items
     wait = backlog_wait(item.issue, item.body, blocking, datetime.now(UTC))
     if wait is None:
         return None
-    if wait.kind == "after" and blocked_by:
-        return BacklogStatus(status=Status(label="Blocked", group="waiting", detail=f"waits for {wait.reason}"))
+    if wait.kind == "sub-issues":
+        return BacklogStatus(status=parent_status(board_rules.parent_wait_text(item.issue, board.facts)))
+    if wait.kind == "after":
+        waited = board_rules.waited_items_text([one for one in item.body.after if one in blocking], board.facts)
+        label, start = ("Blocked", "waits for") if blocked_by else ("Waits", "for")
+        return BacklogStatus(status=Status(label=label, group="waiting", detail=f"{start} {waited}"))
     label, group, start = WAIT_STATUSES[wait.kind]
     detail = YOUR_STEP if group == "needs-you" else start + wait.reason
     return BacklogStatus(status=Status(label=label, group=group, detail=detail))

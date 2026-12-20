@@ -953,11 +953,27 @@ in the kept board, so the action waits for GitHub but not for a build. The views
 remote for its default branch at most once per the board's maximum age. Read GitHub now asks again.
 
 The Tasks tab, `/board`, lists one row per piece of work: a sub-issue of a plan or a backlog issue
-together with its `backlog/<n>` branch and its PR, or an open PR on no backlog issue. A row shows its ID, its title with its
+together with its `backlog/<n>` branch and its PR, or a PR on no backlog issue that is open or whose delivery is open. A row shows its ID, its title with its
 plan or its backlog under it, its status, the open rows that it depends on, the count of unfinished
 rows that wait on it, its PR with a raised hand when the PR is at tier human, and its last activity. An add-on can add a
 column after the PR, such as the strips of agent blocks of the add-on `insights`. The status is a short label, such as
-Approve, Your step, Running, Blocked, Waits or Merged, with one line of detail. A status that waits for the
+Approve, Your step, Running, Blocked, Waits or Done, with one line of detail. A task whose PR merged
+reads `Merged ·` and what is left while its delivery is open:
+
+| Status | Group | What is left |
+|---|---|---|
+| Merged · delivering | Running | the deploy and its checks, or the commands of the section "After the merge", which the session runs |
+| Merged · your step | Needs you | a command of that section |
+| Merged · your decision | Needs you | your answer to the worker's question |
+| Merged · delivery failed | Needs you, or Running while a session works on it | the step at which the delivery stopped |
+| Merged · checking | Waiting, or Running while a session works on it | the production check |
+
+The hover of the detail of such a row adds the commands, the start of the wait and the issues that the
+task holds back. An issue that waits for the task names what is left too, such as `waits for #125:
+merged, needs your step`. A parent issue reads Waits, `9 of 10 sub-issues done`, with each of its
+sub-issues whose delivery is open.
+
+A status that waits for the
 human is a button that opens the row's session in Claude Code, or the row's PR or issue on GitHub
 when the row has no session. While another interactive session works in the branch's worktree, the button that opens the
 row's session opens nothing and stops no worker. The page then names that other session, with its
@@ -990,7 +1006,8 @@ The rows sit in five groups by their next step: Needs you, Running, Up next, Wai
 you lists first the row that unblocks the most rows, then the row that has waited longest. An issue
 with the label `human-action` reads Your step there. While its After line names an open item, the issue
 reads Waits or Blocked in Waiting instead. The Group by switch shows a section per plan and one backlog
-section per project instead. A plan is a parent issue with its sub-issues, and a sub-issue waits for the siblings that its After line names. A plan's section names its critical path and its
+section per project instead. A plan is a parent issue with its sub-issues. The page shows the plan of each
+open parent issue, also when every sub-issue closed. A sub-issue waits for the siblings that its After line names. A plan's section names its critical path and its
 bottleneck, hides its merged rows behind a Show merged button, and starts collapsed once every
 sub-issue has merged. The View switch draws the open rows as a graph instead: one band per plan and
 one band for the backlogs of every project, with an arrow from each row to each row that waits on it,
@@ -1119,8 +1136,9 @@ age old.
     ended with `GATE: approval #<pr>` of the task's PR, and otherwise the body of the PR.
   - `Decide a demoted PR`: the reason of the branch's newest tier change, then the body of the PR.
   - `Decide`: the worker's response that asks the decision.
-  - `Look`: the row's detail, then the worker's last response.
+  - `Look` and `Merged · delivery failed`: the row's detail, then the worker's last response.
   - `Your step`: the body of the issue.
+  - `Merged · your step`: the row's detail, then each command of the section "After the merge".
 
   The JSON lists under `problems` each board read, each read of a PR body, each read of a session
   file and a read of the session list or the process table that failed, with its project. A failed read of one task leaves that part of the task

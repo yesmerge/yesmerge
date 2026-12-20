@@ -35,6 +35,7 @@ from yesmerge.domain.board import (
     issue_plan_board,
     launch_note_text,
     runs_as_a_worker,
+    waited_items_text,
 )
 from yesmerge.domain.turn_end import TurnEndLine
 from yesmerge.domain.wedge import STALL
@@ -48,7 +49,7 @@ from yesmerge.models.work import WorkItem
 
 OPEN = (pull(7),)
 #: The detail of a sub-issue that waits for one of its own two sub-issues.
-OPEN_PARENT = "as a parent with 1 open sub-issue of 2"
+OPEN_PARENT = "1 of 2 sub-issues done"
 #: The branch of sub-issue #52, the row under test.
 BRANCH = "backlog/52"
 #: The open PR #7 of the row under test, for the rules that read the open PRs of the project.
@@ -411,6 +412,34 @@ def test_the_words_of_a_delivery_wait_say_what_a_merged_task_needs() -> None:
     assert delivery_wait_words("your step") == "merged, needs your step"
 
 
+@pytest.mark.parametrize(
+    ("numbers", "expected"),
+    [
+        pytest.param((), "", id="none"),
+        pytest.param((52, 9), "#52, #9", id="no-merged-task"),
+        pytest.param((51,), "#51: merged, its production check is left", id="a-merged-task"),
+        pytest.param((9, 51), "#9; #51: merged, its production check is left", id="a-merged-task-beside-another-item"),
+    ],
+)
+def test_the_items_that_a_row_waits_for_name_the_wait_of_each_merged_task(
+    numbers: tuple[int, ...], expected: str
+) -> None:
+    facts = board_facts({"backlog/51": branch(delivery=VERIFIED), "fix/a": branch(delivery=VERIFIED)})
+    assert waited_items_text(numbers, facts) == expected
+
+
+def test_a_parent_names_each_of_its_sub_issues_whose_delivery_is_open() -> None:
+    """Issue #60 holds #50, whose sub-issue #51 merged and whose sub-issue #52 waits for #51."""
+    split = sub_issue(50).model_copy(update={"parent": 60, "sub_issues": SubIssueCount(total=2, closed=0)})
+    plans = [issue_plan(sub_issue(51), sub_issue(52, 51)), issue_plan(split, parent=60)]
+    facts = board_facts(
+        {"backlog/51": branch(pull_requests=(pull(7, merged=True),), delivery=VERIFIED)}, issue_plans=plans
+    )
+    (row,) = issue_plan_board(plans[1], facts).rows
+    assert (row.state, row.waits_on_sub_issues) == ("blocked", True)
+    assert row.detail == "0 of 2 sub-issues done · #51: merged, its production check is left"
+
+
 def test_the_branch_of_an_open_delivery_on_no_plan_has_a_row_unless_an_open_pr_shows_it() -> None:
     """The list of the open PRs may still hold a PR that just merged, such as #7 of `fix/b`."""
     facts = board_facts(
@@ -563,7 +592,7 @@ def test_a_split_sub_issue_stands_for_its_own_plan_in_its_parents_critical_path_
     assert (first.state, first.blocks) == ("ready", 1)
     assert (second.state, second.detail, second.blocked_by) == (
         "blocked",
-        "as a parent with 2 open sub-issues of 2",
+        "0 of 2 sub-issues done",
         ("#61",),
     )
 
@@ -610,7 +639,7 @@ def test_a_sub_issue_whose_every_sub_issue_closed_stays_blocked_as_a_parent() ->
     split = sub_issue(50).model_copy(update={"parent": 60, "sub_issues": SubIssueCount(total=3, closed=3)})
     grandparent = issue_plan(split, parent=60)
     row = issue_plan_board(grandparent, board_facts({}, issue_plans=[grandparent])).rows[0]
-    assert (row.state, row.detail) == ("blocked", "as a parent with 0 open sub-issues of 3")
+    assert (row.state, row.detail) == ("blocked", "3 of 3 sub-issues done")
 
 
 def test_an_open_split_sub_issue_without_a_plan_holds_its_siblings_back_after_its_pr_merged() -> None:

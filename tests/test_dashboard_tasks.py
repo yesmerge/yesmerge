@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 
 import pytest
-from board_samples import IDLE, LIVES, LIVES_IN_A_TURN, RUNS, gate, turn
+from board_samples import IDLE, LIVES, LIVES_IN_A_TURN, RUNS, gate, pull, turn
 
 from yesmerge.dashboard.board import BacklogEntry, RowView, ShownAsk
 from yesmerge.dashboard.statuses import Status
@@ -72,17 +72,94 @@ def held_ask() -> ShownAsk:
             id="ordered-behind-a-delivery",
         ),
         pytest.param(
-            view("blocked", blocked_by=("T1", "T2", "T3")),
+            view("blocked").model_copy(update={"waits_for": "#1: merged, needs your step; #2"}),
             BranchFacts(branch="widget/T5"),
             None,
-            ("Blocked", "waiting", "waits for T1, T2 and T3"),
+            ("Blocked", "waiting", "waits for #1: merged, needs your step; #2"),
             id="blocked",
+        ),
+        pytest.param(
+            view("done", pr=None),
+            BranchFacts(branch="widget/T5"),
+            None,
+            ("Done", "done", "the issue closed as completed"),
+            id="done-without-a-pr",
+        ),
+        pytest.param(
+            view("done"),
+            BranchFacts(branch="widget/T5", pull_requests=(pull(5, closed=True),)),
+            None,
+            ("Done", "done", "the issue closed as completed"),
+            id="done-after-its-pr-closed-without-a-merge",
+        ),
+        pytest.param(
+            view("done"),
+            BranchFacts(branch="widget/T5", pull_requests=(pull(5, merged=True),)),
+            None,
+            ("Done", "done", "#5 is merged"),
+            id="done-without-a-production-check",
+        ),
+        pytest.param(
+            view("done").model_copy(update={"checked_in_production": True}),
+            BranchFacts(branch="widget/T5", pull_requests=(pull(5, merged=True),)),
+            None,
+            ("Done", "done", "#5 is merged and checked in production"),
+            id="done-after-its-production-check",
+        ),
+        pytest.param(
+            view("merged", delivery_wait="delivering", detail="the line"),
+            BranchFacts(branch="widget/T5"),
+            None,
+            ("Merged · delivering", "running", "the line"),
+            id="delivering",
+        ),
+        pytest.param(
+            view("merged", delivery_wait="your step", detail="the line"),
+            BranchFacts(branch="widget/T5"),
+            None,
+            ("Merged · your step", "needs-you", "the line"),
+            id="merged-your-step",
+        ),
+        pytest.param(
+            view("merged", delivery_wait="your decision", detail="the line"),
+            BranchFacts(branch="widget/T5"),
+            held_ask(),
+            ("Merged · your decision", "needs-you", "the line"),
+            id="merged-your-decision-before-its-ask",
+        ),
+        pytest.param(
+            view("merged", delivery_wait="delivery failed", detail="the line"),
+            BranchFacts(branch="widget/T5"),
+            None,
+            ("Merged · delivery failed", "needs-you", "the line"),
+            id="delivery-failed",
+        ),
+        pytest.param(
+            view("merged", delivery_wait="delivery failed", detail="the line"),
+            BranchFacts(branch="widget/T5", holder=RUNS),
+            None,
+            ("Merged · delivery failed", "running", "the line"),
+            id="delivery-failed-while-its-session-works",
+        ),
+        pytest.param(
+            view("merged", delivery_wait="checking", detail="the line"),
+            BranchFacts(branch="widget/T5"),
+            None,
+            ("Merged · checking", "waiting", "the line"),
+            id="checking",
+        ),
+        pytest.param(
+            view("merged", delivery_wait="checking", detail="the line"),
+            BranchFacts(branch="widget/T5", holder=RUNS),
+            None,
+            ("Merged · checking", "running", "the line"),
+            id="checking-while-its-session-works",
         ),
         pytest.param(
             view("cannot start", detail="its PR #5 merged"),
             BranchFacts(branch="widget/T5"),
             None,
-            ("Merged", "done", ""),
+            ("Closed", "done", "its PR merged"),
             id="cannot-start-outside-the-backlog",
         ),
         pytest.param(
