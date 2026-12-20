@@ -9,6 +9,11 @@ from yesmerge.models import FrozenModel, ResponseText
 
 #: The six forms of a turn-end line. A line matches only as a whole.
 _TURN_END_FORMS = re.compile(r"GATE: (?:approval #(?P<pr>[0-9]+)|decision|hold|reply|done|waiting [^ ].*)")
+#: An approval line whose PR is a markdown link, which the human can click in every session. The Claude
+#: app links a bare `#<pr>` only in some sessions. The number of the link's text and of its address agree.
+_LINKED_APPROVAL = re.compile(
+    r"GATE: approval \[#(?P<pr>[0-9]+)\]\(https://github\.com/[\w.-]+/[\w.-]+/pull/(?P=pr)\)", re.ASCII
+)
 DECISION_TURN_END_LINE = "GATE: decision"
 HOLD_TURN_END_LINE = "GATE: hold"
 #: The turn-end line of an answer to the human's message, which sends no stop notice.
@@ -20,7 +25,10 @@ WAITING_PREFIX = "GATE: waiting "
 #: with when a turn ends with the form.
 #: A test keeps the standard's table equal to these rows, and the Stop hook prints them on a refusal.
 TURN_END_TABLE: tuple[tuple[str, str], ...] = (
-    ("GATE: approval #<pr>", "you sent the approval request of that PR and wait for the human's yes"),
+    (
+        "GATE: approval [#<pr>](https://github.com/<owner>/<repo>/pull/<pr>)",
+        "you sent the approval request of that PR and wait for the human's yes",
+    ),
     (DECISION_TURN_END_LINE, "you sent a decision brief and wait for the human's answer"),
     (HOLD_TURN_END_LINE, "the human asked you to stop, to wait or to hold"),
     (REPLY_TURN_END_LINE, "you answered a message of the human, and the answer asks for no blocking decision"),
@@ -58,9 +66,12 @@ class StopVerdict(FrozenModel):
 
 
 def turn_end_line(message: str) -> str | None:
-    """The last non-blank line of a message, stripped, when it has one of the six forms."""
+    """The last non-blank line of a message, stripped, when it has one of the six forms. An approval
+    line with a linked PR reads as `GATE: approval #<pr>`, so every reader sees one form."""
     lines = _non_blank_lines(message)
     last_line = lines[-1] if lines else ""
+    if (linked := _LINKED_APPROVAL.fullmatch(last_line)) is not None:
+        return f"GATE: approval #{linked['pr']}"
     return last_line if _TURN_END_FORMS.fullmatch(last_line) else None
 
 

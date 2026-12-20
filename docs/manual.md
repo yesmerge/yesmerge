@@ -702,9 +702,11 @@ variable.
 `~/.local/state/yesmerge/logs/` for the real one.
 
 `yesmerge hook stop` also judges the turn-end line, the last non-blank line of the turn's
-last message, which must be one of `GATE: approval #<pr>`, `GATE: decision`, `GATE: hold`,
+last message, which must be one of
+`GATE: approval [#<pr>](https://github.com/<owner>/<repo>/pull/<pr>)`, `GATE: decision`, `GATE: hold`,
 `GATE: reply`, `GATE: waiting <the job that still runs>` and `GATE: done`. The hook exits 2 to refuse the end of the turn, and Claude
-Code then hands the refusal to the model.
+Code then hands the refusal to the model. The hook also accepts the approval line without the link,
+`GATE: approval #<pr>`, and YesMerge records and shows both as `GATE: approval #<pr>`.
 
 - The hook refuses a turn end once. Claude Code marks with `stop_hook_active` a turn end that went
   on after a refusal. The hook refuses such a turn end only for an arrived yes, as the rule on
