@@ -15,10 +15,10 @@ still signs in by the folder before the `cd`.
 
 The hook writes nothing when this machine has no App, and when the session already runs with the App,
 such as a worker. When Claude Code names no such file, or the hook cannot write it, the hook prints
-`UNEXPORTED_APP_LINE`. Claude Code adds the standard output of the hook to the session's context, so the agent reads the line. A failed step appends its
-error to the month's hook log, and the hook still exits 0. The run of the plugin's hook steps aside
-while the session's user settings file holds the `SessionStart` entry, as
-`yesmerge.domain.session_hooks` says."""
+`UNEXPORTED_APP_LINE`. Claude Code adds the standard output of the hook to the session's context, so the
+agent reads the line. A failed step appends its error to the month's hook log, and the hook still exits
+0. The run of the plugin's hook steps aside while the session's user settings file holds the
+`SessionStart` entry, as `yesmerge.domain.session_hooks` says."""
 
 import os
 import shlex
