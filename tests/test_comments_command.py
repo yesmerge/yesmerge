@@ -25,6 +25,7 @@ def repository(registered_checkout: RegisteredCheckout) -> None:
 def comment(body: str, minutes: int) -> Comment:
     return Comment(
         id=100 + minutes,
+        url=f"https://github.com/acme/widget/issues/41#issuecomment-{100 + minutes}",
         body=body,
         author="acme-owner",
         author_role="OWNER",
@@ -47,7 +48,8 @@ def test_an_issue_prints_its_body_and_then_its_comments(
         "the human's words: only the answers marked 'the human, checked by yesmerge answer', because the machine "
         "config names no human_github_login\n\n"
         "**Why:** a run writes at once.\n\n"
-        "Comment on #41 by acme-owner (OWNER) at 2026-12-11 09:01 UTC:\n\n"
+        "Comment on #41 by acme-owner (OWNER) at 2026-12-11 09:01 UTC, "
+        "https://github.com/acme/widget/issues/41#issuecomment-101\n\n"
         "> Print each file.\n"
     )
 
@@ -66,8 +68,8 @@ def test_the_comments_of_the_human_s_login_carry_the_mark_of_the_human(
         "the human's words: only the comments of acme-owner, marked 'the human', and the answers marked "
         "'the human, checked by yesmerge answer'\n"
     ) in output
-    assert "Comment on #41 by acme-owner (OWNER, the human) at 2026-12-11 09:01 UTC:" in output
-    assert "Comment on #41 by acme-agents (OWNER) at 2026-12-11 09:02 UTC:" in output
+    assert "Comment on #41 by acme-owner (OWNER, the human) at 2026-12-11 09:01 UTC, " in output
+    assert "Comment on #41 by acme-agents (OWNER) at 2026-12-11 09:02 UTC, " in output
 
 
 @pytest.mark.usefixtures("repository")
@@ -88,8 +90,8 @@ def test_an_issue_and_a_comment_from_before_the_start_of_the_human_s_login_carry
     output = capsys.readouterr().out
     assert "acme/widget#41, issue, open, by acme (OWNER): Add a --dry-run flag\n" in output
     assert "the human's words: only the comments of acme since 2026-12-11 09:02:00 UTC, marked 'the human'" in output
-    assert "Comment on #41 by acme (OWNER) at 2026-12-11 09:01 UTC:" in output
-    assert "Comment on #41 by acme (OWNER, the human) at 2026-12-11 09:02 UTC:" in output
+    assert "Comment on #41 by acme (OWNER) at 2026-12-11 09:01 UTC, " in output
+    assert "Comment on #41 by acme (OWNER, the human) at 2026-12-11 09:02 UTC, " in output
 
 
 @pytest.mark.usefixtures("repository")
@@ -129,6 +131,7 @@ def test_a_pull_request_of_another_repository_prints_its_comments_and_its_review
     fake_github.on_diff[7] = [
         DiffComment(
             id=900,
+            url="https://github.com/acme/other/pull/7#discussion_r900",
             path="a.py",
             line=3,
             body="The first.",
@@ -140,6 +143,7 @@ def test_a_pull_request_of_another_repository_prints_its_comments_and_its_review
     fake_github.reviews[7] = [
         PullRequestReview(
             id=800,
+            url="https://github.com/acme/other/pull/7#pullrequestreview-800",
             body="The third.",
             author="acme-owner",
             author_role="OWNER",
@@ -150,5 +154,12 @@ def test_a_pull_request_of_another_repository_prints_its_comments_and_its_review
     assert read_from == ["acme/other", "acme/other", "acme/other"]
     printed = capsys.readouterr().out
     assert printed.startswith("acme/other#7, PR, merged, by acme (OWNER): Issue 7\nlabels: none\n")
-    assert printed.index("Comment on #7 at a.py:3 by acme-owner (OWNER)") < printed.index("> The second.")
-    assert printed.endswith("Review on #7 by acme-owner (OWNER) at 2026-12-11 09:03 UTC:\n\n> The third.\n")
+    on_diff = (
+        "Comment on #7 at a.py:3 by acme-owner (OWNER) at 2026-12-11 09:01 UTC, "
+        "https://github.com/acme/other/pull/7#discussion_r900\n\n> The first.\n"
+    )
+    assert printed.index(on_diff) < printed.index("> The second.")
+    assert printed.endswith(
+        "Review on #7 by acme-owner (OWNER) at 2026-12-11 09:03 UTC, "
+        "https://github.com/acme/other/pull/7#pullrequestreview-800\n\n> The third.\n"
+    )

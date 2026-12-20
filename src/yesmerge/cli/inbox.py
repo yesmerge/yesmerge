@@ -3,7 +3,8 @@ them, of the project whose repository holds the current folder, or of every regi
 `--all`. Each task holds the dashboard's row, its task id, its session, its whole ask and the Remote
 Control links. The command changes no task and no GitHub state. It writes only the GitHub cache, and
 the log of a tool run that fails. It exits 0 also when a read fails, and names each failure under
-`problems`. `yesmerge inbox open <task>` opens the session of one task."""
+`problems`. `yesmerge inbox --tree` prints the same tasks as a markdown tree, and
+`yesmerge inbox open <task>` opens the session of one task."""
 
 import os
 import re
@@ -17,14 +18,20 @@ from yesmerge.cli.board_facts import SeenProcesses
 from yesmerge.cli.gate import GateRun, new_run
 from yesmerge.cli.note import project_database
 from yesmerge.cli.runner import InteractiveSearch, interactive_session_in_the_worktree
-from yesmerge.cli.session_open import WorkerInATurnError, newest_session_of_branch, stop_the_live_worker
+from yesmerge.cli.session_open import (
+    SecondSessionError,
+    WorkerInATurnError,
+    newest_session_of_branch,
+    refuse_a_second_session,
+    stop_the_live_worker,
+)
 from yesmerge.config import load_machine_config
 from yesmerge.dashboard.board import ProjectBoard, every_project_board, project_board, with_page_reads
 from yesmerge.dashboard.tasks import Filters, TaskRow, board_page, project_rows, task_rows
 from yesmerge.domain.leases import CALLER_SESSION_VARIABLE
 from yesmerge.domain.stop_notices import session_link
 from yesmerge.domain.turn_end import approval_pr
-from yesmerge.models import FrozenModel, YesMergeError
+from yesmerge.models import FrozenModel, Project, YesMergeError
 from yesmerge.models.board import BranchFacts, NeedsYouRow
 from yesmerge.origins import claude, desktop
 from yesmerge.platform import current_platform
@@ -66,6 +73,12 @@ class WaitingTask(FrozenModel):
     remote_control_url: str | None
     interactive_session: InteractiveSession | None
 
+    @property
+    def phone_link(self) -> str | None:
+        """The Remote Control link of the session in which the human answers the task: the live
+        interactive session, else the task's own session."""
+        return (self.interactive_session or self).remote_control_url
+
 
 class InboxProblem(FrozenModel):
     """One read that failed, with its project."""
@@ -83,18 +96,23 @@ class InboxJson(FrozenModel):
 
 def inbox_json(*, every_project: bool) -> int:
     """Print the waiting tasks as JSON, of every registered project with `every_project`."""
+    print(read_inbox(every_project=every_project).model_dump_json())
+    return 0
+
+
+def read_inbox(*, every_project: bool) -> InboxJson:
+    """The waiting tasks of the current project, or of every registered project with `every_project`."""
     boards = every_project_board() if every_project else (_current_board(),)
     with open_database() as connection:
-        shown = waiting_tasks(connection, boards)
-    print(shown.model_dump_json())
-    return 0
+        return waiting_tasks(connection, boards)
 
 
 def open_task(task: str, *, interrupt: bool) -> int:
     """`yesmerge inbox open`: stop the live worker of the task's session, then open the session in the
     Claude desktop app on macOS, and print the command that resumes it on every other platform. The
     session is the task's own session, also after the human answered the task in another session, such as
-    the session in which the skill `needs-me` listed the tasks."""
+    the session in which the skill `needs-me` listed the tasks. A task in whose worktree another
+    interactive session works is refused."""
     repo = _REPOSITORY_END.split(task, maxsplit=1)[0]
     with open_database() as connection:
         project = project_of_repo(connection, repo)
@@ -106,6 +124,7 @@ def open_task(task: str, *, interrupt: bool) -> int:
     if row is None:
         raise YesMergeError(f"no task {wanted} is listed; `yesmerge inbox --all --json` lists the tasks with their ids")
     session_id = newest_session_of_branch(project, row.branch)
+    _refuse_a_second_session(project, row, session_id)
     if session_id is None:
         page = f"; its page is {row.status_url}" if row.status_url else ""
         raise YesMergeError(f"{wanted} has no session to open{page}")
@@ -115,6 +134,19 @@ def open_task(task: str, *, interrupt: bool) -> int:
         raise YesMergeError(f"{error}; `yesmerge inbox open {wanted} --interrupt` stops it") from error
     _show_session(session_id, "its worker is stopped" if stopped else "no worker ran")
     return 0
+
+
+def _refuse_a_second_session(project: Project, row: TaskRow, session_id: str | None) -> None:
+    """Refuse as `refuse_a_second_session` does. When the live session is the one that runs the command,
+    the refusal says to answer the task there."""
+    try:
+        refuse_a_second_session(project, row.branch, session_id)
+    except SecondSessionError as error:
+        if error.session_id == os.environ.get(CALLER_SESSION_VARIABLE):
+            raise YesMergeError(
+                f"this session works in the worktree of {task_id(row)}; answer the task here"
+            ) from error
+        raise
 
 
 def _show_session(session_id: str, worker_note: str) -> None:
@@ -219,6 +251,12 @@ def _tier_reason(facts: BranchFacts) -> str:
     return "" if facts.tier is None else facts.tier.reason
 
 
+def _facts_of(board: ProjectBoard, row: TaskRow) -> BranchFacts:
+    """The facts of the row's branch, and empty facts for a branch that the board did not read."""
+    branches = board.facts.branches | board.facts.other_work_branches
+    return branches.get(row.branch, BranchFacts(branch=row.branch))
+
+
 def _issue_body(board: ProjectBoard, row: TaskRow) -> str:
     return next((item.issue.body for item in board.backlog if item.issue.number == row.issue), "")
 
@@ -234,8 +272,7 @@ class _TaskReads:
         self._caller = os.environ.get(CALLER_SESSION_VARIABLE)
 
     def task(self, board: ProjectBoard, row: TaskRow) -> WaitingTask:
-        branches = board.facts.branches | board.facts.other_work_branches
-        facts = branches.get(row.branch, BranchFacts(branch=row.branch))
+        facts = _facts_of(board, row)
         return WaitingTask(
             task=task_id(row),
             row=row,
@@ -243,7 +280,7 @@ class _TaskReads:
             session_id=facts.session,
             whole_ask=whole_ask(row, AskSources(facts, partial(self._pull_body, board), _issue_body(board, row))),
             remote_control_url=self._remote_control_url(board.project.repo, facts.session),
-            interactive_session=self._interactive_session(board, row, facts),
+            interactive_session=self._interactive_session(board, row),
         )
 
     def _pull_body(self, board: ProjectBoard, pr: int | None) -> str:
@@ -278,12 +315,13 @@ class _TaskReads:
             return None
         return None if found is None else session_link(found).url
 
-    def _interactive_session(self, board: ProjectBoard, row: TaskRow, facts: BranchFacts) -> InteractiveSession | None:
+    def _interactive_session(self, board: ProjectBoard, row: TaskRow) -> InteractiveSession | None:
         """The interactive session that works in the row's worktree, the calling session among them, as
         the runner's search finds it."""
         if row.worktree is None or board.config is None:
             return None
-        leases = [] if facts.work_item is None else leases_of(self.connection, facts.work_item.id)
+        work_item = _facts_of(board, row).work_item
+        leases = [] if work_item is None else leases_of(self.connection, work_item.id)
         search = InteractiveSearch(self.seen, self.now, board.config.runner.job_command_markers, left_out=None)
         found = interactive_session_in_the_worktree(row.worktree, leases, search)
         if found is None:

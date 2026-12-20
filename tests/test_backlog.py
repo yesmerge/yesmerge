@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from board_samples import sub_issue
-from conftest import FakeGithub, RegisteredCheckout, add_a_plan_of_two_tasks, git, local_zone
+from conftest import COMMENT_URL, FakeGithub, RegisteredCheckout, add_a_plan_of_two_tasks, git, local_zone
 
 from yesmerge.cli import main
 from yesmerge.cli.backlog import (
@@ -1088,6 +1088,24 @@ PASS_TIME = datetime(2026, 10, 7, 6, 30, tzinfo=JERUSALEM)
             id="only-the-human-can-finish",
         ),
         pytest.param(
+            ("backlog", HUMAN_ACTION_LABEL),
+            BacklogBody(recurrences=(), after=(20, 30)),
+            "after: #30",
+            id="only-the-human-can-finish-after-an-open-named-item",
+        ),
+        pytest.param(
+            ("backlog", HUMAN_ACTION_LABEL),
+            BacklogBody(recurrences=(), after=(20, 40)),
+            "human action: the issue carries the label human-action",
+            id="only-the-human-can-finish-after-closed-named-items",
+        ),
+        pytest.param(
+            ("backlog", HOLD_LABEL, HUMAN_ACTION_LABEL),
+            BacklogBody(recurrences=(), after=(30,)),
+            "held: the issue carries the label hold",
+            id="held-before-an-open-named-item",
+        ),
+        pytest.param(
             ("backlog",),
             BacklogBody(recurrences=(), not_before=datetime(2026, 10, 8, tzinfo=JERUSALEM)),
             "not before: 2026-10-08",
@@ -1214,7 +1232,9 @@ def test_split_files_the_tasks_under_the_parent_and_closes_its_work_item(  # noq
     assert main(command) == 0
     assert capsys.readouterr().out.splitlines()[0] == "the plan widget under #4 is filed already"
     assert (fake_github.issues, len(fake_github.comments)) == (issues, 2)
-    posted = Comment(id=1, body=fake_github.comments[0][1], author="msoikis", author_role="OWNER", created_at=NOW)
+    posted = Comment(
+        id=1, url=COMMENT_URL, body=fake_github.comments[0][1], author="msoikis", author_role="OWNER", created_at=NOW
+    )
     fake_github.conversation[4] = [posted]
     assert main(command) == 0
     assert len(fake_github.comments) == 2

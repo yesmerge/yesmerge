@@ -244,13 +244,10 @@ install keeps the old parts, it writes them:
   install keeps the link and writes the file that the link points at.
 - The guard's `PreToolUse` entry in `~/.claude/settings.json`, which the paragraph on the guard's
   entry below describes.
-- In WSL2 only, one `SessionStart` entry, one `Stop` entry and one `SessionEnd` entry in
-  `~/.claude/settings.json`, for a WSL2 session of the Desktop app. The entries run
-  `~/.local/bin/yesmerge hook session-start`, `~/.local/bin/yesmerge hook stop` and
-  `~/.local/bin/yesmerge hook session-end`, each by the tool's absolute path. On every other platform
-  a session runs the plugin's `SessionStart`, `Stop` and `SessionEnd` hooks, or the hooks of its
-  project's own settings file. The install adds an entry that the file lacks, and leaves the file as
-  it is when all three entries are there.
+- In WSL2 only, one `SessionEnd` entry in `~/.claude/settings.json`, for a WSL2 session of the Desktop
+  app. The entry runs `~/.local/bin/yesmerge hook session-end`, by the tool's absolute path. On every
+  other platform a session runs the plugin's `SessionEnd` hook, or the hook of its project's own settings
+  file. The install adds the entry when the file lacks it.
 - The output style `~/.claude/output-styles/plain-writing.md` holds the writing standard.
 - The output style `~/.claude/output-styles/yesmerge-standards.md` holds the three standards.
 - The output style `~/.claude/output-styles/yesmerge-reader.md` holds the writing standard and the
@@ -260,6 +257,14 @@ On macOS and Linux, once every registered project loads the plugin, the install 
 line per removed part. A database that the install cannot read keeps the old parts. The settings
 files of a Claude reviewer and a Claude challenger choose the plugin's output style
 `yesmerge:yesmerge-reader`.
+
+On every platform, the install also adds one `SessionStart` entry and one `Stop` entry to
+`~/.claude/settings.json` when the file lacks them, and keeps both entries when it removes the old parts.
+The entries run `~/.local/bin/yesmerge hook session-start` and `~/.local/bin/yesmerge hook stop`, by the
+tool's absolute path. A session that you open outside the repository, such as in the parent folder of the
+checkout, loads no plugin of the project. The `SessionStart` entry gives such a session the GitHub App, and
+the `Stop` entry judges its turn ends. Claude Code runs the `Stop` entry in every session of the machine. The
+entry judges only a session in a registered project, and a session that holds or held a lease.
 
 A second run replaces each installed file and each link, and removes the installed folder and the
 links of a skill that the release lacks. In each skills folder that it links, the
@@ -276,8 +281,8 @@ writes below `FOLDER` instead of the home folder. The `deploy` command of `scrip
 of the release. It prints a warning for each link of a skill that the install would write and that
 does not point at the installed skill folder, such as a link of `codex` after you installed `codex`.
 While the install keeps the old Claude Code parts, the doctor checks them too, and warns when
-`~/.claude/settings.json` lacks that `MessageDisplay` entry. In WSL2 the doctor also warns for each
-missing `SessionStart`, `Stop` or `SessionEnd` entry. The doctor names each
+`~/.claude/settings.json` lacks that `MessageDisplay` entry. The doctor always warns for a missing
+`SessionStart` or `Stop` entry, and in WSL2 for a missing `SessionEnd` entry. The doctor names each
 reviewer CLI that the PATH does not find, `codex` or `agy`. Such a missing CLI fails nothing in the
 doctor, because round 1 then skips the run of that vendor.
 
@@ -313,7 +318,7 @@ warning and fails nothing. The doctor never prints a token.
 3. The plugin's folders `plugins/cache/yesmerge/` and `plugins/data/yesmerge-yesmerge/` of the
    Claude config folder, which the removal of the marketplace can leave. The Claude config folder is
    the folder of `CLAUDE_CONFIG_DIR`, or `~/.claude` without the variable.
-4. The old Claude Code parts.
+4. The old Claude Code parts, and the `SessionStart` and the `Stop` entry of `~/.claude/settings.json`.
 5. The links of the skills in `~/.codex/skills/` and `~/.gemini/skills/`.
 6. `~/.local/share/yesmerge/`.
 7. The worker settings file `yesmerge-worker-settings.json` in each folder below `.git/worktrees/`
@@ -447,6 +452,14 @@ cd <the worktrees folder> && claude    # accept the trust prompt, then quit
 Claude Code asks for trust per folder, and a worker cannot answer the prompt. Without the trust,
 each worker launch fails with "Workspace not trusted".
 
+Add the worktrees folder to `permissions.additionalDirectories` of `~/.claude/settings.json`, such as
+`"~/dev/newproject-worktrees"`. Claude Code keeps a `cd` only inside the folder in which the session
+started and the additional directories. So without the entry, a `cd` into a worktree does not hold in
+a session that you open in the primary checkout. The entry lets each session on the machine write
+into the folder, so only you add it. `yesmerge doctor --project` prints a warning with the missing
+entry. The doctor also accepts an entry of `.claude/settings.json` or `.claude/settings.local.json`
+of the primary checkout, and an entry for a folder above the worktrees folder.
+
 A `[checks]` table needs all three commands `precommit`, `tests` and `coverage`. `project add`
 refuses a table without `coverage` with "checks.coverage: Field required". `yesmerge
 evidence run` reads the changed-line coverage only from the line `Coverage: <n>%` that diff-cover
@@ -487,8 +500,34 @@ plugin `yesmerge@yesmerge`, holds no hook, and sets the plugin's output style
 `yesmerge:yesmerge-standards`. So a Claude Code session starts with the three standards and needs no
 import from outside the project. The tool reads `yesmerge.toml` only from the
 project's primary checkout. The machine's own settings live in `~/.config/yesmerge/config.toml`,
-which only the human edits. The list price of each model lives in
+which you edit, and which an agent changes only with `yesmerge config set`, as *A change of the
+machine config* below says. The list price of each model lives in
 `src/yesmerge/domain/model_prices.py`, so a price change is a release of YesMerge.
+
+### A change of the machine config
+
+`yesmerge config set <key> <value>` changes one key of `~/.config/yesmerge/config.toml`, such as
+`yesmerge config set usage.weeks_kept 8`. The key is a dotted TOML key, with quotes around a part
+such as `acme/widget`: `yesmerge config set 'health.issue_repos."acme/widget"' acme/reports`. The
+value is a TOML value, such as `4`, `true` or `'["code", "-n"]'`. Any other text is a string.
+
+The command checks the changed file before it replaces the old one, so a refused key or value leaves
+the file as it was. Every comment and every other line stays. The file from before the newest change
+is `config.toml.backup` in the same folder. After the change, the command sends you a notice of the
+class Watch with the old value, the new value and the path of the backup. A change stands also when
+its notice fails.
+
+An agent sets a key without your yes, except the keys that decide whose word counts as yours, what
+waits for your yes or how strict the guard is:
+
+- `guard_mode`
+- `human_github_login` and `human_github_login_since`
+- `tiers.human`, with each switch and each own item below it
+- `usage.worker_environment_file`, the file whose writes the guard refuses
+
+Inside a Claude session, the command changes one of these keys only with
+`--quote "<your whole message>"`, which it checks as `yesmerge approve` checks a quote. In your own
+terminal, the command asks for no quote.
 
 ## Who approves what
 
@@ -541,7 +580,8 @@ binary_files = "auto"
 - `yesmerge doctor --project .` prints a warning while item 6 or item 7 is at `auto`, because no PR
   then waits for you on a destructive operation or on a secret.
 - A PR that changes `[tiers.human]` or `[tiers] approve_every_pr` of `yesmerge.toml` waits for your
-  yes, under item 8. Only you edit the machine's file.
+  yes, under item 8. An agent changes `[tiers.human]` of the machine's file only with your yes, as
+  *A change of the machine config* says.
 
 ### Own items
 
@@ -624,8 +664,14 @@ too. The `PreToolUse` hook runs the guard, as *The guard* says. The `Stop` hook 
 appends `GH_CONFIG_DIR` of the App's `gh` settings folder and the git settings that push with its token to the
 file that Claude Code names in `CLAUDE_ENV_FILE`, with an `unset` of a `GH_TOKEN` that the session holds. So the
 session posts and pushes as the App, as the section *A GitHub App for the agents* says. The hook then renews the
-token. It writes nothing in a repository of an owner without an App, and nothing in a session that already runs
-with the App, such as a worker. When Claude Code names no such file, or the hook cannot write it, the hook
+token. A session can also start in a folder without such a repository, such as the parent folder of the checkout.
+The hook then writes shell lines that Claude Code runs before each Bash command. The lines pick the App by the
+repository of the shell's folder, and pick it again after each `cd`. A `gh` call that names a repository in its
+arguments, such as with `--repo`, gets the App of that repository's owner. The lines change nothing for a repository
+of an owner without an App. A `git -C <the checkout> push` from a folder outside the repository still signs in as
+you. The hook writes
+nothing on a machine without an App, and nothing in a session that already runs with the App, such as a worker.
+When Claude Code names no such file, or the hook cannot write it, the hook
 prints one line into the session's context: the session's `gh` calls then sign in as you, and the agent posts
 only through `yesmerge` commands. The `SessionEnd` hook runs
 `yesmerge hook session-end --plugin`, which ends the lease of the session that ends. The `MessageDisplay` hook
@@ -665,9 +711,11 @@ variable.
 `~/.local/state/yesmerge/logs/` for the real one.
 
 `yesmerge hook stop` also judges the turn-end line, the last non-blank line of the turn's
-last message, which must be one of `GATE: approval #<pr>`, `GATE: decision`, `GATE: hold`,
+last message, which must be one of
+`GATE: approval [#<pr>](https://github.com/<owner>/<repo>/pull/<pr>)`, `GATE: decision`, `GATE: hold`,
 `GATE: reply`, `GATE: waiting <the job that still runs>` and `GATE: done`. The hook exits 2 to refuse the end of the turn, and Claude
-Code then hands the refusal to the model.
+Code then hands the refusal to the model. The hook also accepts the approval line without the link,
+`GATE: approval #<pr>`, and YesMerge records and shows both as `GATE: approval #<pr>`.
 
 - The hook refuses a turn end once. Claude Code marks with `stop_hook_active` a turn end that went
   on after a refusal. The hook refuses such a turn end only for an arrived yes, as the rule on
@@ -754,6 +802,7 @@ The production rules of `[guard.production]` judge a command by its effect:
   `production.database`. The rule `guard-state` refuses the deletion of a folder of
   `[guard.state] paths` or of YesMerge's own state. It also refuses a write of the database folder,
   of the installed tool, of the machine config and of the file of `[usage] worker_environment_file`.
+  An agent changes a key of the machine config with `yesmerge config set`.
   The rule `machine-config-folder` warns on a write or a deletion of any other file of
   `~/.config/yesmerge`, such as `notices.env`.
 - The guard warns on a command that writes production, from any checkout. Such a command runs
@@ -813,6 +862,11 @@ enabled.
 `~/.local/state/yesmerge/backups/` for the real one, then removes the oldest copies past the
 newest 7. SQLite writes the copy with `VACUUM INTO`, so a write in progress never reaches the
 copy half done. The name of each copy holds its time in UTC.
+
+`yesmerge backup --to <file>` writes the copy to a new file instead, such as a copy on which an agent
+tries a change, and leaves the `backups` folder and the logs as they are. The command refuses a file
+that exists. It works whether or not another process has the database open. The `sqlite3 -readonly`
+of macOS cannot open the database after the last connection closed and removed the `-wal` file.
 
 Every log is one file per month in the `logs` folder beside the database,
 `<log>-<year>-<month>.jsonl`. Each line is one JSON object whose `at` field holds its time in UTC.
@@ -883,7 +937,10 @@ rows that wait on it, its PR with a raised hand when the PR is at tier human, an
 column after the PR, such as the strips of agent blocks of the add-on `insights`. The status is a short label, such as
 Approve, Your step, Running, Blocked, Waits or Merged, with one line of detail. A status that waits for the
 human is a button that opens the row's session in Claude Code, or the row's PR or issue on GitHub
-when the row has no session. When `yesmerge answer` recorded your answer on the row's issue or PR
+when the row has no session. While another interactive session works in the branch's worktree, the
+button opens nothing and stops no worker. The page then names that session, with its Remote Control
+link when it has one, so that you answer there. The button of the detail that opens the session does
+the same. When `yesmerge answer` recorded your answer on the row's issue or PR
 after the worker's last turn and after the start of each lease that a worker's session took, the
 row reads Look, `you answered it in another session`, in place of the worker's ask. Its button then
 opens the session where you answered. A worker that starts after the answer reads the answer, so
@@ -896,9 +953,9 @@ A second click on the row closes the detail. A card of the graph opens the detai
 
 The rows sit in five groups by their next step: Needs you, Running, Up next, Waiting and Done. Needs
 you lists first the row that unblocks the most rows, then the row that has waited longest. An issue
-with the label `human-action` reads Your step there. The Group by switch shows a section per plan and
-one backlog section per project instead. A plan is a parent issue with its sub-issues, and a sub-issue
-waits for the siblings that its After line names. A plan's section names its critical path and its
+with the label `human-action` reads Your step there. While its After line names an open item, the issue
+reads Waits or Blocked in Waiting instead. The Group by switch shows a section per plan and one backlog
+section per project instead. A plan is a parent issue with its sub-issues, and a sub-issue waits for the siblings that its After line names. A plan's section names its critical path and its
 bottleneck, hides its merged rows behind a Show merged button, and starts collapsed once every
 sub-issue has merged. The View switch draws the open rows as a graph instead: one band per plan and
 one band for the backlogs of every project, with an arrow from each row to each row that waits on it,
@@ -982,7 +1039,7 @@ stay.
 ## The board and the inbox
 
 Both commands act on the project whose repository holds the current folder, except
-`yesmerge inbox --all --json` and `yesmerge inbox open`. They read the database, the session list,
+`yesmerge inbox --all` and `yesmerge inbox open`. They read the database, the session list,
 the process table and the transcripts, and read GitHub through copies at most the board's maximum
 age old.
 
@@ -1024,21 +1081,32 @@ age old.
   The JSON lists under `problems` each board read, each read of a PR body, each read of a session
   file and a read of the session list or the process table that failed, with its project. A failed read of one task leaves that part of the task
   empty, and keeps the task. The command still exits 0. The command refuses `--all` without
-  `--json`.
+  `--json` or `--tree`.
+- `yesmerge inbox --tree` prints the same tasks as markdown, short enough for a phone:
+  each project, its plans, and the tasks of each plan, numbered in one sequence. A project and a plan
+  stand where their first task stands in the order of the JSON. A line shows the task's number or
+  branch, its title, its status, whether you hold it, how many tasks wait for it, and a link to its
+  session when the session has Remote Control. The problems follow the tree.
+  `yesmerge inbox --all --tree` lists the tasks of every registered project.
 - `yesmerge inbox open <task>` opens the session of one task of any registered project. `<task>` is
   the task id that `yesmerge inbox --json` prints. The command opens the task's own session,
   also after you answered the task in another session. The dashboard opens that other session then.
   On macOS, the command opens the session in the Claude app. On every other platform, it prints
   `claude --resume <id>`, which you run in a terminal. Before that, the command stops a live background
   worker of the session, because the app cannot resume a session whose worker lives. It stops a worker
-  in the middle of a turn or of a job only with `--interrupt`. The command refuses a task without a
+  in the middle of a turn or of a job only with `--interrupt`. While another interactive session works in
+  the task's worktree, the command refuses the task, stops nothing, and names that session with its
+  Remote Control link. When that session runs the command itself, the refusal says to answer the task
+  there. The command refuses a task without a
   session, and names the address of the task's PR or issue. When the app does not open, the command
   exits 1 and names the `claude --resume` command.
 
 The skill `/yesmerge:needs-me` shows the same tasks in a Claude session. Ask "what needs me" in a
 session of a project that enables the plugin, also from your phone when the session has Remote
-Control. The session lists the tasks of every registered project by project and plan. Pick a task,
-and the skill opens the task's own session on the computer, in which you answer. Say that a step of
+Control. The session shows the tree of `yesmerge inbox --all --tree`. Reply with the number of a task,
+and the skill opens the task's own session on the computer, turns on Remote Control for it, and gives
+you its link, so that you can answer on the phone. The skill connects a session only in a session of
+the Claude desktop app, and the app can ask you to approve the connection. Say that a step of
 yours is done, and the skill closes its issue.
 
 The last turn-end line of a work item comes from the transcript of the session of its newest lease
@@ -1335,6 +1403,7 @@ gets a new key:
 | a state of the supervisor step | `supervisor:<state>:<branch>` | the branch leaves the state and returns, as *The supervisor step* says |
 | a health source that fails to read | `health:source:<source>` | the source reads again, then fails |
 | an urgent log line | `health:urgent:<row>` | the signature's row closes, and the signature returns in a new row |
+| a change of the machine config | `machine-config:<time>` | the command changes the file again |
 | gh signed out | `runner:gh-signed-out` | a pass logs no failure of GitHub, then a later pass finds gh signed out |
 
 The hash is the first 12 hex characters of the SHA-256 of the turn's last message.
@@ -1372,7 +1441,7 @@ first line of the notice, cut at 200 characters. Slack and the banner get the wh
 | Urgent | 5 | main channel, `SLACK_YESMERGE_WEBHOOK_URL` | a CRITICAL log line of the health step, the runner's missing heartbeat, a signed-out gh |
 | Needs you | 4 | main channel, `SLACK_YESMERGE_WEBHOOK_URL` | a PR that waits for the yes, a decision, a capped branch, and the supervisor states "wedged at a stop for the human", "stuck delivery" and "observation issue closed, delivery open" |
 | Good news | 3 | main channel, `SLACK_YESMERGE_WEBHOOK_URL` | none of YesMerge yet |
-| Watch | 2 | main channel, `SLACK_YESMERGE_WEBHOOK_URL` | a failed launch, a failed health source, a failing reviewer vendor, and every other supervisor state that sends a notice |
+| Watch | 2 | main channel, `SLACK_YESMERGE_WEBHOOK_URL` | a failed launch, a failed health source, a failing reviewer vendor, a change of the machine config by `yesmerge config set`, and every other supervisor state that sends a notice |
 | Report | 3 | reports channel, `SLACK_YESMERGE_REPORTS_WEBHOOK_URL` | each `yesmerge attention notify` with a key and without `--class`, such as the notice of the weekly vendor check |
 
 The human picks the channel of each variable when the human creates its webhook, such as
@@ -1685,7 +1754,13 @@ item still counts the tokens of every reviewer session, those of the stored page
   tree, and the launch writes its output to `<vendor>_launch.out` beside its other files. A kill of
   the command ends no reviewer run. The same command run again at the same head waits for each launch
   that still runs, and starts no reviewer run whose launch at that head ended. A later round run again
-  keeps the vendor whose launch at that head started. After round 1, the command
+  keeps the vendor whose launch at that head started. The command refuses to start before the gate's
+  check `evidence` passes at the head. That check needs a passed `yesmerge evidence run` and a passed
+  stage-D record, except on a documentation-only PR. The command skips the check in a project without
+  `[checks]`, where `yesmerge evidence run` cannot run. The same command run again skips the check when
+  it starts no reviewer run. When files of the checkout changed during a reviewer run, the command
+  names them. It then drops the findings of a Gemini run, which has no sandbox, and keeps the findings
+  of every other run with a warning. After round 1, the command
   writes the findings history of the vendor's newest finished run of the round before, as
   `yesmerge review transcript` writes it, beside the findings file, and passes that run's head as the
   prior head. A vendor without findings in the round before gets the round-1 request. The command
@@ -1765,14 +1840,14 @@ a `throttled` launch note on each such issue.
   signal `escalation`, the option `--finding` names the escalated finding. At the signal
   `failed-fixes`, and only there, the option `--reason` names the failure and its failing boundary,
   as *The third failed fix* of the cycle standard says.
-  At every other signal, the prompt of the challenger holds the line of the event. The command starts no
-  run and moves the PR to the human when the event scores 9 or 10. It posts the notice of such a stop on
-  the PR once per event, and a later stop of the same event posts no second notice. The answers that the PR already
-  holds stop no run. After two failed runs it moves the PR to the human, posts the logs and exits 1. When both runs exited with an error, such as a refused connection, the command starts two more runs. A Cloudflare block and an expired login start no more runs, because a further run repeats them. When every run exited with an error, the command prints the cause. The PR then keeps its tier. The gate prints the command again for an event without an answer, and a later call can run the challenger again. The answer `keep`,
-  `keep, apply the fix`, `keep, leave the fix out` or `change, rewrite` keeps the tier. After the
-  answer `keep, leave the fix out` the command tells the worker to file the fix as a backlog issue.
+  At every other signal, the prompt of the challenger holds the line of the event. The answers that the PR already
+  holds stop no run. After two failed runs it moves the PR to the human, posts the logs and exits 1. When both runs exited with an error, such as a refused connection, the command starts two more runs. A Cloudflare block and an expired login start no more runs, because a further run repeats them. When every run exited with an error, the command prints the cause. The PR then keeps its tier. The gate prints the command again for an event without an answer, and a later call can run the challenger again. The stored answer `keep`,
+  `keep, apply the fix`, `keep, leave the fix out` or `change, rewrite` keeps the tier. When the
+  command stores `keep, leave the fix out`, it tells the worker to file the fix as a backlog issue.
   The answer `change` moves a tier-auto PR to tier human. At the signal `failed-fixes` the command
-  stores `change` whatever the report advises.
+  stores `change` whatever the report advises. At the signal `escalation` the command stores `change`
+  for the answer `keep, leave the fix out` on a finding that scores 9 or 10, so that only the human
+  lets the PR merge without that fix.
   At the signal `protected-change`, the run is the small-change check, which answers `small` or
   `not small`. The table `challenges` stores them as `keep` and `change`. A `not small` demotes a
   tier-auto PR with the trigger `list-item` on item 8 of the tier-human list, so that a yes on an
@@ -2118,7 +2193,7 @@ means.
 
 - The runner never starts an issue that carries the label `hold`.
 - The runner never starts an issue that carries the label `human-action`. The Tasks tab lists that
-  issue in Needs you as `Your step`.
+  issue in Needs you as `Your step`, once no item of the issue's After line is still open.
 - The runner never starts an issue whose body has a line `Not before: YYYY-MM-DD` before 00:00 of
   that local date. The runner never starts an issue whose line reads `Not before: YYYY-MM-DD HH:MM`
   before that local time. The runner reads the line with Python's `datetime.fromisoformat`, which

@@ -1096,6 +1096,28 @@ def test_a_human_action_issue_is_your_step_whose_status_opens_the_issue(  # noqa
     assert "activity-stale" in board_client.get("/board").text
 
 
+@pytest.mark.usefixtures("fake_claude")
+def test_a_human_action_issue_waits_for_the_open_items_of_its_after_line_before_it_is_your_step(
+    board_checkout: Path, board_github: FakeGithub
+) -> None:
+    """PR #2 is open, and PR #1 merged."""
+    replace_backlog(
+        board_github,
+        [
+            backlog_issue(44, (HUMAN_ACTION_LABEL,), 3, after=(1, 2)),
+            backlog_issue(45, (HUMAN_ACTION_LABEL,), 3, after=(1,)),
+        ],
+    )
+    with dashboard_client(server.create_app()) as board_client:
+        rows = by_number(backlog(board_client))
+        asked = [row.attributes["data-number"] for row in asks(board_client)]
+    assert [(rows[number].cells[STATUS_CELL], rows[number].attributes["data-actions"]) for number in (44, 45)] == [
+        ("Waits for #2", "approve step hold drop"),
+        ("Your step a step that only you can do", "approve step hold drop"),
+    ]
+    assert ("44" in asked, "45" in asked) == (False, True)
+
+
 def test_the_detail_pane_of_a_row_shows_its_ask_status_times_brief_turn_end_line_and_actions(
     board_client: TestClient, board_checkout: Path
 ) -> None:

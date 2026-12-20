@@ -135,8 +135,7 @@ _LIVE_DATABASE = RuleText(
     consequence="A changed row of `guard_confirmations` forges a confirmation, and any other changed row "
     "misleads every session that reads it.",
     route="`sqlite3 -readonly` or `yesmerge sql --readonly <query>` for a read, "
-    "`sqlite3 -readonly <database> \"VACUUM INTO '<copy>'\"` for a copy, since `-readonly` refuses `.backup`, "
-    "and the `yesmerge` command of the record for a write",
+    "`yesmerge backup --to <copy>` for a copy, and the `yesmerge` command of the record for a write",
 )
 _TOOL_VERBS = frozenset({"install", "upgrade", "uninstall"})
 _RELEASE_TAG = re.compile(r"v\d+(\.\d+)*")
@@ -254,7 +253,8 @@ def guard_state(written: list[Path], destroyed: list[Path], context: GuardContex
             fact=f"{hit} holds YesMerge's records, the tool itself, the machine config, the workers' environment "
             "or the key of a GitHub App, and the call would change, delete, move or empty the path.",
             consequence="Every session then reads damaged records, runs a damaged tool or runs under a weaker guard.",
-            route="Read the path, or copy it to a scratch folder.",
+            route="Read the path, or copy it to a scratch folder. Change a key of the machine config with "
+            "`yesmerge config set <key> <value>`.",
         ),
     )
 

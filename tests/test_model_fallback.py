@@ -32,7 +32,7 @@ def gemini_models_week(percent: float, resets_at: datetime = RESET) -> Sample:
         (MODEL_OF_ROLE["gemini-fast"], None),
         ("claude-opus-5-5", None),
     ],
-    ids=["neon", "hydrogen", "claude"],
+    ids=["gemini-strong", "gemini-fast", "claude"],
 )
 def test_only_the_model_of_a_role_with_a_fallback_has_one(model: str, expected: str | None) -> None:
     assert role_with_fallback(model) == expected

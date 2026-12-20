@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import FakeGithub, MakeRepository, RegisteredCheckout, git
+from conftest import COMMENT_URL, FakeGithub, MakeRepository, RegisteredCheckout, git
 from sample_rows import PARENT_ROWS, insert
 from test_direction import answer_row
 
@@ -386,7 +386,14 @@ def test_a_path_of_an_own_item_needs_tier_human_until_a_comment_says_its_words_d
     (checkout / "yesmerge.toml").write_text(YESMERGE_TOML + own_item)
     fake.changed_files[7] = ["src/tax/rate.py"]
     fake.conversation[7] = [
-        Comment(id=key, body=body, author="msoikis", author_role="OWNER", created_at=datetime(2026, 10, 20, tzinfo=UTC))
+        Comment(
+            id=key,
+            url=COMMENT_URL,
+            body=body,
+            author="msoikis",
+            author_role="OWNER",
+            created_at=datetime(2026, 10, 20, tzinfo=UTC),
+        )
         for key, body in enumerate(comments)
     ]
     (result,) = printed_json(capsys, "7")

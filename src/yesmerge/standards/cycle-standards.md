@@ -120,7 +120,7 @@ take the step before you end the turn.
 
 | Turn-end line | End the turn with this line when |
 |---|---|
-| `GATE: approval #<pr>` | you sent the approval request of that PR and wait for the human's yes |
+| `GATE: approval [#<pr>](https://github.com/<owner>/<repo>/pull/<pr>)` | you sent the approval request of that PR and wait for the human's yes |
 | `GATE: decision` | you sent a decision brief and wait for the human's answer |
 | `GATE: hold` | the human asked you to stop, to wait or to hold |
 | `GATE: reply` | you answered a message of the human, and the answer asks for no blocking decision |
@@ -255,7 +255,9 @@ Take these steps before you touch the code or run any script.
    such as `approval-by-quote`.
 2. Run `yesmerge work start <branch>`. The command creates the branch's worktree, runs the
    `[setup]` steps of `yesmerge.toml` in the worktree, and prints the worktree's path.
-3. Call `EnterWorktree`, a tool of Claude Code, with the path that the command printed.
+3. Run `cd <the path that the command printed>`. When the output says `Shell cwd was reset`, call
+   `EnterWorktree`, a tool of Claude Code, with that path. The tool waits for the human's
+   permission.
 
 ## B. Design spec and plan
 
@@ -317,7 +319,10 @@ Invoke the `writing-design-specs` skill, and follow its section *B. The steps of
    - **A one-off step that the PR's change needs in production**: Write the exact command of each
      such step in the section "After the merge" of the PR body, each in a code block of its own.
      Mark a command that only the human can run with `(human)`. Mark a command that is a
-     destructive or irreversible operation with `(destructive)`, such as a `DROP TABLE`.
+     destructive or irreversible operation with `(destructive)`, such as a `DROP TABLE`. Write a
+     change of the machine config, `~/.config/yesmerge/config.toml`, as
+     `yesmerge config set <key> <value>`, without the mark `(human)`. When the command asks for the
+     human's message at stage G, add `--quote` with the whole message that holds the human's yes.
 6. Record the evidence and the complexity:
    1. Push, then run `yesmerge evidence run <pr>` from the worktree. The command merges the default
       branch into your branch when the merge has no conflict, and pushes the merge. It then runs
@@ -417,7 +422,7 @@ from stage E to stage G.
    in the message, so that the human's yes on the PR covers it.
 4. When the PR changed anything that the UI shows, keep the stage-D server running until the human
    answers the message, so that the links of its pages work. Then stop the server.
-5. End the turn with `GATE: approval #<pr>` after an approval request, and with `GATE: decision`
+5. End the turn with the `GATE: approval` line after an approval request, and with `GATE: decision`
    after a decision brief.
 
 ### When the human answers
@@ -474,9 +479,8 @@ deliver the PR. Run
 `yesmerge deliver` without asking the human: a PR to which stage F does not apply needs no yes, and
 the yes on a PR covers the delivery.
 
-1. Run each command of this stage in the primary checkout. In a session that has `ExitWorktree`,
-   the tool of Claude Code that leaves the worktree, call it with `action: "keep"`, which keeps the
-   worktree on disk. In any other session, start each command with `cd <the primary checkout> && `.
+1. Run each command of this stage in the primary checkout: start the command with
+   `cd <the primary checkout> && `.
 2. Deliver the PR:
 
    ```bash
@@ -644,8 +648,7 @@ When the command refuses the promotion, keep the tier, because only the human ca
 
 When a `yesmerge` command prints the challenger's answer, or a `yesmerge challenge pr` command at a
 signal other than `protected-change`, invoke the `direction-check` skill, and act as the skill
-says. At every signal, invoke the skill also when the command prints why no run started, or that
-the runs failed.
+says. At every signal, invoke the skill also when the command prints that the runs failed.
 
 ## Filing a backlog issue
 

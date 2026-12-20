@@ -20,6 +20,10 @@ coverage = "uv run diff-cover coverage.xml --compare-branch=origin/main"
 # tests/test_challenge.py and tests/test_document_thresholds.py read docs/manual.md, so a PR that
 # changes either document runs the tests.
 tested_documents = ["docs/architecture.md", "docs/manual.md"]
+# The jobs of .github/workflows/tests.yml, on each platform of their matrix. The slowest run,
+# `tests (windows-latest)`, ends 19 to 39 minutes after the push. Naming only the faster runs would
+# let a defect that only Windows shows reach main.
+ci_jobs = ["tests", "platform-check"]
 
 [deliver]
 # The module docstring of scripts/release.py says what `deploy` and `verify` do, including the refusal

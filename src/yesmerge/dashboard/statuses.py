@@ -69,7 +69,7 @@ WAIT_STATUSES: dict[BacklogWaitKind, tuple[StatusLabel, Group, str]] = {
     "sub-issues": ("Waits", "waiting", board_rules.PARENT_WAIT_PREFIX),
     "after": ("Waits", "waiting", "for "),
 }
-#: The detail of an issue that carries the label `human-action`.
+#: The detail of an issue with the label `human-action` whose After line names no open item.
 YOUR_STEP = "a step that only you can do"
 #: The status of each ask: the ask's verb is the label, and the rest of its words the detail. A
 #: decision's detail is the start of its text.

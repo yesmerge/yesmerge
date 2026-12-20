@@ -5,12 +5,14 @@ import io
 import json
 import os
 import shlex
+import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from conftest import APP_TOKEN, git
+from platform_marks import only_on_posix
 
 from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE
 from yesmerge.cli import main
@@ -131,7 +133,74 @@ def test_a_session_gets_the_app_of_its_repositorys_owner(  # noqa: PLR0913 -- th
     assert exported(environment_file) == ({"OTHER": "1"} | app_variables(gh_folder), unset)
 
 
-@pytest.mark.parametrize("case", ["no-repository", "owner-without-an-app", "worker"])
+@pytest.fixture
+def make_checkout(tmp_path: Path) -> Callable[[str], Path]:
+    """A function that makes a repository with an `origin` remote below the test's folder."""
+
+    def make(remote: str) -> Path:
+        folder = tmp_path / "checkouts" / remote.replace(":", "/").rstrip("/").rsplit("/", 2)[-2]
+        folder.mkdir(parents=True)
+        git(folder, "init", "--quiet")
+        git(folder, "remote", "add", "origin", remote)
+        return folder
+
+    return make
+
+
+def app_of_a_command(environment_file: Path, folder: Path, command: str = "true") -> str:
+    """The `gh` folder, the token variable and the count of git settings after `command` in a shell in
+    `folder` that runs the file first, as Claude Code runs it before each Bash command."""
+    script = f'. "{environment_file.as_posix()}"; {command} && echo "${{{GH_FOLDER_VARIABLE}-none}} ${{GH_TOKEN-none}} ${{GIT_CONFIG_COUNT-0}}"'
+    return subprocess.run(["bash", "-c", script], cwd=folder, capture_output=True, text=True, check=True).stdout.strip()
+
+
+@only_on_posix
+@pytest.mark.parametrize("start", ["no-repository", "owner-without-an-app"])
+def test_a_session_that_starts_outside_gets_the_app_of_the_folder_of_each_command(  # noqa: PLR0913 -- the fixtures and the case
+    tmp_path: Path,
+    make_checkout: Callable[[str], Path],
+    environment_file: Path,
+    register_app: Callable[[str], Path],
+    hook_log: HookLog,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    start: str,
+) -> None:
+    """The session starts in a folder without an App, such as the parent folder of the checkout, and
+    enters the repositories later."""
+    acme, gadgets = register_app("acme"), register_app("gadgets")
+    monkeypatch.setenv("GH_TOKEN", "human")
+    other = make_checkout("git@github.com:other/widget.git")
+    monkeypatch.chdir(tmp_path if start == "no-repository" else other)
+    assert run_session_start(monkeypatch, capsys) == ""
+    assert hook_log() == []
+    assert environment_file.read_text(encoding="utf-8").startswith(EARLIER_LINE)
+    in_acme = make_checkout("git@github.com:Acme/widget.git")
+    in_gadgets = make_checkout("https://github.com/gadgets/widget")
+    assert app_of_a_command(environment_file, in_acme) == f"{acme} none 4"
+    assert app_of_a_command(environment_file, in_gadgets) == f"{gadgets} none 4"
+    assert app_of_a_command(environment_file, tmp_path) == "none human 0"
+    assert app_of_a_command(environment_file, other) == "none human 0"
+    assert app_of_a_command(environment_file, tmp_path, f'cd "{in_acme}"') == f"{acme} none 4"
+    assert app_of_a_command(environment_file, in_acme, f'cd "{in_gadgets}"') == f"{gadgets} none 4"
+    assert app_of_a_command(environment_file, tmp_path, "! cd missing 2> /dev/null") == "none human 0"
+    program = tmp_path / "bin" / "gh"
+    program.parent.mkdir()
+    program.write_text(f'#!/bin/sh\necho "${{{GH_FOLDER_VARIABLE}-none}}"\n')
+    program.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{program.parent}{os.pathsep}{os.environ['PATH']}")
+    for arguments, expected in (
+        ("pr comment 1 --repo Acme/widget --body 'see gadgets/widget'", acme),
+        ("pr comment 1 --repo=acme/widget", acme),
+        ("api repos/gadgets/widget/issues/1/comments -f body=x", gadgets),
+        ("pr comment https://github.com/acme/widget/pull/1", acme),
+        ("pr comment 1 --repo other/widget --body 'https://github.com/acme/widget is done'", "none"),
+    ):
+        printed = app_of_a_command(environment_file, tmp_path, f"gh {arguments}").splitlines()
+        assert printed == [str(expected), "none human 0"]
+
+
+@pytest.mark.parametrize("case", ["no-app", "worker", "worker-outside"])
 def test_the_hook_writes_nothing_without_an_app_to_give(  # noqa: PLR0913 -- the fixtures and the case
     tmp_path: Path,
     session_folder: Path,
@@ -143,12 +212,11 @@ def test_the_hook_writes_nothing_without_an_app_to_give(  # noqa: PLR0913 -- the
     case: str,
 ) -> None:
     """A worker already runs with the App of its project's owner, by the variables of its settings."""
-    gh_folder = register_app("acme" if case != "owner-without-an-app" else "other")
-    if case == "no-repository":
-        monkeypatch.chdir(tmp_path)
-    if case == "worker":
-        for name, value in app_variables(gh_folder).items():
+    if case != "no-app":
+        for name, value in app_variables(register_app("acme")).items():
             monkeypatch.setenv(name, value)
+    if case == "worker-outside":
+        monkeypatch.chdir(tmp_path)
     assert session_folder.is_dir()
     assert run_session_start(monkeypatch, capsys) == ""
     assert hook_log() == []
@@ -156,6 +224,7 @@ def test_the_hook_writes_nothing_without_an_app_to_give(  # noqa: PLR0913 -- the
 
 
 @pytest.mark.usefixtures("session_folder", "environment_file")
+@pytest.mark.parametrize("start", ["inside", "outside"])
 @pytest.mark.parametrize("file_case", ["not-named", "not-writable"])
 def test_a_session_that_the_hook_cannot_give_the_app_reads_why_in_its_context(  # noqa: PLR0913 -- the fixtures and the case
     tmp_path: Path,
@@ -164,8 +233,11 @@ def test_a_session_that_the_hook_cannot_give_the_app_reads_why_in_its_context(  
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     file_case: str,
+    start: str,
 ) -> None:
     register_app("acme")
+    if start == "outside":
+        monkeypatch.chdir(tmp_path)
     if file_case == "not-named":
         monkeypatch.delenv(ENVIRONMENT_FILE_VARIABLE)
     else:

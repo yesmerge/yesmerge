@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import pytest
-from conftest import FakeGithub, stored_answer
+from conftest import COMMENT_URL, FakeGithub, stored_answer
 from runner_error_lines import runner_errors
 
 from yesmerge.cli import main
@@ -801,7 +801,7 @@ def test_the_comment_of_the_cycle_standard_says_that_an_own_item_does_not_match(
     found = re.search(r"`(\[Claude\] Own item N does not match:)`", CYCLE_STANDARD.read_text(encoding="utf-8"))
     assert found is not None
     body = found[1].replace(" N ", " 12 ") + " the PR renames a variable"
-    comment = Comment(id=1, body=body, author="msoikis", author_role="OWNER", created_at=NOW)
+    comment = Comment(id=1, url=COMMENT_URL, body=body, author="msoikis", author_role="OWNER", created_at=NOW)
     assert OwnPaths((), lambda: [comment]).unmatched() == {12}
 
 

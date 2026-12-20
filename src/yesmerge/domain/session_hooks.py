@@ -1,9 +1,18 @@
-"""The `SessionStart`, `Stop` and `SessionEnd` entries of the user settings file, which a WSL2 session
-of the Desktop app needs, because it loads no plugin. `yesmerge standards install` writes them on the
-platform `wsl`. A WSL2 terminal session loads the plugin too, so the plugin's hook of each of these
-events steps aside while the session's user settings file holds the entry of its event. Claude Code
-runs the hooks of one event at the same time, so two runs of `session-end` would race to end one
-lease."""
+"""The `SessionStart`, `Stop` and `SessionEnd` entries of the user settings file, which `yesmerge
+standards install` writes.
+
+Every platform gets the `SessionStart` and the `Stop` entry. A session that starts outside the
+repository, such as in the parent folder of the checkout, loads no settings of the project, which enable
+the plugin. Claude Code 2.1.353 does not load them when the session enters the repository later either.
+So only the user settings file can give such a session the GitHub App and the check of its turn ends.
+Claude Code runs the `Stop` entry in every session of the machine, so `yesmerge hook stop` judges only a
+session of a registered project, and a session that holds or held a lease.
+
+The platform `wsl` gets all three entries, because a WSL2 session of the Desktop app loads no plugin.
+
+A session can load the plugin too, so the plugin's hook of each of these events steps aside while the
+session's user settings file holds the entry of its event. Claude Code runs the hooks of one event at the
+same time, so two runs of `session-end` would race to end one lease."""
 
 from typing import Literal
 

@@ -123,6 +123,7 @@ def test_a_reply_keeps_an_earlier_stop_for_the_human_standing(
     [
         ("Merged.\n\n  GATE: done  \n\n", "GATE: done"),
         ("Brief.\nGATE: approval #725", "GATE: approval #725"),
+        ("Brief.\nGATE: approval [#725](https://github.com/acme/wid.get/pull/725)", "GATE: approval #725"),
         ("Brief.\nGATE: decision", "GATE: decision"),
         ("GATE: hold", "GATE: hold"),
         ("Yes, the hook reads it.\nGATE: reply", "GATE: reply"),
@@ -132,6 +133,9 @@ def test_a_reply_keeps_an_earlier_stop_for_the_human_standing(
         ("GATE: done.", None),
         ("GATE: approval #", None),
         ("GATE: approval 725", None),
+        ("GATE: approval [#725](https://github.com/acme/widget/pull/72)", None),
+        ("GATE: approval [#725](https://github.com/acme/widget/issues/725)", None),
+        ("GATE: approval [#725](pull/725)", None),
         ("GATE: waiting", None),
         ("GATE: waiting  twice spaced", None),
         ("GATE: continuing", None),
@@ -141,6 +145,7 @@ def test_a_reply_keeps_an_earlier_stop_for_the_human_standing(
     ids=[
         "indented-with-blank-lines-after",
         "approval",
+        "approval-with-a-link",
         "decision",
         "hold",
         "reply",
@@ -150,6 +155,9 @@ def test_a_reply_keeps_an_earlier_stop_for_the_human_standing(
         "done-with-a-full-stop",
         "approval-without-a-number",
         "approval-without-the-hash",
+        "approval-linked-to-another-pr",
+        "approval-linked-to-an-issue",
+        "approval-linked-to-no-address",
         "waiting-on-nothing",
         "waiting-on-a-space",
         "a-seventh-form",
@@ -174,7 +182,9 @@ def test_the_turn_end_table_of_the_cycle_standard_holds_the_rows_of_the_code() -
 @pytest.mark.parametrize(("declaration", "meaning"), TURN_END_TABLE)
 def test_each_declaration_of_the_table_is_a_turn_end_line(declaration: str, meaning: str) -> None:
     line = declaration.replace("<pr>", "725").replace("<the job that still runs>", "CI")
-    assert turn_end_line(f"Report.\n{line}") == line, meaning
+    line = line.replace("<owner>", "acme").replace("<repo>", "widget")
+    expected = "GATE: approval #725" if line.startswith("GATE: approval") else line
+    assert turn_end_line(f"Report.\n{line}") == expected, meaning
 
 
 @pytest.mark.parametrize(
@@ -184,8 +194,15 @@ def test_each_declaration_of_the_table_is_a_turn_end_line(declaration: str, mean
         ("Report.\nANSWER: keep", "Report.\nANSWER: keep"),
         ("Report.\nGATE: done\nANSWER: keep", "Report.\nGATE: done\nANSWER: keep"),
         ("GATE: done", ""),
+        ("Brief.\n\nGATE: approval [#7](https://github.com/acme/widget/pull/7)", "Brief.\n"),
     ],
-    ids=["turn-end-line-last", "no-turn-end-line", "turn-end-line-not-last", "turn-end-line-only"],
+    ids=[
+        "turn-end-line-last",
+        "no-turn-end-line",
+        "turn-end-line-not-last",
+        "turn-end-line-only",
+        "linked-approval-line-last",
+    ],
 )
 def test_without_turn_end_line_drops_only_a_last_turn_end_line(message: str, expected: str) -> None:
     assert without_turn_end_line(message) == expected

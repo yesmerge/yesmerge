@@ -93,6 +93,11 @@ def open_lease_of_session(connection: sqlite3.Connection, session_id: str) -> Br
     return fetch_one(connection, BranchLease, f"{_OPEN_BRANCH_LEASES} AND leases.session_id = ?", (session_id,))
 
 
+def has_held_a_lease(connection: sqlite3.Connection, session_id: str) -> bool:
+    """Whether the session holds or held a lease on a work item of any project."""
+    return connection.execute("SELECT 1 FROM leases WHERE session_id = ? LIMIT 1", (session_id,)).fetchone() is not None
+
+
 def newest_lease_of_session(connection: sqlite3.Connection, project_id: int, session_id: str) -> BranchLease | None:
     """The session's newest lease on a work item of the project, open or ended."""
     return fetch_one(

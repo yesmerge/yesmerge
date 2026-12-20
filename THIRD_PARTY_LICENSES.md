@@ -21,6 +21,7 @@ packages into its own files.
 | pydantic-core | MIT |
 | pyyaml | MIT |
 | starlette | BSD-3-Clause |
+| tomlkit | MIT |
 | typing-extensions | PSF-2.0 |
 | typing-inspection | MIT |
 | uvicorn | BSD-3-Clause |

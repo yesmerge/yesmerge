@@ -387,8 +387,8 @@ def renamed_files_since(top: Path, commit: str, timeout: float) -> dict[str, str
 
 
 def files_between(folder: Path, base: str, head: str, timeout: float) -> list[str]:  # noqa: PLR0913 -- a bundle of `base` and `head` would serve this one read, and every git read here takes the folder and the timeout
-    """The paths of the files that differ between commit `base` and commit `head`, relative to the
-    top folder. A renamed file counts as its old path and its new path."""
+    """The paths of the files that differ between `base` and `head`, two commits or two trees, relative
+    to the top folder. A renamed file counts as its old path and its new path."""
     return _paths(folder, ["diff", "--name-only", "--no-renames", "-z", base, head, "--"], timeout)
 
 

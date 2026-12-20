@@ -138,6 +138,8 @@ GIGABYTE = 1024**3
 OWN_PROJECT_CONFIG = Path(__file__).parents[1] / "yesmerge.toml"
 #: The repository that the guard of every test sees as the source of the installed tool.
 TOOL_REPOSITORY = "https://github.com/msoikis/devcycle"
+#: The link of a comment, for a test that needs no link of its own.
+COMMENT_URL = "https://github.com/acme/widget/pull/7#issuecomment-1"
 #: When the fake GitHub opened issue 0. Issue n opened n minutes later.
 FIRST_ISSUE_OPENED = datetime(2026, 9, 1, tzinfo=UTC)
 #: How the fake GitHub answers the merge call: it merges and says so, refuses, merges and loses the
@@ -172,6 +174,7 @@ def temporary_state(tmp_path: Path, user_settings: Path, monkeypatch: pytest.Mon
     monkeypatch.setenv("YESMERGE_DB", str(path))
     monkeypatch.setattr("yesmerge.config.MACHINE_CONFIG_PATH", tmp_path / "config.toml")
     (tmp_path / "worker.env").touch()
+    monkeypatch.setattr("yesmerge.cli.doctor.USER_SETTINGS", user_settings)
     monkeypatch.setattr("yesmerge.cli.guard_install.USER_SETTINGS", user_settings)
     monkeypatch.setattr("yesmerge.domain.guard.entry.USER_SETTINGS", user_settings)
     monkeypatch.setattr("yesmerge.cli.plugin_check.USER_SETTINGS", user_settings)
