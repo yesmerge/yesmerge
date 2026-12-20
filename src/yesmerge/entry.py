@@ -14,8 +14,9 @@ import os
 import re
 import sys
 from datetime import UTC, datetime
+from io import TextIOWrapper
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, BinaryIO, cast
 
 if TYPE_CHECKING:
     from yesmerge.hooks.guard import GuardRun
@@ -66,6 +67,7 @@ _ERROR_LINE_FIELDS = {
 
 
 def main() -> int:
+    _write_utf_8()
     plugin = MESSAGE_DISPLAY_RUNS.get(tuple(sys.argv[1:]))
     if plugin is not None:
         from yesmerge.hooks.message_display import message_display
@@ -81,6 +83,16 @@ def main() -> int:
     from yesmerge.cli import main as run_command  # the command modules load only for the other commands
 
     return run_command()
+
+
+def _write_utf_8() -> None:
+    """Write standard output and standard error in UTF-8. On Windows, Python encodes the output into a
+    pipe, such as the one of Claude Code's Bash tool, in the machine's code page. The code page cp1252
+    lacks an emoji of a PR body, and the print then raises `UnicodeEncodeError`. Each stream keeps its
+    error handler, which `reconfigure` would otherwise set to `strict`."""
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, TextIOWrapper):
+            cast("TextIOWrapper[BinaryIO]", stream).reconfigure(encoding="utf-8", errors=stream.errors)
 
 
 def _guarded_run(run: GuardRun) -> int:
