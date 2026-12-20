@@ -210,7 +210,8 @@ its version against the tag. It then uploads both files to PyPI by trusted publi
 stored token. It then creates the GitHub release with the version's section of `CHANGELOG.md` as its
 notes. The workflow runs only in the public repository.
 
-The workflow also pushes the plugin of the release as one commit to the branch `plugin-directory`.
+The workflow also pushes the plugin of the release as one commit to the branch `plugin-directory`,
+unless the branch holds a newer release.
 Anthropic's plugin directory follows that branch, in the folder `plugin`. `scripts/directory_plugin.py`
 writes the version of the tag into the manifest of that commit. The manifest on `main` holds no
 version, so `claude plugin update` brings each new commit of `main` to a project that installed the

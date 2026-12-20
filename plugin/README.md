@@ -87,8 +87,9 @@ plugin sends no telemetry.
 The hooks read git in the project's checkout. They read and write the database and the logs of
 YesMerge in `~/.local/state/yesmerge/`. A log line of the guard holds the start of the judged command
 or the path of the file, the session's folder and the id of the session. A log line of the `Stop` hook
-holds the line that ended the turn, the branch, the session's folder, the id of the session, and each
-process of the session that waits for input. The records stay until you delete them.
+holds the line that ended the turn, the branch, the session's folder and the id of the session. At a
+turn that waits for a job, it also holds the number and the program of each process of a Bash call that
+waits for input. The records stay until you delete them.
 `yesmerge uninstall --yes --purge` deletes them with the rest of YesMerge.
 
 ### What the plugin sends

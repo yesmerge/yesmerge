@@ -104,7 +104,7 @@ jobs:
 
   # Anthropic's plugin directory follows the branch `plugin-directory`, so a directory user gets the
   # plugin of the newest release on PyPI. Each release adds one commit, which holds the files that
-  # scripts/directory_plugin.py writes.
+  # scripts/directory_plugin.py writes. A release older than the one on the branch adds none.
   plugin-directory:
     needs: publish
     runs-on: ubuntu-latest
