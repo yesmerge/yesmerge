@@ -92,6 +92,11 @@ standard, a skill or a prompt gives to `--label`.
   the gate waits for them, and prints one `pass` or `fail` line per check of the scenario.
 - `.github/workflows/release.yml`: the release to PyPI from a tag of the public repository, with the
   notes that `scripts/changelog.py` reads from `CHANGELOG.md`.
+- `website/`: the pages of `yesmerge.dev`, as plain HTML files with one stylesheet. A post is the file
+  `website/posts/<the post's name>/index.html`, with a link on the home page `website/index.html`.
+  Links between the pages are relative, so that the site also works below `yesmerge.github.io/yesmerge/`.
+- `.github/workflows/website.yml`: publishes `website/` to GitHub Pages at each push to main that
+  changes the folder.
 
 ## The main loop
 
