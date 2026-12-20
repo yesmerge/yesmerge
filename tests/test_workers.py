@@ -6,7 +6,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
-from conftest import an_open_issue, an_open_pull_request
+from conftest import COMMENT_URL, an_open_issue, an_open_pull_request
 
 from yesmerge import workers
 from yesmerge.cli import main
@@ -165,6 +165,7 @@ def test_only_a_production_check_issue_s_prompt_sends_the_worker_to_the_producti
 def test_a_new_comment_goes_to_the_triage_or_is_applied_only_from_the_human_or_else_is_a_proposal() -> None:
     comment = Comment(
         id=1,
+        url=COMMENT_URL,
         body="Fix it.",
         author="msoikis",
         author_role="OWNER",
@@ -187,12 +188,18 @@ def test_a_new_comment_goes_to_the_triage_or_is_applied_only_from_the_human_or_e
 def test_the_comments_since_the_last_turn_began_go_before_the_prompt_quoted_whole_with_author_and_time() -> None:
     at = datetime(2026, 10, 20, 13, 9, tzinfo=ZoneInfo("Asia/Jerusalem"))
     comment = Comment(
-        id=1, body="Put it at the right end.\n\nKeep the colour.", author="msoikis", author_role="OWNER", created_at=at
+        id=1,
+        url=COMMENT_URL,
+        body="Put it at the right end.\n\nKeep the colour.",
+        author="msoikis",
+        author_role="OWNER",
+        created_at=at,
     )
     prompt = workers.after_the_new_comments({647: [comment]}, "The task.", NO_MARKS)
-    quoted = "Comment on #647 by msoikis (OWNER) at 2026-10-20 10:09 UTC:\n\n> Put it at the right end.\n>\n> Keep the colour."
+    quoted = f"Comment on #647 by msoikis (OWNER) at 2026-10-20 10:09 UTC, {COMMENT_URL}\n\n> Put it at the right end.\n>\n> Keep the colour."
     on_file = DiffComment(
         id=2,
+        url=COMMENT_URL,
         in_reply_to_id=None,
         path="a.py",
         line=None,
@@ -246,9 +253,11 @@ def _marks_since(since: datetime) -> HumanMarks:
 def test_only_a_comment_of_the_human_s_login_or_a_recorded_answer_carries_the_mark_of_the_human(
     author: str, marks: HumanMarks, writer: str
 ) -> None:
-    comment = Comment(id=1, body="Keep it.", author=author, author_role="OWNER", created_at=COMMENTED_AT)
+    comment = Comment(
+        id=1, url=COMMENT_URL, body="Keep it.", author=author, author_role="OWNER", created_at=COMMENTED_AT
+    )
     prompt = workers.after_the_new_comments({647: [comment]}, "The task.", marks)
-    assert f"Comment on #647 by {writer} at 2026-10-20 00:00 UTC:" in prompt
+    assert f"Comment on #647 by {writer} at 2026-10-20 00:00 UTC, {COMMENT_URL}\n" in prompt
 
 
 def test_a_direction_issue_s_prompt_sends_the_worker_to_the_skill_once_and_not_to_the_development_cycle() -> None:

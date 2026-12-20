@@ -10,7 +10,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import RECORDED_FINDINGS_LINE, FakeGithub, RegisteredCheckout, github_sample, write_transcript
+from conftest import (
+    COMMENT_URL,
+    RECORDED_FINDINGS_LINE,
+    FakeGithub,
+    RegisteredCheckout,
+    github_sample,
+    write_transcript,
+)
 from reviews_scene import SKIP_REASON
 from sample_rows import insert
 from test_codex import FIRST_COUNT, FIRST_TOTAL, META, SOL_TURN, write_rollout
@@ -1236,6 +1243,7 @@ def test_the_newest_head_of_a_vendor_is_the_head_of_its_arm_and_not_of_the_reuse
 def github_comment[Model: Comment | DiffComment](model: type[Model], comment_id: int, **fields: object) -> Model:
     answer = {
         "id": comment_id,
+        "html_url": COMMENT_URL,
         "user": {"login": "msoikis"},
         "author_association": "OWNER",
         "created_at": "2026-09-25T10:10:00Z",

@@ -13,6 +13,7 @@ def diff_comment(original_line: int | None) -> DiffComment:
     return DiffComment.model_validate(
         {
             "id": 4572281281,
+            "html_url": f"{PULL_REQUEST}#discussion_r4572281281",
             "path": "src/yesmerge/cli/review.py",
             "line": 463,
             "original_line": original_line,
@@ -28,6 +29,7 @@ def conversation_comment(body: str) -> Comment:
     return Comment.model_validate(
         {
             "id": 6855992200,
+            "html_url": f"{PULL_REQUEST}#issuecomment-6855992200",
             "body": body,
             "user": {"login": "msoikis"},
             "author_association": "OWNER",
