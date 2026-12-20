@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img">
+<title>The icon of YesMerge: two branches that merge into one, in the shape of a Y</title>
+<rect width="1024" height="1024" fill="#1a7f37"/>
+<g fill="none" stroke="#ffffff" stroke-width="84" stroke-linecap="round" stroke-linejoin="round">
+<path d="M302,292 C302,460 512,420 512,600 L512,742"/>
+<path d="M722,292 C722,460 512,420 512,600"/>
+</g>
+<g fill="#ffffff">
+<circle cx="302" cy="262" r="98"/>
+<circle cx="722" cy="262" r="98"/>
+<circle cx="512" cy="770" r="122"/>
+</g>
+<path d="M456,772 L498,814 L572,732" fill="none" stroke="#1a7f37" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
