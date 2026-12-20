@@ -39,7 +39,7 @@ family.
 ## Install
 
 Take these steps on macOS. Each sign-in opens a browser, so you take the sign-ins yourself. On native
-Windows, take them with the changes that *Install on native Windows* lists. On Linux, step 2 differs.
+Windows, take the steps with the changes that *Install on native Windows* lists. On Linux, step 2 differs.
 Install `git` from the package archive of your distribution, such as with `sudo apt install git`. Install
 `gh` as [its page for Linux](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) says. Install uv
 as [its install page](https://docs.astral.sh/uv/getting-started/installation/) says. Then run the last
