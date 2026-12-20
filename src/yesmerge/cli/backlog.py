@@ -14,7 +14,6 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from functools import cache, partial
 from pathlib import Path
-from typing import Literal
 
 from yesmerge.cli.closing import closing_lines, work_item_closing
 from yesmerge.cli.note import project_database
@@ -285,11 +284,10 @@ def file_the_after_the_merge_commands(merged: MergedBranch) -> list[str]:
 
 
 def _parent_of_the_commands(merged: MergedBranch) -> int | None:
-    """The backlog issue of the merged branch, which the call opens again when the merge closed it. None
-    for an issue that stays closed, such as one that the human closed by hand, and for a branch of no
-    backlog issue."""
+    """The open backlog issue of the merged branch. None for a closed issue, because only an open issue
+    takes a sub-issue, and for a branch of no backlog issue."""
     number = merged.issue
-    if number is None or reopen_an_issue_that_the_merge_closed(merged, number) == "left closed":
+    if number is None or github.named_item_state(merged.repo, number, merged.timeout) != "open":
         return None
     return number
 
@@ -395,17 +393,14 @@ def _plan_line(plan: ShortPlan, tasks: FiledTasks) -> str:
 
 def _plan_parent(filing: PlanFiling, plan: ShortPlan) -> int:
     """The parent of the plan: the open issue that `parent` names, issue n of a `backlog/<n>`
-    branch, or the issue `Plan <name>` of the spec PR as `_open_plan_issue` finds or opens it. A parent
-    that the spec PR's merge closed opens again first, as `_reopen_the_parent` does."""
+    branch, or the issue `Plan <name>` of the spec PR as `_open_plan_issue` finds or opens it."""
     if plan.parent is not None:
-        _reopen_the_parent(filing, plan.parent)
         _refuse_a_parent_that_is_no_open_issue(
             lambda item: github.issue(filing.repo, item, filing.timeout), plan.parent
         )
         return plan.parent
     number = backlog_issue(filing.branch)
     if number is not None:
-        _reopen_the_parent(filing, number)
         return number
     mark = f"The plan {plan.name} of spec PR #{filing.pr}."
     spec = next(iter(added_documents(filing.files, filing.specs_dir)), f"spec PR #{filing.pr}")
@@ -413,43 +408,6 @@ def _plan_parent(filing: PlanFiling, plan: ShortPlan) -> int:
     body = f"{why}\n\n**Done when:** every sub-issue has closed.\n"
     new = NewIssue(title=f"Plan {plan.name}", body=body, labels=())
     return _open_plan_issue(filing.repo, filing.timeout, new, mark)
-
-
-def _reopen_the_parent(filing: PlanFiling, parent: int) -> None:
-    """Open the issue `parent` again when the merge of the spec PR closed it last, with a comment that
-    says why. A parent holds no work of its own, and closes at its last sub-issue."""
-    merged = MergedBranch(repo=filing.repo, timeout=filing.timeout, pr=filing.pr, branch=filing.branch)
-    if reopen_an_issue_that_the_merge_closed(merged, parent) != "reopened":
-        return
-    comment = (
-        f"Reopened: the merge of #{filing.pr} closed this issue, which takes the tasks of its plan, "
-        "and closes at its last sub-issue."
-    )
-    try:
-        github.add_comment(filing.repo, parent, comment, filing.timeout)
-    except YesMergeError as error:
-        raise YesMergeError(
-            f"reopened {filing.repo}#{parent}, but could not post why: {error}; run "
-            f'`gh issue comment {parent} --repo {filing.repo} --body "{comment}"`'
-        ) from error
-
-
-def reopen_an_issue_that_the_merge_closed(
-    merged: MergedBranch, number: int
-) -> Literal["open", "reopened", "left closed"]:
-    """Open the closed issue `number` again when the merge of the merged PR closed it last, such as by
-    a line `Closes #12` of the PR's body, and return what the call found or did. Any other closed issue
-    stays closed, such as one that the human closed by hand. A PR, and a number that GitHub holds
-    nothing under, count as closed."""
-    found = github.named_item(merged.repo, number, merged.timeout)
-    if found is None or found.pull_request:
-        return "left closed"
-    if found.state == "open":
-        return "open"
-    if github.closing_pull_request(merged.repo, number, merged.timeout) != merged.pr:
-        return "left closed"
-    github.reopen_issue(merged.repo, number, merged.timeout)
-    return "reopened"
 
 
 def _open_plan_issue(repo: str, timeout: float, new: NewIssue, mark: str) -> int:  # noqa: PLR0913

@@ -685,22 +685,19 @@ def test_a_pass_ends_the_task_of_a_backlog_pr_that_merged_without_a_delivery(  #
     assert supervised(capsys) == []
 
 
-@pytest.mark.parametrize(("closer", "parents"), [(90, {91: 47}), (None, {})], ids=["by-the-merge", "by-hand"])
-def test_a_pass_opens_the_issue_again_for_a_command_only_when_the_merge_closed_it(  # noqa: PLR0913 -- pytest gives each fixture and each value of a case by its parameter name
-    scene: Scene, capsys: pytest.CaptureFixture[str], closer: int | None, parents: dict[int, int]
+def test_a_pass_files_a_command_without_a_parent_when_the_issue_closed(
+    scene: Scene, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """PR #90 merged by the merge button of GitHub, with a command under "After the merge". Issue #47 closed
-    at the merge by a line such as `Closes #47`, or the human closed it by hand."""
+    """PR #90 merged by the merge button of GitHub, with a command under "After the merge", and issue #47
+    is closed."""
     scene.file_issue(47)
     scene.github.closed[47] = "completed"
-    if closer is not None:
-        scene.github.closers[47] = closer
     scene.lease("backlog/47", "worker-47", "runner", ended=True)
     scene.github.add(90, "backlog/47", "MERGED")
     scene.github.bodies[90] = "## After the merge\n\n```\nset-it widget\n```"
     scene.database.execute("UPDATE work_items SET pr_number = 90")
     supervised(capsys)
-    assert (47 in scene.github.closed, scene.github.parents) == (closer is None, parents)
+    assert (47 in scene.github.closed, scene.github.parents) == (True, {})
     assert HUMAN_ACTION_LABEL in scene.github.labels[91]
     assert scene.database.execute("SELECT outcome FROM work_items").fetchall() == [("completed",)]
 

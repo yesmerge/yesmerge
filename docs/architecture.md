@@ -357,7 +357,7 @@ Commands a worker calls:
   failed delivery with its cause, and files the commands of "After the merge" as `human-action`
   sub-issues of the branch's issue for a delivery whose probes have not passed. The issue of the
   branch stays open until its last sub-issue closes. The commands become issues without a parent when
-  that issue closed in another way than by the merge.
+  that issue is closed.
 - `yesmerge approve`, `yesmerge hold` and `yesmerge approval`: record the human's yes and hold.
   `approval show` prints whether a PR still has the human's yes.
 - `yesmerge answer`: posts the human's answer to a worker's decision brief on an issue or a PR of

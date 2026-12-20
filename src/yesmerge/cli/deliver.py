@@ -28,7 +28,6 @@ from yesmerge.cli.backlog import (
     PlanFiling,
     close_the_delivered_issue,
     file_the_plans,
-    reopen_an_issue_that_the_merge_closed,
 )
 from yesmerge.cli.blocking import tell_the_stuck_pr
 from yesmerge.cli.lease import bind_a_late_worker
@@ -38,7 +37,6 @@ from yesmerge.cli.tier import tier_state_of
 from yesmerge.cli.work_items import work_item_of_pr
 from yesmerge.config import load_machine_config
 from yesmerge.domain.after_the_merge import after_the_merge_commands, fenced
-from yesmerge.domain.backlog import closes_at_the_merge
 from yesmerge.domain.deliveries import migration_apply_problem, plan_opening
 from yesmerge.domain.escapes import EscapeProblem, escape_line_of, escape_summary
 from yesmerge.domain.gate import approval as approval_check
@@ -100,11 +98,6 @@ _CLOCK = "%H:%M:%S"
 HOLDER_REST_WAIT_SECONDS = 60.0
 #: How often the wait reads the holder again.
 _HOLDER_POLL_SECONDS = 5.0
-#: How long the run that merges the PR waits for GitHub to close an issue that the PR's body closes.
-#: GitHub closes the issue 1 to 2 seconds after the merge. A later close is opened again at step 3.
-MERGE_CLOSE_WAIT_SECONDS = 10.0
-#: How often that wait reads the issue again.
-_MERGE_CLOSE_POLL_SECONDS = 1.0
 
 
 class _VerifyOutput(FrozenModel):
@@ -249,8 +242,6 @@ class _Sequence:
         if self.row.stage == DeliveryStep.DEPLOYED:
             self._migrate()
         if self.row.stage == DeliveryStep.MIGRATED:
-            # GitHub can close the issue later than the wait of step 0.
-            self._keep_the_issue_open(pull)
             self._verify()
         if self.row.stage == DeliveryStep.VERIFIED:
             self._close_the_issue(pull)
@@ -367,11 +358,9 @@ class _Sequence:
                 ) from unanswered
             if pull.state != "MERGED":
                 self._close_before_merge(f"GitHub refused the merge of #{self.pr}: {refused}")
-            self._wait_for_the_close_by_the_merge(pull)
             self._record_merge(pull, facts)
             return
         merge = StepWrite(stage=DeliveryStep.MERGED, merge_sha=merge_sha, merged_at=datetime.now(UTC))
-        self._wait_for_the_close_by_the_merge(facts.pull_request)
         self._write_merge(merge, facts.pull_request, facts)
 
     def _record_merge(self, pull: PullRequest, facts: gate.PullRequestFacts) -> None:
@@ -385,13 +374,13 @@ class _Sequence:
         self._write_merge(merge, pull, facts)
 
     def _write_merge(self, merge: StepWrite, pull: PullRequest, facts: gate.PullRequestFacts) -> None:
-        """File the short manifests that the PR adds, keep the issue of the PR's backlog branch open, then
-        write step 1, with the row of the escape line of the PR's body. The filing and the reopen of the issue come
-        first, so that a run that stops before the write finds the PR merged on its rerun, and files
-        the rest and keeps the issue open then. A failed filing stops the delivery at step 0. A line with a problem is printed and
-        writes no row, because the merge happened already."""
+        """File the short manifests that the PR adds, name the commands of "After the merge" on the issue of
+        the PR's backlog branch, then write step 1, with the row of the escape line of the PR's body. The
+        filing and the comment come first, so that a run that stops before the write finds the PR merged on
+        its rerun, and does the rest then. A failed filing stops the delivery at step 0. A line with a
+        problem is printed and writes no row, because the merge happened already."""
         self._file_the_plans(pull, facts)
-        self._keep_the_issue_open(pull)
+        self._name_the_commands(pull)
         line = escape_line_of(pull.body, self.pr)
         merge = merge.model_copy(update={"escape": None if isinstance(line, EscapeProblem) else line})
         self.row = write_step(self.connection, self.row, merge)
@@ -427,47 +416,24 @@ class _Sequence:
     def _merged_branch(self, pull: PullRequest) -> MergedBranch:
         return MergedBranch(repo=self.project.repo, timeout=self.timeout, pr=self.pr, branch=pull.head_branch)
 
-    def _wait_for_the_close_by_the_merge(self, pull: PullRequest) -> None:
-        """Wait until GitHub closed issue n of the PR's `backlog/<n>` branch, when the PR's body closes it
-        at the merge, so that `_keep_the_issue_open` finds the close. Only the run that merges the PR
-        waits, and before the filing of the plans, which also opens a closed issue n again."""
+    def _name_the_commands(self, pull: PullRequest) -> None:
+        """Post on the open issue n of the PR's `backlog/<n>` branch one comment that names the commands of
+        the section "After the merge", which keep the issue open, unless the issue holds the comment
+        already. A failed GitHub call prints a note and never stops the delivery, because the merge
+        happened."""
         repo, number = self.project.repo, backlog_issue(pull.head_branch)
-        if number is None or not closes_at_the_merge(pull.body, repo, number):
+        commands = after_the_merge_commands(pull.body)
+        if number is None or not commands:
             return
-        deadline = time.monotonic() + MERGE_CLOSE_WAIT_SECONDS
-        with _noted(f"read {repo}#{number} after the merge of #{self.pr}", f"gh issue view {number} --repo {repo}"):
-            while github.named_item_state(repo, number, self.timeout) == "open" and time.monotonic() < deadline:
-                time.sleep(_MERGE_CLOSE_POLL_SECONDS)
-
-    def _keep_the_issue_open(self, pull: PullRequest) -> None:
-        """Open issue n of the PR's `backlog/<n>` branch again when the merge closed it, because the issue
-        stays open until the delivery ends. Then post on an open issue n one comment that names the
-        commands of the section "After the merge", when the PR's body holds such commands. A failed
-        GitHub call prints a note and never stops the delivery, because the merge happened."""
-        merged = self._merged_branch(pull)
-        repo, number = merged.repo, merged.issue
-        if number is None:
-            return
-        with _noted(
-            f"keep {repo}#{number} open after the merge of #{self.pr}", f"gh issue reopen {number} --repo {repo}"
-        ):
-            found = reopen_an_issue_that_the_merge_closed(merged, number)
-            if found == "reopened":
-                _say(f"opened {repo}#{number} again, which the merge of #{self.pr} closed")
-            commands = after_the_merge_commands(pull.body)
-            if found != "left closed" and commands:
-                self._name_the_commands(number, commands)
-
-    def _name_the_commands(self, number: int, commands: Sequence[str]) -> None:
-        """Post the comment on issue `number` that names the commands which keep the issue open, unless
-        the issue holds the comment already."""
-        repo, marker = self.project.repo, f"Merged in #{self.pr}."
+        marker = f"Merged in #{self.pr}."
         why = "Stays open until these commands run and the change is checked in production:"
         comment = "\n\n".join([f"{marker} {why}", *(fenced(command) for command in commands)])
         with _noted(
             f'name the commands of "After the merge" of #{self.pr} on {repo}#{number}',
             f'gh issue comment {number} --repo {repo} --body "{marker} Stays open until its commands run."',
         ):
+            if github.named_item_state(repo, number, self.timeout) != "open":
+                return
             if not github.comments_by_marker(repo, number, marker, self.timeout):
                 github.add_comment(repo, number, comment, self.timeout)
 

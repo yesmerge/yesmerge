@@ -377,7 +377,12 @@ class PullRequestFacts:
 
     @property
     def manifest_facts(self) -> gate.ManifestFacts:
-        return gate.ManifestFacts(files=self.files, text_at_head=self._text_at_head)
+        return gate.ManifestFacts(
+            repo=self.run.project.repo,
+            body=self.pull_request.body,
+            files=self.files,
+            text_at_head=self._text_at_head,
+        )
 
     def _text_at_head(self, path: str) -> str:
         """The file's text at the head, from the primary checkout after a fetch of the head."""
@@ -441,6 +446,7 @@ _Rule = Callable[[PullRequestFacts], CheckOutcome]
 #: The checks after `tier_history`, in the order of the old gate's table.
 _CHECKS: tuple[tuple[str, _Rule], ...] = (
     ("intake_line", lambda pr: gate.intake_line(pr.pull_request.body, pr.tier_state.intake, pr.run.human_list)),
+    ("issue_stays_open", lambda pr: gate.issue_stays_open(pr.run.project.repo, pr.pull_request)),
     ("escape_line", lambda pr: escape_line_check(pr.escape_facts)),
     ("checkpoint", lambda pr: gate.checkpoint(pr.tier, pr.checked_tier, lambda: pr.checkpoint_facts)),
     (

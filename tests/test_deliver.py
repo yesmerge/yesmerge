@@ -50,7 +50,7 @@ from yesmerge.models.tier_changes import Tier
 from yesmerge.models.work import Claim, Intake, NewWorkItem
 from yesmerge.origins import command as origin_command
 from yesmerge.origins import git as origin_git
-from yesmerge.origins import github, processes
+from yesmerge.origins import processes
 from yesmerge.project import Step, commands
 from yesmerge.store.deliveries import write_migration_files
 from yesmerge.store.evidence import put_evidence_check
@@ -903,13 +903,12 @@ COMMANDS_COMMENT = (
     "Merged in #9. Stays open until these commands run and the change is checked in production:\n\n"
     "```\nset-it widget\n```"
 )
-OPENED_AGAIN = "opened acme/widget#31 again, which the merge of #9 closed"
 
 
 class BacklogDelivery(NamedTuple):
     """One delivery and what it does to issue 31. A close reason of None means the issue is open."""
 
-    #: What the body of the PR gains, such as a line that closes issue 31 at the merge.
+    #: What the body of the PR gains, such as a command under "After the merge".
     body: str
     before: IssueCloseReason | None
     after: IssueCloseReason | None
@@ -925,12 +924,7 @@ BACKLOG_DELIVERIES = {
     "named-without-a-closing-word": BacklogDelivery(
         "\n\nIssue: #31", None, "completed", ([], CLOSED_AT_STEP_4), [(31, CLOSE_COMMENT)]
     ),
-    "closed-by-the-merge": BacklogDelivery(
-        "\n\nCloses #31", None, "completed", ([OPENED_AGAIN], CLOSED_AT_STEP_4), [(31, CLOSE_COMMENT)]
-    ),
-    "closed-by-the-merge-with-a-command": BacklogDelivery(
-        f"\n\nCloses #31{ONE_COMMAND}", None, None, ([OPENED_AGAIN], []), [(31, COMMANDS_COMMENT)]
-    ),
+    "with-a-command": BacklogDelivery(f"\n\nIssue: #31{ONE_COMMAND}", None, None, ([], []), [(31, COMMANDS_COMMENT)]),
     "closed-by-hand-with-a-command": BacklogDelivery(ONE_COMMAND, "completed", "completed", ([], []), []),
     "closed-by-hand": BacklogDelivery("", "completed", "completed", ([], ["acme/widget#31 is closed already"]), []),
     "not-a-backlog-branch": BacklogDelivery(ONE_COMMAND, None, None, ([], []), [], pr=7),
@@ -973,93 +967,19 @@ def test_the_issue_of_a_backlog_branch_stays_open_until_the_probes_pass_or_its_c
     assert (site.hub.comments, site.hub.closed.get(31)) == (expected.comments, expected.after)
 
 
+def test_a_pr_whose_body_closes_its_backlog_issue_does_not_merge(
+    site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_backlog_pr(site, database)
+    file_issue_31(site.hub, None, NO_SUB_ISSUES)
+    site.hub.bodies[9] += "\n\nCloses #31"
+    code, out, err = deliver(capsys, 9)
+    assert (code, site.hub.merged, site.hub.closed) == (1, [], {})
+    assert "write `Issue: #31` in its place" in out + err
+
+
 def issue_31_lines(out: str) -> list[str]:
     return [line for line in said(out) if "acme/widget#31" in line]
-
-
-def leave_the_issues_open(pr: int) -> None:
-    """In place of GitHub's close at the merge, for a test that closes issue 31 later."""
-
-
-def close_issue_31_by_the_merge(hub: FakeGithub) -> None:
-    hub.closed[31] = "completed"
-    hub.closers[31] = 9
-
-
-def test_the_run_that_merges_waits_for_the_close_of_the_issue_by_github(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
-    site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """GitHub closes issue 31 during the second wait after the merge. The deploy fails, and issue 31 is
-    open again before the deploy."""
-    add_backlog_pr(site, database)
-    file_issue_31(site.hub, None, NO_SUB_ISSUES)
-    site.hub.bodies[9] += "\n\nCloses #31"
-    monkeypatch.setattr(site.hub, "close_the_referenced_issues", leave_the_issues_open)
-    waits: list[float] = []
-    clock = [0.0]
-
-    def sleep(seconds: float) -> None:
-        waits.append(seconds)
-        clock[0] += seconds
-        if len(waits) == 2:
-            close_issue_31_by_the_merge(site.hub)
-
-    # Only the module's own `time`, because the wait for a child process calls `time.sleep` too.
-    monkeypatch.setattr(deliver_command, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep))
-    (site.root / "deploy.sh").write_text("exit 1\n")
-    code, out, _ = deliver(capsys, 9)
-    assert (code, issue_31_lines(out), waits) == (1, [OPENED_AGAIN], [1.0, 1.0])
-    assert site.hub.closed == {}
-
-
-def test_a_close_by_github_after_the_wait_is_opened_again_before_the_verify_command(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
-    site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """GitHub closes issue 31 only while the deploy runs, after the wait ended. A probe is red, so the
-    delivery stops at step 3 with issue 31 open."""
-    add_backlog_pr(site, database)
-    file_issue_31(site.hub, None, NO_SUB_ISSUES)
-    site.hub.bodies[9] += "\n\nCloses #31"
-    monkeypatch.setattr(site.hub, "close_the_referenced_issues", leave_the_issues_open)
-    monkeypatch.setattr(deliver_command, "MERGE_CLOSE_WAIT_SECONDS", 0.0)
-
-    def run_step(step: Step, *arguments: Any, **options: Any) -> str:
-        if step.name == "deploy":
-            close_issue_31_by_the_merge(site.hub)
-        return commands.run_step(step, *arguments, **options)
-
-    monkeypatch.setattr(deliver_command, "run_step", run_step)
-    site.probes(RED)
-    code, out, _ = deliver(capsys, 9)
-    assert (code, issue_31_lines(out)) == (1, [OPENED_AGAIN])
-    assert (site.hub.closed, delivery_rows(database)[0]["stage"]) == ({}, 3)
-
-
-class KilledError(Exception):
-    """The `yesmerge deliver` process dies."""
-
-
-def test_a_delivery_killed_after_the_merge_opens_the_issue_again_on_the_rerun(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
-    site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The process dies after the merge closed issue 31, while it opens the issue again, so the row stays
-    at step 0."""
-    add_backlog_pr(site, database)
-    file_issue_31(site.hub, None, NO_SUB_ISSUES)
-    site.hub.bodies[9] += "\n\nCloses #31"
-
-    def killed(repo: str, number: int, timeout: float) -> None:
-        raise KilledError
-
-    monkeypatch.setattr(github, "reopen_issue", killed)
-    with pytest.raises(KilledError):
-        main(["deliver", "9"])
-    assert (site.hub.merged, delivery_rows(database)[0]["stage"]) == ([9], 0)
-    monkeypatch.setattr(github, "reopen_issue", site.hub.reopen_issue)
-    let_the_owner_go(database)
-    code, out, _ = deliver(capsys, 9)
-    assert (code, "resumed delivery 1 of #9 at step 0" in out) == (0, True)
-    assert issue_31_lines(out) == [OPENED_AGAIN, *CLOSED_AT_STEP_4]
 
 
 @pytest.mark.parametrize(
@@ -1072,26 +992,14 @@ def test_a_delivery_killed_after_the_merge_opens_the_issue_again_on_the_rerun(  
             "`gh issue close 31 --repo acme/widget --reason completed`"],
         ),
         (
-            "\n\nCloses #31",
-            "reopen_issue",
-            ["could not keep acme/widget#31 open after the merge of #9: `gh reopen_issue` exited 1: HTTP 502; run "
-            "`gh issue reopen 31 --repo acme/widget`"] * 2,
-        ),
-        (
             ONE_COMMAND,
             "add_comment",
             ['could not name the commands of "After the merge" of #9 on acme/widget#31: `gh add_comment` exited 1: '
             'HTTP 502; run `gh issue comment 31 --repo acme/widget --body "Merged in #9. Stays open until its commands '
-            'run."`'] * 2,
-        ),
-        (
-            "\n\nCloses #31",
-            "named_item_state",
-            ["could not read acme/widget#31 after the merge of #9: `gh named_item_state` exited 1: HTTP 502; run "
-            "`gh issue view 31 --repo acme/widget`"],
+            'run."`'],
         ),
     ],
-    ids=["close", "reopen", "comment", "wait"],
+    ids=["close", "comment"],
 )  # fmt: skip
 def test_a_failed_call_about_the_backlog_issue_prints_a_note_and_the_delivery_goes_on(  # noqa: PLR0913 -- pytest gives each fixture and each value of a case by its parameter name
     site: Site,
@@ -1168,28 +1076,6 @@ tasks:
     start_after: []
 ```
 """
-
-
-def test_the_merge_reopens_the_backlog_issue_that_it_closed_and_files_the_plan_under_it(
-    site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The line `Closes #31` of the body of PR #9 closes issue 31 at the merge, as #3092 closed #3089
-    on 2026-12-18. The filing opens issue 31 again, files the task under it, and the close step
-    leaves issue 31 open."""
-    add_backlog_pr(site, database, ONE_TASK_PLAN)
-    file_issue_31(site.hub, None, NO_SUB_ISSUES)
-    site.hub.bodies[9] += "\n\nCloses #31"
-    code, out, err = deliver(capsys, 9)
-    assert (code, err) == (0, "")
-    assert "filed the plan widget under #31: T1 #32" in said(out)
-    assert issue_31_lines(out) == ["left acme/widget#31 open: it has 1 open sub-issue of 1"]
-    assert (site.hub.closed, site.hub.parents[32]) == ({}, 31)
-    assert site.hub.comments == [
-        (
-            31,
-            "Reopened: the merge of #9 closed this issue, which takes the tasks of its plan, and closes at its last sub-issue.",
-        )
-    ]
 
 
 @pytest.mark.usefixtures("database")

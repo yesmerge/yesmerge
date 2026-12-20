@@ -2222,9 +2222,9 @@ blocks.
 **The issue of the PR.** Issue n of a `backlog/<n>` branch stays open while its merged PR still needs an
 action, so that the issues that wait for issue n, and its parent, keep waiting.
 
-- **At the merge**: When the merge closed issue n, such as by a line `Closes #12` of the PR body,
-  `yesmerge deliver` opens the issue again. It waits at most 10 seconds for that close, and looks once
-  more before the verify command.
+- **At the merge**: The gate's check `issue_stays_open` refuses a PR whose body closes issue n, such as by a
+  line `Closes #12`, and asks for `Issue: #12`. The check `manifest` refuses a body that closes the parent
+  that an added plan names.
 - **With commands**: When the section "After the merge" of the PR body holds a command,
   `yesmerge deliver` posts one comment on issue n, `Merged in #<pr>.`, with each command.
   `yesmerge complete` then closes the issue.
@@ -2234,11 +2234,10 @@ action, so that the issues that wait for issue n, and its parent, keep waiting.
   `human-action` sub-issue of issue n, and issue n closes at its last sub-issue. Without a command,
   and at step 4, `yesmerge resolve` closes issue n with the reason.
 - **After a merge outside `yesmerge deliver`**: The supervisor step files the commands in the same way,
-  or closes issue n. When the merge closed issue n, the filing of a command opens the issue again
-  first.
+  or closes issue n.
 
-An issue with an open sub-issue stays open in every case. An issue that closed in another way than by the
-merge, such as by hand, stays closed. It gets no comment and no sub-issue, and each command that
+An issue with an open sub-issue stays open in every case. A closed issue stays closed, such as an issue that
+you closed by hand. It gets no comment and no sub-issue, and each command that
 YesMerge files then becomes a `human-action` issue without a parent. A failed GitHub call in `yesmerge deliver`
 prints a note with the command of the step by hand, and stops nothing. In `yesmerge complete` and
 `yesmerge resolve`, such a failure leaves the delivery open for a rerun.

@@ -218,39 +218,6 @@ def test_a_pull_request_is_read_by_one_graphql_query_of_its_number(fake_gh: Call
     )
 
 
-def _closer_answer(*closers: object) -> str:
-    """An answer to `_CLOSER_QUERY` whose newest close event, if any, has the last closer."""
-    nodes = [{"closer": closer} for closer in closers]
-    return json.dumps([{"data": {"repository": {"issue": {"timelineItems": {"nodes": nodes}}}}}])
-
-
-@pytest.mark.parametrize(
-    ("answer", "closing"),
-    [
-        (
-            _closer_answer({"__typename": "PullRequest", "number": 12, "repository": {"nameWithOwner": "Acme/Widget"}}),
-            12,
-        ),
-        (_closer_answer(), None),
-        (_closer_answer(None), None),
-        (_closer_answer({"__typename": "Commit"}), None),
-        (
-            _closer_answer({"__typename": "PullRequest", "number": 12, "repository": {"nameWithOwner": "acme/other"}}),
-            None,
-        ),
-    ],
-    ids=[
-        "a-pull-request-of-the-repository",
-        "never-closed",
-        "closed-by-a-person",
-        "closed-by-a-commit",
-        "another-repository",
-    ],
-)
-def test_the_closing_pull_request_is_the_closer_of_the_newest_close(answer: str, closing: int | None) -> None:
-    assert github.parse_closing_pull_request("acme/widget", answer) == closing
-
-
 def test_a_merged_pull_request_without_a_merge_commit_is_refused() -> None:
     def drop_the_commit(pages: Any) -> None:
         _pull_request_node(pages)["mergeCommit"] = None
@@ -1405,12 +1372,6 @@ def test_a_merged_pull_request_and_its_mergeability_read_its_merge() -> None:
             "msoikis",
             "OWNER",
         )
-
-
-@pytest.mark.contract
-def test_the_closing_pull_request_of_the_issue_of_a_merged_branch_is_the_merged_pull_request() -> None:
-    issue = int(LIVE_MERGED_PR_BRANCH.removeprefix("backlog/"))
-    assert github.closing_pull_request(LIVE_REPO, issue, CALL_TIMEOUT) == LIVE_MERGED_PR
 
 
 @pytest.mark.contract
