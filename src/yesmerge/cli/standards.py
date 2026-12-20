@@ -1,8 +1,8 @@
 """`yesmerge standards install`: the standards and the skills of this release, written below the home
 folder, and the links of the skills for Codex and for the Antigravity CLI when the PATH finds their
 CLI. While a registered project does not enable the Claude Code plugin, or does not load it, the
-install also writes the old Claude Code parts. In WSL2 the old parts also hold the `SessionStart`, the
-`Stop` and the `SessionEnd` entry. Once every registered project loads the plugin, the install removes them. Last
+install also writes the old Claude Code parts. Once every registered project loads the plugin, the
+install removes them. The install always writes the entries of `session_hooks_install.needed_events`. Last
 comes the check of each registered project's instruction files.
 `yesmerge doctor` prints the warnings of this module about the installed files and the links.
 `yesmerge standards link`: the markdown link of each named place of the standards, the skills and
