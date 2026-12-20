@@ -5,9 +5,11 @@ whether the human trusts the folder."""
 import logging
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Literal
 
+from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE
 from yesmerge.cli.comments import text_with_comments
 from yesmerge.cli.worker_start import machine_worker_environment
 from yesmerge.config import load_machine_config
@@ -48,12 +50,30 @@ def _session_after_first_turn(step: IssueReference, prompt: str, folder: Path, d
     """The id of a new session whose first turn on `prompt` ended before the monotonic clock passed
     `deadline`. The turn has no tools, so the prompt holds the text of the issue. A failure raises
     `YesMergeError`."""
-    issue_text = text_with_comments(step, deadline - time.monotonic())
+    issue_text = _issue_text(step, deadline)
+    # The Claude app and `transcripts` look for the session in `~/.claude` alone.
+    environment = {
+        name: value for name, value in machine_worker_environment().items() if name != CLAUDE_CONFIG_VARIABLE
+    }
     turn = claude.FirstTurn(
         session_id=str(uuid.uuid4()),
         prompt=f"{prompt}\n{filled_prompt('step/first_turn.md', issue_text=issue_text)}",
         folder=folder,
-        environment=machine_worker_environment(),
+        environment=environment,
     )
-    claude.run_first_turn(turn, max(round(deadline - time.monotonic(), 1), 0))
+    claude.run_first_turn(turn, deadline - time.monotonic())
     return turn.session_id
+
+
+def _issue_text(step: IssueReference, deadline: float) -> str:
+    """The text of the issue and its comments. The read runs in a thread of its own, because it asks GitHub
+    more than once, and each call has a timeout and retries of its own. A read that lasts until the
+    monotonic clock passes `deadline` raises `YesMergeError`, and its thread ends by itself."""
+    seconds = deadline - time.monotonic()
+    pool = ThreadPoolExecutor(max_workers=1)
+    try:
+        return pool.submit(text_with_comments, step, seconds).result(timeout=seconds)
+    except TimeoutError as error:
+        raise YesMergeError(f"the read of {step} did not finish within {seconds:.1f} s") from error
+    finally:
+        pool.shutdown(wait=False)

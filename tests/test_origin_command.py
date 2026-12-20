@@ -1408,6 +1408,16 @@ def test_a_program_that_never_does_its_work_raises_an_error_that_says_why(  # no
         )
 
 
+def test_a_signal_that_ends_the_program_before_its_work_gets_a_line_in_the_log_of_tool_runs(tmp_path: Path) -> None:
+    source = "import os, signal; os.kill(os.getpid(), getattr(signal, 'SIGKILL', signal.SIGTERM))"
+    with pytest.raises(YesMergeError, match="exited"):
+        run_until(
+            python_command(source), lambda: False, CALL_TIMEOUT, stdin="", folder=tmp_path, environment=dict(os.environ)
+        )
+    if sys.platform != "win32":
+        assert [(line["program"], line["signal"]) for line in tool_runs()] == [(PYTHON, "SIGKILL")]
+
+
 #: The Python source of a program that starts a child outside its group, in a session of its own on
 #: POSIX and outside its Job object on Windows, with its own output, and waits for it. The child
 #: writes its id to the file `IDS_FILE` and sleeps.

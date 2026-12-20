@@ -94,7 +94,7 @@ def open_new_session(prompt: str, folder: Path, timeout: float) -> None:
 def open_in_app(session_id: str, timeout: float) -> None:
     """Open the session in the Claude desktop app, at the address of `resume_url`. The CLI's own
     `claude --desktop --resume` refuses without a terminal, such as in a command of a Claude session, and
-    without a sign-in of the CLI. A Mac without the app raises `YesMergeError`."""
+    without a sign-in of the CLI. A machine without the app raises `YesMergeError`."""
     _open_address(resume_url(session_id), timeout)
 
 

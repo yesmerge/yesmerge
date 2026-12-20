@@ -854,6 +854,7 @@ def run_until(  # noqa: PLR0913 -- a model of the input, the folder and the envi
                 if is_done():
                     return
                 if exited:
+                    _log_a_signal_kill(command, process.returncode)
                     output.seek(0)
                     printed = output.read().decode(_TEXT_ENCODING, _TEXT_ERRORS)
                     raise _failed(command, process.returncode, printed)

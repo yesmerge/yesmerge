@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from conftest import REMOTE_CONTROL_ID, SESSION_LINK, FakeClaude, FakeGithub, git, session_file_text
+from conftest import CALL_TIMEOUT, REMOTE_CONTROL_ID, SESSION_LINK, FakeClaude, FakeGithub, git, session_file_text
 from dashboard_pages import (
     STATUS_CELL,
     TablePage,
@@ -37,6 +37,7 @@ from widget_board import (
     widget_opened,
 )
 
+from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE
 from yesmerge.config import default_editor_command
 from yesmerge.dashboard import server, step_session
 from yesmerge.dashboard.statuses import RUNNER_OFF
@@ -344,6 +345,7 @@ def test_your_step_opens_the_session_after_its_first_turn(  # noqa: PLR0913 -- f
         turns.append(turn)
 
     monkeypatch.setattr(claude, "run_first_turn", run_first_turn)
+    monkeypatch.setenv(CLAUDE_CONFIG_VARIABLE, "/another/claude-home")
     refused = board_client.post("/api/session/step", json={"repository": REPO, "number": 40})
     assert (refused.status_code, turns) == (404, [])
     answer = board_client.post("/api/session/step", json={"repository": REPO, "number": human_step.number})
@@ -351,6 +353,7 @@ def test_your_step_opens_the_session_after_its_first_turn(  # noqa: PLR0913 -- f
     (turn,) = turns
     assert opened_addresses == [desktop.resume_url(turn.session_id)]
     assert turn.folder == board_checkout
+    assert CLAUDE_CONFIG_VARIABLE not in turn.environment
     assert turn.prompt.startswith(filled_prompt("step/human_step.md", issue=44, repo=REPO))
     assert "acme/widget#44, issue, open, by acme (OWNER): " in turn.prompt
 
@@ -373,6 +376,27 @@ def test_your_step_leaves_the_prompt_to_the_human_when_the_first_turn_fails(  # 
     assert (parts.scheme, parts.netloc, parts.path) == ("claude", "code", "/new")
     prompt = filled_prompt("step/human_step.md", issue=44, repo=REPO)
     assert parse_qs(parts.query) == {"q": [prompt], "folder": [str(board_checkout)]}
+
+
+def test_your_step_waits_for_no_read_of_the_issue_past_the_limit(
+    human_step: IssueReference, opened_addresses: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = threading.Event()
+
+    def read(step: IssueReference, timeout: float) -> str:
+        release.wait(CALL_TIMEOUT)
+        return "the issue"
+
+    def run_first_turn(turn: claude.FirstTurn, timeout: float) -> None:
+        pytest.fail("no time is left for a first turn")
+
+    monkeypatch.setattr(step_session, "text_with_comments", read)
+    monkeypatch.setattr(step_session, "OPEN_LIMIT_SECONDS", 0.6)
+    monkeypatch.setattr(claude, "run_first_turn", run_first_turn)
+    assert step_session.open_session(human_step, Path("checkout")) == "unsent"
+    assert not release.is_set()
+    release.set()
+    assert [urlsplit(address).path for address in opened_addresses] == ["/new"]
 
 
 def test_a_failed_open_of_the_step_session_answers_the_failure(

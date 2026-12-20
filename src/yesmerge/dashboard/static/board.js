@@ -730,6 +730,8 @@
       if (!answer) return;
       const next = answer.status === "started" ? "Answer Claude there." : "Confirm the folder there, then press Enter to start.";
       showToast(`A Claude session for #${number} is open in the Claude app. ${next}`);
+    } catch {
+      showToast(`The dashboard gave no answer for #${number}. Click Your step again.`);
     } finally {
       startingSteps.delete(step);
     }
