@@ -1,12 +1,15 @@
 """`yesmerge comments <number>`: an issue or a PR with the comments that the GitHub origin keeps."""
 
+import sys
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from io import BytesIO, TextIOWrapper
 from pathlib import Path
 
 import pytest
 from conftest import FakeGithub, RegisteredCheckout
 
+from yesmerge import entry
 from yesmerge.cli import main
 from yesmerge.config import private_text
 from yesmerge.config.private_text import public_text
@@ -52,6 +55,39 @@ def test_an_issue_prints_its_body_and_then_its_comments(
         "https://github.com/acme/widget/issues/41#issuecomment-101\n\n"
         "> Print each file.\n"
     )
+
+
+def code_page_pipe(errors: str) -> TextIOWrapper[BytesIO]:
+    """A standard stream as Python opens it on Windows on a pipe, whose code page lacks an emoji."""
+    return TextIOWrapper(BytesIO(), encoding="cp1252", errors=errors, newline="\n")
+
+
+def written(pipe: TextIOWrapper[BytesIO]) -> str:
+    pipe.flush()
+    return pipe.buffer.getvalue().decode("utf-8")
+
+
+@pytest.mark.usefixtures("repository")
+def test_the_program_prints_an_emoji_into_a_pipe_of_a_windows_code_page(
+    fake_github: FakeGithub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_github.issues[41] = ("Add a --dry-run flag", "🤖 Generated with Claude Code")
+    output = code_page_pipe("strict")
+    monkeypatch.setattr(sys, "stdout", output)
+    monkeypatch.setattr(sys, "argv", ["yesmerge", "comments", "41"])
+    assert entry.main() == 0
+    assert written(output).endswith("\n\n🤖 Generated with Claude Code\n")
+
+
+def test_the_program_prints_an_error_in_utf_8_and_still_escapes_what_utf_8_lacks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    errors = code_page_pipe("backslashreplace")
+    monkeypatch.setattr(sys, "stderr", errors)
+    monkeypatch.setattr(sys, "argv", ["yesmerge", "comments", "🤖\udc80"])
+    with pytest.raises(SystemExit):
+        entry.main()
+    assert "🤖\\udc80" in written(errors)
 
 
 @pytest.mark.usefixtures("repository")
