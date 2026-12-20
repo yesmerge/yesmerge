@@ -215,8 +215,8 @@ def test_the_plugin_run_steps_aside_while_the_user_settings_file_runs_the_hook( 
     action: str,
     case: StepAside,
 ) -> None:
-    """A WSL2 terminal session runs both the plugin's hook and the entry of the user settings file
-    that `yesmerge standards install` writes there. The plugin's run ends no lease while the entry
+    """A session of a project with the plugin runs both the plugin's hook and the entry of the user
+    settings file that `yesmerge standards install` writes. The plugin's run ends no lease while the entry
     runs the installed tool."""
     sample, event, end_reason = LEASE_HOOKS[action]
     config_folder = tmp_path / "claude-config"

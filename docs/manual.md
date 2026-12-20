@@ -242,10 +242,10 @@ primary checkout finds the plugin missing or not enabled. The install then print
 `old Claude Code parts kept: <the reason>` per such project. On native Windows and in WSL2, the
 install keeps the old parts whatever the registered projects enable, and prints one such line that
 names the platform. On native Windows without Git for Windows, Claude Code runs the plugin's guard
-through PowerShell, so only the guard's exec-form entry runs there. A WSL2 session of the Desktop
-app loads no plugin. While `~/.claude/settings.json` holds the guard's entry and the
-`MessageDisplay` entry, the plugin's hooks for the guard and the time stamp exit at once. While the
-install keeps the old parts, it writes them:
+through PowerShell, so only the guard's exec-form entry runs there. No check has shown that a WSL2
+session of the Desktop app runs the plugin's hooks. While `~/.claude/settings.json` holds the guard's
+entry and the `MessageDisplay` entry, the plugin's hooks for the guard and the time stamp exit at once.
+While the install keeps the old parts, it writes them:
 
 - One link in `~/.claude/skills/` points at each installed skill folder.
 - The hook `message_display_hook.sh` goes into `~/.local/share/yesmerge/hooks/`. It runs
@@ -258,10 +258,6 @@ install keeps the old parts, it writes them:
   install keeps the link and writes the file that the link points at.
 - The guard's `PreToolUse` entry in `~/.claude/settings.json`, which the paragraph on the guard's
   entry below describes.
-- In WSL2 only, one `SessionEnd` entry in `~/.claude/settings.json`, for a WSL2 session of the Desktop
-  app. The entry runs `~/.local/bin/yesmerge hook session-end`, by the tool's absolute path. On every
-  other platform a session runs the plugin's `SessionEnd` hook, or the hook of its project's own settings
-  file. The install adds the entry when the file lacks it.
 - The output style `~/.claude/output-styles/plain-writing.md` holds the writing standard.
 - The output style `~/.claude/output-styles/yesmerge-standards.md` holds the three standards.
 - The output style `~/.claude/output-styles/yesmerge-reader.md` holds the writing standard and the
@@ -272,13 +268,19 @@ line per removed part. A database that the install cannot read keeps the old par
 files of a Claude reviewer and a Claude challenger choose the plugin's output style
 `yesmerge:yesmerge-reader`.
 
-On every platform, the install also adds one `SessionStart` entry and one `Stop` entry to
-`~/.claude/settings.json` when the file lacks them, and keeps both entries when it removes the old parts.
-The entries run `~/.local/bin/yesmerge hook session-start` and `~/.local/bin/yesmerge hook stop`, by the
-tool's absolute path. A session that you open outside the repository, such as in the parent folder of the
-checkout, loads no plugin of the project. The `SessionStart` entry gives such a session the GitHub App, and
-the `Stop` entry judges its turn ends. Claude Code runs the `Stop` entry in every session of the machine. The
-entry judges only a session in a registered project, and a session that holds or held a lease.
+On every platform, the install also adds one `SessionStart` entry, one `Stop` entry and one `SessionEnd` entry
+to `~/.claude/settings.json` when the file lacks them, and keeps the entries when it removes the old parts.
+The entries run `yesmerge hook session-start`, `yesmerge hook stop` and `yesmerge hook session-end`, each by
+the absolute path of `~/.local/bin/yesmerge`. A session that you open outside the repository, such as in
+the parent folder of the checkout, loads no plugin of the project. The `SessionStart` entry gives such a
+session the GitHub App, and the `Stop` entry judges its turn ends. Claude Code runs the `Stop` entry in every
+session of the machine. The entry judges only a session in a registered project, and a session that holds or
+held a lease.
+
+The `SessionEnd` entry ends the lease of the session that ends. Claude Code gives all `SessionEnd` hooks
+together 1.5 seconds, then cancels them. Only the timeout of a hook in a settings file raises that limit. The
+timeout of a plugin's hook does not raise it. So the plugin's hook alone can be cancelled on a slow machine,
+such as on native Windows, and the lease then stays open until the runner's next pass ends it.
 
 A second run replaces each installed file and each link, and removes the installed folder and the
 links of a skill that the release lacks. In each skills folder that it links, the
@@ -296,7 +298,7 @@ of the release. It prints a warning for each link of a skill that the install wo
 does not point at the installed skill folder, such as a link of `codex` after you installed `codex`.
 While the install keeps the old Claude Code parts, the doctor checks them too, and warns when
 `~/.claude/settings.json` lacks that `MessageDisplay` entry. The doctor always warns for a missing
-`SessionStart` or `Stop` entry, and in WSL2 for a missing `SessionEnd` entry. The doctor names each
+`SessionStart`, `Stop` or `SessionEnd` entry. The doctor names each
 reviewer CLI that the PATH does not find, `codex` or `agy`. Such a missing CLI fails nothing in the
 doctor, because round 1 then skips the run of that vendor.
 
@@ -332,7 +334,8 @@ warning and fails nothing. The doctor never prints a token.
 3. The plugin's folders `plugins/cache/yesmerge/` and `plugins/data/yesmerge-yesmerge/` of the
    Claude config folder, which the removal of the marketplace can leave. The Claude config folder is
    the folder of `CLAUDE_CONFIG_DIR`, or `~/.claude` without the variable.
-4. The old Claude Code parts, and the `SessionStart` and the `Stop` entry of `~/.claude/settings.json`.
+4. The old Claude Code parts, and the `SessionStart`, the `Stop` and the `SessionEnd` entry of
+   `~/.claude/settings.json`.
 5. The links of the skills in `~/.codex/skills/` and `~/.gemini/skills/`.
 6. `~/.local/share/yesmerge/`.
 7. The worker settings file `yesmerge-worker-settings.json` in each folder below `.git/worktrees/`
@@ -719,8 +722,8 @@ variable.
 - While the file holds the `MessageDisplay` entry, the plugin's `message-display` hook prints
   nothing, so each message shows one time.
 - While the file holds the `SessionStart`, the `Stop` or the `SessionEnd` entry and
-  `~/.local/bin/yesmerge` exists, the plugin's hook of that event exits 0 at once. A WSL2 terminal session loads the plugin and the user
-  settings file both, and Claude Code runs the two hooks of one event at the same time. Two
+  `~/.local/bin/yesmerge` exists, the plugin's hook of that event exits 0 at once. A session of the
+  project loads the plugin and the user settings file both, and Claude Code runs the two hooks of one event at the same time. Two
   `session-end` runs would race to end one lease, and two `stop` runs would refuse one turn end
   twice.
 

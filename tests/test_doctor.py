@@ -10,7 +10,7 @@ import pytest
 from conftest import APP_TOKEN, GH_VERSION_CALL, LATEST_VERSION, FakePlugin, path_without
 from pydantic import SecretStr
 
-from yesmerge.cli import doctor, main, session_hooks_install, standards
+from yesmerge.cli import doctor, main, standards
 from yesmerge.cli.doctor import REQUIRED_PROGRAMS, REVIEWER_PROGRAMS, platform_problem, windows_drive_problem
 from yesmerge.cli.github_app import AppReach
 from yesmerge.models import YesMergeError
@@ -247,18 +247,9 @@ def test_doctor_warns_about_each_installed_file_that_is_missing(
 
 
 @pytest.mark.usefixtures("programs_found", "connection")
-@pytest.mark.parametrize(
-    ("platform", "events"),
-    [("macos", ["SessionStart", "Stop"]), ("wsl", ["SessionStart", "Stop", "SessionEnd"])],
-)
-def test_doctor_checks_no_old_part_once_every_registered_project_loads_the_plugin(  # noqa: PLR0913 -- the fixtures and the case
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    platform: Platform,
-    events: list[str],
+def test_doctor_checks_no_old_part_once_every_registered_project_loads_the_plugin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(session_hooks_install, "current_platform", lambda: platform)
     monkeypatch.setattr(standards, "old_parts_reasons", list)
     assert main(["doctor"]) == 0
     printed = capsys.readouterr().out
@@ -272,7 +263,7 @@ def test_doctor_checks_no_old_part_once_every_registered_project_loads_the_plugi
     settings_path = tmp_path / "home" / ".claude" / "settings.json"
     assert settings_warnings(printed) == [
         f"warning: {settings_path} lacks the {event} entry of YesMerge; `yesmerge standards install` adds it"
-        for event in events
+        for event in ("SessionStart", "Stop", "SessionEnd")
     ]
 
 
@@ -289,6 +280,7 @@ def test_doctor_prints_no_warning_about_an_installed_file_after_the_install(
 _LACKS_THE_ENTRY = "lacks the MessageDisplay entry of YesMerge; `yesmerge standards install` adds it"
 _LACKS_THE_SESSION_START_ENTRY = "lacks the SessionStart entry of YesMerge; `yesmerge standards install` adds it"
 _LACKS_THE_STOP_ENTRY = "lacks the Stop entry of YesMerge; `yesmerge standards install` adds it"
+_LACKS_THE_SESSION_END_ENTRY = "lacks the SessionEnd entry of YesMerge; `yesmerge standards install` adds it"
 
 
 def settings_warnings(output: str) -> list[str]:
@@ -322,10 +314,8 @@ def test_doctor_warns_about_a_user_settings_file_that_lacks_the_entry(  # noqa: 
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # On a platform whose sessions load the plugin's hooks, the doctor warns only about the
-    # MessageDisplay, the SessionStart and the Stop entry, or once about a file that it cannot read. Under
-    # WSL2 it also warns about the SessionEnd entry.
-    monkeypatch.setattr(session_hooks_install, "current_platform", lambda: "macos")
+    # The doctor warns about the MessageDisplay, the SessionStart, the Stop and the SessionEnd entry, or once
+    # about a file that it cannot read.
     settings_path = tmp_path / "home" / ".claude" / "settings.json"
     if settings_bytes is not None:
         settings_path.parent.mkdir(parents=True)
@@ -334,7 +324,8 @@ def test_doctor_warns_about_a_user_settings_file_that_lacks_the_entry(  # noqa: 
     lines = settings_warnings(capsys.readouterr().out)
     assert warning in lines[0]
     assert all(line.startswith(f"warning: {settings_path}") for line in lines)
-    others = [_LACKS_THE_SESSION_START_ENTRY, _LACKS_THE_STOP_ENTRY] if warning == _LACKS_THE_ENTRY else []
+    entries = [_LACKS_THE_SESSION_START_ENTRY, _LACKS_THE_STOP_ENTRY, _LACKS_THE_SESSION_END_ENTRY]
+    others = entries if warning == _LACKS_THE_ENTRY else []
     assert [line.removeprefix(f"warning: {settings_path} ") for line in lines[1:]] == others
 
 

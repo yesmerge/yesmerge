@@ -281,8 +281,8 @@ def last_lines(output: str) -> str:
 def hooks(project: Path, timeout: float) -> list[Case]:
     """Run each hook entry of YesMerge that a session in `project` runs, with each sample input, and
     judge the answers. In WSL2, run each sample a second time against the entries of the settings
-    files alone, as a session of the Desktop app runs them, because it loads no plugin. The plugin
-    alone would make each sample of the first run pass."""
+    files alone, because no check has shown that a session of the Desktop app runs the plugin's hooks.
+    The plugin alone would make each sample of the first run pass."""
     settings = settings_entries(project)
     entries = [*plugin_entries(project, timeout), *settings]
     cases = [sample_case(sample, entries, project) for sample in samples(project)]
