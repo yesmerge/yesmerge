@@ -36,9 +36,15 @@ def show(number: int, repo: str | None) -> int:
     if repo is None:
         with project_database() as (_, project):
             repo = project.repo
-    machine = load_machine_config()
-    timeout = machine.call_timeout_seconds
-    human = machine.human_account()
+    print(text_with_comments(IssueReference(repo=repo, number=number), load_machine_config().call_timeout_seconds))
+    return 0
+
+
+def text_with_comments(reference: IssueReference, timeout: float) -> str:
+    """The text that `show` prints for the issue or the PR `reference`. Each read of GitHub may take
+    `timeout` seconds."""
+    human = load_machine_config().human_account()
+    repo, number = reference.repo, reference.number
     found = github.issue(repo, number, timeout)
     comments: list[Comment | DiffComment | PullRequestReview] = (
         _pull_request_texts(repo, number, timeout)
@@ -48,11 +54,10 @@ def show(number: int, repo: str | None) -> int:
     with open_database() as connection:
         marks = read_human_marks(connection, human, comments)
     texts = (
-        _heading(IssueReference(repo=repo, number=number), found, human),
+        _heading(reference, found, human),
         *(workers.quoted_comment(number, comment, marks) for comment in comments),
     )
-    print(with_private_names("\n\n".join(texts)))
-    return 0
+    return with_private_names("\n\n".join(texts))
 
 
 def _pull_request_texts(repo: str, number: int, timeout: float) -> list[Comment | DiffComment | PullRequestReview]:

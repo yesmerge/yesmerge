@@ -129,6 +129,9 @@ Each run below starts a headless session with its own prompt, from a folder of
   `not small` demotes the PR with the trigger `list-item` on item 8 of the tier-human list.
 - inventor and the judge of the designs: each inventor proposes other designs for one path, such as
   a folder, and the judge ranks the designs. `yesmerge challenge designs` starts them.
+- first turn of the human's step: reads an issue with the label `human-action`, and names the human's first
+  step. It has no tools and no hooks, and it ends after one answer. A click on Your step of the dashboard
+  starts it through `src/yesmerge/dashboard/step_session.py`, and the Claude app then opens its session.
 - rule test: tests whether the rules of an instruction document change what a session writes.
   `yesmerge challenge rule` runs one rule test, and `yesmerge challenge suite` runs the cases of
   `tests/rule_suite.toml`.

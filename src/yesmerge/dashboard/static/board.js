@@ -712,13 +712,27 @@
     else if (statusUrl) openTab(statusUrl);
   }
 
-  // The server opens a new session in the Claude app, with the prompt of the step in its message box. The
-  // app leaves the confirmation of the folder and the send of the prompt to the human, so the toast names
-  // both.
+  // The server runs the first turn of a new session and then opens the session in the Claude app. When
+  // the turn fails or takes too long, the app opens a session with the prompt in its message box. The
+  // app then leaves the confirmation of the folder and the send of the prompt to the human, so the toast
+  // names both. A click while a session of the step starts does nothing, so it starts no second session.
+  const startingSteps = new Set();
+
   async function startStepSession({ repository, number }) {
-    showToast("Opening a Claude session…");
-    if (!(await postJson("/api/session/step", { repository, number: Number(number) }))) return;
-    showToast(`A Claude session for #${number} is open in the Claude app. Confirm the folder there, then press Enter to start.`);
+    const step = `${repository}#${number}`;
+    if (startingSteps.has(step)) return;
+    startingSteps.add(step);
+    showToast(`Claude reads #${number}. The session opens in the Claude app in about 10 seconds…`);
+    // The toast stays until the answer arrives.
+    window.clearTimeout(showToast.timer);
+    try {
+      const answer = await postJson("/api/session/step", { repository, number: Number(number) });
+      if (!answer) return;
+      const next = answer.status === "started" ? "Answer Claude there." : "Confirm the folder there, then press Enter to start.";
+      showToast(`A Claude session for #${number} is open in the Claude app. ${next}`);
+    } finally {
+      startingSteps.delete(step);
+    }
   }
 
   async function revealPath(path) {

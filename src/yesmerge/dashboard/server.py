@@ -37,6 +37,7 @@ from yesmerge.cli.session_open import (
     stop_the_live_worker,
 )
 from yesmerge.config import load_machine_config
+from yesmerge.dashboard import step_session
 from yesmerge.dashboard.board import (
     ProjectBoard,
     every_project_board,
@@ -84,11 +85,10 @@ from yesmerge.domain.kinds import backlog_branch
 from yesmerge.domain.review_tiles import CATEGORY_CHOICES, EVERY_CATEGORY, CategoryChoice
 from yesmerge.models import MAX_DAILY_CAP, FrozenModel, Project, YesMergeError
 from yesmerge.models.approvals import Decision, HumanWords, IssueApproval, NewIssueDecision
-from yesmerge.models.github import BacklogIssue, issue_url, pull_url
+from yesmerge.models.github import BacklogIssue, IssueReference, issue_url, pull_url
 from yesmerge.models.tier_changes import Tier
 from yesmerge.origins import desktop, transcripts
 from yesmerge.project import load_project_config
-from yesmerge.prompts import filled_prompt
 from yesmerge.services.github_cache import BACKLOG_ISSUES, LIVE, GithubCache, Observed, cached, put_copy
 from yesmerge.store.approvals import add_issue_decisions
 from yesmerge.store.connection import chosen_database_path, creation_time, live_database_chosen, open_database
@@ -663,14 +663,16 @@ class _Dashboard:
         return {"status": "stopped" if stopped else "not running", "url": desktop.resume_url(session)}
 
     def open_step_session(self, payload: _Step) -> dict[str, str]:
-        """Open a new session on the issue of the human's step in the Claude desktop app, in the project's
-        primary checkout."""
+        """Open a session on the issue of the human's step in the Claude desktop app, as
+        `step_session.open_session` says. The status is `started` for a session whose first turn is done,
+        and `unsent` for a session in which the human confirms the folder and sends the prompt."""
         project = _project(payload.repository)
         self._refuse_other_issues_than_steps(project, (payload.number,))
-        prompt = filled_prompt("step/human_step.md", issue=payload.number, repo=project.repo)
-        timeout = load_machine_config().call_timeout_seconds
-        _run_desktop_action(lambda: desktop.open_new_session(prompt, project.primary_checkout, timeout))
-        return {"status": "ok"}
+        step = IssueReference(repo=project.repo, number=payload.number)
+        try:
+            return {"status": step_session.open_session(step, project.primary_checkout)}
+        except YesMergeError as error:
+            raise HTTPException(502, detail=str(error)) from error
 
     def reveal_path(self, payload: _ProjectPath) -> dict[str, str]:
         """Show the path selected in the file manager, when it lies under a project's primary
