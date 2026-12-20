@@ -13,9 +13,9 @@
 # Claude Code shows and ignores.
 #
 # A plugin of Anthropic's directory runs in every project of its user, also in one that never chose
-# YesMerge. There, only `session-start` prints the reason, once per session, and every other hook
-# exits 0. A project chose YesMerge when the current folder, the folder in which the session started,
-# or a folder above one of the two holds `yesmerge.toml`.
+# YesMerge. There, only `session-start` prints the reason, and every other hook exits 0. A project
+# chose YesMerge when the current folder, the folder in which the session started, or a folder above
+# one of the two holds `yesmerge.toml`.
 
 set -u
 
@@ -25,7 +25,8 @@ has_project_file() {
         if [ -f "$folder/yesmerge.toml" ]; then
             return 0
         fi
-        parent=${folder%/*}
+        # On Windows, CLAUDE_PROJECT_DIR holds backslashes, which Git Bash does not convert.
+        parent=${folder%[/\\]*}
         if [ "$parent" = "$folder" ]; then
             return 1
         fi

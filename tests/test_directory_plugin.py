@@ -34,6 +34,17 @@ def test_the_folder_holds_only_the_plugin_and_its_license_files(release: Path) -
     assert sorted(path.name for path in release.iterdir()) == ["LICENSE", "NOTICE", "plugin"]
 
 
+def test_a_newer_release_replaces_the_plugin_and_an_older_one_stops(release: Path) -> None:
+    directory_plugin.main(["v0.9.1", str(release)])
+    (release / "plugin" / "a-file-of-the-earlier-release").touch()
+    directory_plugin.main(["v0.10.1", str(release)])
+    newest = files_below(release)
+    assert "plugin/a-file-of-the-earlier-release" not in newest
+    with pytest.raises(SystemExit, match="holds the plugin of 0.10.1, which is newer than 0.9.1"):
+        directory_plugin.main(["v0.9.1", str(release)])
+    assert files_below(release) == newest
+
+
 def test_a_call_without_a_folder_is_refused() -> None:
     with pytest.raises(SystemExit, match="usage: directory_plugin.py"):
         directory_plugin.main(["v0.2.1"])

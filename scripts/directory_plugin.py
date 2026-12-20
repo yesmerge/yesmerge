@@ -28,13 +28,23 @@ LICENSE_FILES = ("LICENSE", "NOTICE")
 
 
 def write_directory_plugin(version: str, folder: Path) -> None:
-    """Write the plugin at `version` into `folder`, which holds no plugin yet."""
+    """Write the plugin at `version` into `folder`, in place of the plugin of an earlier release. A rerun
+    of an older release stops, so that the directory keeps the newest one."""
+    manifest = folder / PLUGIN / MANIFEST
+    if manifest.exists():
+        held = json.loads(manifest.read_text(encoding="utf-8"))["version"]
+        if _version_key(held) > _version_key(version):
+            raise SystemExit(f"{folder} holds the plugin of {held}, which is newer than {version}; it stays")
+        shutil.rmtree(folder / PLUGIN)
     shutil.copytree(REPOSITORY / PLUGIN, folder / PLUGIN)
     for name in LICENSE_FILES:
         shutil.copy(REPOSITORY / name, folder / name)
-    manifest = folder / PLUGIN / MANIFEST
     fields = json.loads(manifest.read_text(encoding="utf-8")) | {"version": version}
     manifest.write_text(json.dumps(fields, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
 
 
 def main(arguments: Sequence[str]) -> int:

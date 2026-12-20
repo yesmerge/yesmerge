@@ -29,12 +29,15 @@ To install only the plugin, run this line in a Claude Code session:
 /plugin install yesmerge --marketplace yesmerge/yesmerge
 ```
 
-Each hook looks for the program on `PATH`, then in `~/.local/bin/`. A project chose YesMerge when
-its folder holds `yesmerge.toml`. When neither place holds the program:
+Each hook looks for the program on `PATH`, then in `~/.local/bin/`. When neither `PATH` nor
+`~/.local/bin/` holds the program:
 
 - In a project that chose YesMerge, the guard refuses every tool call that it judges, and prints
   why. Each other hook prints the reason and does nothing more.
-- In every other project, only the `SessionStart` hook prints the reason, once per session.
+- In every other project, only the `SessionStart` hook prints the reason.
+
+A project chose YesMerge when the session's folder, the folder in which the session started, or a
+folder above one of the two holds `yesmerge.toml`.
 
 ## What to ask
 
@@ -57,13 +60,14 @@ In a project that is set up, ask Claude Code for one of these:
 
 | Event | Command | What it does |
 |---|---|---|
-| `PreToolUse` of Bash, PowerShell, Monitor, Edit, Write, MultiEdit and NotebookEdit | `yesmerge hook guard --plugin` | judges the tool call by the guard's rules, and logs each warning and each refusal |
+| `PreToolUse` of Bash, PowerShell, Monitor, Edit, Write, MultiEdit and NotebookEdit | `yesmerge hook guard --plugin` | judges the tool call by the guard's rules, and logs each call that a rule matches |
 | `Stop` | `yesmerge hook stop --plugin` | checks the line that ends the turn, logs the turn end, and sends the notice of a turn that waits for you |
 | `SessionStart` | `yesmerge hook session-start --plugin` | gives the session the GitHub App that you set up for the agents, so that the agents do not write to GitHub in your name |
 | `SessionEnd` | `yesmerge hook session-end --plugin` | ends the session's lease on its branch |
 | `MessageDisplay` | `yesmerge hook message-display --plugin` | puts the local time above each message that you see |
 
-The guard and the `Stop` hook act only in a project that `yesmerge project add` registered. The
+The guard acts only in a project that `yesmerge project add` registered. The `Stop` hook acts in such
+a project, and in a session that worked on a branch of one. The
 `MessageDisplay` hook acts in each project in which the plugin is on. The `SessionStart` hook changes
 nothing on a machine without such a GitHub App.
 
@@ -82,8 +86,9 @@ plugin sends no telemetry.
 
 The hooks read git in the project's checkout. They read and write the database and the logs of
 YesMerge in `~/.local/state/yesmerge/`. A log line of the guard holds the start of the judged command
-or the path of the file, and the id of the session. A log line of the `Stop` hook holds the line that
-ended the turn, the branch and the id of the session. The records stay until you delete them.
+or the path of the file, the session's folder and the id of the session. A log line of the `Stop` hook
+holds the line that ended the turn, the branch, the session's folder, the id of the session, and each
+process of the session that waits for input. The records stay until you delete them.
 `yesmerge uninstall --yes --purge` deletes them with the rest of YesMerge.
 
 ### What the plugin sends

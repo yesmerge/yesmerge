@@ -103,8 +103,8 @@ jobs:
           --notes-file artifacts/notes/notes.md
 
   # Anthropic's plugin directory follows the branch `plugin-directory`, so a directory user gets the
-  # plugin of the newest release on PyPI. Each release adds one commit, which holds the plugin alone, as
-  # the module docstring of scripts/directory_plugin.py says.
+  # plugin of the newest release on PyPI. Each release adds one commit, which holds the files that
+  # scripts/directory_plugin.py writes.
   plugin-directory:
     needs: publish
     runs-on: ubuntu-latest
@@ -120,7 +120,6 @@ jobs:
           folder="$RUNNER_TEMP/plugin-directory"
           if git fetch origin "refs/heads/$BRANCH"; then
             git worktree add -B "$BRANCH" "$folder" FETCH_HEAD
-            git -C "$folder" rm -r --quiet .
           else
             # Without the branch, the first release starts it. A push after a failed fetch of an
             # existing branch is no fast-forward, so GitHub refuses the push.
