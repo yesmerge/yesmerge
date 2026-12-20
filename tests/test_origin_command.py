@@ -43,6 +43,7 @@ from yesmerge.origins.command import (
     run_or_leave_running,
     run_to_its_end,
     run_to_log,
+    run_until,
     start_detached,
 )
 from yesmerge.origins.processes import holders, lineage, process_table
@@ -1360,6 +1361,61 @@ def test_the_answer_line_on_windows_reads_by_a_thread_and_ends_the_group(  # noq
         # The end of the group stops the `sleep 30` of the case without an answer.
         assert time.monotonic() - started < 10
     assert readers == ["thread"]
+
+
+#: The Python source of a program that writes its input to the file `said` and its id to `IDS_FILE`, and
+#: then sleeps.
+WORK_THEN_SLEEP = (
+    "import os, pathlib, sys\n"
+    f"pathlib.Path('{IDS_FILE}').write_text(str(os.getpid()), encoding='utf-8')\n"
+    "pathlib.Path('said').write_text(sys.stdin.read(), encoding='utf-8')\n"
+    f"{SLEEPER}\n"
+)
+
+
+def test_a_run_ends_the_program_once_its_work_is_done(tmp_path: Path) -> None:
+    said = tmp_path / "said"
+
+    def is_done() -> bool:
+        return said.exists() and said.read_text(encoding="utf-8") == "go"
+
+    run_until(
+        python_command(WORK_THEN_SLEEP),
+        is_done,
+        CALL_TIMEOUT,
+        stdin="go",
+        folder=tmp_path,
+        environment=dict(os.environ),
+    )
+    [pid] = _ids_in(tmp_path / IDS_FILE)
+    assert not process_runs(pid)
+
+
+@pytest.mark.parametrize(
+    ("source", "timeout", "error", "message"),
+    [
+        ("print('not signed in'); raise SystemExit(1)", CALL_TIMEOUT, YesMergeError, "exited 1: not signed in"),
+        (SLEEPER, 0.2, CommandTimedOutError, "did not finish within 0.2 s"),
+    ],
+    ids=["an-early-exit", "a-timeout"],
+)
+def test_a_program_that_never_does_its_work_raises_an_error_that_says_why(  # noqa: PLR0913 -- pytest passes each value of a case as its own argument
+    tmp_path: Path, source: str, timeout: float, error: type[YesMergeError], message: str
+) -> None:
+    with pytest.raises(error, match=re.escape(message)):
+        run_until(
+            python_command(source), lambda: False, timeout, stdin="", folder=tmp_path, environment=dict(os.environ)
+        )
+
+
+def test_a_signal_that_ends_the_program_before_its_work_gets_a_line_in_the_log_of_tool_runs(tmp_path: Path) -> None:
+    source = "import os, signal; os.kill(os.getpid(), getattr(signal, 'SIGKILL', signal.SIGTERM))"
+    with pytest.raises(YesMergeError, match="exited"):
+        run_until(
+            python_command(source), lambda: False, CALL_TIMEOUT, stdin="", folder=tmp_path, environment=dict(os.environ)
+        )
+    if sys.platform != "win32":
+        assert [(line["program"], line["signal"]) for line in tool_runs()] == [(PYTHON, "SIGKILL")]
 
 
 #: The Python source of a program that starts a child outside its group, in a session of its own on

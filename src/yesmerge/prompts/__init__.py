@@ -7,7 +7,8 @@ of one kind of agent run, or of one text that YesMerge writes, such as an issue 
   rule test, and the judge of the screen. The judge of the screen says for each output of a session
   without the document whether the output follows each rule of the document.
 - `vendors/`: the body of the issue of the weekly vendor check, and its sentences for a moved issue.
-- `step/`: the first message of the session in which the human takes a step that only the human can do.
+- `step/`: the first message of the session in which the human takes a step that only the human can do,
+  and the text that follows it when the first turn runs in the background.
 - `init/`: the files that `yesmerge init` writes into a project as `AGENTS.md` and `CLAUDE.md`.
 
 The files of `init/` have other names than `AGENTS.md` and `CLAUDE.md`, so that an agent that

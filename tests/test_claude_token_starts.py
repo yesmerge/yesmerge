@@ -58,6 +58,18 @@ def _last_line(output: Path) -> str:
     return lines[-1] if lines else ""
 
 
+def _run_until(program: str, folder: Path) -> None:
+    written = _token_file(folder, program)
+    command.run_until(
+        [program],
+        lambda: written.exists() and written.read_text(encoding="utf-8").endswith("\n"),
+        CALL_TIMEOUT,
+        stdin="",
+        folder=folder,
+        environment=dict(os.environ),
+    )
+
+
 #: Each start function of `yesmerge.origins.command` as one call that starts the program in the folder
 #: with this process's environment, by the function's name.
 STARTS: dict[str, Callable[[str, Path], object]] = {
@@ -71,6 +83,7 @@ STARTS: dict[str, Callable[[str, Path], object]] = {
     ),
     "run_or_leave_running": lambda program, _folder: command.run_or_leave_running([program], CALL_TIMEOUT),
     "start_detached": _start_detached,
+    "run_until": _run_until,
 }
 #: The functions of the package that start a process, by their file under the package and their name,
 #: that a call of `STARTS` reaches.
@@ -78,6 +91,7 @@ COVERED_STARTERS = {
     ("origins/command.py", "_completed"),
     ("origins/command.py", "run_to_log"),
     ("origins/command.py", "answer_line"),
+    ("origins/command.py", "run_until"),
     ("origins/command.py", "run_or_leave_running"),
     ("origins/command.py", "start_detached"),
     ("origins/command.py", "_shell_status"),

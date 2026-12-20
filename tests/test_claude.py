@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 from conftest import CALL_TIMEOUT, REMOTE_CONTROL_ID, exited_pid, session_file_text
+from platform_marks import only_on_posix
+from programs import write_program
 
 from yesmerge.models import HEADLESS_PERMISSION_MODE, ClaudeSession, YesMergeError
 from yesmerge.names import PLUGIN_ID
@@ -576,3 +578,33 @@ def test_the_plugin_row_keeps_the_folder_of_the_installed_version(
 
     assert row is not None
     assert row.install_path == Path("/Users/alex/.claude/plugins/cache/yesmerge/yesmerge/6948db36659f")
+
+
+#: The Python source of a `claude` that writes its options and its prompt to the file `started`, writes an
+#: answer into the transcript of its session, and then sleeps.
+ANSWERING_CLAUDE = """
+import json, os, pathlib, sys, time
+session = sys.argv[sys.argv.index("--session-id") + 1]
+pathlib.Path("started").write_text(json.dumps([sys.argv[1:], sys.stdin.read()]), encoding="utf-8")
+transcript = pathlib.Path(os.environ["PROJECTS"]) / "folder" / (session + ".jsonl")
+transcript.parent.mkdir()
+message = {"stop_reason": "end_turn", "content": [{"type": "text", "text": "Open the site."}]}
+transcript.write_text(json.dumps({"type": "assistant", "message": message}) + "\\n", encoding="utf-8")
+time.sleep(600)
+"""
+
+
+#: On Windows, the batch file of the fake program takes no argument with a quotation mark.
+@only_on_posix
+def test_a_first_turn_ends_at_the_answer_and_runs_without_tools_and_hooks(
+    tmp_path: Path, claude_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_program(tmp_path / "bin", "claude", ANSWERING_CLAUDE)
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"), prepend=os.pathsep)
+    environment = {**os.environ, "PROJECTS": str(claude_home / "projects")}
+    turn = claude.FirstTurn(session_id=str(uuid.uuid4()), prompt="Read #44.", folder=tmp_path, environment=environment)
+    claude.run_first_turn(turn, CALL_TIMEOUT)
+    options, prompt = json.loads((tmp_path / "started").read_text(encoding="utf-8"))
+    assert prompt == "Read #44."
+    assert options[options.index("--tools") + 1] == ""
+    assert json.loads(options[options.index("--settings") + 1]) == {"disableAllHooks": True}
