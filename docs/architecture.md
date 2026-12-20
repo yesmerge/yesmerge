@@ -91,7 +91,10 @@ standard, a skill or a prompt gives to `--label`.
   test day. It files the issues, types the yes and the hold into interactive `claude` sessions when
   the gate waits for them, and prints one `pass` or `fail` line per check of the scenario.
 - `.github/workflows/release.yml`: the release to PyPI from a tag of the public repository, with the
-  notes that `scripts/changelog.py` reads from `CHANGELOG.md`.
+  notes that `scripts/changelog.py` reads from `CHANGELOG.md`. Its last job pushes the release's plugin
+  to the branch `plugin-directory`, which Anthropic's plugin directory follows.
+- `scripts/directory_plugin.py`: writes the plugin of one release, with the version of its tag, for
+  that branch.
 - `website/`: the pages of `yesmerge.dev`, as plain HTML files with one stylesheet. A post is the file
   `website/posts/<the post's name>/index.html`, with a link on the home page `website/index.html`.
   Links between the pages are relative, so that the site also works below `yesmerge.github.io/yesmerge/`.

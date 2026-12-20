@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -32,7 +33,8 @@ def test_the_package_s_skills_are_the_plugin_s_skills() -> None:
 
 def test_the_plugin_names_no_version_so_that_each_commit_updates_it() -> None:
     """Claude Code updates a plugin with a version only when the version changes, and a plugin without
-    one at each new commit of its marketplace. No step of a merge raises a version in the manifest."""
+    one at each new commit of its marketplace. No step of a merge raises a version in the manifest.
+    `scripts/directory_plugin.py` adds the version for Anthropic's plugin directory."""
     manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     assert "version" not in manifest
 
@@ -66,12 +68,25 @@ def write_program(folder: Path, name: str) -> None:
     program.chmod(0o755)
 
 
-def launch(home: Path, path: str, *arguments: str) -> subprocess.CompletedProcess[str]:
-    """Run the launcher with `arguments`, the home folder `home` and the `PATH` `path`. On Windows, Git
-    Bash runs the launcher, and the fake programs, which are shell scripts, as Claude Code runs a hook."""
+@dataclass(frozen=True)
+class Machine:
+    """What the launcher sees: the home folder, the `PATH`, the current folder and, when Claude Code
+    names it, the folder in which the session started."""
+
+    home: Path
+    path: str
+    folder: Path
+    start_folder: Path | None = None
+
+
+def launch(machine: Machine, *arguments: str) -> subprocess.CompletedProcess[str]:
+    """Run the launcher with `arguments` on `machine`. On Windows, Git Bash runs the launcher, and the
+    fake programs, which are shell scripts, as Claude Code runs a hook."""
+    start = {} if machine.start_folder is None else {"CLAUDE_PROJECT_DIR": str(machine.start_folder)}
     return subprocess.run(
         shell_script_command(LAUNCHER, *arguments),
-        env={"HOME": str(home), "PATH": path},
+        env={"HOME": str(machine.home), "PATH": machine.path} | start,
+        cwd=machine.folder,
         input="{}",
         capture_output=True,
         text=True,
@@ -83,24 +98,56 @@ def launch(home: Path, path: str, *arguments: str) -> subprocess.CompletedProces
 def test_the_launcher_runs_the_program_that_path_finds_before_the_installed_one(tmp_path: Path) -> None:
     write_program(tmp_path / "on-path", "found")
     write_program(tmp_path / ".local" / "bin", "installed")
-    launched = launch(tmp_path, os.pathsep.join([str(tmp_path / "on-path"), shell_tools_path()]), "guard", "--plugin")
+    path = os.pathsep.join([str(tmp_path / "on-path"), shell_tools_path()])
+    launched = launch(Machine(tmp_path, path, tmp_path), "guard", "--plugin")
     assert (launched.returncode, launched.stdout) == (0, "found hook guard --plugin\n")
 
 
 def test_the_launcher_runs_the_installed_program_when_path_finds_none(tmp_path: Path) -> None:
     write_program(tmp_path / ".local" / "bin", "installed")
-    launched = launch(tmp_path, shell_tools_path(), "session-end")
+    launched = launch(Machine(tmp_path, shell_tools_path(), tmp_path), "session-end")
     assert (launched.returncode, launched.stdout) == (0, "installed hook session-end\n")
+
+
+@pytest.fixture
+def project_machine(tmp_path: Path) -> Machine:
+    """A machine without the program, whose current folder lies below the top folder of a project that
+    chose YesMerge."""
+    folder = tmp_path / "project" / "src"
+    folder.mkdir(parents=True)
+    (tmp_path / "project" / "yesmerge.toml").touch()
+    return Machine(tmp_path, shell_tools_path(), folder)
 
 
 @pytest.mark.parametrize(
     ("hook", "status"), [("guard", 2), ("stop", 1), ("session-start", 1), ("session-end", 1), ("message-display", 1)]
 )
-def test_without_the_program_the_guard_refuses_and_every_other_hook_fails(
-    tmp_path: Path, hook: str, status: int
+def test_without_the_program_the_guard_of_a_project_refuses_and_every_other_hook_fails(
+    project_machine: Machine, hook: str, status: int
 ) -> None:
-    launched = launch(tmp_path, shell_tools_path(), hook)
+    launched = launch(project_machine, hook)
     assert (launched.returncode, launched.stdout, launched.stderr.startswith(MISSING_PROGRAM)) == (status, "", True)
+
+
+def test_without_the_program_the_guard_refuses_outside_the_project_in_which_the_session_started(
+    project_machine: Machine,
+) -> None:
+    elsewhere = replace(project_machine, folder=project_machine.home, start_folder=project_machine.folder)
+    launched = launch(elsewhere, "guard")
+    assert (launched.returncode, launched.stderr.startswith(MISSING_PROGRAM)) == (2, True)
+
+
+@pytest.mark.parametrize("hook", ["guard", "stop", "session-end", "message-display"])
+def test_without_the_program_a_hook_outside_a_yesmerge_project_does_nothing(tmp_path: Path, hook: str) -> None:
+    """A plugin of Anthropic's directory is on in every project of its user, so a refusal there would
+    stop every tool call of a user who has not installed the program yet."""
+    launched = launch(Machine(tmp_path, shell_tools_path(), tmp_path, start_folder=tmp_path), hook)
+    assert (launched.returncode, launched.stdout, launched.stderr) == (0, "", "")
+
+
+def test_without_the_program_the_session_start_outside_a_yesmerge_project_names_the_install(tmp_path: Path) -> None:
+    launched = launch(Machine(tmp_path, shell_tools_path(), tmp_path, start_folder=tmp_path), "session-start")
+    assert (launched.returncode, "uv tool install yesmerge" in launched.stderr) == (1, True)
 
 
 def test_the_message_display_hook_runs_the_program_s_plugin_run(tmp_path: Path) -> None:
@@ -108,5 +155,5 @@ def test_the_message_display_hook_runs_the_program_s_plugin_run(tmp_path: Path) 
     (entry,) = HOOKS["MessageDisplay"]
     (hook,) = entry["hooks"]
     arguments = hook["command"].removeprefix(f'"{LAUNCHER_IN_HOOKS}" ').split()
-    launched = launch(tmp_path, shell_tools_path(), *arguments)
+    launched = launch(Machine(tmp_path, shell_tools_path(), tmp_path), *arguments)
     assert (launched.returncode, launched.stdout) == (0, "installed hook message-display --plugin\n")

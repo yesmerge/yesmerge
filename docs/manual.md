@@ -207,8 +207,22 @@ change. Then push the tag of the new version on the merge commit. The pushed tag
 `.github/workflows/release.yml`. The workflow skips a tag whose version has no section in
 `CHANGELOG.md`. Otherwise it builds the wheel and the source archive, installs the wheel and checks
 its version against the tag. It then uploads both files to PyPI by trusted publishing, which needs no
-stored token. Last, it creates the GitHub release with the version's section of `CHANGELOG.md` as its
+stored token. It then creates the GitHub release with the version's section of `CHANGELOG.md` as its
 notes. The workflow runs only in the public repository.
+
+The workflow also pushes the plugin of the release as one commit to the branch `plugin-directory`,
+unless the branch holds a newer release.
+Anthropic's plugin directory follows that branch, in the folder `plugin`. `scripts/directory_plugin.py`
+writes the version of the tag into the manifest of that commit. The manifest on `main` holds no
+version, so `claude plugin update` brings each new commit of `main` to a project that installed the
+plugin from the marketplace `yesmerge`. Before a submission to the directory, check the plugin as the
+directory does:
+
+```bash
+folder=$(mktemp -d)
+python3 scripts/directory_plugin.py v0.1.0 "$folder"
+claude plugin validate "$folder/plugin" --strict --profile directory
+```
 
 `yesmerge standards install` writes the files of the release below the home folder.
 
@@ -657,7 +671,11 @@ such as its `AGENTS.md`, its `CLAUDE.md` and the file that `[review] coding_stan
 The plugin `yesmerge@yesmerge` runs five hooks in each session of a project that enables it, each
 through its launcher `plugin/hooks/yesmerge-hook`. The launcher runs the `yesmerge` that `PATH` finds,
 else `~/.local/bin/yesmerge`, so a session started without `~/.local/bin` on `PATH` runs the hooks
-too. The `PreToolUse` hook runs the guard, as *The guard* says. The `Stop` hook runs
+too. When neither place holds the program in a project that chose YesMerge, the launcher refuses each call
+that the guard would judge. A project chose YesMerge when the session's folder, the folder in which the
+session started, or a folder above one of the two holds `yesmerge.toml`. In every other project, only the
+`SessionStart` hook then prints the missing program, because a plugin that a user installed from Anthropic's
+plugin directory is on in every project. The `PreToolUse` hook runs the guard, as *The guard* says. The `Stop` hook runs
 `yesmerge hook stop --plugin`, which ends the session's lease when the turn's last message ends with the line
 `GATE: done` and the hook allows the end, and judges the turn-end line as the next paragraph says. The `SessionStart` hook runs
 `yesmerge hook session-start --plugin`. In a repository whose owner has a GitHub App on this machine, the hook

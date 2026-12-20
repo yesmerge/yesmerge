@@ -1,7 +1,8 @@
 # A pushed tag vX.Y.Z of the public repository yesmerge/yesmerge publishes version X.Y.Z to PyPI.
 # The workflow builds the wheel and the source archive, installs the wheel and checks its version
 # against the tag, uploads both files to PyPI by trusted publishing, and creates the GitHub release
-# with the tag's section of CHANGELOG.md. PyPI trusts this workflow file and the environment `pypi`
+# with the tag's section of CHANGELOG.md. It also pushes the plugin of the release to the branch
+# `plugin-directory`. PyPI trusts this workflow file and the environment `pypi`
 # of the public repository, so no token is stored. Each job runs only in the public repository, so a
 # tag of another repository, such as a fork, publishes nothing. A tag without its section in
 # CHANGELOG.md, such as a deploy tag of scripts/release.py, skips every job after the job section.
@@ -100,3 +101,36 @@ jobs:
           gh release create "$GITHUB_REF_NAME" artifacts/dist/*
           --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME"
           --notes-file artifacts/notes/notes.md
+
+  # Anthropic's plugin directory follows the branch `plugin-directory`, so a directory user gets the
+  # plugin of the newest release on PyPI. Each release adds one commit, which holds the files that
+  # scripts/directory_plugin.py writes. A release older than the one on the branch adds none.
+  plugin-directory:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # The checkout keeps its token in the git settings, because the last step pushes with it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Push the plugin of the release to the branch plugin-directory
+        env:
+          BRANCH: plugin-directory
+        run: |
+          folder="$RUNNER_TEMP/plugin-directory"
+          if git fetch origin "refs/heads/$BRANCH"; then
+            git worktree add -B "$BRANCH" "$folder" FETCH_HEAD
+          else
+            # Without the branch, the first release starts it. A push after a failed fetch of an
+            # existing branch is no fast-forward, so GitHub refuses the push.
+            git worktree add --orphan -b "$BRANCH" "$folder"
+          fi
+          python3 scripts/directory_plugin.py "$GITHUB_REF_NAME" "$folder"
+          git -C "$folder" add --all
+          # A rerun of the job for the same release changes nothing.
+          if ! git -C "$folder" diff --cached --quiet; then
+            git -C "$folder" -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit --quiet --message "The plugin of $GITHUB_REF_NAME"
+          fi
+          git push origin "$BRANCH"
