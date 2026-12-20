@@ -10,6 +10,7 @@
     data-plan-url="{{ row.plan_url }}"
     data-issue-url="{{ issue_url(row.repo, row.issue) if row.issue else '' }}"
     data-status-url="{{ row.status_url }}"
+    data-step-session-url="{{ row.step_session_url }}"
     data-worktree-path="{{ row.worktree or '' }}"
     data-worker="{{ row.branch if row.has_work else '' }}"
     data-actions="{{ row.menu_actions | join(' ') }}"

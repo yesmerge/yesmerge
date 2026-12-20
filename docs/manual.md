@@ -937,7 +937,10 @@ rows that wait on it, its PR with a raised hand when the PR is at tier human, an
 column after the PR, such as the strips of agent blocks of the add-on `insights`. The status is a short label, such as
 Approve, Your step, Running, Blocked, Waits or Merged, with one line of detail. A status that waits for the
 human is a button that opens the row's session in Claude Code, or the row's PR or issue on GitHub
-when the row has no session. While another interactive session works in the branch's worktree, the
+when the row has no session. The button of Your step opens a new Claude Code session on the issue in the
+project's primary checkout instead, as Run in a Claude session of the row's menu does. The Claude app
+asks you to confirm the folder and fills in the message, and you press Enter to send it. Claude then
+takes each part of the step that it can take, and guides you through each other part. While another interactive session works in the branch's worktree, the
 button opens nothing and stops no worker. The page then names that session, with its Remote Control
 link when it has one, so that you answer there. The button of the detail that opens the session does
 the same. When `yesmerge answer` recorded your answer on the row's issue or PR
@@ -946,6 +949,13 @@ row reads Look, `you answered it in another session`, in place of the worker's a
 opens the session where you answered. A worker that starts after the answer reads the answer, so
 the row then shows that worker again. A launch that failed before its worker started changes
 nothing.
+
+The head of the columns and the heading of the section in view stay at the top of the window while you
+scroll. A row's ID links to its issue or its PR on GitHub. A click on a number of the column "depends
+on" scrolls to the row of that number and marks the row for a moment. The click first expands a
+collapsed section that holds the row. When the filters hide the row, the page offers to clear them. A
+number of a plan's parent issue scrolls to the plan's section. Every other number that no row shows
+links to GitHub.
 
 A click on a row opens its detail in a row under it,
 across the table: the title, the status, then the other sections.

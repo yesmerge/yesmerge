@@ -34,7 +34,7 @@
     {%- if node %} data-tree-node="{{ node.key }}" data-open-default="{{ node.open | lower }}"{% if not node.open %} data-collapsed{% endif %}{% endif %}
     {{ row_attributes(row) }}>
   <td><input type="checkbox" class="row-select" aria-label="Select {{ row.id }}"></td>
-  <td class="row-id whole-value">{{ row.id }}</td>
+  <td class="row-id whole-value">{% if row.id_url %}<a href="{{ row.id_url }}" target="_blank" rel="noopener" data-hint="Open {{ row.id }} on GitHub">{{ row.id }}</a>{% else %}{{ row.id }}{% endif %}</td>
   {% if entry %}
   <td class="row-title tree-title" style="--depth: {{ entry.depth }}"><div class="tree-cell">
     {%- if node %}<button type="button" class="tree-toggle" aria-expanded="{{ node.open | lower }}" aria-label="Show or hide the tasks under {{ row.id }}" data-hint="Show or hide the tasks under {{ row.id }}"><span class="caret" aria-hidden="true"></span></button>
@@ -52,7 +52,11 @@
     {% if row.status.detail %}<span class="status-detail" data-hint="{{ row.status.detail }}">{{ row.status.detail }}</span>{% endif %}
   </td>
   <td class="row-deps">
-    {%- for dependency in row.depends_on %}<span class="dep-chip dep-{{ dependency.group or 'none' }}">{{ dependency.label }}</span>{% else %}<span class="none">—</span>{% endfor -%}
+    {%- for dependency in row.depends_on %}
+    {%- if dependency.branch %}<button type="button" class="dep-chip dep-{{ dependency.group }}" data-branch="{{ dependency.branch }}" data-hint="Go to {{ dependency.label }} in the list">{{ dependency.label }}</button>
+    {%- elif dependency.url %}<a class="dep-chip dep-none" href="{{ dependency.url }}" target="_blank" rel="noopener" data-hint="Go to the plan {{ dependency.label }} in the list, or to its page on GitHub when the list shows no such plan">{{ dependency.label }}</a>
+    {%- else %}<span class="dep-chip dep-none">{{ dependency.label }}</span>{% endif %}
+    {%- else %}<span class="none">—</span>{% endfor -%}
   </td>
   <td class="row-unblocks whole-value">
     {%- if row.unblocks %}
@@ -78,8 +82,8 @@
     <thead>
       <tr>
         <th></th><th>ID</th><th>title</th>
-        <th data-hint="click a status that waits for you to open the row's session in Claude Code">status</th>
-        <th data-hint="the open rows this row waits on">depends on</th>
+        <th data-hint="click a status that waits for you to open or start the row's session in Claude Code">status</th>
+        <th data-hint="the open rows this row waits on. Click one to go to it">depends on</th>
         <th data-hint="how many unfinished rows wait on this row, directly or through other rows">unblocks</th>
         <th data-hint="the PR, and a raised hand when the PR is at tier human">PR</th>
         {% if addon_cells %}<th class="addon-head"></th>{% endif %}

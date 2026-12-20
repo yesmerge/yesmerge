@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from conftest import CALL_TIMEOUT, FakeClaude, FakeGithub, MakeRepository, change_settings, write_transcript
@@ -74,6 +75,7 @@ from yesmerge.models.usage import LaunchBlockScope, LaunchCause
 from yesmerge.models.work import Claim
 from yesmerge.origins import github
 from yesmerge.project.settings import settings_of
+from yesmerge.prompts import filled_prompt
 from yesmerge.store.connection import open_database
 from yesmerge.store.launch_notes import put_launch_note
 from yesmerge.store.projects import add_project, change_project_settings, list_projects, project_of_id, project_settings
@@ -1080,7 +1082,7 @@ def test_needs_you_ranks_the_rows_by_their_wait_and_folds_each_ask_into_its_row(
     ]
 
 
-def test_a_human_action_issue_is_your_step_whose_status_opens_the_issue(  # noqa: PLR0913
+def test_a_human_action_issue_is_your_step_whose_status_starts_a_session(  # noqa: PLR0913
     board_client: TestClient,
     board_github: FakeGithub,
     board_database: sqlite3.Connection,
@@ -1091,9 +1093,32 @@ def test_a_human_action_issue_is_your_step_whose_status_opens_the_issue(  # noqa
     (row,) = [row for row in asks(board_client) if row.attributes["data-number"] == "44"]
     assert row.cells[STATUS_CELL] == "Your step a step that only you can do"
     assert row.attributes["data-status-url"] == "https://github.com/acme/widget/issues/44"
+    address = urlsplit(row.attributes["data-step-session-url"])
+    asked = parse_qs(address.query)
+    assert (address.scheme, address.netloc, address.path) == ("claude", "code", "/new")
+    assert asked["folder"] == [str(list_projects(board_database)[0].primary_checkout)]
+    assert asked["q"] == [filled_prompt("step/human_step.md", issue=44, repo=REPO)]
+    pane = board_client.get("/api/detail/backlog/44", params={"repository": REPO}).text
+    assert 'data-number="44" data-step-session-url="claude://code/new?' in pane
     assert row.attributes["data-actions"] == "approve step hold drop"
     assert row.cells[ACTIVITY_CELL] == "idle 3 d"
     assert "activity-stale" in board_client.get("/board").text
+
+
+@pytest.mark.usefixtures("fake_claude")
+def test_the_id_links_to_github_and_a_depends_on_number_names_its_row_or_links_to_github(
+    board_checkout: Path, board_github: FakeGithub
+) -> None:
+    """PR #2 is a row of the page. Issue #70 has no label `backlog`, so no row shows it."""
+    add_other_issue(board_github, 70, "Outside the backlog")
+    replace_backlog(board_github, [backlog_issue(44, (), 3, after=(2, 70))])
+    with dashboard_client(server.create_app()) as board_client:
+        page = board_client.get("/board").text
+    github_page = "https://github.com/acme/widget"
+    assert re.search(rf'<td class="row-id whole-value"><a href="{github_page}/issues/44"[^>]*>#44</a></td>', page)
+    assert re.search(rf'<td class="row-id whole-value"><a href="{github_page}/pull/2"[^>]*>#2</a></td>', page)
+    assert re.search(r'<button type="button" class="dep-chip [^"]*" data-branch="widget/T2"[^>]*>#2</button>', page)
+    assert re.search(rf'<a class="dep-chip dep-none" href="{github_page}/issues/70"[^>]*>#70</a>', page)
 
 
 @pytest.mark.usefixtures("fake_claude")
