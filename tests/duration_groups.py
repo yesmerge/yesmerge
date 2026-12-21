@@ -9,12 +9,14 @@ longest first, to the group with the fewest recorded seconds so far. A file with
 the mean of the records. Each worker of pytest-xdist splits the same collection, and the split sorts
 the files, so every worker keeps the same tests.
 
-`--store-file-durations` writes the record again, from the seconds of setup, call and teardown of
-each test of the run. Write the record from a run of the whole suite, such as
-`uv run pytest -n auto --store-file-durations`, because a partial run leaves out files. With
-pytest-xdist, the main process writes the record. Windows weighs some files differently than macOS,
-so the record of the repository comes from the two Windows machines of the CI: each machine ran its
-half with `--store-file-durations` and printed its record, and the two records were joined."""
+`--store-file-durations` writes the record of the files that the run ran, from the seconds of setup,
+call and teardown of each test. With pytest-xdist, the main process writes the record. Write the
+record on the Windows machines of the CI, because a record of macOS split the Windows halves into
+runs of 11 and 9 minutes:
+
+1. In a temporary commit of a PR, add `--store-file-durations` to the step "Run the tests" of
+   `.github/workflows/tests.yml`, and add a step that prints `tests/file_durations.json`.
+2. Join the two printed records into `tests/file_durations.json`, and drop the temporary lines."""
 
 import argparse
 import json
