@@ -81,11 +81,12 @@ class TemplateWrite(NamedTuple):
 
 
 class _Merge(NamedTuple):
-    #: The new text of the target, or `None` when the target keeps its text.
+    #: The new text of the target, or `None` when the merge writes no text. The target keeps its text
+    #: when both `text` and `settings` are `None`.
     text: str | None
     kept_settings: dict[str, object]
     #: The merged settings of an existing settings file that the merge changes, which `write_settings`
-    #: writes. The merge of a settings file leaves `text` at `None`.
+    #: writes.
     settings: dict[str, object] | None = None
 
 
