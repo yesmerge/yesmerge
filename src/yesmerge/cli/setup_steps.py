@@ -31,7 +31,8 @@ PROJECT_FOLDER = "<the project folder>"
 JOBS_LEFT_OUT_LINE = (
     "the scheduled jobs: no setup step, because the commit of HEAD of each project here already holds "
     "yesmerge.toml, as in a clone of a project that another machine set up. Only one machine runs the runner of "
-    f"a project. On that machine, run `{TOOL_NAME} service install {PROJECT_FOLDER}`."
+    f"a project. On that machine, run `{TOOL_NAME} service install {PROJECT_FOLDER}` in a terminal of the desktop "
+    "session."
 )
 
 

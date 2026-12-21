@@ -398,10 +398,10 @@ def holds_file(folder: Path, ref: str, path: str, timeout: float) -> bool:  # no
 
 
 def head_holds_file(folder: Path, path: str, timeout: float) -> bool:
-    """Whether the commit of HEAD holds a file at `path`, relative to the top folder. A repository
-    without a commit holds none, where `holds_file` raises."""
-    command = ["git", "-C", str(folder), "rev-parse", "--verify", "--quiet", f"HEAD:{path}"]
-    return answer_or_none(command, timeout) is not None
+    """Whether the commit of HEAD holds a file at `path`, relative to the top folder, and not a folder.
+    A repository without a commit holds none, where `holds_file` raises."""
+    entry = answer_or_none(["git", "-C", str(folder), "rev-parse", "--verify", "--quiet", f"HEAD:{path}"], timeout)
+    return entry is not None and _git(folder, ["cat-file", "-t", entry], timeout) == "blob"
 
 
 def is_ignored(folder: Path, path: str, timeout: float) -> bool:
