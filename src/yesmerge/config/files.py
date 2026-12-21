@@ -97,8 +97,7 @@ def dotenv_text_with(text: str, values: Mapping[str, str | None]) -> str:
     the name. Every other line stays."""
     kept = [line for line in text.splitlines() if dotenv_name(line) not in values]
     added = [f"{name}={value}" for name, value in values.items() if value is not None]
-    lines = [*kept, *added]
-    return "\n".join(lines) + "\n" if lines else ""
+    return "".join(f"{line}\n" for line in [*kept, *added])
 
 
 def dotenv_text(path: Path) -> str:

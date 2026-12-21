@@ -84,12 +84,8 @@ def write_notice_addresses() -> int:
 def _changes(old_values: dict[str, str]) -> dict[str, str | None]:
     """The new URL of each address that the human changed, or None for an address that the human
     removed. An address that the human kept has no entry."""
-    changes: dict[str, str | None] = {}
-    for address in ADDRESSES:
-        typed = _typed_answer(address, old_values)
-        if typed:
-            changes[address.variable] = None if typed == REMOVE_ANSWER else typed
-    return changes
+    typed = {address.variable: _typed_answer(address, old_values) for address in ADDRESSES}
+    return {variable: None if text == REMOVE_ANSWER else text for variable, text in typed.items() if text}
 
 
 def _typed_answer(address: NoticeAddress, old_values: dict[str, str]) -> str:
