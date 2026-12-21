@@ -156,6 +156,14 @@ class GithubCache:
     connection: Connection
     project: Project
     timeout: float
+    #: Read each copy at any age and ask GitHub nothing, as the dashboard's first board after a start
+    #: does. A read of a missing copy raises `NoSavedCopyError`.
+    saved_only: bool = False
+
+
+class NoSavedCopyError(Exception):
+    """A cache of `saved_only` holds no copy of a read. It is no `YesMergeError`, so no check of the gate
+    turns it into a failed check: the dashboard builds that project's board from GitHub instead."""
 
 
 #: The `max_age` of a read that asks GitHub now and stores the answer as the new copy.
@@ -172,7 +180,9 @@ class Observed[Answer]:
 def cached[Answer](cache: GithubCache, kind: CachedKind[Answer], key: str, max_age: timedelta) -> Observed[Answer]:  # noqa: PLR0913
     """The stored copy of the answer while it is younger than `max_age`. Otherwise GitHub's answer
     now, which replaces the copy. No transaction may span the call to GitHub, so
-    the caller may not hold one."""
+    the caller may not hold one. A cache of `saved_only` gives the stored copy at any age."""
+    if cache.saved_only:
+        return _saved_copy(cache, kind, key)
     if cache.connection.in_transaction:
         raise AssertionError("cached calls GitHub, and no transaction may span a network call")
     stored = _young_copy(cache, kind, key, max_age)
@@ -217,7 +227,10 @@ class CopyCall:
 def calls_for_stale_copies[Answer](  # noqa: PLR0913 — one object of the cache and the age would copy GateRun, which reads this module.
     cache: GithubCache, kind: CachedKind[Answer], keys: Iterable[str], max_age: timedelta
 ) -> list[CopyCall]:
-    """The call for each key of `keys` whose stored copy of `kind` is not younger than `max_age`."""
+    """The call for each key of `keys` whose stored copy of `kind` is not younger than `max_age`. A cache
+    of `saved_only` makes no call."""
+    if cache.saved_only:
+        return []
     project, timeout = cache.project, cache.timeout
 
     def call(key: str) -> CopyCall:
@@ -264,6 +277,15 @@ def _young_copy[Answer](  # noqa: PLR0913
     stored = stored_copy(cache.connection, cache.project.id, kind, key)
     if stored is None or datetime.now(UTC) - stored.observed_at >= max_age:
         return None
+    return stored
+
+
+def _saved_copy[Answer](cache: GithubCache, kind: CachedKind[Answer], key: str) -> Observed[Answer]:
+    """The stored copy at any age. A missing copy raises, because a cache of `saved_only` asks GitHub
+    nothing."""
+    stored = stored_copy(cache.connection, cache.project.id, kind, key)
+    if stored is None:
+        raise NoSavedCopyError(f"no saved copy of {kind.name} {key!r} of {cache.project.repo}")
     return stored
 
 
