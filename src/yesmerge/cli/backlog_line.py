@@ -58,11 +58,10 @@ def startable_line(run: GateRun, every_issue: Sequence[BacklogIssue]) -> Backlog
     PR merged or closed is taken too, because its launch is refused. The line's `merged` names each
     such issue whose PR merged, once its work item closed, because a delivery in progress can still
     close the issue."""
-    blocking = blocking_named_items(run, every_issue)
-    issues = [issue for issue in every_issue if backlog_wait(issue, parse_body(issue.body), blocking, run.now) is None]
+    issues = startable_issues(run, every_issue)
     if not issues:
         return BacklogLine(issues=[])
-    branches = run.read(BRANCHES, " ".join(backlog_branch(issue.number) for issue in issues))
+    branches = run.read(BRANCHES, branches_key(issues))
     with_a_pr = {branch for branch, facts in branches.items() if facts.pull_requests}
     working = {item.branch for item in open_work_items(run.connection, run.project.id)}
     merged = {
@@ -74,6 +73,17 @@ def startable_line(run: GateRun, every_issue: Sequence[BacklogIssue]) -> Backlog
         issues=backlog_line(issues, with_a_pr | working | capped_branches(run.connection, run.project.id)),
         merged={number: pr for number, pr in merged.items() if pr is not None},
     )
+
+
+def startable_issues(run: GateRun, every_issue: Sequence[BacklogIssue]) -> list[BacklogIssue]:
+    """The issues of `every_issue` that `backlog_wait` holds back from no pass."""
+    blocking = blocking_named_items(run, every_issue)
+    return [issue for issue in every_issue if backlog_wait(issue, parse_body(issue.body), blocking, run.now) is None]
+
+
+def branches_key(issues: Sequence[BacklogIssue]) -> str:
+    """The key of the `BRANCHES` copy of the backlog branches of `issues`."""
+    return " ".join(backlog_branch(issue.number) for issue in issues)
 
 
 def _merged_pull_request(branch: Branch) -> int | None:
