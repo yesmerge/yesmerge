@@ -1,5 +1,5 @@
-"""The `obs_github` table: the cached GitHub answers. Only `cached`, `put_copy` and `refresh_copies` of
-`services/github_cache.py` write a copy, the runner pass removes the old copies, and the table can be
+"""The `obs_github` table: the cached GitHub answers. Only `cached`, `put_copy` and `copies_in_background`
+of `services/github_cache.py` write a copy, the runner pass removes the old copies, and the table can be
 deleted at any time."""
 
 import json
