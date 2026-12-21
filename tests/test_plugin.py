@@ -61,6 +61,12 @@ def test_each_hook_command_starts_at_the_plugin_root_and_holds_no_other_variable
     assert [re.findall(r"\$", command) for command in commands] == [["$"]] * len(commands)
 
 
+def test_the_launcher_reads_no_variable_that_the_plugin_directory_takes_for_a_credential() -> None:
+    """The validation of Anthropic's plugin directory refuses a hook script that reads `$PWD`, with the
+    finding "May use a credential from the user's machine"."""
+    assert re.findall(r"\$\{?PWD\b", LAUNCHER.read_text(encoding="utf-8")) == []
+
+
 def write_program(folder: Path, name: str) -> None:
     folder.mkdir(parents=True)
     program = folder / "yesmerge"

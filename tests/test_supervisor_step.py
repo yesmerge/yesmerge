@@ -29,7 +29,7 @@ from yesmerge.cli import main, supervisor
 from yesmerge.cli.error_log import GITHUB_UNREACHABLE
 from yesmerge.cli.gate import new_run
 from yesmerge.cli.supervisor import SUPERVISOR_LOG, SupervisorLogLine
-from yesmerge.domain.backlog import ItemText, item_body, parse_body
+from yesmerge.domain.backlog import HUMAN_ACTION_LABEL, ItemText, item_body, parse_body
 from yesmerge.domain.leases import IDLE_INTERACTIVE_TAKEOVER
 from yesmerge.domain.supervision import State, SubjectFacts
 from yesmerge.models import ProcessRow, YesMergeError
@@ -114,7 +114,8 @@ def test_a_dry_run_reads_the_pr_of_a_work_item_and_the_delivery_of_a_merged_pr(
     assert [line for line in lines if line.startswith("supervisor: ")] == [
         'supervisor: fix/a is "stuck delivery": would send its notice',
         'supervisor: fix/b is "delivery in progress": nothing to do',
-        'supervisor: fix/c is "merged, item open": would close its work item as completed',
+        'supervisor: fix/c is "merged, item open": would file the commands that no session ran, then close its backlog '
+        "issue and its work item as completed",
         'supervisor: fix/d is "PR closed, item open": would close its work item as abandoned',
     ]
 
@@ -137,7 +138,8 @@ def test_a_pass_files_one_observation_issue_per_delivery_owed_a_day_after_its_me
         scene.database.execute("UPDATE work_items SET pr_number = ? WHERE id = ?", (number, item_id))
         row = {"work_item_id": item_id, "evaluated_head": "abc", "stage": 4, "merged_at": merged_at}
         insert(scene.database, "deliveries", row | {"merge_sha": "fed"})
-    scene.github.bodies[91] = "Tier: auto\n\nThe nightly job writes one row per day."
+    command = "## After the merge\n\n(human)\n\n```\nset-it widget\n```"
+    scene.github.bodies[91] = f"Tier: auto\n\nThe nightly job writes one row per day.\n\n{command}"
     scene.github.issues[95] = ("Check the delivery of #92 in production", "")
     scene.github.labels[95] = [BACKLOG_LABEL]
     scene.github.issues[60] = ("An older task", "")
@@ -156,6 +158,8 @@ def test_a_pass_files_one_observation_issue_per_delivery_owed_a_day_after_its_me
     assert title == "Check the delivery of #91 in production"
     assert parse_body(body).from_pr == 91
     assert "> Tier: auto\n>\n> The nightly job writes one row per day." in body
+    assert 'finish the commands below of the section "After the merge" of #91, in their order.' in body
+    assert "run no command, and stop with a decision brief and `GATE: decision`.\n\n```\nset-it widget\n```" in body
     assert "**Source:** the supervisor step" in body
     assert scene.github.labels[96] == [BACKLOG_LABEL]
     assert supervisor_log() == [("fix/a", "observation overdue", "done", "INFO")]
@@ -642,6 +646,60 @@ def test_a_pass_closes_the_unheld_item_of_a_pr_that_closed_or_merged_without_a_d
     assert passed(capsys) == ["the pass: no branch waits", f'supervisor: fix/x is "{state}": {said}']
     assert scene.database.execute("SELECT outcome FROM work_items").fetchall() == [(outcome,)]
     assert supervisor_log() == [("fix/x", state, "done", "INFO")]
+
+
+@pytest.mark.parametrize(
+    ("body", "said", "closed"),
+    [
+        ("", "closed acme/widget#47: #90 merged", {47: "completed"}),
+        (
+            "## After the merge\n\n```\nset-it widget\n```",
+            'filed acme/widget#91 for command 1 of the section "After the merge" of #90; '
+            "left acme/widget#47 open: it has 1 open sub-issue of 1",
+            {},
+        ),
+    ],
+    ids=["no-command", "a-command"],
+)
+def test_a_pass_ends_the_task_of_a_backlog_pr_that_merged_without_a_delivery(  # noqa: PLR0913 -- pytest gives each fixture and each value of a case by its parameter name
+    scene: Scene, capsys: pytest.CaptureFixture[str], body: str, said: str, closed: dict[int, IssueCloseReason]
+) -> None:
+    """PR #90 of issue #47 merged by the merge button of GitHub. The first pass cannot write to GitHub, so
+    the work item stays open for the next pass."""
+    scene.file_issue(47)
+    scene.lease("backlog/47", "worker-47", "runner", ended=True)
+    scene.github.add(90, "backlog/47", "MERGED")
+    scene.github.bodies[90] = body
+    scene.database.execute("UPDATE work_items SET pr_number = 90")
+    scene.github.writes_fail = True
+    supervised(capsys)
+    assert scene.database.execute("SELECT outcome FROM work_items").fetchall() == [(None,)]
+    scene.github.writes_fail = False
+    assert supervised(capsys) == [
+        f'supervisor: backlog/47 is "merged, item open": {said}; closed its work item as completed, '
+        "because its PR merged"
+    ]
+    assert scene.github.closed == closed
+    assert scene.github.parents == ({} if closed else {91: 47})
+    assert scene.database.execute("SELECT outcome FROM work_items").fetchall() == [("completed",)]
+    assert supervised(capsys) == []
+
+
+def test_a_pass_files_a_command_without_a_parent_when_the_issue_closed(
+    scene: Scene, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """PR #90 merged by the merge button of GitHub, with a command under "After the merge", and issue #47
+    is closed."""
+    scene.file_issue(47)
+    scene.github.closed[47] = "completed"
+    scene.lease("backlog/47", "worker-47", "runner", ended=True)
+    scene.github.add(90, "backlog/47", "MERGED")
+    scene.github.bodies[90] = "## After the merge\n\n```\nset-it widget\n```"
+    scene.database.execute("UPDATE work_items SET pr_number = 90")
+    supervised(capsys)
+    assert (47 in scene.github.closed, scene.github.parents) == (True, {})
+    assert HUMAN_ACTION_LABEL in scene.github.labels[91]
+    assert scene.database.execute("SELECT outcome FROM work_items").fetchall() == [("completed",)]
 
 
 def test_a_pass_closes_as_abandoned_an_item_whose_pr_closed_before_any_sweep_recorded_the_pr(

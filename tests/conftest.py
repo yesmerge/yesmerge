@@ -147,9 +147,6 @@ FIRST_ISSUE_OPENED = datetime(2026, 9, 1, tzinfo=UTC)
 MergeAnswer = Literal["ok", "refused", "lost", "unreachable"]
 #: The error of a merge call that the fake GitHub refuses, loses, or fails as unreachable.
 MERGE_ERROR = "`gh api` exited 1: Head branch was modified"
-#: A reference in a PR's body that makes GitHub close an issue at the merge, such as `Closes #12` or
-#: `fixes: #12`. The group holds the issue's number.
-CLOSING_REFERENCE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b", re.IGNORECASE)
 #: The reason that the fake GitHub holds for each closing of an issue.
 ISSUE_CLOSINGS: dict[Closing, IssueCloseReason] = {
     "closed as completed": "completed",
@@ -1252,8 +1249,7 @@ class FakeGithub:
     started, and the runs a test reran. Every write other than `merge` fails while `writes_fail` is
     set, and `merge_answer` alone decides how a merge answers. The read of a
     number in `unknown` fails. A merge merges the PR's branch into `main` of the origin of
-    `origin_clone`, as `merge_answer` says, and closes each open issue that a `CLOSING_REFERENCE` of
-    the PR's body names. An issue's sub-issues are the issues that name it in
+    `origin_clone`, as `merge_answer` says. An issue's sub-issues are the issues that name it in
     `parents`. Also the repositories: the spelling GitHub gives each, the ones `gh` cannot read, and
     the labels of each. A call of a function named in `failing` raises, and so does a diff while
     `diff_too_large` is set."""
@@ -1282,9 +1278,6 @@ class FakeGithub:
         self.pull_requests: dict[int, tuple[str, PullRequestState, datetime]] = {}
         self.issues: dict[int, tuple[str, str]] = {}
         self.closed: dict[int, IssueCloseReason | Literal["completed"]] = {}
-        #: The PR whose merge made the newest close of each closed issue, where a test or `merge` sets it.
-        #: Otherwise a person closed the issue.
-        self.closers: dict[int, int] = {}
         self.unknown: set[int] = set()
         self.labels: dict[int, list[str]] = {}
         #: The issues and PRs of an author outside `TRUSTED_AUTHOR_ROLES`.
@@ -1304,6 +1297,9 @@ class FakeGithub:
         self.compared: list[tuple[str, str]] = []
         #: The paths that the comparison of two commits lists.
         self.compared_paths: tuple[str, ...] = ()
+        self.commit_messages: tuple[str, ...] = ()
+        #: The title of each PR whose title is not `PR <number>`.
+        self.titles: dict[int, str] = {}
         #: Whether every branch exists on GitHub. Otherwise only the branches of a PR exist.
         self.every_branch_pushed = True
         #: When an issue opened, where a test sets it. Otherwise issue `n` opened `n` minutes after
@@ -1558,7 +1554,7 @@ class FakeGithub:
         ]
 
     def named_item(self, repo: str, number: int, timeout: float) -> Issue | None:
-        if number not in self.issues and number not in self.pull_requests:
+        if number in self.unknown or (number not in self.issues and number not in self.pull_requests):
             return None
         return self.issue(repo, number, timeout)
 
@@ -1574,13 +1570,6 @@ class FakeGithub:
     def close_issue(self, repo: str, number: int, reason: IssueCloseReason, timeout: float) -> None:  # noqa: PLR0913
         self._write_in(repo, number)
         self.closed[number] = reason
-
-    def reopen_issue(self, repo: str, number: int, timeout: float) -> None:
-        self._write_in(repo, number)
-        del self.closed[number]
-
-    def closing_pull_request(self, repo: str, number: int, timeout: float) -> int | None:
-        return self.closers.get(number) if number in self.closed else None
 
     def open_backlog_issues(self, repo: str, timeout: float) -> list[BacklogIssue]:
         return [
@@ -1627,10 +1616,9 @@ class FakeGithub:
 
     def compare(self, repo: str, base: str, head: str, timeout: float) -> Comparison:  # noqa: PLR0913
         self.compared.append((base, head))
-        if self.origin_clone is None:
-            return Comparison(merge_base=self.merge_base, paths=self.compared_paths)
-        merge_base = git(self.origin_clone, "merge-base", base, head)
-        return Comparison(merge_base=merge_base, paths=self.compared_paths)
+        clone = self.origin_clone
+        merge_base = self.merge_base if clone is None else git(clone, "merge-base", base, head)
+        return Comparison(merge_base=merge_base, paths=self.compared_paths, messages=self.commit_messages)
 
     def merge(self, repo: str, number: int, expected_head: str, timeout: float) -> str:  # noqa: PLR0913
         branch, _, opened = self.pull_requests[number]
@@ -1649,19 +1637,9 @@ class FakeGithub:
         self.closed_at[number] = datetime.now(UTC)
         self.pull_requests[number] = (branch, "MERGED", opened)
         self.merged.append(number)
-        self.close_the_referenced_issues(number)
         if self.merge_answer == "lost":
             raise YesMergeError(MERGE_ERROR)
         return self.merge_shas[number]
-
-    def close_the_referenced_issues(self, pr: int) -> None:
-        """Close as completed each open issue that a `CLOSING_REFERENCE` in the body of PR `pr` names,
-        with PR `pr` as its closer, as GitHub does at the merge."""
-        for match in CLOSING_REFERENCE.finditer(self.bodies.get(pr, "")):
-            issue = int(match.group(1))
-            if issue in self.issues and issue not in self.closed:
-                self.closed[issue] = "completed"
-                self.closers[issue] = pr
 
     def _head(self, number: int) -> str:
         return self.heads.get(number, self.head_sha)
@@ -1684,7 +1662,7 @@ class FakeGithub:
             pull_requests=tuple(
                 OpenPullRequest(
                     number=number,
-                    title=f"PR {number}",
+                    title=self.titles.get(number, f"PR {number}"),
                     head_branch=branch,
                     head_sha=self._head(number),
                     draft=number in self.drafts,
@@ -1710,7 +1688,7 @@ class FakeGithub:
         merged = state == "MERGED"
         return PullRequest(
             number=number,
-            title=f"PR {number}",
+            title=self.titles.get(number, f"PR {number}"),
             body=self.bodies.get(number, ""),
             state=state,
             draft=number in self.drafts,
@@ -1732,7 +1710,7 @@ class FakeGithub:
         pulls = tuple(
             BranchPullRequest(
                 number=number,
-                title=f"PR {number}",
+                title=self.titles.get(number, f"PR {number}"),
                 draft=number in self.drafts,
                 created_at=opened,
                 closed_at=None if state == "OPEN" else self.closed_at.get(number, opened),
@@ -1775,8 +1753,6 @@ FAKED_GITHUB_FUNCTIONS = (
     "issue",
     "edit_issue_body",
     "close_issue",
-    "reopen_issue",
-    "closing_pull_request",
     "open_backlog_issues",
     "issues_changed_since",
     "label_list",

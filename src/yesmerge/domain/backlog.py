@@ -321,6 +321,18 @@ def backlog_wait(  # noqa: PLR0913
     return after
 
 
+def closes_at_the_merge(merge_text: str, repo: str, number: int) -> bool:
+    """Whether `merge_text` names issue `number` of `repo` with a word that makes GitHub close the issue at
+    the merge, such as `Closes #12` or `fixes: acme/widget#12`. `merge_text` holds the texts of a PR whose
+    closing words GitHub follows."""
+    names = (f"#{number}", f"{repo}#{number}", f"https://github.com/{repo}/issues/{number}")
+    named = "|".join(re.escape(name) for name in names)
+    return (
+        re.search(rf"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:{named})\b", merge_text, re.IGNORECASE)
+        is not None
+    )
+
+
 def open_sub_issues_text(count: SubIssueCount) -> str:
     """The open sub-issues of a parent issue, such as `3 open sub-issues of 5`."""
     noun = "sub-issue" if count.open == 1 else "sub-issues"

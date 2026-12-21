@@ -3,16 +3,19 @@ repository holds the current folder. The command leaves the PR to another sessio
 holds the PR's branch, after a short wait for that session to come to rest. It opens or resumes
 the PR's delivery row, so that only one delivery of the project is open at a time. It runs the gate and the merge-result rerun, reads the approval again
 right before the merge call, merges, files the sub-issues of each short manifest that the PR adds,
-closes the issue of a `backlog/<n>` branch, then runs the `[deliver]` deploy, migrate and verify
-commands. A rerun resumes at the row's step. Each step prints its local time as it ends.
+and keeps the issue of a `backlog/<n>` branch open. It then runs the `[deliver]` deploy, migrate and
+verify commands, and closes that issue at step 4, unless the PR body's section "After the
+merge" holds a command. A rerun resumes at the row's step. Each step prints its local time as it ends.
 A deploy that moved the database's schema version hands the steps after it to the release that the
 deploy installed, because this process's models may no longer fit the tables. A refusal by a stuck
 delivery posts one comment on that delivery's PR."""
 
 import os
+import shlex
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,9 +25,9 @@ from pydantic import ValidationError
 
 from yesmerge.cli import gate
 from yesmerge.cli.backlog import (
-    IssueClose,
+    MergedBranch,
     PlanFiling,
-    close_issue_with_comment,
+    close_the_delivered_issue,
     file_the_plans,
 )
 from yesmerge.cli.blocking import tell_the_stuck_pr
@@ -34,11 +37,11 @@ from yesmerge.cli.test_slots import DELIVERY_RERUN, test_slot
 from yesmerge.cli.tier import tier_state_of
 from yesmerge.cli.work_items import work_item_of_pr
 from yesmerge.config import load_machine_config
-from yesmerge.domain.backlog import open_sub_issues_text
+from yesmerge.domain.after_the_merge import after_the_merge_commands, fenced
 from yesmerge.domain.deliveries import migration_apply_problem, plan_opening
 from yesmerge.domain.escapes import EscapeProblem, escape_line_of, escape_summary
+from yesmerge.domain.gate import NO_MIGRATIONS_GLOB, refused_checks
 from yesmerge.domain.gate import approval as approval_check
-from yesmerge.domain.gate import refused_checks
 from yesmerge.domain.kinds import backlog_issue
 from yesmerge.domain.leases import CALLER_SESSION_VARIABLE, stale_lease_reason
 from yesmerge.domain.tiers import documentation_only_detail, is_documentation_only
@@ -105,7 +108,8 @@ class _VerifyOutput(FrozenModel):
 
 
 def deliver(pr: int) -> int:
-    """Carry the PR's delivery as far as it goes. Exit 0 once its probes passed, and 1 otherwise. After a
+    """Carry the PR's delivery as far as it goes. Exit 0 once its probes passed, or once it
+    reached the verify step of a project without a verify command, and 1 otherwise. After a
     deploy that moved the schema version, replace this process with the installed release, which runs
     the later steps."""
     timeout = load_machine_config().call_timeout_seconds
@@ -242,8 +246,12 @@ class _Sequence:
         if self.row.stage == DeliveryStep.MIGRATED:
             self._verify()
         if self.row.stage == DeliveryStep.VERIFIED:
+            verification = self.row.verification
+            probed = verification is not None and verification.passed
+            self._close_the_issue(pull, probed=probed)
             print(
-                f"#{self.pr} is delivered and its probes passed; observe the change, then run "
+                f"#{self.pr} is delivered{' and its probes passed' if probed else ', and no probe confirmed it'}; "
+                "observe the change, then run "
                 f'`yesmerge complete {self.pr} --observed "<what you saw>"`'
             )
             return 0
@@ -371,13 +379,13 @@ class _Sequence:
         self._write_merge(merge, pull, facts)
 
     def _write_merge(self, merge: StepWrite, pull: PullRequest, facts: gate.PullRequestFacts) -> None:
-        """File the short manifests that the PR adds, close the issue of the PR's backlog branch, then
-        write step 1, with the row of the escape line of the PR's body. The filing and the close come
-        first, so that a run that stops before the write finds the PR merged on its rerun, and files
-        the rest and closes the issue then. A failed filing stops the delivery at step 0. A line with a problem is printed and
-        writes no row, because the merge happened already."""
+        """File the short manifests that the PR adds, name the commands of "After the merge" on the issue of
+        the PR's backlog branch, then write step 1, with the row of the escape line of the PR's body. The
+        filing and the comment come first, so that a run that stops before the write finds the PR merged on
+        its rerun, and does the rest then. A failed filing stops the delivery at step 0. A line with a
+        problem is printed and writes no row, because the merge happened already."""
         self._file_the_plans(pull, facts)
-        self._close_the_backlog_issue(pull.head_branch)
+        self._name_the_commands(pull)
         line = escape_line_of(pull.body, self.pr)
         merge = merge.model_copy(update={"escape": None if isinstance(line, EscapeProblem) else line})
         self.row = write_step(self.connection, self.row, merge)
@@ -410,32 +418,46 @@ class _Sequence:
         except YesMergeError as error:
             raise YesMergeError(f"{error}\nrun `yesmerge deliver {self.pr}` again to file the rest") from error
 
-    def _close_the_backlog_issue(self, branch: str) -> None:
-        """Close issue n of a `backlog/<n>` branch as completed, after a comment that names the merged
-        PR, as `close_issue_with_comment` does. An issue with an open sub-issue stays open,
-        because a parent holds no work of its own, and closes at its last sub-issue. Only step 0 calls this, in the run that merges
-        the PR or finds it merged, so a rerun at a later step posts no second comment. The work item
-        stays open for `yesmerge complete`. A failed GitHub call prints a note and never stops the
-        delivery, because the merge happened."""
-        number = backlog_issue(branch)
-        if number is None:
+    def _merged_branch(self, pull: PullRequest) -> MergedBranch:
+        return MergedBranch(repo=self.project.repo, timeout=self.timeout, pr=self.pr, branch=pull.head_branch)
+
+    def _name_the_commands(self, pull: PullRequest) -> None:
+        """Post on the open issue n of the PR's `backlog/<n>` branch one comment that names the commands of
+        the section "After the merge", which keep the issue open, unless the issue holds the comment
+        already. A failed GitHub call prints a note and never stops the delivery, because the merge
+        happened."""
+        repo, number = self.project.repo, backlog_issue(pull.head_branch)
+        commands = after_the_merge_commands(pull.body)
+        if number is None or not commands:
             return
-        repo = self.project.repo
-        close = IssueClose(
-            reason="completed", comment=f"Closed by the merge of #{self.pr}.", verb="closed", text=f"#{self.pr} merged"
-        )
-        try:
-            sub_issues = github.issue(repo, number, self.timeout).sub_issues
-            if sub_issues.open:
-                _say(f"left {repo}#{number} open: it has {open_sub_issues_text(sub_issues)}")
+        marker = f"Merged in #{self.pr}."
+        why = "Stays open until these commands run and the change is checked in production:"
+        comment = "\n\n".join([f"{marker} {why}", *(fenced(command) for command in commands)])
+        with _noted(
+            f'name the commands of "After the merge" of #{self.pr} on {repo}#{number}',
+            f"gh issue comment {number} --repo {repo} --body {shlex.quote(comment)}",
+        ):
+            if github.named_item_state(repo, number, self.timeout) != "open":
                 return
-            _say(close_issue_with_comment(repo, self.timeout, number, close))
-        except YesMergeError as error:
-            print(
-                f"could not close {repo}#{number} after the merge of #{self.pr}: {error}; close it with "
-                f"`gh issue close {number} --repo {repo} --reason completed`",
-                file=sys.stderr,
-            )
+            if not github.comments_by_marker(repo, number, marker, self.timeout):
+                github.add_comment(repo, number, comment, self.timeout)
+
+    def _close_the_issue(self, pull: PullRequest, *, probed: bool) -> None:
+        """Close issue n of the PR's `backlog/<n>` branch as `close_the_delivered_issue` does, at step 4,
+        with a comment that says whether the probes passed. `yesmerge complete` closes the issue of a PR whose body holds a command under
+        "After the merge". A failed GitHub call prints a note and stops nothing, because
+        `yesmerge complete` closes the issue then."""
+        merged = self._merged_branch(pull)
+        if after_the_merge_commands(pull.body):
+            return
+        with _noted(
+            f"close {merged.repo}#{merged.issue} after the delivery of #{self.pr}",
+            f"gh issue close {merged.issue} --repo {merged.repo} --reason completed",
+        ):
+            outcome = "its deploy and probes passed" if probed else "no probe confirmed its delivery"
+            said = close_the_delivered_issue(merged, f"Closed: #{self.pr} merged, and {outcome}.")
+            if said is not None:
+                _say(said)
 
     def _deploy(self) -> bool:
         """Step 1: the deploy command, given the merge commit as `YESMERGE_MERGE_SHA`, then `HEAD` of the primary checkout must be the merge commit. Returns
@@ -480,7 +502,10 @@ class _Sequence:
                 )
             self._run("migrate", command)
         self.row = write_step(self.connection, self.row, StepWrite(stage=DeliveryStep.MIGRATED))
-        _say(f"step 3: applied {', '.join(files)}" if files else "step 3: no migration")
+        if command is None:
+            _say(f"step 3: {NO_MIGRATIONS_GLOB}")
+        else:
+            _say(f"step 3: applied {', '.join(files)}" if files else "step 3: no migration")
 
     def _migration_approval(self) -> CheckOutcome:
         """The gate's check `approval` at the PR's current tier, which authorises the apply. Each call
@@ -508,7 +533,7 @@ class _Sequence:
         command = self.config.deliver.verify
         if command is None:
             self.row = write_step(self.connection, self.row, StepWrite(stage=DeliveryStep.VERIFIED))
-            _say("step 4: no verify command")
+            _say("step 4: no verify command, so no probe ran")
             return
         try:
             printed = self._run("verify", command, _with_os(self._verify_environment()))
@@ -560,6 +585,15 @@ class _Sequence:
         """Close the row at step 0 with the reason, which nothing blocks, and stop."""
         close_delivery(self.connection, self.row, DeliveryClosing(note=reason, at=datetime.now(UTC)))
         raise YesMergeError(f"{reason}; the delivery closed at step 0")
+
+
+@contextmanager
+def _noted(step: str, command: str) -> Generator[None]:
+    """Print a note in place of a failure of the block, with the command that takes the step by hand."""
+    try:
+        yield
+    except YesMergeError as error:
+        print(f"could not {step}: {error}; run `{command}`", file=sys.stderr)
 
 
 def _with_os(extra: Mapping[str, str]) -> dict[str, str]:

@@ -10,6 +10,7 @@ from textwrap import shorten
 
 from yesmerge.domain.after_the_merge import has_destructive_command
 from yesmerge.domain.approvals import items_text
+from yesmerge.domain.backlog import closes_at_the_merge
 from yesmerge.domain.complexity import Ladder
 from yesmerge.domain.deliveries import blocking_delivery, owes_migration
 from yesmerge.domain.direction import (
@@ -26,6 +27,7 @@ from yesmerge.domain.direction import (
 from yesmerge.domain.evidence import evidence_verdict
 from yesmerge.domain.human_list import EffectiveItem, EffectiveList, built_in_item
 from yesmerge.domain.intake import first_line, intake_problem
+from yesmerge.domain.kinds import backlog_issue
 from yesmerge.domain.plans import PlanRefusedError, added_plans
 from yesmerge.domain.protected_paths import (
     ProtectedChanges,
@@ -160,6 +162,25 @@ def intake_line(body: str, intake: Tier, human_list: EffectiveList) -> CheckOutc
     if problem is not None:
         return CheckOutcome(passed=False, detail=problem)
     return CheckOutcome(passed=True, detail=shorten(line, INTAKE_LINE_WIDTH, placeholder="…"))
+
+
+def issue_stays_open(repo: str, branch: str, read_merge_text: Callable[[], str]) -> CheckOutcome:
+    """A PR of a `backlog/<n>` branch fails when its title, its body or a commit message closes issue n of `repo` at
+    the merge, because issue n stays open until the delivery of the PR ends. Only a PR of such a branch
+    reads the text."""
+    number = backlog_issue(branch)
+    if number is None:
+        return CheckOutcome(passed=True, detail="not a branch of a backlog issue")
+    if closes_at_the_merge(read_merge_text(), repo, number):
+        return CheckOutcome(passed=False, detail=_closing_word_detail(number))
+    return CheckOutcome(passed=True, detail=f"the merge leaves #{number} open")
+
+
+def _closing_word_detail(number: int) -> str:
+    return (
+        f"the title, the body or a commit message of the PR closes #{number} at the merge, by a word such as `Closes`; write "
+        f"`Issue: #{number}` in its place, because YesMerge closes the issue once its work ends"
+    )
 
 
 def refused_checks(result: GateResult) -> str:
@@ -454,16 +475,20 @@ def carried_migrations(files: Sequence[ChangedFile], glob: str | None) -> tuple[
 
 @dataclass(frozen=True)
 class ManifestFacts:
-    """What `manifest` reads of a PR: its changed files, and the read of a file's text at the PR's
-    head, which runs only for a plan document that the PR adds."""
+    """What `manifest` reads of a PR: its repository, its changed files, the read of its title and its body
+    with its commit messages, and the read of a file's text at the PR's head. Both reads run only for a plan
+    document that the PR adds."""
 
+    repo: str
+    merge_text: Callable[[], str]
     files: Sequence[ChangedFile]
     text_at_head: Callable[[str], str]
 
 
 def manifest(plans_dir: Path | None, read_facts: Callable[[], ManifestFacts]) -> CheckOutcome:
     """A PR fails when a plan document that it adds directly in `plans_dir` holds a short manifest
-    that the plan reader refuses, with the reader's message. The check reads the documents that the
+    that the plan reader refuses, with the reader's message. It fails also when the PR's title, its body or a
+    commit message closes the parent that a plan names, because a closed parent takes no sub-issue. The check reads the documents that the
     filing of `yesmerge deliver` reads after the merge, so a refused manifest shows before the merge.
     A project without `[project] plans_dir` passes without reading a fact."""
     if plans_dir is None:
@@ -475,13 +500,23 @@ def manifest(plans_dir: Path | None, read_facts: Callable[[], ManifestFacts]) ->
         return CheckOutcome(passed=False, detail=str(error))
     if not plans:
         return CheckOutcome(passed=True, detail="adds no task block")
+    for plan in plans:
+        if plan.parent is not None and closes_at_the_merge(facts.merge_text(), facts.repo, plan.parent):
+            return CheckOutcome(passed=False, detail=_closing_word_detail(plan.parent))
     return CheckOutcome(passed=True, detail=f"the plan reader reads {', '.join(plan.path for plan in plans)}")
 
 
-def migrations(carried: Sequence[str], other_deliveries: Sequence[DeliveryFacts]) -> CheckOutcome:
+#: What the gate and `yesmerge deliver` say of a project that sets no glob, so that no file was looked at.
+NO_MIGRATIONS_GLOB = "the project names no [deliver] migrations"
+
+
+def migrations(glob: str | None, carried: Sequence[str], other_deliveries: Sequence[DeliveryFacts]) -> CheckOutcome:
     """A PR that carries a migration file fails while the open delivery of another PR carries
     migration files and stands below step 3, which applies them. The check reads no tier,
-    because the human list of the development-cycle standard says which migration needs tier human."""
+    because the human list of the development-cycle standard says which migration needs tier human.
+    A project without a migration glob passes, and the detail says that no glob names the files."""
+    if glob is None:
+        return CheckOutcome(passed=True, detail=NO_MIGRATIONS_GLOB)
     if not carried:
         return CheckOutcome(passed=True, detail="no migration")
     owed = [row for row in other_deliveries if owes_migration(row)]

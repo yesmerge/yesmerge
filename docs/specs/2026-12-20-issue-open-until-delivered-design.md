@@ -27,8 +27,9 @@ An issue stays open while its merged PR still needs an action, and the dashboard
 - The inbox lists a decision that a worker asks after the merge.
 - A waiting issue names the reason, such as "waits for #3170: merged, needs your step". A parent reads
   "Waits · 9 of 10 sub-issues done" with the same reasons, and keeps its sub-issues shown.
-- `yesmerge deliver` opens the issue again when the merge closed it, and closes it once the deploy and its
-  probes pass.
+- The merge gate refuses a PR whose title, body or commit message closes its backlog issue at the
+  merge, so the issue stays open.
+  `yesmerge deliver` closes the issue once the deploy and its probes pass.
 - When the PR has commands under "After the merge", a comment on the issue names them, and
   `yesmerge complete` closes the issue.
 - After a red delivery, or a merge outside `yesmerge deliver`, each command that no session ran becomes a
@@ -40,7 +41,8 @@ An issue stays open while its merged PR still needs an action, and the dashboard
 
 ```mermaid
 flowchart LR
-  D[yesmerge deliver] -->|open again, comment, close after the probes| I[issue n on GitHub]
+  G[merge gate] -->|refuse a PR that closes issue n at the merge| D
+  D[yesmerge deliver] -->|comment, close after the probes| I[issue n on GitHub]
   C[yesmerge complete and resolve] -->|close| I
   V[supervisor step] -->|close after a merge outside deliver| I
   C -->|file each command that did not run| H[sub-issues of issue n]
@@ -56,8 +58,8 @@ flowchart LR
 
 ### New parts
 
-- A wait of at most 10 seconds for GitHub's own close of the issue, which comes 1 to 2 seconds after the
-  merge. The closest part, `HOLDER_REST_WAIT_SECONDS` of `yesmerge deliver`, waits for a session.
+- The gate's check `issue_stays_open`, which refuses a PR whose title, body or commit message closes
+  issue n of the PR's `backlog/<n>` branch. The closest part, the check `intake_line`, reads only the first line of the body.
 
 ### Size
 
@@ -95,6 +97,8 @@ None.
 
 - *Size*: we agreed to build the states and the closing rule together. The plan builds them in three
   PRs, the closing rule last, because each task works alone.
+- *Proposal*: we agreed that `yesmerge deliver` opens an issue again that the merge closed. The human
+  decided on PR #158 that the gate prevents the close, and that YesMerge opens no issue again.
 - *Proposal*: we agreed that the issue is closed while the task reads **Merged · checking**. With commands,
   it stays open, because `yesmerge complete` closes it after the production check.
 
@@ -104,11 +108,11 @@ None.
 
 | Id | Requirement |
 |---|---|
-| S1 | After the merge, `yesmerge deliver` leaves issue n of a `backlog/<n>` branch open. When the merge closed issue n, the command opens it again. |
-| S2 | When the section "After the merge" of the PR body holds a command, `yesmerge deliver` posts one comment on issue n that names the merged PR and quotes each command. |
+| S1 | After the merge, `yesmerge deliver` leaves issue n of a `backlog/<n>` branch open. The gate refuses a PR whose title, body or commit message closes issue n, or the parent that an added plan names, by a word such as `Closes`. YesMerge never opens a closed issue n again. Only a worker does, in the case that S16 names. |
+| S2 | When the section "After the merge" of the PR body holds a command and issue n is open, `yesmerge deliver` posts one comment on issue n that names the merged PR and quotes each command. |
 | S3 | When the delivery reaches step 4 and the section holds no command, `yesmerge deliver` closes issue n as completed, after a comment that names the PR. An issue with an open sub-issue stays open, as today. |
 | S4 | `yesmerge complete` closes issue n, when it is still open, before it closes the delivery. A failed close leaves the delivery open for a rerun. |
-| S5 | `yesmerge resolve` of a merged delivery below step 4 files each command of "After the merge" as a sub-issue of issue n, and issue n closes at its last sub-issue. When the section holds no command, the resolve closes issue n as S4 says, after a comment that quotes the reason. A resolve at step 4 files no command, and closes issue n in the same way. A resolve of a delivery that never merged leaves issue n open. |
+| S5 | `yesmerge resolve` of a merged delivery below step 4 files each command of "After the merge" as a sub-issue of issue n, or without a parent when issue n is closed. An open issue n closes at its last sub-issue. When the section holds no command, the resolve closes issue n as S4 says, after a comment that quotes the reason. A resolve at step 4 files no command, and closes issue n in the same way. A resolve of a delivery that never merged leaves issue n open. |
 | S6 | The board gives the task of each open delivery at step 1 or later the state `merged` and one delivery wait, by the rules of section 3.3. |
 | S7 | The board shows a task whose PR merged, whose issue closed and whose delivery closed as `done`, also when its work item closed as resolved. |
 | S8 | The board gives a row to the branch of each open delivery at step 1 or later, also on no plan. |
@@ -119,9 +123,9 @@ None.
 | S13 | A waiting issue names the delivery wait of each item of its After line that has one, such as `waits for #3170: merged, needs your step`. |
 | S14 | The row of a parent whose own work ended, or that never had work of its own, reads `Waits` with `<closed> of <total> sub-issues done`, followed by each sub-issue with a delivery wait in the form of S13. |
 | S15 | The dashboard shows the plan of each open issue that has a sub-issue, with or without the label `backlog`, also when no sub-issue is open. |
-| S16 | The cycle standard tells a worker on a `backlog/<n>` branch to name issue n in the PR body as `Issue: #<n>`, never with a word that closes the issue at the merge. It tells a worker that finds a missing action after the close to open the issue again. It tells a worker to write above each command of "After the merge" what the command does. |
+| S16 | The cycle standard tells a worker on a `backlog/<n>` branch to name issue n in the PR body as `Issue: #<n>`, and to write no word that closes the issue at the merge in the PR title, the PR body or a commit message. It tells a worker that finds a missing action after the close to open the issue again. It tells a worker to write above each command of "After the merge" what the command does. |
 | S17 | `yesmerge board` prints the state of a merged task as `merged · <the delivery wait>`, and its description line under the row. |
-| S18 | When a PR merged with no delivery, the supervisor step files each command of "After the merge" as a sub-issue of issue n. Without such a command, it closes issue n as completed. It closes the work item last. |
+| S18 | When a PR merged with no delivery, the supervisor step files each command of "After the merge" as a sub-issue of issue n, or without a parent when issue n is closed. Without such a command, it closes issue n as completed. It closes the work item last. |
 | S19 | `yesmerge inbox --json` gives a `Merged · your step` task its description line and its commands as the whole ask. |
 | S20 | The production-check issue that the supervisor step files names each command of "After the merge", and tells its worker to see that each one ran before `yesmerge complete`. |
 
@@ -134,8 +138,12 @@ None.
 | `production_check_title` of `domain/deliveries.py` | reuses | an open production-check issue can mark the wait `checking` |
 | `_OBSERVATION_SOURCE` of `cli/supervisor.py` | moves to `domain/deliveries.py` | section 3.3 tells an issue that the supervisor step filed from one that stage G filed |
 | `SeenProcesses` of `cli/board_facts.py` | reuses | tells whether the owner of an open delivery lives |
-| `github.closing_pull_request`, `github.reopen_issue`, `github.comments_by_marker` | reuses | the reopen of S1 and the single comment of S2 |
-| `_reopen_a_parent_that_the_merge_closed` of `cli/backlog.py` | generalizes into `reopen_an_issue_that_the_merge_closed` | the same check serves the parent of a spec PR and issue n of any PR |
+| `github.comments_by_marker` | reuses | the single comment of S2 |
+| `issue_stays_open` of `domain/gate.py` | adds | S1; the check that refuses a PR that closes issue n at the merge |
+| `manifest` of `domain/gate.py` | also reads the PR title, the PR body and the commit messages | S1; a closed parent takes no sub-issue |
+| `github.compare` | also gives the message of each commit | S1; GitHub follows a closing word in a commit message too |
+| `github.closing_pull_request`, `github.reopen_issue` | removes | S1; YesMerge opens no issue again |
+| `_reopen_a_parent_that_the_merge_closed` of `cli/backlog.py` | removes | S1; the gate's check `manifest` refuses a PR that closes the parent of an added plan at the merge |
 | `file_the_after_the_merge_commands` of `cli/backlog.py` | files under issue n while issue n is open, and runs also in the supervisor step; its text says "No session ran this command" in place of "The delivery ended red" | S5, S18; `file_issue` already files under a parent and takes the label `backlog` from the parent |
 | `_close_the_backlog_issue` of `cli/deliver.py` | moves to `cli/backlog.py`, and runs at step 4, in `complete`, in `resolve` and in the supervisor step | S3, S4, S5, S18 |
 | `BoardState` `merged` | keeps, for the task of an open delivery at step 1 or later | S6 |
@@ -153,38 +161,31 @@ None.
 
 #### 3.1 The close of issue n
 
-**Open after the merge.** The new function `_keep_the_issue_open` of `yesmerge deliver` takes two steps:
+**Open after the merge.** The gate's new check `issue_stays_open` fails for a PR of a `backlog/<n>` branch
+whose title, body or commit message names issue n with a word that closes it at the merge, such as
+`Closes #12`. GitHub follows such a word in a commit message, as `Closes #93` in commit `944c2c6` shows,
+and writes the PR's title into the message of the merge commit. The merge sends no other text that a
+worker writes. The detail of the check tells the worker to write `Issue: #<n>`. The check `manifest`
+refuses a PR that closes the parent that an added plan names, in the same way. `closes_at_the_merge` of
+`domain/backlog.py` finds the word.
 
-1. Read issue n. When it is closed and `github.closing_pull_request` names the delivered PR, open it
-   again with `reopen_an_issue_that_the_merge_closed`. Today that function posts a comment about the
-   tasks of a plan. The filing of the plans now passes that comment to the function, and `yesmerge
-   deliver` passes no comment for issue n. Any other closed issue stays closed, such as an issue that the
-   human closed by hand.
-2. When `after_the_merge_commands` of the PR body is not empty, post the comment of S2. The comment
-   starts with the marker `Merged in #<pr>.`. A comment that `github.comments_by_marker` finds skips the
-   post.
+Decision: the gate prevents the close, and YesMerge opens no issue again. The three texts are known before
+the merge. A reopen would leave issue n closed for some seconds, and the issues behind it could start.
 
-Decision: the run that merges the PR waits for GitHub's own close at step 0. GitHub closes the issue 1 to
-2 seconds after the merge, as the 26 merged PRs of *Problem* show, so a read right after the merge can
-miss the close. When issue n is open and the PR body names it with a closing word, the function reads
-issue n again each second, until the issue is closed or 10 seconds have passed. It then opens the issue
-again.
+Trade-off: GitHub closes an issue also by a link that a person made on GitHub, which the gate does not
+read. Such an issue n stays closed, and its commands get no parent.
 
-Decision: `yesmerge deliver` calls the function twice, at step 0 after the filing of the plans, and at
-step 3 before the verify command, for a close that came later than the 10 seconds. The call at step 3,
-and each call of a rerun that finds the PR already merged, reads issue n once and never waits, because
-GitHub closes an issue by a closing word only at the merge.
-
-Trade-off: after such a late close and a failed deploy, issue n stays closed until a rerun reaches step
-3. The issues behind issue n can start in that time. A `yesmerge resolve` in that state files the
-commands without a parent, so no sub-issue holds those issues back either.
+**The comment.** After the merge, at step 0, the new function `_name_the_commands` of `yesmerge deliver`
+posts the comment of S2 when issue n is open and `after_the_merge_commands` of the PR body is not empty.
+The comment starts with the marker `Merged in #<pr>.`. A comment that `github.comments_by_marker` finds
+skips the post.
 
 **The close.** `close_the_delivered_issue` of `cli/backlog.py` closes issue n as completed, after a
 comment. It leaves open an issue with an open sub-issue, and leaves a closed issue as it is.
 
 | Caller | When | The comment |
 |---|---|---|
-| `yesmerge deliver` | at step 4, when the PR body holds no command | `Closed: #<pr> merged, and its deploy and probes passed.` |
+| `yesmerge deliver` | at step 4, when the PR body holds no command | `Closed: #<pr> merged, and its deploy and probes passed.`, or `Closed: #<pr> merged, and no probe confirmed its delivery.` without a verify command |
 | `yesmerge complete` | before the close of the delivery | `Closed: #<pr> works in production: <the observation>` |
 | `yesmerge resolve` | before the close of a merged delivery, after the filing of the commands | `Closed: the delivery of #<pr> ends without its production check: <the reason>` |
 | supervisor step, state "merged, item open" | before the close of the work item, after the filing of the commands | `Closed: #<pr> merged.` |
@@ -200,8 +201,9 @@ item by a new issue, since PR #60. The other order would leave such an issue aft
 Decision: `resolve` below step 4 and the supervisor step file each command as a `human-action` sub-issue
 of issue n, with `file_the_after_the_merge_commands`. Issue n then has an open sub-issue, so it stays
 open, and the issues behind it keep waiting. `yesmerge backlog done` and Mark my step done close the
-sub-issue, and close issue n at its last sub-issue, as they do for every parent. When issue n is closed,
-or the branch is no `backlog/<n>` branch, the function files the commands without a parent, as today.
+sub-issue, and close issue n at its last sub-issue, as they do for every parent. When issue n
+is closed, or the branch is no `backlog/<n>` branch, the function files the commands without a parent, as
+today.
 
 Trade-off: a resolve at step 4 files no command, as today, because the session may have run some of the
 commands. It closes issue n. In the 30 days to 2026-12-20, 1 of 406 deliveries of the two projects closed
@@ -209,8 +211,8 @@ as resolved. A sub-issue that the human closes on GitHub by hand leaves issue n 
 parent open today.
 
 Decision: the supervisor step ends the task of a PR that merged outside `yesmerge deliver`, such as by
-the merge button of GitHub. Today a word such as `Closes` closes issue n then, and S16 takes the word
-away. All 35 merged PRs of yesmerge/yesmerge went through `yesmerge deliver`, so the case is rare. The
+the merge button of GitHub. The gate checks no such merge, so a word such as `Closes` closes issue n then,
+and each command becomes an issue without a parent. All 35 merged PRs of yesmerge/yesmerge went through `yesmerge deliver`, so the case is rare. The
 runner pass replaces no such issue n before the step runs, because the work item is still open. After the
 filing, issue n has lost the label `backlog`, so no later pass replaces it.
 
@@ -223,11 +225,10 @@ failed close leaves the work item open, and the next pass tries again.
 **Two runs at once**: The owner check of the delivery row lets one `yesmerge deliver` run per delivery.
 `yesmerge complete` can run while `yesmerge deliver` closes issue n at step 4. Each reads the issue's
 state before its post, so a race can post two close comments, and the issue closes once. The marker of
-the comment of S2 lets the second call of one run, and a rerun, post no second comment.
+the comment of S2 lets a rerun post no second comment.
 
 **Line frequency**: The comment of S2 posts once per merge whose section holds a command, 2 of the 26
-merged `backlog/<n>` PRs of yesmerge/yesmerge. The close comment posts once per delivery. The reopen runs
-once per merge whose body closes issue n, all 26 of those PRs until workers write `Issue: #<n>`.
+merged `backlog/<n>` PRs of yesmerge/yesmerge. The close comment posts once per delivery.
 
 #### 3.2 The facts of a merged task
 
@@ -272,9 +273,11 @@ its issue after the commands ran. The supervisor step files one 24 hours after t
 command still waits for the human.
 
 Decision: the issue that the supervisor step files names the commands of "After the merge". Its text
-tells the worker to look on the PR for the output of each command, and to run or ask for each missing one
-before `yesmerge complete`. Otherwise that worker could close the delivery, and with it issue n, while a
-command still waits.
+tells the worker to finish the commands in their order before the production check. The worker goes on to
+the next command only when this one succeeded, and runs a command only when production shows that the
+command has not run yet. At a failed command, or when nothing shows whether a command ran, the worker
+stops for the human, because a second run can do harm. Without this text, the worker could close the
+delivery, and with it issue n, while a command still waits.
 
 Trade-off: a session that holds no lease of the branch can run the commands, such as the session that
 received the human's yes. The row then reads `your step` while that session works.
@@ -345,11 +348,12 @@ without a rule of its own.
 
 #### 3.5 The cycle standard
 
-Stage C step 4 gains: "On a branch `backlog/<n>`, name issue n in the PR body as `Issue: #<n>`. Write no
-word that closes the issue at the merge, such as `Closes`." Stage C step 5 gains, in the bullet on a
+Stage C step 4 gains: "On a branch `backlog/<n>`, name issue n in the PR body as `Issue: #<n>`. Write in
+the PR title, the PR body and each commit message no word that closes the issue at the merge, such as `Closes`." Stage C step 5 gains, in the bullet on a
 one-off step: "Write above each code block one line that says what the command does." Stage G step 3
-gains, in the first bullet: "When you find a missing action after issue n closed, open issue n again with
-`gh issue reopen <n>`, and name the action in a comment."
+gains, in the first bullet: "When issue n of the PR's branch `backlog/<n>` closed and you found a missing
+action, open issue n again after `yesmerge complete`, with `gh issue reopen <n>`. Name the action in a
+comment."
 
 `.github/pull_request_template.md` stays as it is. It serves the branches of contributors, which no
 delivery closes an issue for.

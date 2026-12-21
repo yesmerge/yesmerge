@@ -249,11 +249,12 @@ class CheckRun(_GithubAnswer):
 
 
 class Comparison(FrozenModel):
-    """Two commits as GitHub compares them: their merge base, and the paths that differ between the
-    merge base and the second commit."""
+    """Two commits as GitHub compares them: their merge base, the paths that differ between the merge
+    base and the second commit, and the message of each commit that only the second commit contains."""
 
     merge_base: str
     paths: tuple[str, ...]
+    messages: tuple[str, ...]
 
 
 class ReviewThread(FrozenModel):

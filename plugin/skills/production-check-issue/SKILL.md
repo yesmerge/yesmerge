@@ -53,8 +53,9 @@ Issue m is the production-check issue.
 1. Read the lines **Why:** and **Where:** and every comment of issue m. The PRs to check are PR n
    and each PR whose delivery a comment of issue m adds. Read the **Why:** of each added PR in the
    production-check issue of that PR.
-2. When a scheduled job shows the change, read the job's log. When the log shows no finished run
-   that started after the last merge of the PRs to check:
+2. When a scheduled job shows the change, first finish each command of "After the merge" that a
+   line **Why:** names, as that line says. Then read the job's log. When the log shows no finished
+   run that started after the last merge of the PRs to check and after the last of those commands:
    1. Run `yesmerge backlog not-before <m> "<YYYY-MM-DD HH:MM>"` with the end of the job's next run.
    2. End the turn with `GATE: done`. The runner starts a new worker after that time.
 3. Invoke the `end-to-end-verification` skill. For each PR to check, look for the result that the

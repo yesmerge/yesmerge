@@ -1208,9 +1208,44 @@ def test_a_plan_that_the_pr_adds_needs_a_manifest_that_the_plan_reader_reads(  #
 
     def read_facts() -> gate.ManifestFacts:
         assert plans_dir is not None
-        return gate.ManifestFacts(files=[file], text_at_head=text_at_head)
+        return gate.ManifestFacts(repo="acme/widget", merge_text=str, files=[file], text_at_head=text_at_head)
 
     assert gate.manifest(plans_dir, read_facts) == outcome
+
+
+CLOSES_31 = (
+    "the title, the body or a commit message of the PR closes #31 at the merge, by a word such as `Closes`; write "
+    "`Issue: #31` in its place, because YesMerge closes the issue once its work ends"
+)
+
+
+@pytest.mark.parametrize(
+    ("body", "outcome"),
+    [
+        ("Closes #31", failed(CLOSES_31)),
+        ("Issue: #31", passed(f"the plan reader reads {PLAN_PATH}")),
+        ("Closes #32", passed(f"the plan reader reads {PLAN_PATH}")),
+    ],
+)
+def test_a_body_may_not_close_the_parent_that_an_added_plan_names(body: str, outcome: CheckOutcome) -> None:
+    plan = MANIFEST.format(title="A slice").replace("name: widget\n", "name: widget\nparent: 31\n")
+    facts = gate.ManifestFacts(
+        repo="acme/widget", merge_text=lambda: body, files=[changed(PLAN_PATH, "added")], text_at_head=lambda _: plan
+    )
+    assert gate.manifest(PLANS_DIR, lambda: facts) == outcome
+
+
+@pytest.mark.parametrize(
+    ("branch", "body", "outcome"),
+    [
+        ("backlog/31", "Closes #31", failed(CLOSES_31)),
+        ("backlog/31", "Issue: #31\n\nCloses #32", passed("the merge leaves #31 open")),
+        ("feature", "Closes #31", passed("not a branch of a backlog issue")),
+    ],
+    ids=["closes-its-issue", "names-its-issue", "no-backlog-branch"],
+)
+def test_the_body_of_a_backlog_pr_may_not_close_its_issue(branch: str, body: str, outcome: CheckOutcome) -> None:
+    assert gate.issue_stays_open("acme/widget", branch, lambda: body) == outcome
 
 
 def test_the_migrations_are_the_files_the_glob_matches_that_the_pr_does_not_remove() -> None:
@@ -1280,7 +1315,12 @@ CARRIED = ("database/schema_migrations/0042_add.py",)
 def test_a_migration_waits_for_another_pr_s_apply(
     carried: tuple[str, ...], deliveries: list[DeliveryFacts], outcome: CheckOutcome
 ) -> None:
-    assert gate.migrations(carried, deliveries) == outcome
+    assert gate.migrations(MIGRATIONS, carried, deliveries) == outcome
+
+
+def test_the_migrations_check_of_a_project_without_a_migration_glob_says_that_it_names_none() -> None:
+    owed = [delivery(DeliveryStep.MERGED)]
+    assert gate.migrations(None, (), owed) == passed("the project names no [deliver] migrations")
 
 
 def pull_request(  # noqa: PLR0913

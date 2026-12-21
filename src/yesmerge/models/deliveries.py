@@ -27,7 +27,7 @@ class DeliveryStep(IntEnum):
     MERGED = 1
     DEPLOYED = 2
     MIGRATED = 3
-    #: The probes passed. A red verification leaves the row at `MIGRATED`.
+    #: The probes passed, or the project names no verify command. A red verification leaves the row at `MIGRATED`.
     VERIFIED = 4
 
 

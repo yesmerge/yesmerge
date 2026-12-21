@@ -40,6 +40,7 @@ BASE = "b" * 40
 CHECK_NAMES = [
     "tier_history",
     "intake_line",
+    "issue_stays_open",
     "escape_line",
     "checkpoint",
     "protected_paths",
@@ -171,8 +172,9 @@ def test_a_pr_that_meets_every_check_passes_in_the_table_and_the_json(
     assert main(["gate", "check", "7"]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert [line.split()[:2] for line in lines[:-1]] == [[name, "PASS"] for name in CHECK_NAMES]
-    assert lines[1:4] == [
+    assert lines[1:5] == [
         f"intake_line           PASS  {INTAKE_LINE[7]}",
+        "issue_stays_open      PASS  not a branch of a backlog issue",
         "escape_line           PASS  not an escape PR",
         "checkpoint            PASS  head − baseline +10 cognitive",
     ]
@@ -529,7 +531,7 @@ def test_the_cached_gate_counts_an_unsettled_mergeability_as_passing_and_reads_g
     (result,) = printed_json(capsys, "7", "--cached")
     assert result["passed"]
     stored = database.execute("SELECT kind FROM obs_github ORDER BY kind").fetchall()
-    assert [kind for (kind,) in stored] == ["check_runs", "diff", "files", "merge_base", "mergeable", "threads"]
+    assert [kind for (kind,) in stored] == ["check_runs", "comparison", "diff", "files", "mergeable", "threads"]
     reads = len(fake.calls)
     printed_json(capsys, "7", "--cached")
     assert fake.calls[reads:] == []
