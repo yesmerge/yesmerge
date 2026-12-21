@@ -15,9 +15,9 @@ manual](manual.md) holds the facts of each step, such as the commands of each pl
   that needs a read of the project, such as the test command. The human takes each sign-in, each
   secret, each prompt of a password and each choice of a preference.
 - **The doctor**: From step 4 of *2. Set up the machine* on, run `yesmerge doctor` after each
-  step, and `yesmerge doctor --project .` once the project holds `yesmerge.toml`. Leave each
-  failure and each warning that a later step of this guide repairs to that step. Repair every
-  other failure before you take the next step.
+  step, and `yesmerge doctor --project .` once the project holds `yesmerge.toml`. Each output ends
+  with the setup steps in order and the next step. Leave each failure, warning and setup step that
+  a later step of this guide takes to that step. Repair every other failure before you go on.
 - **Secrets**: Ask the human for no token, no webhook address and no ntfy topic in the chat. The
   human writes each secret in a terminal of their own, outside Claude Code, because a command that
   the human runs with `!` in the chat puts its output into the chat. Check the result with the
@@ -97,8 +97,8 @@ of *The interview*.
    that `yesmerge doctor --project .` names to the settings of Claude Code.
 9. Claude: ask questions 4, 5 and 6 of *The interview*, and take the steps of each answer.
 
-The project is ready when each step of this section ran, and `yesmerge doctor --project .` prints no
-warning that a step of this guide repairs. Then tell the human the first command, such as
+The project is ready when each step of this section ran, and `yesmerge doctor --project .` says
+that every setup step is done and prints no warning that a step of this guide repairs. Then tell the human the first command, such as
 `yesmerge runner launch backlog/<n>` for the first issue.
 
 ## The interview
