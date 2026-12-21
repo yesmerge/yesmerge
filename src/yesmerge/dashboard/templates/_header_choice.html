@@ -3,13 +3,18 @@
    Tasks and Reviews tabs list the projects, and the Usage tab lists the weeks. `choice_label` names the
    list, and `choice_links` holds its choices. The list stays hidden while it would offer one choice, and
    the bars show alone. The page of an add-on's tab gives `choice_html`, the add-on's own choices, in
-   place of the list. #}
+   place of the list. The Tasks tab gives `saved_age` while a board comes from saved GitHub copies, and
+   the line shows that age in place of the computed moment. #}
 {% from "_choice_select.html" import choice_select -%}
 <div class="header-choice">
   <div class="header-choice-row">
     {% if choice_html %}{{ choice_html }}{% else %}{{ choice_select(choice_label, choice_links) }}{% endif %}
     {% with bars = machine_bars %}{% include "_limit_bars.html" %}{% endwith %}
+    {% if saved_age %}
+    <p class="computed-line" data-hint="the list of open PRs on this board came from GitHub this long ago, and its other GitHub facts can be older">updated {{ saved_age | duration }} ago</p>
+    {% else %}
     <p class="computed-line" data-hint="every figure on this tab was read at this moment or later, apart from a part that an add-on adds to a tab of the dashboard, which can be older">computed {{ computed_at | clock }}</p>
+    {% endif %}
   </div>
   {% with bars = daily_cap_bars %}{% include "_limit_bars.html" %}{% endwith %}
 </div>

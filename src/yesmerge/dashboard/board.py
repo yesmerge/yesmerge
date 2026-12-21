@@ -14,14 +14,15 @@ its `backlog/<n>` branch, when the backlog lists that issue. Each `BacklogEntry`
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from typing import Literal
 
 from yesmerge.cli.backlog_line import backlog_line_of, blocking_named_items, daily_cap_reason
 from yesmerge.cli.board_facts import SeenProcesses, board_facts
-from yesmerge.cli.gate import new_run
+from yesmerge.cli.gate import GateRun, new_run
 from yesmerge.dashboard.statuses import (
     AUTO_START_OFF,
     OUT_OF_LINE,
@@ -59,7 +60,7 @@ from yesmerge.models.work import BranchLease
 from yesmerge.origins import git
 from yesmerge.project import ProjectConfig
 from yesmerge.project.settings import settings_of
-from yesmerge.services.github_cache import BACKLOG_ISSUES
+from yesmerge.services.github_cache import BACKLOG_ISSUES, OPEN_PULL_REQUESTS, NoSavedCopyError, stored_copy
 from yesmerge.store.connection import Connection, DatabaseOperationalError, open_database
 from yesmerge.store.launch_notes import launch_notes_of_project
 from yesmerge.store.projects import list_projects
@@ -198,6 +199,9 @@ class ProjectBoard(FrozenModel):
     #: The project's `yesmerge.toml`, None when a read refused the board.
     config: ProjectConfig | None = None
     problem: str | None = None
+    #: When GitHub gave the saved list of open PRs, for a board built from the saved copies alone. None
+    #: for a board that read GitHub.
+    saved_at: datetime | None = None
 
     @property
     def rows(self) -> tuple[RowView, ...]:
@@ -213,11 +217,14 @@ class ProjectBoard(FrozenModel):
         return {branch: path for branch, path in self.worktrees.items() if branch not in named}
 
 
-def project_board(connection: Connection, project: Project) -> ProjectBoard:
+def project_board(connection: Connection, project: Project, *, saved_only: bool = False) -> ProjectBoard:
     """The project's board from one gathering of its facts, the plans of parent issues among them, with
-    its open issues that carry the label `backlog`."""
+    its open issues that carry the label `backlog`. With `saved_only`, the board reads its GitHub facts
+    from the saved copies at any age, apart from the live reads that the docstring of `gate` names."""
     try:
         run = new_run(connection, project, cached=True)
+        if saved_only:
+            run = _of_saved_copies(run)
         facts = board_facts(run, SeenProcesses.read(run.timeout), with_issue_plans=True)
         issues = run.read(BACKLOG_ISSUES, "")
         board = _board(project, facts, issues, git.worktrees(project.primary_checkout, run.timeout))
@@ -228,6 +235,7 @@ def project_board(connection: Connection, project: Project) -> ProjectBoard:
             "blocking_named_items": blocking_named_items(run, issues),
             "held_by": line.held_by,
             "merged": line.merged,
+            "saved_at": _saved_at(run) if saved_only else None,
         }
         return board.model_copy(update=update)
     except (YesMergeError, DatabaseOperationalError) as error:
@@ -235,20 +243,41 @@ def project_board(connection: Connection, project: Project) -> ProjectBoard:
         return _board(project, empty, [], {}).model_copy(update={"problem": str(error)})
 
 
-def every_project_board() -> tuple[ProjectBoard, ...]:
+def _of_saved_copies(run: GateRun) -> GateRun:
+    """The run, reading the saved copies of its cache alone."""
+    if run.cache is None:
+        raise AssertionError("a run of the board reads GitHub through its cache")
+    return replace(run, cache=replace(run.cache, saved_only=True))
+
+
+def _saved_at(run: GateRun) -> datetime:
+    """When GitHub gave the saved list of open PRs that the run read."""
+    saved = stored_copy(run.connection, run.project.id, OPEN_PULL_REQUESTS, "")
+    if saved is None:
+        raise AssertionError("the board read the saved list of open PRs")
+    return saved.observed_at
+
+
+def every_project_board(*, saved_only: bool = False) -> tuple[ProjectBoard, ...]:
     """The board of every registered project, in the order of the repositories' names. Each board waits
     mostly on git and GitHub, so each project's board builds in its own thread, over its own
-    connection."""
+    connection. With `saved_only`, a project's board reads the saved GitHub copies, as `project_board`
+    says, and the board of a project that lacks a copy reads GitHub."""
     with open_database() as connection:
         projects = list_projects(connection)
     if not projects:
         return ()
     with ThreadPoolExecutor(max_workers=len(projects), thread_name_prefix="board") as pool:
-        return tuple(pool.map(_one_board, projects))
+        return tuple(pool.map(partial(_one_board, saved_only=saved_only), projects))
 
 
-def _one_board(project: Project) -> ProjectBoard:
+def _one_board(project: Project, *, saved_only: bool) -> ProjectBoard:
     with open_database() as connection:
+        if saved_only:
+            try:
+                return project_board(connection, project, saved_only=True)
+            except NoSavedCopyError:
+                pass
         return project_board(connection, project)
 
 

@@ -377,10 +377,18 @@ class ChoiceLink(FrozenModel):
     current: bool
 
 
-def _all_boards(kept: Sequence[ProjectBoard]) -> tuple[ProjectBoard, ...]:
+def _all_boards(kept: KeptView[tuple[ProjectBoard, ...]]) -> tuple[ProjectBoard, ...]:
     """The board of every project, as `every_project_board` reads it. A project whose new board names a
-    problem keeps its board of `kept`, as `kept_through_refusal` says."""
-    kept_by_project = {board.project.id: board for board in kept}
+    problem keeps its kept board, as `kept_through_refusal` says. While no board is kept, such as after
+    the server starts, the boards come from the saved GitHub copies in about a second, and a build that
+    reads GitHub follows once a board came from them."""
+    boards = kept.kept()
+    if boards is None:
+        first = every_project_board(saved_only=True)
+        if any(board.saved_at is not None for board in first):
+            kept.rebuild()
+        return first
+    kept_by_project = {board.project.id: board for board in boards}
     return tuple(kept_through_refusal(kept_by_project.get(board.project.id), board) for board in every_project_board())
 
 
@@ -438,9 +446,7 @@ class _Dashboard:
         self.usage_weeks: KeptWeeks[UsageWeekView] = KeptWeeks(
             lambda offset: usage_week_view(load_machine_config(), offset), "usage"
         )
-        self.boards: KeptView[tuple[ProjectBoard, ...]] = KeptView(
-            lambda: _all_boards(self.boards.kept() or ()), "boards"
-        )
+        self.boards: KeptView[tuple[ProjectBoard, ...]] = KeptView(lambda: _all_boards(self.boards), "boards")
         self.limits = KeptView(lambda: limit_bars(load_machine_config(), datetime.now(UTC)), "limits")
         self.reviews: KeptView[ReviewsView] = KeptView(lambda: reviews_view(load_machine_config()), "reviews")
         self.starts = _Starts()
@@ -836,6 +842,7 @@ class _Dashboard:
             "group_colors": GROUP_COLORS,
             "group_titles": GROUP_TITLES,
             **self._header_context(filters.project, *(board.facts.now for board in boards)),
+            "saved_age": _saved_age(boards),
             "no_plan": NO_PLAN,
             "approvable_items": approvable_items(),
             "default_items": DEFAULT_ITEMS,
@@ -1141,6 +1148,13 @@ def _board_url(filters: Filters, **changes: object) -> str:
 
 def _local_time(moment: datetime | None) -> str:
     return "—" if moment is None else local_time(moment)
+
+
+def _saved_age(boards: Sequence[ProjectBoard]) -> timedelta | None:
+    """The age of the oldest saved GitHub copies that a board of `boards` was built from, None when every
+    board read GitHub."""
+    saved = [board.saved_at for board in boards if board.saved_at is not None]
+    return datetime.now(UTC) - min(saved) if saved else None
 
 
 def _clock(moment: datetime | None) -> str:
