@@ -1,6 +1,8 @@
 # Each pull request and each push to main runs the test suite and the phases of scripts/platform_check.py
-# that need no model on Linux, Windows and macOS. Each job runs only when the repository's owner is yesmerge,
-# because GitHub's test machines are free only for a public repository.
+# that need no model on Linux and Windows. Only a push to main runs them on macOS too: on 2026-12-21, GitHub
+# found no hosted macOS machine for 10 of 53 pull-request runs, and `yesmerge evidence run` already runs the
+# suite on a Mac before each push. Each job runs only when the repository's owner is yesmerge, because
+# GitHub's test machines are free only for a public repository.
 name: Tests
 
 on:
@@ -25,7 +27,7 @@ jobs:
       # Each platform reports its own failures, also when another platform fails.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -61,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
