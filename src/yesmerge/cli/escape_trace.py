@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 
-from yesmerge.cli.direction_events import diff_comments_by_id, finding_place
+from yesmerge.cli.direction_events import comments_by_id, finding_place
 from yesmerge.cli.note import project_database
 from yesmerge.config import load_machine_config
 from yesmerge.domain.direction import FilePaths, FindingPlace, HunkLines, first_round_head, hunks_by_file
@@ -69,7 +69,7 @@ def trace(causing_pr: int, repair_pr: int) -> int:
     repair = _repair_diff(checkout, github.pull_request(project.repo, repair_pr, timeout))
     print(f"#{causing_pr}, the causing PR, and #{repair_pr}, the repair")
     _print_rounds(causing_pr, runs)
-    on_diff = diff_comments_by_id(project.repo, causing_pr, timeout)
+    on_diff = comments_by_id(github.diff_comments(project.repo, causing_pr, timeout))
     run_of = {run.id: run for run in runs}
     places = [finding_place(finding, run_of[finding.run_id].head_sha, on_diff) for finding in findings]
     _print_findings(run_of, places, repair.touched)

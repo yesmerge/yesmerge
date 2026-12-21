@@ -4,12 +4,16 @@ PR, the local worktrees, the rows of the database, the session list with the pro
 transcripts.
 The gathering writes only the cached GitHub copies."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from yesmerge.cli.backlog_line import branches_key, startable_issues
+from yesmerge.cli.direction_events import reads_diff_comments
 from yesmerge.cli.gate import GateRun, PullRequestFacts, evaluate
+from yesmerge.cli.work_items import work_item_of_pr_or_branch
 from yesmerge.domain.after_the_merge import after_the_merge_commands, lines_above_the_commands
 from yesmerge.domain.backlog import parse_body
 from yesmerge.domain.board import asks_before_a_pull_request, runs_as_a_worker
@@ -20,7 +24,7 @@ from yesmerge.domain.runner import relaunches_today
 from yesmerge.domain.tiers import moving_answer, tier_state
 from yesmerge.domain.turn_end import standing_turn_end_line
 from yesmerge.domain.wedge import activity_at_open, in_turn, wedge_verdict, worker_activity
-from yesmerge.models import ClaudeSession, ProcessRow
+from yesmerge.models import ClaudeSession, ProcessRow, YesMergeError
 from yesmerge.models.answers import HumanAnswer
 from yesmerge.models.board import (
     BoardFacts,
@@ -44,16 +48,23 @@ from yesmerge.services.github_cache import (
     BRANCHES,
     CHECK_RUNS,
     DIFF,
+    DIFF_COMMENTS,
     FILES,
     ISSUE,
     ISSUE_KEY,
     MERGEABILITY,
+    OPEN_ITEMS,
     OPEN_PULL_REQUESTS,
     PULL_REQUEST,
     REVIEW_THREADS,
     SUB_ISSUES,
     SUB_ISSUES_KEY,
+    CachedKind,
+    CopyCall,
+    GithubCache,
     calls_for_stale_copies,
+    comparison_kind,
+    copies_in_background,
     refresh_copies,
 )
 from yesmerge.store.approvals import approvals_of
@@ -97,10 +108,15 @@ def board_facts(run: GateRun, seen: SeenProcesses, *, with_issue_plans: bool = F
     """Every fact the board reads of the run's project, with the sessions and the processes as `seen`
     saw them. `with_issue_plans` reads the plans of parent issues too, with the facts of their
     sub-issues' branches, and the open deliveries after the merge. An unreadable worktree list or
-    open PR list refuses the board."""
+    open PR list refuses the board. GitHub answers the stale copies of the open PRs while the plans
+    are read, as `_copies_of_open_work` says."""
     connection, project = run.connection, run.project
+    _refresh_list_copies(run, with_issue_plans=with_issue_plans)
     open_pull_requests = run.read(OPEN_PULL_REQUESTS, "").pull_requests
-    _refresh_pull_request_copies(run, open_pull_requests)
+    with _copies_of_open_work(run, open_pull_requests, with_issue_plans=with_issue_plans):
+        issue_plans = _issue_plans(run) if with_issue_plans else ()
+        sub_issue_branches = [backlog_branch(issue.number) for plan in issue_plans for issue in plan.sub_issues]
+        task_branches = run.read(BRANCHES, " ".join(sub_issue_branches)) if sub_issue_branches else {}
     reads = _Reads(
         run=run,
         open_pull_requests={pull.head_branch: pull for pull in open_pull_requests},
@@ -111,9 +127,6 @@ def board_facts(run: GateRun, seen: SeenProcesses, *, with_issue_plans: bool = F
         transcript_scan=transcripts.scan_transcripts(),
         merged_tasks=_merged_tasks(run, seen.table) if with_issue_plans else {},
     )
-    issue_plans = _issue_plans(run) if with_issue_plans else ()
-    sub_issue_branches = [backlog_branch(issue.number) for plan in issue_plans for issue in plan.sub_issues]
-    task_branches = run.read(BRANCHES, " ".join(sub_issue_branches)) if sub_issue_branches else {}
     branches = {name: _branch_facts(reads, name, branch) for name, branch in task_branches.items()}
     for name in (*reads.open_pull_requests, *reads.merged_tasks):
         branches.setdefault(name, _branch_facts(reads, name, None))
@@ -131,6 +144,86 @@ def board_facts(run: GateRun, seen: SeenProcesses, *, with_issue_plans: bool = F
         other_work_branches=other_work_branches,
         deliveries=tuple(run.deliveries),
     )
+
+
+def _refresh_list_copies(run: GateRun, *, with_issue_plans: bool) -> None:
+    """Ask GitHub in parallel for each stale list that the board starts from: the open PRs, and with
+    `with_issue_plans` the backlog and the open items too. A run without a cache keeps no copy, and asks
+    nothing ahead."""
+    cache = run.cache
+    if cache is None:
+        return
+    calls = calls_for_stale_copies(cache, OPEN_PULL_REQUESTS, [""], run.max_age)
+    if with_issue_plans:
+        calls += calls_for_stale_copies(cache, BACKLOG_ISSUES, [""], run.max_age)
+        calls += calls_for_stale_copies(cache, OPEN_ITEMS, ["open"], run.max_age)
+    refresh_copies(cache, calls)
+
+
+@contextmanager
+def _copies_of_open_work(run: GateRun, pulls: Sequence[OpenPullRequest], *, with_issue_plans: bool) -> Generator[None]:
+    """Ask GitHub in parallel, while the caller's block runs, for each stale copy that the gate reads of
+    each open PR, and with `with_issue_plans` for the copies that the board reads after the plans: the
+    delivered PR of each open delivery after its merge, and the branches of the backlog line. The gate of
+    each PR then finds its copies young. A run without a cache keeps no copy, and asks nothing ahead."""
+    cache = run.cache
+    if cache is None:
+        yield
+        return
+    calls = _pull_request_calls(run, cache, pulls)
+    if with_issue_plans:
+        delivered = [str(row.pr_number) for row in open_after_the_merge(run.deliveries)]
+        calls += calls_for_stale_copies(cache, PULL_REQUEST, delivered, run.max_age)
+        line = startable_issues(run, run.read(BACKLOG_ISSUES, ""))
+        calls += calls_for_stale_copies(cache, BRANCHES, [branches_key(line)] if line else [], run.max_age)
+    with copies_in_background(cache, calls):
+        yield
+
+
+def _pull_request_calls(run: GateRun, cache: GithubCache, pulls: Sequence[OpenPullRequest]) -> list[CopyCall]:
+    """The call for each stale copy that the gate reads of each open PR: the PR, its files, its diff, its
+    review threads, the issue of its backlog branch, its head compared with the default branch, the check
+    runs at its head when the project names a CI job, and the review comments on its diff when the signal
+    `second-review` reads them."""
+    numbers = [str(pull.number) for pull in pulls]
+    issues = [f"{ISSUE_KEY}{issue}" for pull in pulls if (issue := backlog_issue(pull.head_branch)) is not None]
+    heads = [pull.head_sha for pull in pulls]
+    checks = run.config.checks
+    commented = [key for pull in pulls if (key := _diff_comments_key(run, pull)) is not None]
+    return [
+        *calls_for_stale_copies(cache, MERGEABILITY, numbers, run.max_age),
+        *calls_for_stale_copies(cache, FILES, numbers, run.max_age),
+        *calls_for_stale_copies(cache, DIFF, numbers, run.max_age),
+        *calls_for_stale_copies(cache, REVIEW_THREADS, numbers, run.max_age),
+        *calls_for_stale_copies(cache, ISSUE, issues, run.max_age),
+        *_comparison_calls(run, cache, heads),
+        *calls_for_stale_copies(cache, CHECK_RUNS, heads if checks is not None and checks.ci_jobs else [], run.max_age),
+        *calls_for_stale_copies(cache, DIFF_COMMENTS, commented, run.max_age),
+    ]
+
+
+def _comparison_calls(run: GateRun, cache: GithubCache, heads: Sequence[str]) -> list[CopyCall]:
+    """The call for each stale copy of the default branch compared with a head of `heads`. A default
+    branch that git cannot name asks nothing ahead: the gate of each PR then meets the error on its
+    own check, as it did before the board read ahead."""
+    if not heads:
+        return []
+    try:
+        kind = comparison_kind(run.default_branch)
+    except YesMergeError:
+        return []
+    return calls_for_stale_copies(cache, kind, heads, run.max_age)
+
+
+def _diff_comments_key(run: GateRun, pull: OpenPullRequest) -> str | None:
+    """The key of the diff comments that the gate of the open PR reads, the PR number of the PR's work
+    item, which the gate finds by `work_item_of_pr_or_branch`. None when `reads_diff_comments` says that
+    the gate reads none. A PR without a work item fails its gate before the read."""
+    try:
+        item = work_item_of_pr_or_branch(run.connection, run.project, pull.number, lambda: pull.head_branch)
+    except YesMergeError:
+        return None
+    return str(item.pr_number) if reads_diff_comments(run.connection, item) else None
 
 
 def _merged_tasks(run: GateRun, table: Sequence[ProcessRow]) -> dict[str, MergedTaskFacts]:
@@ -165,35 +258,11 @@ def _title_and_body(run: GateRun, row: DeliveryFacts) -> tuple[str, str]:
     return pull.title, pull.body
 
 
-def _refresh_pull_request_copies(run: GateRun, pulls: Sequence[OpenPullRequest]) -> None:
-    """Ask GitHub in parallel for each stale copy that the gate reads of each open PR: the PR, its files,
-    its diff, its review threads, the issue of its backlog branch, and the check runs at its head when
-    the project names a CI job. The gate of each PR then finds them young. A run without a cache keeps
-    no copy, and asks nothing ahead."""
-    cache = run.cache
-    if cache is None:
-        return
-    numbers = [str(pull.number) for pull in pulls]
-    issues = [f"{ISSUE_KEY}{issue}" for pull in pulls if (issue := backlog_issue(pull.head_branch)) is not None]
-    checks = run.config.checks
-    heads = [pull.head_sha for pull in pulls] if checks is not None and checks.ci_jobs else []
-    refresh_copies(
-        cache,
-        [
-            *calls_for_stale_copies(cache, MERGEABILITY, numbers, run.max_age),
-            *calls_for_stale_copies(cache, FILES, numbers, run.max_age),
-            *calls_for_stale_copies(cache, DIFF, numbers, run.max_age),
-            *calls_for_stale_copies(cache, REVIEW_THREADS, numbers, run.max_age),
-            *calls_for_stale_copies(cache, ISSUE, issues, run.max_age),
-            *calls_for_stale_copies(cache, CHECK_RUNS, heads, run.max_age),
-        ],
-    )
-
-
 def _issue_plans(run: GateRun) -> tuple[IssuePlanFacts, ...]:
     """The plan of each open issue that has a sub-issue, and of each ancestor of an open backlog issue at
     every level of sub-issues, in the order of their numbers, with every sub-issue of the parent."""
     names = issue_plan_names(run, run.read(BACKLOG_ISSUES, ""))
+    _refresh_stale_copies(run, SUB_ISSUES, [f"{SUB_ISSUES_KEY}{parent}" for parent in names])
     return tuple(
         IssuePlanFacts(parent=parent, name=name, sub_issues=tuple(run.read(SUB_ISSUES, f"{SUB_ISSUES_KEY}{parent}")))
         for parent, name in names.items()
@@ -213,18 +282,25 @@ def issue_plan_names(run: GateRun, issues: Iterable[IssueSummary]) -> dict[int, 
 
 def _ancestors(run: GateRun, parents: Mapping[int, int | None]) -> set[int]:
     """Every ancestor of the issues of `parents`, which holds the parent of each issue, or None. The parent
-    of an ancestor that `parents` lacks comes from GitHub."""
+    of an ancestor that `parents` lacks comes from GitHub, in parallel for each level of sub-issues."""
     found: set[int] = set()
-    unread = [parent for parent in parents.values() if parent is not None]
-    while unread:
-        number = unread.pop()
-        if number in found:
-            continue
-        found.add(number)
-        above = parents[number] if number in parents else run.read(ISSUE, f"{ISSUE_KEY}{number}").parent
-        if above is not None:
-            unread.append(above)
+    level = {parent for parent in parents.values() if parent is not None}
+    while level:
+        found |= level
+        _refresh_stale_copies(run, ISSUE, [f"{ISSUE_KEY}{number}" for number in sorted(level - parents.keys())])
+        level = {above for number in level if (above := _parent(run, parents, number)) is not None} - found
     return found
+
+
+def _parent(run: GateRun, parents: Mapping[int, int | None], number: int) -> int | None:
+    return parents[number] if number in parents else run.read(ISSUE, f"{ISSUE_KEY}{number}").parent
+
+
+def _refresh_stale_copies[Answer](run: GateRun, kind: CachedKind[Answer], keys: Sequence[str]) -> None:
+    """Ask GitHub in parallel for each stale copy of `kind` under `keys`, so that the reads that follow
+    find them young. A run without a cache keeps no copy, and asks nothing ahead."""
+    if run.cache is not None:
+        refresh_copies(run.cache, calls_for_stale_copies(run.cache, kind, keys, run.max_age))
 
 
 def newest_lease_with_transcript(
