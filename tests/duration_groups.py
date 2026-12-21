@@ -12,7 +12,9 @@ the files, so every worker keeps the same tests.
 `--store-file-durations` writes the record again, from the seconds of setup, call and teardown of
 each test of the run. Write the record from a run of the whole suite, such as
 `uv run pytest -n auto --store-file-durations`, because a partial run leaves out files. With
-pytest-xdist, the main process writes the record."""
+pytest-xdist, the main process writes the record. Windows weighs some files differently than macOS,
+so the record of the repository comes from the two Windows machines of the CI: each machine ran its
+half with `--store-file-durations` and printed its record, and the two records were joined."""
 
 import argparse
 import json
