@@ -15,7 +15,7 @@ as the notes of the GitHub release.
 
 ## [Unreleased]
 
-## [0.1208.1] - 2026-12-21
+## [0.1209.1] - 2026-12-21
 
 ### Added
 
@@ -43,6 +43,7 @@ as the notes of the GitHub release.
 - A production check counts a job run only after the last command of "After the merge".
 - The runner counts no launch that started no worker toward the day's relaunches.
 - `yesmerge board` reads its GitHub copies in parallel, so it ends sooner.
+- The gate's check `mergeable` fails on a PR that a rule of GitHub blocks, such as a ruleset.
 
 ### Fixed
 
