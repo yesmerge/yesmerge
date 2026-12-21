@@ -1683,19 +1683,7 @@ try.
 
 ### Set up the notices
 
-`yesmerge config notices` writes the addresses into the machine's notices file. Run it in a terminal
-of your own, outside Claude Code. The command asks for the ntfy topic and for the webhook of each
-Slack channel in a hidden prompt, so no address passes through a chat. At each prompt, paste the
-address, press Enter to keep the address that the file holds, or type `-` to remove it.
-
-The command then sends a test notice to each address that the file will hold. It writes the file
-only when every test notice went out, and a failed test notice leaves the file as it was. The command
-keeps every other line of the file, and gives the file the mode 600 on macOS, Linux and WSL2. It
-refuses to run inside a Claude session, such as a command with the prefix `!`, and in a shell
-without a terminal. An address that the environment variables or the project's dotenv file give
-still wins over the file, as the lists above say.
-
-Create the addresses before you run the command:
+Create the addresses first:
 
 - **An ntfy topic**: Install the ntfy app on the phone, and subscribe to a topic with a long random
   name, such as `yesmerge-` and 20 random letters. The address is `https://ntfy.sh/<the topic>`.
@@ -1703,6 +1691,17 @@ Create the addresses before you run the command:
   workspace. Turn on *Incoming Webhooks*, then add a webhook for the channel, such as `#yesmerge`.
   Slack shows an address that starts with `https://hooks.slack.com/services/`. Add a second webhook
   for the reports channel, such as `#yesmerge-reports`.
+
+Then run `yesmerge config notices` in a terminal of your own, outside Claude Code. The command asks
+for the ntfy topic and for the webhook of each Slack channel in a hidden prompt, so no address
+passes through a chat. At each prompt, paste the address, press Enter to keep the address that the
+file holds, or type `-` to remove it.
+
+The command then sends a test notice to each address that the file will hold. It writes the file
+only when every test notice went out. The command keeps every other line of the file, and gives the
+file the mode 600 on macOS, Linux and WSL2. It refuses to run inside a Claude session, such as a
+command with the prefix `!`, and in a shell without a terminal. An address that the environment
+variables or the project's dotenv file give still wins over the file, as the lists above say.
 
 ## Attention
 

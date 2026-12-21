@@ -3,7 +3,6 @@ address that the file will hold, the machine's notices file that the command wri
 refusals that leave the file as it was. Fakes stand in for the Slack and the ntfy sends, which
 `test_notice_origins.py` tests against fake servers."""
 
-import os
 import stat
 from collections.abc import Iterator
 from pathlib import Path
@@ -12,7 +11,6 @@ import pytest
 from platform_marks import only_on_posix
 
 from yesmerge.cli import main, notice_addresses
-from yesmerge.cli.lease import SESSION_MARKER_VARIABLE
 from yesmerge.models import YesMergeError
 from yesmerge.models.notices import Notice
 from yesmerge.origins import ntfy, slack
@@ -114,7 +112,7 @@ def test_enter_keeps_each_address_and_still_tests_it(
 
 
 @pytest.mark.usefixtures("in_a_terminal")
-def test_a_missing_file_without_an_address_says_that_only_the_banner_is_left(  # noqa: PLR0913 -- pytest passes each fixture as a parameter of its own
+def test_a_missing_file_without_an_address_says_that_no_slack_line_and_no_ntfy_message_goes_out(  # noqa: PLR0913 -- pytest passes each fixture as a parameter of its own
     tmp_path: Path, sends: FakeSends, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     typed_into_the_prompts(monkeypatch, ["", "", ""])
@@ -123,7 +121,7 @@ def test_a_missing_file_without_an_address_says_that_only_the_banner_is_left(  #
 
     assert (tmp_path / "notices.env").read_text(encoding="utf-8") == ""
     assert sends.urls == []
-    assert "holds no notice address, so a notice reaches only the desktop banner" in capsys.readouterr().out
+    assert "holds no notice address, so no Slack line and no ntfy message goes out" in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("in_a_terminal")
@@ -174,25 +172,11 @@ def test_a_wrong_url_refuses_without_a_quote_of_the_url(  # noqa: PLR0913 -- pyt
     assert notices_file.read_text(encoding="utf-8") == OLD_TEXT
 
 
-def no_terminal(_descriptor: int) -> bool:
-    return False
-
-
-@pytest.mark.parametrize("in_session", [True, False])
-def test_the_command_refuses_inside_a_session_or_without_a_terminal(  # noqa: PLR0913 -- pytest passes each fixture and each parametrized value as a parameter of its own
-    notices_file: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    request: pytest.FixtureRequest,
-    in_session: bool,
+@pytest.mark.usefixtures("outside_its_own_terminal")
+def test_the_command_refuses_inside_a_session_or_without_a_terminal(
+    notices_file: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Inside a session, the terminal checks pass, so that only the session marker refuses."""
     prompts = typed_into_the_prompts(monkeypatch, [NTFY_URL, "", ""])
-    if in_session:
-        monkeypatch.setenv(SESSION_MARKER_VARIABLE, "1")
-        request.getfixturevalue("in_a_terminal")
-    else:
-        monkeypatch.setattr(os, "isatty", no_terminal)
 
     assert main(["config", "notices"]) == 1
 

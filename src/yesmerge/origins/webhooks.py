@@ -3,6 +3,7 @@ error that tells a failure that a later post can repair from every other failure
 
 import errno
 import http.client
+import re
 import socket
 import urllib.error
 import urllib.parse
@@ -20,6 +21,9 @@ _FIRST_SERVER_ERROR = 500
 _NO_ROUTE_ERRNOS = frozenset({errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN, errno.EHOSTDOWN})
 #: The schemes of the URL of a notice service.
 _WEB_SCHEMES = frozenset({"http", "https"})
+#: A character that `http.client` refuses in a URL, a space or a control character. Its error then
+#: quotes the URL's path, which holds the secret.
+_REFUSED_URL_CHARACTER = re.compile(r"[\x00-\x20\x7f]")
 
 
 class RetryLaterError(YesMergeError):
@@ -54,9 +58,11 @@ _OPENER = urllib.request.build_opener(_RefuseRedirect)
 
 
 def is_web_address(url: str, host: str | None) -> bool:
-    """Whether `url` is an http or https URL with a host, and names `host` when `host` is not None."""
+    """Whether `url` is an http or https URL with a host and without a character that `http.client`
+    refuses, and names `host` when `host` is not None."""
     parts = urllib.parse.urlsplit(url)
-    return parts.scheme in _WEB_SCHEMES and bool(parts.hostname) and host in {None, parts.hostname}
+    allowed = _REFUSED_URL_CHARACTER.search(url) is None
+    return allowed and parts.scheme in _WEB_SCHEMES and bool(parts.hostname) and host in {None, parts.hostname}
 
 
 def post(webhook: WebhookPost, timeout: float) -> None:

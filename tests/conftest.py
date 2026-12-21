@@ -257,6 +257,21 @@ def in_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(os, "isatty", is_a_terminal)
 
 
+@pytest.fixture(params=["inside a session", "without a terminal"])
+def outside_its_own_terminal(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A command that runs inside a Claude session, where the terminal checks pass, so that only the
+    session marker refuses, or a command that runs in a shell without a terminal."""
+    if request.param == "inside a session":
+        monkeypatch.setenv(SESSION_MARKER_VARIABLE, "1")
+        request.getfixturevalue("in_a_terminal")
+        return
+
+    def no_terminal(_descriptor: int) -> bool:
+        return False
+
+    monkeypatch.setattr(os, "isatty", no_terminal)
+
+
 @pytest.fixture
 def guarded(user_settings: Path) -> None:
     """The test's user settings file holds the guard's entry, so a worker may start."""

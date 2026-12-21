@@ -135,6 +135,6 @@ def _send_test_notice(variable: str, url: str, timeout: float) -> None:
 def _print_result(path: Path, values: dict[str, str]) -> None:
     """Name the file, and say when it holds no address."""
     if not values:
-        print(f"wrote {path}; it holds no notice address, so a notice reaches only the desktop banner")
+        print(f"wrote {path}; it holds no notice address, so no Slack line and no ntfy message goes out")
         return
     print(f"wrote {path}; check each channel with `yesmerge doctor --project <the project's folder>`")

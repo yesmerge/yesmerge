@@ -2,7 +2,6 @@
 worker environment file that the command writes, the hidden prompt when the output holds no token, and
 the refusals that leave the file as it was. A shell script stands in for `claude`."""
 
-import os
 import stat
 from pathlib import Path
 
@@ -10,7 +9,6 @@ import pytest
 from platform_marks import only_on_posix
 
 from yesmerge.cli import main, worker_token
-from yesmerge.cli.lease import SESSION_MARKER_VARIABLE
 from yesmerge.cli.worker_token import token_of_output
 from yesmerge.origins import claude_setup_token
 from yesmerge.platform import Platform
@@ -46,10 +44,6 @@ def worker_file(tmp_path: Path) -> Path:
     path.parent.mkdir()
     path.write_text(OLD_TEXT, encoding="utf-8")
     return path
-
-
-def no_terminal(_descriptor: int) -> bool:
-    return False
 
 
 def fake_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str) -> Path:
@@ -132,22 +126,11 @@ def test_a_failed_run_or_a_typed_text_that_is_no_token_leaves_the_file_as_it_was
     assert worker_file.read_text(encoding="utf-8") == OLD_TEXT
 
 
-@pytest.mark.parametrize("in_session", [True, False])
-def test_the_command_refuses_inside_a_session_or_without_a_terminal(  # noqa: PLR0913 -- pytest passes each fixture and each parametrized value as a parameter of its own
-    tmp_path: Path,
-    worker_file: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    request: pytest.FixtureRequest,
-    in_session: bool,
+@pytest.mark.usefixtures("outside_its_own_terminal")
+def test_the_command_refuses_inside_a_session_or_without_a_terminal(  # noqa: PLR0913 -- pytest passes each fixture as a parameter of its own
+    tmp_path: Path, worker_file: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Inside a session, the terminal checks pass, so that only the session marker refuses."""
     fake_claude(tmp_path, monkeypatch, f'printf "{TOKEN}\\n"')
-    if in_session:
-        monkeypatch.setenv(SESSION_MARKER_VARIABLE, "1")
-        request.getfixturevalue("in_a_terminal")
-    else:
-        monkeypatch.setattr(os, "isatty", no_terminal)
 
     assert main(["config", "worker-token"]) == 1
 
