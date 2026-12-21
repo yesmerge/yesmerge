@@ -635,10 +635,15 @@ def approval_reason(gate: GateResult | None) -> ApprovalReason:
 
 
 def _shown_pull_request(facts: BranchFacts) -> BranchPullRequest | None:
-    """The PR that the row of the branch shows: the open PR, or else the newest PR. GitHub
-    numbers PRs in the order they open, so the newest PR has the highest number. A worker can open a
-    second PR on the branch after the merge of its first PR, and the row then shows the second PR."""
-    return max(facts.pull_requests, key=lambda pull: (pull.closed_at is None, pull.number), default=None)
+    """The PR that the row of the branch shows: the open PR, else the newest merged PR, else the newest
+    PR. A merged PR goes before a newer PR that closed without a merge, as for the runner, which starts
+    no worker on the branch of a merged PR. GitHub numbers PRs in the order they open, so the newest PR
+    has the highest number. A worker can open a second PR on the branch after the merge of its first PR."""
+    return max(
+        facts.pull_requests,
+        key=lambda pull: (pull.closed_at is None, pull.merged_at is not None, pull.number),
+        default=None,
+    )
 
 
 def _branch_pull_request(pull: OpenPullRequest) -> BranchPullRequest:

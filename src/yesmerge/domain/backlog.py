@@ -17,7 +17,7 @@ from pydantic import AwareDatetime
 from yesmerge.domain.kinds import backlog_branch
 from yesmerge.domain.markdown import markdown_quote
 from yesmerge.models import FrozenModel
-from yesmerge.models.github import BacklogIssue, NamedItemState, SubIssueCount
+from yesmerge.models.github import BacklogIssue, BranchPullRequest, NamedItemState, SubIssueCount
 
 #: The label of an issue that the runner never starts.
 HOLD_LABEL = "hold"
@@ -337,6 +337,12 @@ def open_sub_issues_text(count: SubIssueCount) -> str:
     """The open sub-issues of a parent issue, such as `3 open sub-issues of 5`."""
     noun = "sub-issue" if count.open == 1 else "sub-issues"
     return f"{count.open} open {noun} of {count.total}"
+
+
+def newest_merged_pull_request(pulls: Iterable[BranchPullRequest]) -> int | None:
+    """The number of the newest merged PR of `pulls`, or None when none merged. GitHub numbers PRs in
+    the order they open, so the newest PR has the highest number."""
+    return max((pull.number for pull in pulls if pull.merged_at is not None), default=None)
 
 
 def merged_pull_request_text(issue: int, pr: int) -> str:

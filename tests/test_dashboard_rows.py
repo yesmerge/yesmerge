@@ -459,6 +459,17 @@ def test_an_open_parent_issue_whose_spec_pr_merged_stays_in_sight_above_its_nest
     assert tree_attributes(row) == (PLAN_50, "true", None, False)
 
 
+@pytest.mark.usefixtures("parent_issues")
+def test_a_sub_issue_branch_with_two_merged_prs_shows_the_title_of_the_newer(
+    board_database: sqlite3.Connection, board_github: FakeGithub
+) -> None:
+    for pr in (71, 72):
+        board_github.add(pr, "backlog/41", "MERGED", widget_opened(board_github))
+    board = project_board(board_database, list_projects(board_database)[0])
+    view = next(view for view in board.rows if view.row.branch == "backlog/41")
+    assert (view.row.pr, view.pr_title) == (72, "PR 72")
+
+
 def test_an_open_parent_issue_whose_every_sub_issue_closed_stays_in_sight_after_its_spec_pr_merged(
     board_client: TestClient, board_github: FakeGithub
 ) -> None:

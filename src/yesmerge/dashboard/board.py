@@ -336,7 +336,9 @@ def _board(  # noqa: PLR0913
     def view(row: BoardRow) -> RowView:
         branch = facts.branches[row.branch]
         open_pull = open_pulls.get(row.branch)
-        pull = open_pull or next(iter(branch.pull_requests), None)
+        pull = next(
+            (one for one in (open_pull, *branch.pull_requests) if one is not None and one.number == row.pr), None
+        )
         return RowView(
             row=row,
             last_activity=board_rules.newest(branch.acted_at, None if open_pull is None else open_pull.updated_at),

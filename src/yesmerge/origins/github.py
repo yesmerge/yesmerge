@@ -137,7 +137,8 @@ _LINE_REFUSED = re.compile(r"\bHTTP 422\b")
 _ISSUE_GONE = re.compile(r"\bHTTP (404|410)\b")
 #: How `gh` reports a number that GitHub shows no PR under, in its answer to a GraphQL query.
 _PULL_REQUEST_GONE = re.compile(r"Could not resolve to a PullRequest with the number of \d+")
-#: The PRs `branches` reads for one branch. Two PRs on one branch already make the board refuse it.
+#: The PRs `branches` reads for one branch, the oldest first. A worker opens a second PR on a branch only
+#: after the merge of its first PR, so a branch rarely holds more than two.
 BRANCH_PULL_REQUESTS = 10
 #: The most PRs `pull_requests_closed_since` reads, the most that GitHub's search returns. A day
 #: with more is refused, because the PRs past the limit would go unread.

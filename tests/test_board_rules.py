@@ -43,7 +43,7 @@ from yesmerge.models import ClaudeSession, ProcessRow, YesMergeError
 from yesmerge.models.answers import HumanAnswer
 from yesmerge.models.board import BoardRow, BranchFacts, DeliveryWait, MergedTaskFacts
 from yesmerge.models.deliveries import DeliveryStep, Probe, Verification
-from yesmerge.models.github import BranchPullRequest, Closing, OpenPullRequest, SubIssueCount
+from yesmerge.models.github import Closing, OpenPullRequest, SubIssueCount
 from yesmerge.models.launch_notes import LaunchNote, LaunchNoteKind
 from yesmerge.models.work import WorkItem
 
@@ -678,20 +678,29 @@ def test_a_closed_split_sub_issue_without_a_plan_counts_its_sub_issues_as_github
 
 
 @pytest.mark.parametrize(
-    ("pulls", "shown"),
+    ("facts", "shown"),
     [
-        ((pull(9), pull(4, merged=True)), 9),
-        ((pull(4, merged=True), pull(9, merged=True)), 9),
-        ((pull(4), pull(9, closed=True)), 4),
+        (branch(pull_requests=(pull(9), pull(4, merged=True))), 9),
+        (branch(pull_requests=(pull(4, merged=True), pull(9, merged=True))), 9),
+        (branch(pull_requests=(pull(4), pull(9, closed=True))), 4),
+        (branch(pull_requests=(pull(4, merged=True), pull(9, closed=True))), 4),
+        (branch(pull_requests=(pull(4, closed=True), pull(9, closed=True))), 9),
     ],
-    ids=["open-after-merged", "newest-of-merged", "open-before-closed"],
+    ids=[
+        "open-after-merged",
+        "newest-of-merged",
+        "open-before-closed",
+        "merged-before-closed",
+        "newest-of-closed",
+    ],
 )
-def test_a_branch_with_two_prs_shows_the_open_pr_or_else_the_newest(
-    pulls: tuple[BranchPullRequest, ...], shown: int
+def test_a_branch_with_two_prs_shows_the_open_pr_the_newest_merged_or_else_the_newest(
+    facts: BranchFacts, shown: int
 ) -> None:
     parent = issue_plan(sub_issue(51))
-    facts = board_facts({"backlog/51": branch(pull_requests=pulls)}, issue_plans=[parent])
-    assert issue_plan_board(parent, facts).rows[0].pr == shown
+    board = board_facts({"backlog/51": facts}, issue_plans=[parent])
+    row = issue_plan_board(parent, board).rows[0]
+    assert row.pr == shown
 
 
 @pytest.mark.parametrize(

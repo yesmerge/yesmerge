@@ -100,6 +100,13 @@ def held_ask() -> ShownAsk:
             id="done-without-a-production-check",
         ),
         pytest.param(
+            view("done", pr=9),
+            BranchFacts(branch="widget/T5", pull_requests=(pull(5, merged=True), pull(9))),
+            None,
+            ("Done", "done", "#5 is merged"),
+            id="done-with-a-later-open-pr",
+        ),
+        pytest.param(
             view("done").model_copy(update={"checked_in_production": True}),
             BranchFacts(branch="widget/T5", pull_requests=(pull(5, merged=True),)),
             None,
