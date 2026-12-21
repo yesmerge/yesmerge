@@ -14,9 +14,9 @@ manual](manual.md) holds the facts of each step, such as the commands of each pl
   file write, a label or a scheduled job: you run the command. Claude, that is you, takes a step
   that needs a read of the project, such as the test command. The human takes each sign-in, each
   secret, each prompt of a password and each choice of a preference.
-- **The doctor**: After each step, run `yesmerge doctor`, and `yesmerge doctor --project .` once
-  the project holds `yesmerge.toml`. Take the step that the output names first, and repair each
-  failure before the next step of this guide.
+- **The doctor**: From step 4 of *2. Set up the machine* on, run `yesmerge doctor` after each
+  step, and `yesmerge doctor --project .` once the project holds `yesmerge.toml`. Repair each
+  failure and each warning that a step of this guide repairs before you take the next step.
 - **Secrets**: Ask the human for no token, no webhook address and no ntfy topic in the chat. The
   human writes each secret in a terminal of their own, outside Claude Code, because a command that
   the human runs with `!` in the chat puts its output into the chat. Check the result with the
@@ -41,12 +41,13 @@ Tell the human the path in one sentence, and go on.
 
 ## 2. Set up the machine
 
-Skip each step whose result the doctor already shows. On native Windows, take the changes of
+Skip each step whose result the machine already holds, such as a program on the PATH. On native Windows, take the changes of
 *Install on native Windows* of the manual.
 
 1. Claude: install `git`, `gh` and `uv`, as step 2 of *Install* of the manual says for the
-   platform. The human types each password that an installer asks for, such as the one of
-   Homebrew.
+   platform. Your commands run without a terminal, so the human runs each install that asks for a
+   password, such as the Homebrew installer or `sudo apt install git`. Show the human the command,
+   and wait until the human says that the install ended.
 2. The human: sign in to GitHub with `gh auth login`, in a terminal of their own.
 3. Claude: read `git config --global user.name` and `git config --global user.email`. Ask the human
    for each value that is missing, and set it.
@@ -56,36 +57,44 @@ Skip each step whose result the doctor already shows. On native Windows, take th
    says that the file is written.
 6. Optional, Claude: when the human uses the Codex CLI or the Antigravity CLI, run
    `yesmerge standards install` again after its sign-in.
+7. Optional, the human: the auto mode rule of step 9 of *Install* of the manual, for the Claude
+   app. Name the step to the human, and leave it to the human.
 
 The machine is ready when `yesmerge doctor` exits 0.
 
 ## 3. Set up the project
 
-On a second machine, take only steps 5 and 7, and the machine's part of questions 4 and 5 of *The
-interview*.
+On a second machine, take only steps 5, 6 and 8, and the machine's part of questions 4, 5 and 6
+of *The interview*.
 
-1. New project, Claude: run `git init`, write a first commit, such as a `README.md`, and ask
-   question 1 of *The interview*. Create the repository with
-   `gh repo create <the name> --private --source . --push`, or with `--public`.
+1. Claude: give the project a GitHub repository. In a folder without a commit, run `git init` when
+   the folder holds no git repository, and write a first commit, such as a `README.md`. When
+   `gh repo view` reads no repository of the folder, ask question 1 of *The interview*, and run
+   `gh repo create <the name> --private --source . --push`, or with `--public`. Otherwise push the
+   first commit to the repository that `gh repo view` reads, when the repository holds no commit.
 2. The tool: `yesmerge init .`. The command writes `yesmerge.toml`, `CLAUDE.md`, `AGENTS.md` and
    `.claude/settings.json`, and keeps each of the four files that exists.
-3. Existing project, Claude: merge the files that the command kept. Add the plugin and the output
-   style of the template to `.claude/settings.json`, put the reading list of the template above the
-   project's own `AGENTS.md`, and import `AGENTS.md` in `CLAUDE.md`. The section *Set up a
-   project* of the manual names each part.
+3. Existing project, Claude: merge the files that the command kept. Run `yesmerge init` in a new
+   temporary git repository to read the templates. Add each key of the template's `.claude/settings.json`
+   to the project's file, put the reading list of the template above the project's own
+   `AGENTS.md`, and import `AGENTS.md` in `CLAUDE.md`.
 4. Claude: ask questions 2, 3, 7 and 8 of *The interview*, and write the answers into
    `yesmerge.toml`. Write the steps that a new worktree needs, such as `uv sync`, into `[setup]`.
-   Replace the placeholder of the building blocks in `AGENTS.md`.
+   Replace the placeholder of the building blocks in `AGENTS.md` with the path of the project's
+   list of building blocks, such as `docs/architecture.md`. Write a short list when the project
+   has none.
 5. The tool: `yesmerge project add .`.
-6. Claude: commit the new and the changed files, and push the commit to the default branch.
-7. The human: accept the trust prompt of Claude Code in the project's folder. A session that the
+6. The tool: `yesmerge service install .`, which installs the runner, the dashboard and the daily
+   backup as scheduled jobs. *The launchd jobs* of the manual says where the command runs.
+7. Claude: commit the new and the changed files, and push the commit to the default branch.
+8. The human: accept the trust prompt of Claude Code in the project's folder. A session that the
    human opened in that folder already holds the trust. The human also adds the worktrees folder
    that `yesmerge doctor --project .` names to the settings of Claude Code.
-8. Claude: ask questions 4, 5 and 6 of *The interview*, and take the steps of each answer.
+9. Claude: ask questions 4, 5 and 6 of *The interview*, and take the steps of each answer.
 
-The project is ready when `yesmerge doctor --project .` names no failure and no missing step. Then
-tell the human the first command, such as `yesmerge runner launch backlog/<n>` for the first
-issue.
+The project is ready when each step of this section ran, and `yesmerge doctor --project .` prints no
+warning that a step of this guide repairs. Then tell the human the first command, such as
+`yesmerge runner launch backlog/<n>` for the first issue.
 
 ## The interview
 
@@ -137,12 +146,13 @@ Choose a stable probe, because the next PR merges only after the probes of the l
 | Option | What it means |
 |---|---|
 | No App | The agents post under the human's own login. GitHub cannot tell their words from the human's. |
-| A GitHub App | The agents post as a bot. The human takes four steps in the browser, as *A GitHub App for the agents* of the manual says, and you run `yesmerge github-app add`. |
+| A GitHub App | The agents post as a bot. The human takes three steps in the browser, as *A GitHub App for the agents* of the manual says, and you run `yesmerge github-app add`. |
 
 Recommend no App for a sample project, and the App before the first real project. With the App, a
-comment that the human writes on GitHub counts as the human's words, once `human_github_login` of
-the machine config names the human. So the human can answer an agent from a phone. Set the key
-with `yesmerge config set`, with the human's whole message of the yes in `--quote`.
+comment that the human writes on GitHub counts as the human's words. So the human can answer an
+agent from a phone. Once each owner of the human's projects has an App, set `human_github_login`
+as step 8 of *Install* of the manual says. Set it with `yesmerge config set`, with the human's
+whole message of the yes in `--quote`.
 
 ### Question 5: Where do notices go?
 
@@ -161,9 +171,8 @@ file, as the rule **Secrets** says.
 
 ### Question 6: Does the runner start backlog issues on its own?
 
-The switches of `yesmerge project set` hold the answer. The runner runs as a scheduled job, which
-`yesmerge service install .` installs. Only one machine may run the runner, so skip the job on a
-second machine while another machine runs it.
+The switches of `yesmerge project set` hold the answer. Only one machine may run the runner, so
+keep the runner switch off on a second machine while another machine runs the runner.
 
 | Option | What it means |
 |---|---|

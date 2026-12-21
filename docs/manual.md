@@ -583,7 +583,7 @@ task names its own reading list reads that list instead: the prompt of every rev
 inventor and judge names the writing and the coding standards. Only Claude Code runs the development
 cycle. A Codex or an Antigravity session whose task names no reading list stops, because
 `AGENTS.md` tells it to. `AGENTS.md` also holds a placeholder for the path of the
-project's list of building blocks, which the human replaces. `yesmerge doctor --project` warns while
+project's list of building blocks, which the session of [the setup guide](setup.md) replaces. `yesmerge doctor --project` warns while
 the placeholder stands, and when a line above the placeholder's paragraph differs from the template.
 The `CLAUDE.md` it writes imports `AGENTS.md`. The `.claude/settings.json` it writes enables the
 plugin `yesmerge@yesmerge`, holds no hook, and sets the plugin's output style

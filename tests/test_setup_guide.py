@@ -1,5 +1,5 @@
-"""Each `yesmerge` command that the setup guide `docs/setup.md` names exists in the parser, with each of its
-flags, so that the guide on `main` fails no command of the release."""
+"""Each `yesmerge` command that the setup guide `docs/setup.md` names exists in the parser of this checkout,
+with each of its flags."""
 
 import re
 from pathlib import Path
