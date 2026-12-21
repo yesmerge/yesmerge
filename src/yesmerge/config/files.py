@@ -68,9 +68,9 @@ def _validated[Model: BaseModel](path: Path, model: type[Model], values: dict[st
 def dotenv_values(path: Path) -> dict[str, str]:
     """The values that the file sets. A line may start with `export ` and quote its value. A line
     that starts with `#` sets nothing. The names stand in the order of their last lines. A missing
-    file raises `OSError`, and a file that `_dotenv_text` cannot decode raises `YesMergeError`."""
+    file raises `OSError`, and a file that `dotenv_text` cannot decode raises `YesMergeError`."""
     values: dict[str, str] = {}
-    for line in _dotenv_text(path).splitlines():
+    for line in dotenv_text(path).splitlines():
         name, equals, value = line.strip().removeprefix("export ").partition("=")
         if equals and not name.startswith("#"):
             values.pop(name.strip(), None)
@@ -78,7 +78,7 @@ def dotenv_values(path: Path) -> dict[str, str]:
     return values
 
 
-def _dotenv_text(path: Path) -> str:
+def dotenv_text(path: Path) -> str:
     """The text of the dotenv file without its byte order mark. The file is UTF-16 when it starts with
     a mark of `_UTF16_MARKS`, and else UTF-8. A file that does not decode raises `YesMergeError` that
     names the file and the repair, and quotes no byte of the file, because the file holds secrets. A

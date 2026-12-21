@@ -60,6 +60,7 @@ from yesmerge.cli import (
     uninstall,
     usage,
     work,
+    worker_token,
 )
 from yesmerge.domain.approvals import DEFAULT_ITEMS, NAMED_ITEM_FLAGS, Quote
 from yesmerge.domain.backlog import HUMAN_WORDS_HEADING, not_before_time
@@ -561,6 +562,12 @@ def _add_config_actions(parser: argparse.ArgumentParser) -> None:
         set_parser,
         lambda arguments: machine_config.set_value(arguments.key, arguments.value, optional_quote(arguments)),
     )
+    worker_token_parser = actions.add_parser(
+        "worker-token",
+        help="run claude setup-token in your own terminal, and write its token into the worker environment file, "
+        "with every other line kept and a mode that only you can read",
+    )
+    set_run(worker_token_parser, lambda _arguments: worker_token.write_worker_token())
 
 
 def add_delivery_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> None:

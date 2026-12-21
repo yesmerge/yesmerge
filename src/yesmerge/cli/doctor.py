@@ -258,7 +258,7 @@ def _worker_environment_failed(path: Path) -> bool:
     else:
         print(
             f"warning: the worker environment file {path} holds no {CLAUDE_TOKEN_VARIABLE}; "
-            f"write there the token that `claude setup-token` prints, unless each project's "
+            f"run `yesmerge config worker-token` in a terminal of your own to write it, unless each project's "
             f"[runner] environment_file holds it"
         )
     for name in GH_TOKEN_VARIABLES:
