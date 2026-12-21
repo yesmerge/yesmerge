@@ -15,6 +15,38 @@ as the notes of the GitHub release.
 
 ## [Unreleased]
 
+## [0.1207.0] - 2026-12-21
+
+### Added
+
+- `docs/setup.md`, the setup guide of a machine and a project. The manual and the READMEs point to it.
+- `yesmerge config worker-token` writes the token of `claude setup-token` into `worker.env`.
+- `yesmerge config notices` reads each notice address from a hidden prompt, tests the address and
+  writes `notices.env`.
+- `yesmerge doctor` prints the setup steps in order, with the one next step. On a clone of a set-up
+  project, it leaves out the scheduled jobs.
+- `yesmerge doctor --project` checks the trust of the primary checkout. It and `yesmerge project add`
+  warn while `[checks]`, the output style or the import of `AGENTS.md` is missing.
+- `yesmerge init` merges its templates into the files of an existing project, and writes each missing
+  template file at the target of a broken link.
+- The gate and the delivery name each check and each probe that did not run.
+
+### Changed
+
+- The issue of a PR stays open until the PR's delivery ends.
+- A production check counts a job run only after the last command of "After the merge".
+- The runner counts no launch that started no worker toward the day's relaunches.
+
+### Fixed
+
+- A `worker.env` that Windows PowerShell wrote as UTF-16 or with a byte order mark now reads.
+- A command whose reader closed the output pipe, such as `yesmerge complete | head`, now finishes
+  without an error.
+- The names check keeps a private name whole inside an allowed text of the names file.
+- The plugin's launcher no longer raises the credential finding of the plugin directory.
+- The README and the docs say how to install YesMerge on native Windows, on a new Linux machine, and
+  which Python `uv` fetches on a Mac.
+
 ## [0.1188.1] - 2026-12-20
 
 ### Added
