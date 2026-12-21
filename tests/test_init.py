@@ -1,4 +1,5 @@
 import json
+import re
 import shlex
 from pathlib import Path
 
@@ -11,8 +12,15 @@ from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE
 from yesmerge.cli import main
 from yesmerge.cli.doctor import APPROVE_EVERY_PR_LINE, MISSING_WORKTREES_ENTRY_LINE, NO_DEFAULT_BRANCH_LINE
 from yesmerge.domain.review_launch import REVIEWER_OPENING
+from yesmerge.models import YesMergeError
 from yesmerge.project import ProjectConfig, load_project_config
-from yesmerge.project.templates import BUILDING_BLOCKS_PLACEHOLDER, TEMPLATE_TARGETS, agents_instructions
+from yesmerge.project.templates import (
+    BUILDING_BLOCKS_PLACEHOLDER,
+    TEMPLATE_TARGETS,
+    _Merge,  # pyright: ignore[reportPrivateUsage]
+    _refuse_shared_files,  # pyright: ignore[reportPrivateUsage]
+    agents_instructions,
+)
 from yesmerge.prompts import PACKAGE_PROMPTS, SHARED_FOLDER, filled_prompt
 
 #: The standards that a reviewer, a challenger, an inventor and the judge read.
@@ -191,6 +199,67 @@ def test_init_adds_no_import_to_a_claude_md_that_is_a_link_to_agents_md(
     assert f"kept, it exists: {checkout / 'CLAUDE.md'}" in capsys.readouterr().out.splitlines()
     assert (checkout / "CLAUDE.md").is_symlink()
     assert (checkout / "AGENTS.md").read_text() == after
+
+
+@only_on_posix
+@pytest.mark.parametrize(
+    "case",
+    [
+        ({"AGENTS.md": "CLAUDE.md"}, "CLAUDE.md", agents_instructions()),
+        ({"CLAUDE.md": "shared.md", "AGENTS.md": "shared.md"}, "shared.md", agents_instructions()),
+        ({"yesmerge.toml": "config/yesmerge.toml"}, "config/yesmerge.toml", template_text(Path("yesmerge.toml"))),
+        ({".claude": "claude-config"}, "claude-config/settings.json", template_text(Path(".claude/settings.json"))),
+    ],
+    ids=["agents-to-missing-claude", "both-to-missing-shared", "config", "claude-folder"],
+)
+def test_init_writes_a_template_at_the_missing_target_of_a_link(
+    checkout: Path, case: tuple[dict[str, str], str, str]
+) -> None:
+    """`case` holds a map of each link to its missing target, the file that `yesmerge init` creates
+    through a link, and the text of that file."""
+    links, new_file, text = case
+    for link, target in links.items():
+        (checkout / link).symlink_to(target)
+    assert main(["init", str(checkout)]) == 0
+    assert all((checkout / link).is_symlink() for link in links)
+    assert (checkout / new_file).read_text() == text
+
+
+@only_on_posix
+def test_init_refuses_two_templates_that_a_link_sends_to_one_file(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (checkout / "yesmerge.toml").symlink_to("AGENTS.md")
+    assert main(["init", str(checkout)]) == 1
+    assert (
+        f"would go to one file through a link: {checkout / 'yesmerge.toml'} and {checkout / 'AGENTS.md'}"
+        in capsys.readouterr().err
+    )
+    assert not any((checkout / target).exists() for target in TEMPLATE_TARGETS.values())
+
+
+@only_on_posix
+@pytest.mark.parametrize(
+    "case",
+    [
+        ({"yesmerge.toml": "TEXT", "AGENTS.md": "TEXT"}, ()),
+        ({"link.md": "TEXT", "AGENTS.md": "TEXT"}, ("link.md", "AGENTS.md")),
+        ({"link.md": None, "AGENTS.md": "TEXT"}, ()),
+        ({"agents.md": "TEXT", "AGENTS.md": "TEXT"}, ("agents.md", "AGENTS.md")),
+    ],
+    ids=["two-files", "one-file", "one-merge-keeps-its-file", "one-file-in-two-cases"],
+)
+def test_refuse_shared_files(tmp_path: Path, case: tuple[dict[str, str | None], tuple[str, ...]]) -> None:
+    """`case` holds the text of each merge by its target, `None` for a merge that keeps its file, and
+    the targets that the refusal names, none for no refusal. `link.md` links to `AGENTS.md`."""
+    texts, refused = case
+    (tmp_path / "link.md").symlink_to("AGENTS.md")
+    merges = {tmp_path / target: _Merge(text, {}) for target, text in texts.items()}
+    if not refused:
+        _refuse_shared_files(merges)
+        return
+    with pytest.raises(YesMergeError, match=re.escape(" and ".join(str(tmp_path / target) for target in refused))):
+        _refuse_shared_files(merges)
 
 
 def test_a_second_init_changes_no_file(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
