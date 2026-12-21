@@ -499,10 +499,10 @@ class _RowBuilder:
         asks = tuple(self.asks[row.branch])
         shown = next(iter(asks), None)
         status = _board_status(view, facts, shown)
-        waits_since = shown.item.waiting_since if shown is not None else None
+        merged_since = row.since if row.delivery_wait is not None and status.group == "needs-you" else None
+        waits_since = merged_since if shown is None else shown.item.waiting_since
         if row.delivery_wait is not None:
             status = status.model_copy(update={"hint": self._delivery_hint(row, facts)})
-            waits_since = row.since if status.group == "needs-you" else None
         opened = ((f"PR #{row.pr} opened", view.pr_opened_at),) if row.pr else ()
         times = (
             *self._filed(row.branch),
@@ -580,10 +580,12 @@ def _work_tier(facts: BranchFacts) -> str:
 def _board_status(view: RowView, facts: BranchFacts, ask: ShownAsk | None) -> Status:
     """The status of a board row: its delivery wait, its ask, or the row's state, with the launch note, the
     wedge and the failing checks after its detail. The launch note says why a pass did not start the row, so it stands
-    for the detail of a row that asks nothing."""
+    for the detail of a row that asks nothing. A row with a delivery wait and an ask, such as the ask of a later PR of
+    the branch, needs the human."""
     row = view.row
     if row.delivery_wait is not None:
         label, group = DELIVERY_STATUSES[row.delivery_wait]
+        group = "needs-you" if ask is not None else group
         status = Status(label=label, group="running" if still_works(facts) else group, detail=row.detail)
     elif ask is not None:
         label, detail = ASK_STATUSES[ask.item.ask]

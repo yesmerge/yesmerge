@@ -648,9 +648,10 @@ def _shown_pull_request(facts: BranchFacts) -> BranchPullRequest | None:
     newest merged PR, else the newest PR. A worker can open a second PR on the branch after the merge of
     its first PR, and the row then shows the merged task while its delivery is open, by S6 of the design
     `docs/specs/2026-12-20-issue-open-until-delivered-design.md`. With an open delivery whose PR GitHub
-    no longer lists, the row shows no PR, and the delivery stands for it. A merged PR goes before a newer
-    PR that closed without a merge, as for the runner, which starts no worker on the branch of a merged
-    PR. GitHub numbers PRs in the order they open, so the newest PR has the highest number."""
+    no longer lists, the function gives no PR, and the row takes the PR's number and title from the
+    delivery. A merged PR goes before a newer PR that closed without a merge, as for the runner, which
+    starts no worker on the branch of a merged PR. GitHub numbers PRs in the order they open, so the
+    newest PR has the highest number."""
     if facts.delivery is not None:
         return next((pull for pull in facts.pull_requests if pull.number == facts.delivery.row.pr_number), None)
     return max(

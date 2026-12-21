@@ -159,16 +159,25 @@ def test_a_pr_that_wants_only_the_yes_asks_no_yes_while_its_session_still_works(
 
 def test_a_later_pr_that_wants_only_the_yes_asks_for_it_while_its_row_shows_the_open_delivery() -> None:
     """The row of each branch shows the delivery of #7, which waits for its production check. A live
-    session keeps `pr/9` after a turn that ended at `GATE: done`, and drives `pr/10`."""
+    session keeps `pr/9` and `pr/11` after a turn that ended at `GATE: done`, and drives `pr/10`. The
+    gate of `pr/11` is the gate of another PR of the same head branch."""
     later = {"gate": gate(0, approval="want-of-yes", tier="human"), "clean_review": True}
     delivered = {"delivery": merged_task(DeliveryStep.VERIFIED), "last_turn": turn("GATE: done"), **later}
+    own = {name: {"gate": gate(int(name[3:]), approval="want-of-yes", tier="human")} for name in ("pr/9", "pr/10")}
     facts = facts_of(
         {
-            "pr/9": tiered("human", holder=LIVES, **delivered),
-            "pr/10": tiered("human", holder=LIVES_IN_A_TURN, **delivered),
+            "pr/9": tiered("human", holder=LIVES, **(delivered | own["pr/9"])),
+            "pr/10": tiered("human", holder=LIVES_IN_A_TURN, **(delivered | own["pr/10"])),
+            "pr/11": tiered("human", holder=LIVES, **delivered),
         }
     )
-    assert [row.pr for row in inbox(facts, board(facts)).waiting_for_human] == [9]
+    whole = board(facts)
+    assert [(row.branch, row.pr, row.delivery_wait) for row in whole.unplanned] == [
+        ("pr/9", 7, "checking"),
+        ("pr/10", 7, "checking"),
+        ("pr/11", 7, "checking"),
+    ]
+    assert [row.pr for row in inbox(facts, whole).waiting_for_human] == [9]
     assert [key_of(item) for item in items_of(facts)] == ["pr:9"]
 
 
