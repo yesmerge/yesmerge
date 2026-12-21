@@ -13,7 +13,7 @@ the GitHub CLI `gh` and [uv](https://docs.astral.sh/uv/).
 1. Install the program, and check the machine:
 
    ```bash
-   uv tool install yesmerge
+   uv tool install --python 3.14 yesmerge
    yesmerge standards install
    yesmerge doctor
    ```

@@ -15,6 +15,12 @@ as the notes of the GitHub release.
 
 ## [Unreleased]
 
+### Fixed
+
+- The install command of the README, the manual, the setup guide and the plugin names
+  `--python 3.14`. Without it, a machine with Python 3.12 or 3.13 installed the empty release 0.0.0,
+  and the install failed.
+
 ## [0.1209.1] - 2026-12-21
 
 ### Added

@@ -42,7 +42,7 @@ if [ ! -x "$program" ]; then
     if [ "${1-}" != "session-start" ] && ! has_project_file "$(pwd)" && ! has_project_file "${CLAUDE_PROJECT_DIR-}"; then
         exit 0
     fi
-    echo "yesmerge: the program yesmerge is not on PATH or in ~/.local/bin; install it with uv tool install yesmerge, or turn the plugin off in the /plugin menu" >&2
+    echo "yesmerge: the program yesmerge is not on PATH or in ~/.local/bin; install it with uv tool install --python 3.14 yesmerge, or turn the plugin off in the /plugin menu" >&2
     if [ "${1-}" = "guard" ]; then
         exit 2
     fi

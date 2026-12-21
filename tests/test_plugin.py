@@ -153,7 +153,7 @@ def test_without_the_program_a_hook_outside_a_yesmerge_project_does_nothing(tmp_
 
 def test_without_the_program_the_session_start_outside_a_yesmerge_project_names_the_install(tmp_path: Path) -> None:
     launched = launch(Machine(tmp_path, shell_tools_path(), tmp_path, start_folder=tmp_path), "session-start")
-    assert (launched.returncode, "uv tool install yesmerge" in launched.stderr) == (1, True)
+    assert (launched.returncode, "uv tool install --python 3.14 yesmerge" in launched.stderr) == (1, True)
 
 
 def test_the_message_display_hook_runs_the_program_s_plugin_run(tmp_path: Path) -> None:
