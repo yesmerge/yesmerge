@@ -72,8 +72,8 @@ SECRET_MASK = "{secret}"
 
 @dataclass(frozen=True)
 class LeakTerm:
-    """A text that the repository must not publish, how a report names it, the text that stands in its
-    place in a public text, and the allowed texts that hold it and that a public text keeps whole."""
+    """A text that the repository must not publish, how a report names it, and the text that stands in
+    its place in a public text. The text counts nowhere inside one of its allowed texts."""
 
     label: str
     text: str
@@ -187,18 +187,23 @@ def with_private_names(text: str) -> str:
 def _with_aliases(text: str, terms: Sequence[LeakTerm]) -> str:
     """`text` with the alias of each term in place of the term, in any case. One pass replaces every
     term, so that no term is replaced inside an alias, such as the name `ada` in `{private-ada01c2e}`.
-    Of two terms at one place, the longer one counts. An allowed text of a term counts as a term whose
-    alias is the text itself. A term that only case folding finds, such as `STRASSE` for `Straße`,
-    gives `MASK` in place of the whole text."""
+    Of two terms at one place, the longer one counts. An allowed text of a term stays as it is. A term
+    that `found_terms` still finds after the replacement gives `MASK` in place of the whole text. Such
+    a term is one that only case folding finds, such as `STRASSE` for `Straße`, or one inside the
+    allowed text of another term."""
     if not terms:
         return text
     aliases: dict[str, str | None] = {allowed: None for term in terms for allowed in term.allowed}
     aliases.update({term.text: term.alias for term in terms})
     longest_first = sorted(aliases.items(), key=lambda part: len(part[0]), reverse=True)
     pattern = re.compile("|".join(f"({re.escape(part)})" for part, _ in longest_first), re.IGNORECASE)
-    if found_terms(pattern.sub("\n", text), terms):
+
+    def alias(match: re.Match[str]) -> str | None:
+        return longest_first[(match.lastindex or 0) - 1][1]
+
+    if found_terms(pattern.sub(lambda match: "\n" if alias(match) else match.group(), text), terms):
         return MASK
-    return pattern.sub(lambda match: longest_first[(match.lastindex or 0) - 1][1] or match.group(), text)
+    return pattern.sub(lambda match: alias(match) or match.group(), text)
 
 
 @dataclass(frozen=True)

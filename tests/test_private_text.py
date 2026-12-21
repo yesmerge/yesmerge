@@ -180,6 +180,21 @@ def test_a_public_text_keeps_each_allowed_text_whole_and_hides_the_name_everywhe
     assert bool(found_labels([text], names)) == (posted != text)
 
 
+@pytest.mark.parametrize(
+    ("text", "terms"),
+    [
+        ("alexdoe-old and doe", [LeakTerm("name 1", "doe", allowed=("alexdoe",)), LeakTerm("name 2", "doe-old")]),
+        (
+            "my/Users/alex/page and doe",
+            [LeakTerm("name 1", "doe", allowed=("my/Users/alex",)), *home_terms(Path("/Users/alex"))],
+        ),
+    ],
+    ids=["another-name", "the-home-folder"],
+)
+def test_a_term_inside_the_allowed_text_of_another_term_masks_the_whole_text(text: str, terms: list[LeakTerm]) -> None:
+    assert masked(text, terms) == "{private}"
+
+
 #: The tail of a made-up token, built at run time, so that no secret scan of a push reads this file
 #: as a real token.
 TOKEN_TAIL = "a1B2" * 9
