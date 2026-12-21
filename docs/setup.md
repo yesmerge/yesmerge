@@ -133,7 +133,7 @@ Find the commands in the project, and run each one on the default branch before 
 |---|---|
 | Accept the commands | You found them in the project, and each one passed on the default branch. |
 | Correct a command | The human names the command that the human runs by hand today. |
-| The project has no tests yet | You file a small test setup as the first issue, and its worker builds the first PR. |
+| The project has no tests yet | You plan a small test setup, and a worker builds it as the first PR. |
 
 Recommend that the human accept the commands when all three pass now. A command that fails on the
 default branch blocks every PR. Keep the coverage limit at its default.
