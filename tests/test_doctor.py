@@ -127,8 +127,8 @@ def test_doctor_names_no_next_step_once_every_setup_step_of_the_machine_is_done(
     lines = capsys.readouterr().out.splitlines()
     assert lines[-1] == "next step: none; every setup step of the machine is done"
     assert (
-        f"7. done: a registered project; Claude: run `yesmerge doctor --project {tmp_path / 'widget'}`, and take its setup steps"
-        in lines
+        f"7. done: a registered project; Claude: run `yesmerge doctor --project {shlex.quote(str(tmp_path / 'widget'))}`, "
+        "and take its setup steps" in lines
     )
 
 
