@@ -34,7 +34,13 @@ from yesmerge.dashboard.statuses import (
     parent_status,
 )
 from yesmerge.domain import inbox as inbox_rules
-from yesmerge.domain.backlog import HOLD_LABEL, HUMAN_ACTION_LABEL, URGENT_LABEL, numbers_text
+from yesmerge.domain.backlog import (
+    HOLD_LABEL,
+    HUMAN_ACTION_LABEL,
+    URGENT_LABEL,
+    newest_merged_pull_request,
+    numbers_text,
+)
 from yesmerge.domain.board import asks_before_a_pull_request, still_works
 from yesmerge.domain.display import local_time, span_text
 from yesmerge.domain.kinds import backlog_branch, backlog_issue
@@ -630,10 +636,12 @@ def _state_status(view: RowView, facts: BranchFacts) -> Status:
 
 
 def _done_words(view: RowView, facts: BranchFacts) -> str:
-    """How the task of a done row ended: with the merge of its PR, or with the close of its issue alone."""
-    if not any(pull.merged_at is not None for pull in facts.pull_requests):
+    """How the task of a done row ended: with the merge of its newest merged PR, or with the close of its
+    issue alone. The row can show a later PR that did not merge, so the words name the merged PR."""
+    merged = newest_merged_pull_request(facts.pull_requests)
+    if merged is None:
         return "the issue closed as completed"
-    return f"#{view.row.pr} is merged{' and checked in production' if view.checked_in_production else ''}"
+    return f"#{merged} is merged{' and checked in production' if view.checked_in_production else ''}"
 
 
 def and_list(words: Sequence[str]) -> str:

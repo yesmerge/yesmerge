@@ -1297,8 +1297,9 @@ the Claude desktop app, and the app can ask you to approve the connection. Say t
 yours is done, and the skill closes its issue.
 
 The last turn-end line of a work item comes from the transcript of the session of its newest lease
-that has a session. The command refuses a sub-issue whose branch carries two PRs, a cycle of After
-lines, a worktree list it cannot read, and a folder of no registered project.
+that has a session. The row of a sub-issue whose branch carries two PRs shows the open PR, else the
+newest merged PR, else the newest PR. The command refuses a cycle of After lines, a worktree list it
+cannot read, and a folder of no registered project.
 
 ## The override list
 

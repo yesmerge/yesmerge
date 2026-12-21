@@ -142,13 +142,12 @@ def issue_plan_board(plan: IssuePlanFacts, facts: BoardFacts) -> PlanBoard:
     names. A sub-issue with a plan of its own stands in the critical path for the critical path of that
     plan. A sub-issue has closed when the issue closed, also as not planned, since the runner starts an
     issue once no item of its After line is open. An open sub-issue whose branch's PR merged has not
-    closed, because the runner still waits for the issue. A branch with several PRs and a cycle of After
-    lines refuse the board."""
+    closed, because the runner still waits for the issue. A cycle of After lines refuses the board."""
     issues = {f"#{issue.number}": issue for issue in plan.sub_issues}
     graph = {task_id: _sibling_ids(issue, issues) for task_id, issue in issues.items()}
     names = {task_id: backlog_branch(issue.number) for task_id, issue in issues.items()}
     branches = {task_id: facts.branches[name] for task_id, name in names.items()}
-    pulls = {task_id: _the_pull_request(task_id, names[task_id], branches[task_id]) for task_id in issues}
+    pulls = {task_id: _shown_pull_request(branches[task_id]) for task_id in issues}
     closed_at = {task_id: issue.closed_at for task_id, issue in issues.items()}
     plans = {one.parent: one for one in facts.issue_plans}
     paths = {
@@ -635,13 +634,16 @@ def approval_reason(gate: GateResult | None) -> ApprovalReason:
     return "" if approval is None else approval.reason
 
 
-def _the_pull_request(task: str, branch: str, facts: BranchFacts) -> BranchPullRequest | None:
-    """The one PR of the task's branch. A branch with several PRs refuses the board, which never
-    chooses one of them."""
-    if len(facts.pull_requests) > 1:
-        listed = ", ".join(f"#{pull.number}" for pull in facts.pull_requests)
-        raise YesMergeError(f"{task} has {len(facts.pull_requests)} PRs on {branch}: {listed}")
-    return facts.pull_requests[0] if facts.pull_requests else None
+def _shown_pull_request(facts: BranchFacts) -> BranchPullRequest | None:
+    """The PR that the row of the branch shows: the open PR, else the newest merged PR, else the newest
+    PR. A merged PR goes before a newer PR that closed without a merge, as for the runner, which starts
+    no worker on the branch of a merged PR. GitHub numbers PRs in the order they open, so the newest PR
+    has the highest number. A worker can open a second PR on the branch after the merge of its first PR."""
+    return max(
+        facts.pull_requests,
+        key=lambda pull: (pull.closed_at is None, pull.merged_at is not None, pull.number),
+        default=None,
+    )
 
 
 def _branch_pull_request(pull: OpenPullRequest) -> BranchPullRequest:

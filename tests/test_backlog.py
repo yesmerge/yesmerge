@@ -12,7 +12,7 @@ from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 import pytest
-from board_samples import sub_issue
+from board_samples import pull, sub_issue
 from conftest import COMMENT_URL, FakeGithub, RegisteredCheckout, add_a_plan_of_two_tasks, git, local_zone
 
 from yesmerge.cli import main
@@ -35,6 +35,7 @@ from yesmerge.domain.backlog import (
     backlog_wait,
     closes_at_the_merge,
     item_body,
+    newest_merged_pull_request,
     parse_body,
     with_after,
     with_done_when,
@@ -1344,3 +1345,15 @@ def test_the_done_when_line_goes_after_the_source_line_and_replaces_an_earlier_o
 )
 def test_a_body_closes_the_issue_at_the_merge_only_by_a_closing_word_before_its_name(body: str, closes: bool) -> None:
     assert closes_at_the_merge(body, "acme/widget", 12) is closes
+
+
+@pytest.mark.parametrize(
+    ("merged", "unmerged", "newest"),
+    [((), (), None), ((), (9,), None), ((4, 7), (9,), 7), ((7, 4), (), 7)],
+    ids=["no-pr", "none-merged", "a-newer-unmerged-pr", "out-of-order"],
+)
+def test_the_newest_merged_pull_request_is_the_highest_merged_number(
+    merged: tuple[int, ...], unmerged: tuple[int, ...], newest: int | None
+) -> None:
+    pulls = [*(pull(number, merged=True) for number in merged), *(pull(number) for number in unmerged)]
+    assert newest_merged_pull_request(pulls) == newest

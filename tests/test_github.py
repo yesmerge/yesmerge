@@ -1931,3 +1931,9 @@ def test_the_edit_of_a_posted_text_sends_only_the_parts_that_it_holds(
     github.edit_posted_text("acme/widget", text, CALL_TIMEOUT)
 
     assert fake.commands == [["gh", "api", "--method", method, "the/route", "-f", "body=New"]]
+
+
+def test_the_branches_query_reads_the_newest_pull_requests_of_each_branch() -> None:
+    query = github._branches_query(2)  # pyright: ignore[reportPrivateUsage]
+    assert query.count(f"last: {github.BRANCH_PULL_REQUESTS}") == 2
+    assert "first:" not in query
