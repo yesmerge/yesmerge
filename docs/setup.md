@@ -88,8 +88,7 @@ project.
    that the reading list above it now covers.
 4. Claude: ask questions 2, 3, 7 and 8 of *The interview*. After the human answers, write the
    answers into `yesmerge.toml`. When the project has no tests yet, write into `[checks]` the
-   commands of the test setup that you plan, and build the test setup in the first PR, after step
-   9. Write the steps that a new worktree needs, such as `uv sync`, into `[setup]`.
+   commands of the test setup that you plan. Write the steps that a new worktree needs, such as `uv sync`, into `[setup]`.
    Replace the placeholder of the building blocks in `AGENTS.md` with the path of the project's
    list of building blocks, such as `docs/architecture.md`. Write a short list when the project
    has none.
@@ -103,8 +102,10 @@ project.
 9. Claude: ask questions 4, 5 and 6 of *The interview*, and take the steps of each answer.
 
 The project is ready when each step of this section ran, and `yesmerge doctor --project .` says
-that every setup step is done and prints no warning that a step of this guide repairs. Then tell the human the first command, such as
-`yesmerge runner launch backlog/<n>` for the first issue.
+that every setup step is done and prints no warning that a step of this guide repairs. When the
+project has no tests yet, file the test setup as the first issue, with `yesmerge backlog file`.
+Then tell the human the first command, such as `yesmerge runner launch backlog/<n>` for the first
+issue.
 
 ## The interview
 
@@ -131,7 +132,7 @@ Find the commands in the project, and run each one on the default branch before 
 |---|---|
 | Accept the commands | You found them in the project, and each one passed on the default branch. |
 | Correct a command | The human names the command that the human runs by hand today. |
-| The project has no tests yet | You add a small test setup as the first PR. |
+| The project has no tests yet | You file a small test setup as the first issue, and its worker builds the first PR. |
 
 Recommend that the human accept the commands when all three pass now. A command that fails on the
 default branch blocks every PR. Keep the coverage limit at its default.
