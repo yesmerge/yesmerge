@@ -84,7 +84,9 @@ def uninstall(confirmed: bool, purge: bool) -> int:
         _run(removals[: len(removals) - len(after_the_lock)], after_the_lock)
     _run(after_the_lock, [])
     for path in _files_that_name_the_tool(checkouts):
-        print(f"names {TOOL_NAME}: {path}; remove it by a commit of the project")
+        print(
+            f"names {TOOL_NAME}: {path}; remove its parts of YesMerge by a commit of the project, and the file when YesMerge wrote all of it"
+        )
     print(f"run: {_PACKAGE_REMOVAL}")
     return 0
 

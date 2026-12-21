@@ -3,12 +3,13 @@ and the functions that write them."""
 
 import copy
 import json
+import re
 import shutil
 from enum import StrEnum
 from pathlib import Path
 from typing import NamedTuple, cast
 
-from yesmerge.config.claude_settings import read_settings, settings_text
+from yesmerge.config.claude_settings import read_settings, settings_text, write_settings
 from yesmerge.domain.instruction_text import INSTALLED_ROOT
 from yesmerge.models import YesMergeError
 from yesmerge.project import PROJECT_CONFIG_FILE
@@ -18,6 +19,8 @@ _FOLDER = Path(__file__).parent
 _CONFIG_TEMPLATE = _FOLDER / PROJECT_CONFIG_FILE
 _SETTINGS_TEMPLATE = _FOLDER / "claude_settings.json"
 _CLAUDE_TEMPLATE = PACKAGE_PROMPTS / "init" / "claude_instructions.md"
+#: A markdown file below the installed folder, such as a standard of a reading list.
+_INSTALLED_FILE = re.compile(re.escape(INSTALLED_ROOT) + r"[\w./-]+\.md")
 #: The template of `AGENTS.md`, which `yesmerge init` fills with the placeholder of the building blocks.
 AGENTS_TEMPLATE = PACKAGE_PROMPTS / "init" / "agents_instructions.md"
 #: The text that `AGENTS.md` holds in place of the project's list of building blocks, for the human
@@ -81,6 +84,9 @@ class _Merge(NamedTuple):
     #: The new text of the target, or `None` when the target stays as it is.
     text: str | None
     kept_settings: dict[str, object]
+    #: The merged settings of an existing settings file that the merge changes, which `write_settings`
+    #: writes in place of `text`.
+    settings: dict[str, object] | None = None
 
 
 def write_template_files(folder: Path) -> list[TemplateWrite]:
@@ -95,6 +101,9 @@ def write_template_files(folder: Path) -> list[TemplateWrite]:
     for path, merge in merges.items():
         if merge.text is None:
             outcome = TemplateOutcome.KEPT
+        elif merge.settings is not None:
+            outcome = TemplateOutcome.MERGED
+            write_settings(path, merge.settings)
         elif path.exists():
             outcome = TemplateOutcome.MERGED
             path.write_text(merge.text, encoding="utf-8")
@@ -113,18 +122,21 @@ def _merged(folder: Path, template: Path, target: Path) -> _Merge:
     gains the template's part that it lacks."""
     path = folder / target
     template_text = agents_instructions() if template == AGENTS_TEMPLATE else template.read_text(encoding="utf-8")
+    # A `CLAUDE.md` that is a link to `AGENTS.md` already loads `AGENTS.md`, also while `AGENTS.md`
+    # does not exist yet.
+    if template == _CLAUDE_TEMPLATE and path.resolve() == (folder / "AGENTS.md").resolve():
+        return _Merge(None, {})
     if not path.exists():
         return _Merge(template_text, {})
     if template == _SETTINGS_TEMPLATE:
         return _merged_settings(path, cast(dict[str, object], json.loads(template_text)))
     existing = path.read_text(encoding="utf-8")
     if template == AGENTS_TEMPLATE:
-        # A file that names the installed folder already holds a reading list, such as one of an older
-        # release. The drift check of `yesmerge doctor --project` reports where it differs.
-        return _Merge(None if INSTALLED_ROOT in existing else f"{template_text}\n{existing}", {})
+        # A file that names a file below the installed folder already holds a reading list, such as one
+        # of an older release. The drift check of `yesmerge doctor --project` reports where it differs.
+        return _Merge(None if _INSTALLED_FILE.search(existing) else f"{template_text}\n{existing}", {})
     if template == _CLAUDE_TEMPLATE:
-        # A `CLAUDE.md` that is a link to `AGENTS.md` already loads `AGENTS.md`.
-        imports = path.resolve() == (folder / "AGENTS.md").resolve() or template_text.strip() in existing.splitlines()
+        imports = template_text.strip() in (line.rstrip() for line in existing.splitlines())
         return _Merge(None if imports else f"{template_text}\n{existing}", {})
     return _Merge(None, {})
 
@@ -134,7 +146,9 @@ def _merged_settings(path: Path, template: dict[str, object]) -> _Merge:
     settings = read_settings(path)
     merged = copy.deepcopy(settings)
     kept = _add_missing_keys(merged, template, "")
-    return _Merge(None if merged == settings else settings_text(merged), kept)
+    if merged == settings:
+        return _Merge(None, kept)
+    return _Merge(settings_text(merged), kept, merged)
 
 
 def _add_missing_keys(settings: dict[str, object], template: dict[str, object], prefix: str) -> dict[str, object]:

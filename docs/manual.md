@@ -579,7 +579,7 @@ file's own text:
 - `.claude/settings.json` gains each key of the template that it lacks, such as the plugin and the
   output style. A key that the file sets to its own value keeps that value, and `init` prints a
   warning with the template's value.
-- `AGENTS.md` gets the template above its own text, unless the file already names
+- `AGENTS.md` gets the template above its own text, unless the file already names a file below
   `~/.local/share/yesmerge/`. Replace the placeholder of the building blocks, and remove each own
   rule that the reading list now covers.
 - `CLAUDE.md` gets the line `@AGENTS.md` above its own text, unless the file holds the line or is a

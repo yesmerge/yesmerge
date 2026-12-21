@@ -101,11 +101,17 @@ OWN_TEXT = "# Widget\n\nRun `make test` before you push.\n"
     [
         ("AGENTS.md", OWN_TEXT, agents_instructions() + "\n" + OWN_TEXT, "merged the template into"),
         ("AGENTS.md", "- `~/.local/share/yesmerge/cycle-standards.md`\n", None, "kept, it exists"),
+        (
+            "AGENTS.md",
+            "Logs: `~/.local/share/yesmerge/`\n",
+            agents_instructions() + "\nLogs: `~/.local/share/yesmerge/`\n",
+            "merged the template into",
+        ),
         ("CLAUDE.md", OWN_TEXT, "@AGENTS.md\n\n" + OWN_TEXT, "merged the template into"),
         ("CLAUDE.md", OWN_TEXT + "@AGENTS.md\n", None, "kept, it exists"),
         ("yesmerge.toml", "[project]\n", None, "kept, it exists"),
     ],
-    ids=["agents-own", "agents-reading-list", "claude-own", "claude-import", "config"],
+    ids=["agents-own", "agents-reading-list", "agents-folder-only", "claude-own", "claude-import", "config"],
 )
 def test_init_merges_the_template_into_an_existing_file(
     checkout: Path, capsys: pytest.CaptureFixture[str], case: tuple[str, str, str | None, str]
@@ -126,23 +132,20 @@ def test_init_adds_each_missing_key_to_existing_settings_and_keeps_every_own_val
     settings_path.parent.mkdir()
     own = {
         "permissions": {"allow": ["Bash(make test)"]},
-        "enabledPlugins": {"other@market": True},
+        "enabledPlugins": {"other@market": True, "yesmerge@yesmerge": False},
         "outputStyle": "Explanatory",
     }
     settings_path.write_text(json.dumps(own))
     assert main(["init", str(checkout)]) == 0
-    assert json.loads(settings_path.read_text()) == {
-        "permissions": {"allow": ["Bash(make test)"]},
-        "enabledPlugins": {"other@market": True, "yesmerge@yesmerge": True},
-        "outputStyle": "Explanatory",
-        "env": {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "0"},
-    }
+    assert json.loads(settings_path.read_text()) == {**own, "env": {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "0"}}
     lines = capsys.readouterr().out.splitlines()
     assert f"merged the template into: {settings_path}" in lines
-    assert (
+    assert [line for line in lines if line.startswith("warning:")] == [
+        f"warning: {settings_path} keeps its own enabledPlugins.yesmerge@yesmerge; "
+        "the template of `yesmerge init` sets true",
         f"warning: {settings_path} keeps its own outputStyle; "
-        'the template of `yesmerge init` sets "yesmerge:yesmerge-standards"'
-    ) in lines
+        'the template of `yesmerge init` sets "yesmerge:yesmerge-standards"',
+    ]
 
 
 def test_init_refuses_settings_that_it_cannot_read_and_writes_no_file(
@@ -159,19 +162,31 @@ def test_init_refuses_settings_that_it_cannot_read_and_writes_no_file(
 
 
 @only_on_posix
-def test_init_adds_no_import_to_a_claude_md_that_is_a_link_to_agents_md(checkout: Path) -> None:
-    (checkout / "AGENTS.md").write_text(OWN_TEXT)
+@pytest.mark.parametrize(
+    "case",
+    [(OWN_TEXT, agents_instructions() + "\n" + OWN_TEXT), (None, agents_instructions())],
+    ids=["own-agents", "no-agents"],
+)
+def test_init_adds_no_import_to_a_claude_md_that_is_a_link_to_agents_md(
+    checkout: Path, capsys: pytest.CaptureFixture[str], case: tuple[str | None, str]
+) -> None:
+    """`case` is the text of `AGENTS.md` before `yesmerge init`, `None` when the file does not exist,
+    and its text after."""
+    before, after = case
+    if before is not None:
+        (checkout / "AGENTS.md").write_text(before)
     (checkout / "CLAUDE.md").symlink_to("AGENTS.md")
     assert main(["init", str(checkout)]) == 0
+    assert f"kept, it exists: {checkout / 'CLAUDE.md'}" in capsys.readouterr().out.splitlines()
     assert (checkout / "CLAUDE.md").is_symlink()
-    assert (checkout / "AGENTS.md").read_text() == agents_instructions() + "\n" + OWN_TEXT
+    assert (checkout / "AGENTS.md").read_text() == after
 
 
 def test_a_second_init_changes_no_file(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (checkout / "CLAUDE.md").write_text(OWN_TEXT)
     (checkout / "AGENTS.md").write_text(OWN_TEXT)
     assert main(["init", str(checkout)]) == 0
-    capsys.readouterr()
+    assert capsys.readouterr().out.count("merged the template into") == 2
     written = {path: path.read_text() for path in checkout.rglob("*") if path.is_file() and ".git" not in path.parts}
     assert main(["init", str(checkout)]) == 0
     assert capsys.readouterr().out.count("kept, it exists") == len(TEMPLATE_TARGETS)
