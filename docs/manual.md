@@ -1266,6 +1266,9 @@ age old.
   - `Look` and `Merged · delivery failed`: the row's detail, then the worker's last response.
   - `Your step`: the body of the issue.
   - `Merged · your step`: the row's detail, then each command of the section "After the merge".
+  - A merged row with an item, such as the ask of a later PR of its branch: the row's detail, with the
+    commands of `Merged · your step`, then the text of each item by the bullets above, the
+    higher-ranked first. The text of a `Look` item leaves out the row's detail.
 
   The JSON lists under `problems` each board read, each read of a PR body, each read of a session
   file and a read of the session list or the process table that failed, with its project. A failed read of one task leaves that part of the task

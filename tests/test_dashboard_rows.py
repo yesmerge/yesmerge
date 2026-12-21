@@ -558,6 +558,28 @@ def test_a_merged_row_that_carries_the_ask_of_a_later_pr_needs_you(
     row = by_branch(TablePage(page, "task-row").rows)["backlog/48"]
     assert row.cells[STATUS_CELL] == "Merged · checking #78 is live, only the production check is left"
     assert "backlog/48" in groups_of(page)["needs-you"]
+    assert row.attributes["data-status-url"] == "https://github.com/acme/widget/pull/79"
+    assert row.attributes["data-pr-url"] == "https://github.com/acme/widget/pull/78"
+
+
+@pytest.mark.usefixtures("parent_issues")
+def test_a_merged_row_carries_the_mark_approved_of_a_later_pr_that_has_the_human_s_yes(
+    board_client: TestClient, board_github: FakeGithub, board_database: sqlite3.Connection
+) -> None:
+    """The delivery of PR #78 of issue 48 waits for its production check, and the later #79 of the
+    branch, at tier human, has had the human's yes for two hours."""
+    nest_plan_50_under_goal_60(board_github)
+    board_github.add(78, "backlog/48", "MERGED", widget_opened(board_github))
+    add_open_delivery(board_database, "backlog/48", 78, board_github.now - timedelta(minutes=12))
+    board_github.add(79, "backlog/48", "OPEN", widget_opened(board_github))
+    [item_id] = board_database.execute("SELECT id FROM work_items WHERE branch = 'backlog/48'").fetchone()
+    said_at = utc_text(board_github.now - timedelta(hours=2))
+    tier = {"work_item_id": item_id, "tier": "human", "cause": "list-item", "reason": "a UI change", "at": said_at}
+    insert(board_database, "tier_changes", tier)
+    yes = {"work_item_id": item_id, "decision": "yes", "said_at": said_at, "words": "yes", "head_sha": HEAD}
+    insert(board_database, "approvals", yes | {"said_in_session": "session-1", "recorded_at": said_at})
+    rows = by_branch(board_rows(board_client, show="approved"))
+    assert rows["backlog/48"].cells[STATUS_CELL] == "Merged · checking #78 is live, only the production check is left"
 
 
 def complete_the_delivery(connection: sqlite3.Connection, branch: str) -> None:

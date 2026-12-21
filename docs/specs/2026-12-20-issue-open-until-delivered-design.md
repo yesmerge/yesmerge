@@ -116,7 +116,7 @@ None.
 | S6 | The board gives the task of each open delivery at step 1 or later the state `merged` and one delivery wait, by the rules of section 3.3. |
 | S7 | The board shows a task whose PR merged, whose issue closed and whose delivery closed as `done`, also when its work item closed as resolved. |
 | S8 | The board gives a row to the branch of each open delivery at step 1 or later, also on no plan. |
-| S9 | The inbox lists a decision item for a merged task whose worker ended at `GATE: decision` and whose session no longer works. |
+| S9 | The inbox lists a decision item for a merged task whose worker ended at `GATE: decision` and whose session no longer works, also while a later PR of its branch is on an inbox list. |
 | S10 | A task whose PR merged and whose delivery closed, but whose issue is open, keeps the state `cannot start`. |
 | S11 | The Tasks tab shows a merged task as `Merged · <the delivery wait>`, in the group of section 3.4, and a finished task as `Done`. Each status has its description line in the row. |
 | S12 | The hover of the description line of a merged task shows the commands of "After the merge", the start of the wait, and the open backlog issues whose After line names the task. |
@@ -126,7 +126,7 @@ None.
 | S16 | The cycle standard tells a worker on a `backlog/<n>` branch to name issue n in the PR body as `Issue: #<n>`, and to write no word that closes the issue at the merge in the PR title, the PR body or a commit message. It tells a worker that finds a missing action after the close to open the issue again. It tells a worker to write above each command of "After the merge" what the command does. |
 | S17 | `yesmerge board` prints the state of a merged task as `merged · <the delivery wait>`, and its description line under the row. |
 | S18 | When a PR merged with no delivery, the supervisor step files each command of "After the merge" as a sub-issue of issue n, or without a parent when issue n is closed. Without such a command, it closes issue n as completed. It closes the work item last. |
-| S19 | `yesmerge inbox --json` gives a `Merged · your step` task its description line and its commands as the whole ask. |
+| S19 | `yesmerge inbox --json` gives a `Merged · your step` task its description line and its commands as the whole ask, before the ask of a later PR of its branch. |
 | S20 | The production-check issue that the supervisor step files names each command of "After the merge", and tells its worker to see that each one ran before `yesmerge complete`. |
 
 ### 2. Parts
@@ -151,7 +151,7 @@ None.
 | `MERGED_STATES` | becomes `FINISHED_STATES`, `done` and `cannot start` | a merged task with an open delivery is no longer finished (S9) |
 | `BranchFacts` | gains the field `delivery` | carries the facts of section 3.2 |
 | `BoardRow` | gains the field `delivery_wait` | carries the wait to the inbox, the dashboard and `yesmerge board` |
-| `_decision_items` of `domain/inbox.py` | skips only finished rows | S9 |
+| `_decision_items` of `domain/inbox.py` | skips finished rows and rows whose own PR is on an inbox list | S9 |
 | `STATE_STATUSES` of `dashboard/statuses.py` | `done` reads `Done`, `cannot start` reads `Closed` with the detail `its PR merged`, and `merged` leaves the table | S11; only an issue that the backlog does not list, such as a dropped one, shows `cannot start` there |
 | `PARENT_WAIT_PREFIX` of `domain/board.py` | removes; a flag of `BoardRow` and of `Status` says that a row waits only for its sub-issues | S14 changes the words that three readers match today |
 | `_issue_plans` of `cli/board_facts.py` | also reads each open item that has a sub-issue | S15; the cached list of the open items already counts the sub-issues |
@@ -327,7 +327,8 @@ command, `waits since <the local time>`, and `holds back #a, #b`. For `deliverin
 the hover reads `merged at` in place of `waits since`. The row of a merged task in Needs you waits since
 the time of section 3.3, which orders the group. A merged row that also carries the ask of a later PR of
 its branch goes to Needs you, also while its session works, and waits since the time of that ask. The row
-keeps the label and the description line of its wait.
+keeps the label and the description line of its wait. The row's mark `approved` stands for the yes on the
+later PR, and its status button opens the later PR when the row has no session to open.
 
 A merged row offers no Start now, because the runner refuses a branch whose PR merged. `shows_board_row`
 shows the board row of each merged sub-issue, also while the backlog lists its issue. `_waiting` of
@@ -346,7 +347,8 @@ backlog issues (S15). On 2026-12-20, yesmerge/yesmerge had 2 such items.
 
 `whole_ask` of `cli/inbox.py` gives the description line and the commands for `your step` (S19). For
 `delivery failed`, it gives the description line and the worker's last response, as for every status
-without a rule of its own.
+without a rule of its own. A merged row that carries the ask of a later PR gives its description line,
+with the commands for `your step`, then the ask of each item of the branch.
 
 #### 3.5 The cycle standard
 

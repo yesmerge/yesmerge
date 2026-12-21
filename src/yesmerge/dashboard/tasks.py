@@ -165,6 +165,9 @@ class TaskRow(FrozenModel):
     after: tuple[str, ...] = ()
     pr: int | None = None
     pr_title: str = ""
+    #: The PR of the row's highest-ranked item that names a PR, such as a later PR of the branch of a merged
+    #: row. None when no item names a PR.
+    asked_pr: int | None = None
     #: `human`, `auto`, `NO_TIER_YET`, or empty without a tier.
     tier: str = ""
     activity: Activity
@@ -215,7 +218,8 @@ class TaskRow(FrozenModel):
             return f"Open the session of {self.id} in Claude Code to approve, ask or answer"
         if self.is_your_step:
             return f"Run {self.id} in a new Claude session, which does what it can and guides you through the rest"
-        return f"Open PR #{self.pr} on GitHub" if self.pr else f"Open issue {self.id} on GitHub"
+        pr = self.asked_pr or self.pr
+        return f"Open PR #{pr} on GitHub" if pr else f"Open issue {self.id} on GitHub"
 
 
 class NestedPlan(FrozenModel):
@@ -406,7 +410,8 @@ class _RowBuilder:
         self.asks: dict[str, list[ShownAsk]] = defaultdict(list)
         for ask in board.asks:
             self.asks[ask.item.branch].append(ask)
-        self.approved = {row.pr for row in board.inbox.approved_undelivered}
+        #: The branches whose open PR has the human's yes and waits for its delivery.
+        self.approved = {row.branch for row in board.inbox.approved_undelivered}
         self.issues = {backlog_branch(item.issue.number): item for item in board.backlog}
         self.issue_plans = _issue_plan_of_each_issue(board)
         self.plan_numbers = {plan.number for plan in board.issue_plans}
@@ -513,8 +518,9 @@ class _RowBuilder:
         marks: set[Mark] = {"wedged"} if row.wedge else set()
         if row.launch_note is not None and row.launch_note.kind == "throttled":
             marks.add("throttled")
-        if row.pr in self.approved:
+        if row.branch in self.approved:
             marks.add("approved")
+        asked_pr = next((ask.item.pr for ask in asks if ask.item.pr is not None), None)
         return TaskRow(
             repo=self.repo,
             branch=row.branch,
@@ -525,6 +531,7 @@ class _RowBuilder:
             asks=asks,
             pr=row.pr,
             pr_title=view.pr_title,
+            asked_pr=asked_pr,
             activity=_activity(
                 status, facts.driven, _Moments(times, view.last_activity, row.since, waits_since), self.now
             ),
@@ -533,7 +540,7 @@ class _RowBuilder:
             worktree=view.worktree,
             has_work=view.has_work,
             open_session=view.open_session,
-            status_url=self._status_url(row.branch, row.pr),
+            status_url=self._status_url(row.branch, asked_pr or row.pr),
             failing_checks=row.failing_checks,
             marks=frozenset(marks),
             on_board=True,

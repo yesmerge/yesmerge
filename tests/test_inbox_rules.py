@@ -181,6 +181,28 @@ def test_a_later_pr_that_wants_only_the_yes_asks_for_it_while_its_row_shows_the_
     assert [key_of(item) for item in items_of(facts)] == ["pr:9"]
 
 
+def test_a_merged_task_keeps_its_decision_item_beside_the_ask_of_a_later_pr() -> None:
+    """The row of `pr/9` shows the delivery of #7, whose worker asked a decision after the merge. The
+    later #9 of the branch wants only the yes."""
+    asked = turn("GATE: decision", NOW - timedelta(hours=1), text="Run it now?\n\nGATE: decision")
+    facts = facts_of(
+        {
+            "pr/9": tiered(
+                "human",
+                delivery=merged_task(DeliveryStep.VERIFIED),
+                last_turn=asked,
+                gate=gate(9, approval="want-of-yes", tier="human"),
+                clean_review=True,
+            )
+        }
+    )
+    assert [(row.pr, row.delivery_wait) for row in board(facts).unplanned] == [(7, "your decision")]
+    assert [(key_of(item), item.ask) for item in items_of(facts)] == [
+        ("pr:9", "Approve the implementation"),
+        ("decision:pr/9", "Decide"),
+    ]
+
+
 def test_a_waiting_row_waits_from_the_workers_ask_for_the_yes() -> None:
     asked = NOW - timedelta(minutes=5)
     facts = facts_of(
