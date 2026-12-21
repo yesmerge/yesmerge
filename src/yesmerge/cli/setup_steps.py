@@ -1,0 +1,179 @@
+"""The setup steps that `yesmerge doctor` and `yesmerge doctor --project` print after their other lines:
+each step of the setup in order, with its state, its owner and its command, and then the one next step.
+The doctor asks nothing, so a human and an agent can both run it again after each step."""
+
+import json
+import shlex
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Literal, NamedTuple
+
+from yesmerge import config
+from yesmerge.config import CLAUDE_TOKEN_VARIABLE
+from yesmerge.domain.approvals import listed_text
+from yesmerge.names import TOOL_NAME
+from yesmerge.origins.github import GH_INSTALL_PAGE, OLDEST_GH_VERSION, shown_version
+from yesmerge.platform import REQUIRED_PROGRAMS
+from yesmerge.project.templates import BUILDING_BLOCKS_PLACEHOLDER
+
+#: Who takes a step. The tool takes a step with one right result, such as a file write. Claude takes a
+#: step that needs a read of the machine or of the project. The human takes each sign-in, each secret
+#: and each choice of a preference.
+Owner = Literal["the tool", "Claude", "the human"]
+#: The words of a step's state.
+DONE = "done"
+MISSING = "missing"
+#: The placeholder of a command whose project the doctor does not know yet.
+PROJECT_FOLDER = "<the project folder>"
+
+
+class SetupStep(NamedTuple):
+    """One step of the setup: the part that the step sets up, who takes the step, the exact command or
+    action that takes it, and whether the part is in place."""
+
+    part: str
+    owner: Owner
+    action: str
+    done: bool
+
+
+class MachineFacts(NamedTuple):
+    """What `yesmerge doctor` found on the machine. A fact that the doctor could not check is False,
+    such as the sign-in of gh while the machine config is refused."""
+
+    machine_config_loaded: bool
+    missing_programs: list[str]
+    gh_new_enough: bool
+    gh_signed_in: bool
+    worker_environment_file: Path
+    claude_token_found: bool
+    standards_installed: bool
+    #: The primary checkout of the first registered project, or None while no project is registered.
+    project_checkout: Path | None
+    jobs_installed: bool
+
+
+class ProjectFacts(NamedTuple):
+    """What `yesmerge doctor --project` found in the project's primary checkout."""
+
+    checkout: Path
+    #: Whether each file that `yesmerge init` writes exists in the checkout.
+    init_files_found: bool
+    #: Whether `AGENTS.md` exists and no line of it holds the placeholder of the building blocks.
+    building_blocks_named: bool
+    registered: bool
+    worktrees_folder: Path
+    #: The user settings file of Claude Code, in which the human adds the worktrees folder.
+    user_settings: Path
+    worktrees_entry_found: bool
+    jobs_installed: bool
+
+
+def step_lines(scope: str, steps: Sequence[SetupStep]) -> list[str]:
+    """The heading, one line per step in order, and the line of the next step, the first step that is
+    not done. `scope` names what the steps set up, such as `the machine`."""
+    lines = [f"setup steps of {scope}, in order:"]
+    lines += [
+        f"{number}. {DONE if step.done else MISSING}: {step.part}; {step.owner}: {step.action}"
+        for number, step in enumerate(steps, start=1)
+    ]
+    missing = [(number, step) for number, step in enumerate(steps, start=1) if not step.done]
+    if not missing:
+        return [*lines, f"next step: none; every setup step of {scope} is done"]
+    number, step = missing[0]
+    return [*lines, f"next step: {number}, {step.owner}: {step.action}"]
+
+
+def machine_steps(facts: MachineFacts) -> list[SetupStep]:
+    """The setup steps of the machine: a machine config that the doctor loads, the steps of the section
+    *Install* of `docs/manual.md` in their order, then a registered project and the scheduled jobs."""
+    programs = facts.missing_programs or list(REQUIRED_PROGRAMS)
+    oldest_gh = shown_version(OLDEST_GH_VERSION)
+    worker_file = shlex.quote(str(facts.worker_environment_file))
+    project = PROJECT_FOLDER if facts.project_checkout is None else shlex.quote(str(facts.project_checkout))
+    return [
+        SetupStep(
+            f"the machine config {config.MACHINE_CONFIG_PATH}",
+            "Claude",
+            "correct the file as the line `machine config:` above says",
+            facts.machine_config_loaded,
+        ),
+        SetupStep(
+            f"the programs {listed_text(REQUIRED_PROGRAMS)} on the PATH",
+            "Claude",
+            f"install {listed_text(programs)} as the section Install of docs/manual.md says",
+            not facts.missing_programs,
+        ),
+        SetupStep(
+            f"gh {oldest_gh} or newer",
+            "Claude",
+            f"install a newer gh as {GH_INSTALL_PAGE} says",
+            facts.gh_new_enough,
+        ),
+        SetupStep("the sign-in of gh to GitHub", "the human", "run `gh auth login`", facts.gh_signed_in),
+        SetupStep(
+            "the standards, the skills and the hook below the home folder",
+            "the tool",
+            f"run `{TOOL_NAME} standards install`",
+            facts.standards_installed,
+        ),
+        SetupStep(
+            f"the Claude token in {facts.worker_environment_file}",
+            "the human",
+            f"run `claude setup-token`, and write the line {CLAUDE_TOKEN_VARIABLE}=<the token> into {worker_file}",
+            facts.claude_token_found,
+        ),
+        SetupStep(
+            "a registered project",
+            "Claude",
+            f"run `{TOOL_NAME} doctor --project {project}`, and take its setup steps",
+            facts.project_checkout is not None,
+        ),
+        _jobs_step(project, facts.jobs_installed),
+    ]
+
+
+def project_steps(facts: ProjectFacts) -> list[SetupStep]:
+    """The setup steps of the project, each after the steps whose result it needs, such as the
+    registration after `yesmerge init`."""
+    checkout = shlex.quote(str(facts.checkout))
+    entry = json.dumps(str(facts.worktrees_folder), ensure_ascii=False)
+    return [
+        SetupStep(
+            "yesmerge.toml and the instruction files of the project",
+            "the tool",
+            f"run `{TOOL_NAME} init {checkout}`",
+            facts.init_files_found,
+        ),
+        SetupStep(
+            "the path of the project's list of building blocks in AGENTS.md",
+            "Claude",
+            f"write the path of the project's list of building blocks in place of {BUILDING_BLOCKS_PLACEHOLDER} "
+            "in AGENTS.md",
+            facts.building_blocks_named,
+        ),
+        SetupStep(
+            "the registration of the project",
+            "the tool",
+            f"run `{TOOL_NAME} project add {checkout}`",
+            facts.registered,
+        ),
+        SetupStep(
+            "the worktrees folder in the Claude Code settings",
+            "the human",
+            f"add the entry {entry} to permissions.additionalDirectories of {facts.user_settings}",
+            facts.worktrees_entry_found,
+        ),
+        _jobs_step(checkout, facts.jobs_installed),
+    ]
+
+
+def _jobs_step(project: str, installed: bool) -> SetupStep:
+    """The step that installs the scheduled jobs of the runner, the dashboard and the backup, which run
+    in the shell-quoted folder `project`."""
+    return SetupStep(
+        "the scheduled jobs of the runner, the dashboard and the backup",
+        "the tool",
+        f"run `{TOOL_NAME} service install {project}` in a terminal of the desktop session",
+        installed,
+    )

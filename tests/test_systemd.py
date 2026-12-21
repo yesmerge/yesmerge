@@ -351,6 +351,13 @@ def write_units(folder: Path) -> None:
         systemd.write(job, settings)
 
 
+def test_the_jobs_that_systemd_wrote_count_as_installed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The always-on dashboard job has no timer, and the jobs still count as installed."""
+    monkeypatch.setattr("yesmerge.cli.service.current_platform", lambda: "linux")
+    write_units(tmp_path)
+    assert service.jobs_installed()
+
+
 @pytest.mark.parametrize(
     ("enabled", "active", "exits", "loaded"),
     [
