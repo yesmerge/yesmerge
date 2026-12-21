@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import FakeGithub
-from dashboard_pages import TablePage, build_again, read_github_again
+from dashboard_pages import TablePage, build_again, dashboard_client, read_github_again, with_limit_bars
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -23,6 +23,7 @@ from yesmerge.dashboard.usage_chart import PickedWeek
 from yesmerge.models import FrozenModel, Project, YesMergeError
 from yesmerge.models.github import OpenPullRequests
 from yesmerge.origins import github
+from yesmerge.store.connection import open_database
 
 #: The `max_age` that each test reads its view with.
 MAX_AGE = 30.0
@@ -30,6 +31,8 @@ MAX_AGE = 30.0
 WAIT_SECONDS = 10.0
 #: The name of the test's kept view, which names the view's build thread.
 VIEW_NAME = "test"
+#: The age of the saved GitHub copies when the dashboard restarts.
+SAVED_AGE = timedelta(minutes=12)
 
 
 class Clock:
@@ -349,9 +352,9 @@ def test_a_poll_reads_the_kept_boards_age_and_whether_a_newer_board_builds(
     release = threading.Event()
     build = project_board
 
-    def held(connection: sqlite3.Connection, project: Project) -> ProjectBoard:
+    def held(connection: sqlite3.Connection, project: Project, *, saved_only: bool = False) -> ProjectBoard:
         assert release.wait(5)
-        return build(connection, project)
+        return build(connection, project, saved_only=saved_only)
 
     kept = board_client.get("/api/passes").json()
     assert (kept["updating"], kept["stale"]) == (False, False)
@@ -404,3 +407,37 @@ def test_a_board_whose_read_fails_after_a_good_read_keeps_the_kept_rows_with_its
         read_github_again(board_client, board_database, monkeypatch)
         page = TablePage(board_client.get("/board").text, "task-row")
         assert (page.texts, page.rows) == (["acme/widget: `gh pr list` exited 1: HTTP 502"], kept)
+
+
+@ON_THE_WIDGET_BOARD
+def test_a_restarted_server_shows_the_board_of_the_saved_copies_with_their_age_and_then_reads_github(
+    board_client: TestClient,
+    board_github: FakeGithub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    kept = TablePage(board_client.get("/board").text, "task-row").rows
+    with open_database() as connection:
+        connection.execute("UPDATE obs_github SET observed_at = ?", (datetime.now(UTC) - SAVED_AGE,))
+    release = threading.Event()
+    build = project_board
+
+    def held(connection: sqlite3.Connection, project: Project, *, saved_only: bool = False) -> ProjectBoard:
+        assert saved_only or release.wait(WAIT_SECONDS)
+        return build(connection, project, saved_only=saved_only)
+
+    monkeypatch.setattr(dashboard_board, "project_board", held)
+    calls = len(board_github.calls)
+    restarted = with_limit_bars(dashboard_client(server.create_app()))
+    saved = restarted.get("/board").text
+    assert len(board_github.calls) == calls
+    assert TablePage(saved, "task-row").rows == kept
+    assert "updated 12 min ago" in saved
+    assert "computed " not in saved
+    assert restarted.get("/api/passes").json()["updating"]
+    release.set()
+    settled_poll(restarted)
+    read = restarted.get("/board").text
+    assert len(board_github.calls) > calls
+    assert TablePage(read, "task-row").rows == kept
+    assert "updated 12 min ago" not in read
+    assert "computed " in read

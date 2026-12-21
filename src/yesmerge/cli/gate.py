@@ -149,9 +149,13 @@ class GateRun:
 
     @cached_property
     def default_branch(self) -> str:
+        """The default branch. A run of saved copies takes the one that the saved list of open PRs names,
+        since git asks the remote."""
         section, checkout = self.config.project, self.project.primary_checkout
         if self.cache is None:
             return default_branch_of(section, checkout, self.timeout)
+        if self.cache.saved_only:
+            return section.default_branch or self.read(OPEN_PULL_REQUESTS, "").default_branch
         return remote_default_branch.default_branch(section, checkout, self.timeout, self.max_age)
 
     @cached_property
@@ -432,9 +436,13 @@ def issue_read(run: GateRun) -> IssueRead:
     """The read of an issue in the gate's walk of `resolution_of`. A run without a cache, as the gate's
     merge decision and the delivery run, asks GitHub at each read, so that the delivery's last read of
     the approval sees a parent that moved during the delivery. A run with a cache, the board's, reads
-    an issue of its project through the cache, and an issue of another registered project live."""
+    an issue of its project through the cache, and an issue of another registered project live. A run of
+    saved copies reads each issue from the saved copies of the issue's project."""
     if run.cache is None:
         return live_issue_read(run.timeout)
+
+    if run.cache.saved_only:
+        return cached_issue_read(run)
 
     def read(reference: IssueReference) -> Issue:
         if reference.repo == run.project.repo:
@@ -451,7 +459,8 @@ def cached_issue_read(run: GateRun) -> IssueRead:
     def read(reference: IssueReference) -> Issue:
         same = reference.repo == run.project.repo
         project = run.project if same else project_of_repo(run.connection, reference.repo)
-        cache = GithubCache(run.connection, project, run.timeout)
+        saved_only = run.cache is not None and run.cache.saved_only
+        cache = GithubCache(run.connection, project, run.timeout, saved_only=saved_only)
         return cached(cache, ISSUE, f"{ISSUE_KEY}{reference.number}", run.max_age).answer
 
     return read

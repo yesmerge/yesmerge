@@ -3,6 +3,7 @@ the new answers of the stale copies, from parallel calls."""
 
 import sqlite3
 import threading
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -21,6 +22,7 @@ from yesmerge.services.github_cache import (
     CLOSED_PULL_REQUESTS,
     DIFF,
     FILES,
+    LIVE,
     MERGEABILITY,
     OPEN_PULL_REQUESTS,
     PARALLEL_CALLS,
@@ -318,3 +320,15 @@ def test_a_refresh_inside_a_transaction_is_refused_before_github_is_asked(
     ):
         refresh_copies(cache, calls)
     assert asked.threads == []
+
+
+def test_a_saved_only_cache_reads_a_copy_of_any_age_and_never_asks_github(
+    cache: GithubCache, open_pull_requests: Asked
+) -> None:
+    first = cached(cache, OPEN_PULL_REQUESTS, "", HOUR)
+    saved = replace(cache, saved_only=True)
+    assert cached(saved, OPEN_PULL_REQUESTS, "", LIVE) == first
+    assert calls_for_stale_copies(saved, OPEN_PULL_REQUESTS, [""], LIVE) == []
+    with pytest.raises(YesMergeError, match="no saved copy of backlog_issues '' of acme/widget"):
+        cached(saved, BACKLOG_ISSUES, "", HOUR)
+    assert open_pull_requests.calls == [("acme/widget", CALL_TIMEOUT)]

@@ -228,9 +228,9 @@ def test_a_warm_app_builds_the_board_the_usage_week_and_the_reviews_before_any_r
 ) -> None:
     built: list[str] = []
 
-    def counted_board(connection: sqlite3.Connection, project: Project) -> ProjectBoard:
-        board = project_board(connection, project)
-        built.append("board")
+    def counted_board(connection: sqlite3.Connection, project: Project, *, saved_only: bool = False) -> ProjectBoard:
+        board = project_board(connection, project, saved_only=saved_only)
+        built.append("saved board" if saved_only else "board")
         return board
 
     def counted_usage(config: MachineConfig, offset: int) -> UsageWeekView:
@@ -248,11 +248,12 @@ def test_a_warm_app_builds_the_board_the_usage_week_and_the_reviews_before_any_r
     monkeypatch.setattr(server, "reviews_view", counted_reviews)
     app = dashboard_client(server.create_app(warm=True))
     join_builds()
-    assert sorted(built) == ["board", "reviews", "usage"]
+    assert set(built) == {"saved board", "board", "reviews", "usage"}
+    count = len(built)
     app.get("/usage")
     app.get("/board")
     app.get("/reviews")
-    assert len(built) == 3
+    assert len(built) == count
 
 
 @pytest.mark.parametrize("holder_address", [dashboard.HOST, "0.0.0.0"])
