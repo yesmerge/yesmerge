@@ -27,11 +27,14 @@ from pathlib import Path
 from statistics import mean
 
 import pytest
+from pydantic import TypeAdapter
 
 #: The record of the seconds of each test file, below the root folder of the run.
 DURATIONS_PATH = Path("tests/file_durations.json")
 #: The places of the seconds in the record: tenths of a second.
 RECORD_DIGITS = 1
+#: The record: the seconds of each test file, such as `{"tests/test_gate.py": 12.3}`.
+RECORD = TypeAdapter(dict[str, float])
 
 
 @dataclass(frozen=True)
@@ -113,7 +116,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     choice: GroupChoice | None = config.getoption("test_group")
     if choice is None:
         return
-    durations = json.loads((config.rootpath / DURATIONS_PATH).read_text(encoding="utf-8"))
+    durations = RECORD.validate_json((config.rootpath / DURATIONS_PATH).read_bytes())
     kept_files = split_files(durations, (file_of(item.nodeid) for item in items), choice.count)[choice.number - 1]
     config.hook.pytest_deselected(items=[item for item in items if file_of(item.nodeid) not in kept_files])
     items[:] = [item for item in items if file_of(item.nodeid) in kept_files]
