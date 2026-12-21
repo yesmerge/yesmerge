@@ -550,14 +550,16 @@ def _checkout_trust(checkout: Path, environment_file: Path | None) -> tuple[bool
     """Whether the Claude Code of a worker records the trust of the primary checkout `checkout`, from
     which a worker's worktree takes its trust, and the `CLAUDE_CONFIG_DIR` of the worker's environment.
     That environment holds the variables of the project's `[runner] environment_file`. A file that
-    cannot be read prints a warning with the reason, and counts as no trust."""
+    cannot be read prints a warning with the reason, and counts as no trust. The config folder stays
+    known when only the global config file cannot be read."""
+    config_folder = None
     try:
         environment = claude_environment(checkout, environment_file)
-        trusted = trusted_folder(session_global_config(CLAUDE_GLOBAL_CONFIG, environment), checkout)
+        config_folder = environment.get(CLAUDE_CONFIG_VARIABLE)
+        return trusted_folder(session_global_config(CLAUDE_GLOBAL_CONFIG, environment), checkout), config_folder
     except (YesMergeError, OSError) as error:
         print(f"warning: the check of the trust of {checkout} failed: {error}")
-        return False, None
-    return trusted, environment.get(CLAUDE_CONFIG_VARIABLE)
+        return False, config_folder
 
 
 def tier_human_lines(effective: EffectiveList) -> list[str]:

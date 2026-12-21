@@ -517,6 +517,10 @@ def test_doctor_project_reads_the_trust_from_the_config_folder_of_a_worker(  # n
     write_trust(config_folder / ".claude.json", {checkout.resolve(): True})
     (line,) = trust_step_lines(checkout, capsys)
     assert line.startswith(f"5. done: {TRUST_STEP_PART}")
+    (config_folder / ".claude.json").write_text("not json")
+    warning, line = trust_step_lines(checkout, capsys)
+    assert warning.startswith(f"warning: the check of the trust of {checkout.resolve()} failed: ")
+    assert line.startswith(f"5. missing: {TRUST_STEP_PART}; the human: run `{command}`")
 
 
 def test_doctor_project_names_a_project_environment_file_that_it_cannot_read(

@@ -546,6 +546,9 @@ runner pass after you turn on the project's runner switch with `yesmerge project
 cd <the primary checkout> && claude    # accept the trust prompt, then quit
 ```
 
+When a worker's environment sets `CLAUDE_CONFIG_DIR`, run the command that `yesmerge doctor --project`
+prints in place of this one, because that command sets the variable too.
+
 Claude Code asks for trust per folder, and a worker cannot answer the prompt. Claude Code 2.1.353 takes
 the trust of a git worktree from its primary checkout, and not from the worktrees folder. Without that
 trust, each worker launch fails with "Workspace not trusted". The message names the folder of the
@@ -555,7 +558,6 @@ counts too. `yesmerge doctor --project` names the trust as a missing setup step 
 config file of Claude Code records the trust of neither. That file is `.claude.json` in the folder of
 `CLAUDE_CONFIG_DIR` of a worker's environment, or `~/.claude.json` without the variable. The worker
 environment file of the machine and the project's `[runner] environment_file` can set the variable.
-Then the command of the step sets it too.
 
 The worktrees folder is `[project] worktrees_root` of `yesmerge.toml`. When the project leaves the key
 out, the folder is `<the primary checkout>-worktrees` beside the primary checkout, such as
