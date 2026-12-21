@@ -104,7 +104,8 @@ class _Subject:
     @property
     def merged_task(self) -> MergedTaskFacts | None:
         """The open delivery of the row's PR after its merge. A row of a branch with an open delivery
-        shows the delivery's PR, or no PR."""
+        shows the delivery's PR, and takes the PR's number from the delivery when GitHub lists no
+        record of the PR."""
         return self.facts.delivery
 
     @property

@@ -325,7 +325,9 @@ answered it in another session", and the button opens that session, as today. Th
 description line already, as `status-detail`. The new field `hint` of `Status` gives the hover: each
 command, `waits since <the local time>`, and `holds back #a, #b`. For `delivering` and `delivery failed`,
 the hover reads `merged at` in place of `waits since`. The row of a merged task in Needs you waits since
-the time of section 3.3, which orders the group.
+the time of section 3.3, which orders the group. A merged row that also carries the ask of a later PR of
+its branch goes to Needs you, also while its session works, and waits since the time of that ask. The row
+keeps the label and the description line of its wait.
 
 A merged row offers no Start now, because the runner refuses a branch whose PR merged. `shows_board_row`
 shows the board row of each merged sub-issue, also while the backlog lists its issue. `_waiting` of

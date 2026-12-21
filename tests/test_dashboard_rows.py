@@ -544,6 +544,22 @@ def test_a_done_row_that_shows_a_later_open_pr_says_that_its_merged_pr_was_check
     assert row.cells[STATUS_CELL] == "Done #78 is merged and checked in production"
 
 
+@pytest.mark.usefixtures("parent_issues")
+def test_a_merged_row_that_carries_the_ask_of_a_later_pr_needs_you(
+    board_client: TestClient, board_github: FakeGithub, board_database: sqlite3.Connection
+) -> None:
+    """The delivery of PR #78 of issue 48 waits for its production check, and the later #79 of the
+    branch waits for the human's yes."""
+    nest_plan_50_under_goal_60(board_github)
+    board_github.add(78, "backlog/48", "MERGED", widget_opened(board_github))
+    add_open_delivery(board_database, "backlog/48", 78, board_github.now - timedelta(minutes=12))
+    board_github.add(79, "backlog/48", "OPEN", widget_opened(board_github))
+    page = board_client.get("/board", params={"group_by": "next"}).text
+    row = by_branch(TablePage(page, "task-row").rows)["backlog/48"]
+    assert row.cells[STATUS_CELL] == "Merged · checking #78 is live, only the production check is left"
+    assert "backlog/48" in groups_of(page)["needs-you"]
+
+
 def complete_the_delivery(connection: sqlite3.Connection, branch: str) -> None:
     """Close the branch's work item and its delivery, as `yesmerge complete` closes them."""
     closed_at = utc_text(datetime.now(UTC))

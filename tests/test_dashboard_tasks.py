@@ -149,6 +149,13 @@ def held_ask() -> ShownAsk:
             id="checking-with-the-ask-of-a-later-pr",
         ),
         pytest.param(
+            view("merged", delivery_wait="delivering", detail="the line"),
+            BranchFacts(branch="widget/T5", holder=RUNS),
+            held_ask(),
+            ("Merged · delivering", "needs-you", "the line"),
+            id="a-held-ask-of-a-later-pr-while-its-session-works",
+        ),
+        pytest.param(
             view("merged", delivery_wait="delivery failed", detail="the line"),
             BranchFacts(branch="widget/T5"),
             None,

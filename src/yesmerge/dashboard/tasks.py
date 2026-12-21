@@ -581,12 +581,15 @@ def _board_status(view: RowView, facts: BranchFacts, ask: ShownAsk | None) -> St
     """The status of a board row: its delivery wait, its ask, or the row's state, with the launch note, the
     wedge and the failing checks after its detail. The launch note says why a pass did not start the row, so it stands
     for the detail of a row that asks nothing. A row with a delivery wait and an ask, such as the ask of a later PR of
-    the branch, needs the human."""
+    the branch, needs the human, also while its session works."""
     row = view.row
     if row.delivery_wait is not None:
         label, group = DELIVERY_STATUSES[row.delivery_wait]
-        group = "needs-you" if ask is not None else group
-        status = Status(label=label, group="running" if still_works(facts) else group, detail=row.detail)
+        if ask is not None:
+            group = "needs-you"
+        elif still_works(facts):
+            group = "running"
+        status = Status(label=label, group=group, detail=row.detail)
     elif ask is not None:
         label, detail = ASK_STATUSES[ask.item.ask]
         status = Status(label=label, group="needs-you", detail=detail or ask.subject)
