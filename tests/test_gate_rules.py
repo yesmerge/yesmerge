@@ -1325,12 +1325,7 @@ def test_the_migrations_check_of_a_project_without_a_migration_glob_says_that_it
 
 
 def pull_request(  # noqa: PLR0913
-    state: PullRequestState = "OPEN",
-    mergeable: Mergeable = "MERGEABLE",
-    *,
-    draft: bool = False,
-    base: str = "main",
-    merge_state: MergeState = "CLEAN",
+    state: PullRequestState = "OPEN", mergeable: Mergeable = "MERGEABLE", *, draft: bool = False, base: str = "main"
 ) -> PullRequest:
     return PullRequest(
         number=7,
@@ -1343,12 +1338,17 @@ def pull_request(  # noqa: PLR0913
         base_branch=base,
         labels=(),
         mergeable=mergeable,
-        merge_state=merge_state,
+        merge_state="CLEAN",
         merge_sha="e" * 40 if state == "MERGED" else None,
         merged_at=NOW if state == "MERGED" else None,
         author="acme",
         author_role="OWNER",
     )
+
+
+def with_merge_state(merge_state: MergeState) -> PullRequest:
+    """An open PR without conflicts, whose merge state of GitHub is `merge_state`."""
+    return pull_request().model_copy(update={"merge_state": merge_state})
 
 
 @pytest.mark.parametrize(
@@ -1368,13 +1368,13 @@ def pull_request(  # noqa: PLR0913
             "GitHub has not settled the mergeability; run the gate again in a moment"
         )),
         (pull_request(mergeable="UNKNOWN"), True, passed("GitHub would merge it")),
-        (pull_request(merge_state="BLOCKED"), False, failed(
+        (with_merge_state("BLOCKED"), False, failed(
             "a rule of main blocks the merge, such as a required check that has not passed or not started"
         )),
-        (pull_request(merge_state="BEHIND"), False, failed(
+        (with_merge_state("BEHIND"), False, failed(
             "a rule of main needs the branch up to date with it; update the branch"
         )),
-        (pull_request(merge_state="UNSTABLE"), False, passed("GitHub would merge it")),
+        (with_merge_state("UNSTABLE"), False, passed("GitHub would merge it")),
     ],
     ids=[
         "mergeable", "merged", "other-base", "closed", "draft", "conflicting", "unsettled", "unsettled-on-the-board",
