@@ -160,16 +160,24 @@ def test_an_allowed_text_of_the_names_file_belongs_to_each_name_that_it_holds() 
     ("text", "expected"),
     [
         ("Ask alexdoe/shop and Jane Doe.", "Ask alexdoe/shop and Jane Doe."),
+        ("Ask alexdoe-janedoe.", "Ask alexdoe-janedoe."),
         ("Ask alexdoe and doe-family-test.", "Ask alexdoe and {private-name}-family-test."),
         ("Mail alexdoe@example.com.", "Mail {private-mail}."),
     ],
-    ids=["only-allowed-texts", "name-outside-an-allowed-text", "longer-name-holds-the-allowed-text"],
+    ids=[
+        "only-allowed-texts",
+        "a-shorter-allowed-text-inside-a-longer-one",
+        "name-outside-an-allowed-text",
+        "longer-name-holds-the-allowed-text",
+    ],
 )
 def test_a_public_text_keeps_each_allowed_text_whole_and_hides_the_name_everywhere_else(
     text: str, expected: str
 ) -> None:
     """`{private-name}` and `{private-mail}` stand for the aliases of the two names."""
-    private_text.NAMES_FILE.write_text("doe\nalexdoe@example.com\n!alexdoe\n!Jane Doe\n", encoding="utf-8")
+    private_text.NAMES_FILE.write_text(
+        "doe\nalexdoe@example.com\n!alexdoe\n!Jane Doe\n!alexdoe-janedoe\n", encoding="utf-8"
+    )
     key_file().write_text(ALIAS_KEY, encoding="utf-8")
     names = private_text.with_name_aliases(machine_terms())
 

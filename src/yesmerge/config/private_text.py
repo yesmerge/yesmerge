@@ -154,8 +154,9 @@ def found_terms(text: str, terms: Sequence[LeakTerm]) -> list[LeakTerm]:
 
 
 def _without_allowed(folded: str, term: LeakTerm) -> str:
-    """`folded`, a case-folded text, with a line break in place of each allowed text of `term`."""
-    for allowed in term.allowed:
+    """`folded`, a case-folded text, with a line break in place of each allowed text of `term`. The
+    longer allowed text goes first, so that a shorter one inside it leaves it whole."""
+    for allowed in sorted(term.allowed, key=len, reverse=True):
         folded = folded.replace(allowed.casefold(), "\n")
     return folded
 
