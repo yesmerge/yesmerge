@@ -18,7 +18,7 @@ last column names it, and exits 1 when a required row fails.
 | macOS, Linux or WSL2 with systemd, or native Windows | the scheduled jobs run under launchd on macOS, under systemd on Linux and WSL2, and under the Task Scheduler on native Windows | `yesmerge doctor` checks systemd on WSL2 |
 | Claude Code, the `claude` CLI | every worker, reviewer and challenger is a Claude Code session | `yesmerge doctor` |
 | A Claude subscription, such as Pro or Max | the workers run on the subscription, and the runner paces its launches by the subscription's weekly limit | nothing |
-| The token of `claude setup-token` in `~/.config/yesmerge/worker.env`, as `CLAUDE_CODE_OAUTH_TOKEN=<the token>` | the token signs in each worker and each headless run; without the file the runner launches no worker | `yesmerge doctor` fails on a missing file, and only warns on a file without the token |
+| The token of `claude setup-token` in `~/.config/yesmerge/worker.env`, as `CLAUDE_CODE_OAUTH_TOKEN=<the token>`, which `yesmerge config worker-token` writes | the token signs in each worker and each headless run; without the file the runner launches no worker | `yesmerge doctor` fails on a missing file, and only warns on a file without the token |
 | `git` | the worktrees, the branches and the merges | `yesmerge doctor` |
 | `gh` 2.94.0 or newer, signed in to GitHub with `gh auth login` | every read and write of a PR, an issue or a label; `yesmerge backlog file --parent` runs `gh issue edit --parent`, which gh 2.94.0 added | `yesmerge doctor` checks the program, its version and `gh auth status` |
 | A GitHub repository for each project | the PRs, the issues and the merge gate live on GitHub | `yesmerge project add` |
@@ -65,9 +65,10 @@ three commands of step 2.
    is such a machine, because Apple's Command Line Tools, which Homebrew needs, hold Python 3.9. When
    the machine has no Python at all, uv fetches the newest Python, such as 3.15.
 4. Write the standards, the skills and the hook below the home folder: `yesmerge standards install`
-5. Create the long-lived token with `claude setup-token`, which opens a browser and prints the token.
-   Create the folder with `mkdir -p ~/.config/yesmerge`, and write the token into
-   `~/.config/yesmerge/worker.env` as the line `CLAUDE_CODE_OAUTH_TOKEN=<the token>`.
+5. Create the long-lived token with `yesmerge config worker-token`, in a terminal of your own. The
+   command runs `claude setup-token`, which opens a browser and prints the token. The command then
+   writes the token into `~/.config/yesmerge/worker.env` as the line
+   `CLAUDE_CODE_OAUTH_TOKEN=<the token>`, as *The token of the workers* below says.
 6. Check every step with `yesmerge doctor`, which names each part that is missing.
 7. Optional: install `codex` or `agy`, and sign in. Then run `yesmerge standards install` again, so
    that the install links the skills for the new CLI.
@@ -106,16 +107,25 @@ Run the commands in PowerShell, and change these steps of the section *Install*:
   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
   ```
 
-- **Step 5, the token**: Create the token with `claude setup-token`, then write the file with these
-  commands. The second command asks for the token, so the history of the shell does not keep it:
-
-  ```powershell
-  mkdir -Force "$HOME\.config\yesmerge"
-  Set-Content "$HOME\.config\yesmerge\worker.env" "CLAUDE_CODE_OAUTH_TOKEN=$(Read-Host 'The token')"
-  ```
+- **Step 5, the token**: After `claude setup-token` prints the token, `yesmerge config worker-token`
+  asks for the token in a hidden prompt. Copy the token from the window, and paste it into the prompt.
 
 Windows PowerShell 5.1 knows no `&&`. Run the two commands of a line such as
 `cd ~/dev/newproject && claude` one after the other.
+
+### The token of the workers
+
+`yesmerge config worker-token` runs `claude setup-token`, and writes the token that it prints into the
+file of `[usage] worker_environment_file`, by default `~/.config/yesmerge/worker.env`. The command
+replaces each line `CLAUDE_CODE_OAUTH_TOKEN=` of the file, keeps every other line, and gives the file
+the mode 600, which lets only you read it on macOS, Linux and WSL2. So the token passes through no chat.
+
+On macOS, Linux and WSL2, the command reads the token from the output of `claude setup-token`, so
+the token passes through no clipboard either. On native Windows, and when that output holds no
+token, the command asks for the token in a hidden prompt, and you paste the token there. The command refuses to run inside a Claude session, such as a command with the prefix `!`,
+and in a shell without a terminal, because the token would then reach the chat or a log. A failed
+`claude setup-token` leaves the file as it was. Run the command again when the doctor warns that the
+file holds no `CLAUDE_CODE_OAUTH_TOKEN`, or when a worker fails on its sign-in.
 
 ## A GitHub App for the agents
 
