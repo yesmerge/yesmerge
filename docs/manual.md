@@ -540,7 +540,8 @@ because `yesmerge evidence run` refuses every PR of such a project. They also wa
 
 The runner, the dashboard and the daily backup run as scheduled jobs. Neither the install nor
 `project add` installs them. After the first `project add`, run `yesmerge service install <the project>` in a terminal of the
-desktop session, as *The launchd jobs* says.
+desktop session, as *The launchd jobs* says. Install them only on the one machine that runs the runner
+of the project, and not on a clone of the project on a second machine.
 
 The plugin `yesmerge@yesmerge` is the Claude Code plugin of `plugin/`, which carries the skills, the
 output styles and the hooks. `project add` runs `claude plugin marketplace add` with
