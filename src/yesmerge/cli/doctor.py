@@ -510,11 +510,13 @@ def doctor_project(folder: Path) -> int:
 
 def _is_clone(checkout: Path, timeout: float) -> bool:
     """Whether the commit of HEAD of the primary checkout `checkout` holds `yesmerge.toml`, as in a clone of
-    a project that another machine set up. A checkout that git cannot read is no clone, such as the
-    folder of a registered project that the human moved, so its setup steps keep the scheduled jobs."""
+    a project that another machine set up. A checkout that git cannot read prints a warning and is no
+    clone, such as the folder of a registered project that the human moved, so its setup steps keep the
+    scheduled jobs."""
     try:
         return git.head_holds_file(checkout, PROJECT_CONFIG_FILE, timeout)
-    except YesMergeError:
+    except YesMergeError as error:
+        print(f"warning: the read of yesmerge.toml in the commit of HEAD of {checkout} failed: {error}")
         return False
 
 

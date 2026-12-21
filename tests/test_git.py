@@ -813,3 +813,20 @@ def test_a_read_of_the_origin_remote_drops_the_app_of_the_session(  # noqa: PLR0
     assert environment is not None
     assert "GH_CONFIG_DIR" not in environment
     assert "GIT_CONFIG_KEY_0" not in environment
+
+
+@pytest.mark.parametrize("state", ["no commit", "untracked", "committed"])
+def test_head_holds_only_a_committed_file_and_a_repository_without_a_commit_holds_none(
+    tmp_path: Path, make_repository: MakeRepository, state: str
+) -> None:
+    folder = tmp_path / "widget"
+    if state == "no commit":
+        folder.mkdir()
+        git(folder, "init", "--quiet")
+    else:
+        make_repository(folder, None)
+    (folder / "yesmerge.toml").write_text("")
+    if state == "committed":
+        git(folder, "add", "yesmerge.toml")
+        commit(folder, "Set up YesMerge")
+    assert origin_git.head_holds_file(folder, "yesmerge.toml", CALL_TIMEOUT) == (state == "committed")

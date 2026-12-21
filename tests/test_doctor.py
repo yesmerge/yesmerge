@@ -151,6 +151,27 @@ def test_doctor_leaves_out_the_jobs_step_while_every_registered_project_is_a_clo
     assert (JOBS_LEFT_OUT_LINE in lines) == committed
 
 
+@pytest.mark.usefixtures("programs_found")
+def test_doctor_keeps_the_jobs_step_and_warns_beside_a_registered_folder_that_git_cannot_read(
+    registered_checkout: RegisteredCheckout, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One clone and one registered project whose folder the human moved: not every project is a clone."""
+    folder = registered_checkout.folder
+    (folder / "yesmerge.toml").write_text("")
+    git(folder, "add", "yesmerge.toml")
+    git(folder, "commit", "--quiet", "--message", "Set up YesMerge")
+    add_project(registered_checkout.connection, "acme/gone", tmp_path / "gone")
+    main(["doctor"])
+    lines = capsys.readouterr().out.splitlines()
+    warning = f"warning: the read of yesmerge.toml in the commit of HEAD of {tmp_path / 'gone'} failed: "
+    assert [line for line in lines if line.startswith("warning: the read of yesmerge.toml")] == [
+        line for line in lines if line.startswith(warning)
+    ]
+    assert any(line.startswith(warning) for line in lines)
+    assert any("scheduled jobs" in step for step in lines[lines.index("setup steps of the machine, in order:") :])
+    assert JOBS_LEFT_OUT_LINE not in lines
+
+
 @pytest.mark.parametrize(
     ("platform", "database", "refused"),
     [
