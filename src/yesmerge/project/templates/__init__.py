@@ -124,11 +124,14 @@ def write_template_files(folder: Path) -> list[TemplateWrite]:
 def _refuse_shared_files(merges: dict[Path, _Merge]) -> None:
     """Refuse two merges that would write one file through a link, such as a `yesmerge.toml` that
     links to `AGENTS.md`, because the second write would replace the first."""
-    files = [path.resolve() for path, merge in merges.items() if merge.text is not None or merge.settings is not None]
-    shared = sorted({str(file) for file in files if files.count(file) > 1})
+    targets_by_file = dict[str, list[str]]()
+    for path, merge in merges.items():
+        if merge.text is not None or merge.settings is not None:
+            targets_by_file.setdefault(str(path.resolve()), []).append(str(path))
+    shared = [" and ".join(targets) for targets in targets_by_file.values() if len(targets) > 1]
     if shared:
         raise YesMergeError(
-            f"two templates of `yesmerge init` would go to one file through a link: {', '.join(shared)}"
+            f"two templates of `yesmerge init` would go to one file through a link: {'; '.join(shared)}"
         )
 
 
