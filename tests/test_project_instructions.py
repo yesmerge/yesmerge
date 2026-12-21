@@ -165,7 +165,7 @@ def test_doctor_project_prints_each_warning(checkout: Path, capsys: pytest.Captu
     assert main(["doctor", "--project", str(checkout)]) == 0
     lines = capsys.readouterr().out.splitlines()
     warning = f"warning: {checkout / 'docs' / 'blocks.md'}:1 names *Missing*, which matches no heading of ~/.local/share/yesmerge/cycle-standards.md"
-    assert lines[lines.index("setup steps of the project, in order:") - 1] == warning
+    assert warning in lines[: lines.index("setup steps of the project, in order:")]
 
 
 @pytest.fixture

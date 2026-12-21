@@ -350,3 +350,16 @@ def test_doctor_project_after_init_names_the_building_blocks_as_the_next_step(
         "next step: 2, Claude: write the path of the project's list of building blocks in place of "
         f"{BUILDING_BLOCKS_PLACEHOLDER} in AGENTS.md"
     )
+
+
+def test_doctor_project_names_init_while_a_file_of_init_is_missing(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A project with `yesmerge.toml` and without `AGENTS.md` gets `yesmerge init` as the next step, which
+    writes the missing file and keeps the others."""
+    (checkout / "yesmerge.toml").write_text("")
+    assert main(["doctor", "--project", str(checkout)]) == 0
+    assert (
+        capsys.readouterr().out.splitlines()[-1]
+        == f"next step: 1, the tool: run `yesmerge init {shlex.quote(str(checkout))}`"
+    )

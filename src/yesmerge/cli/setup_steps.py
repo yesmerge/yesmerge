@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal, NamedTuple
 
+from yesmerge import config
 from yesmerge.config import CLAUDE_TOKEN_VARIABLE
 from yesmerge.domain.approvals import listed_text
 from yesmerge.names import TOOL_NAME
@@ -40,6 +41,7 @@ class MachineFacts(NamedTuple):
     """What `yesmerge doctor` found on the machine. A fact that the doctor could not check is False,
     such as the sign-in of gh while the machine config is refused."""
 
+    machine_config_loaded: bool
     missing_programs: list[str]
     gh_new_enough: bool
     gh_signed_in: bool
@@ -55,7 +57,8 @@ class ProjectFacts(NamedTuple):
     """What `yesmerge doctor --project` found in the project's primary checkout."""
 
     checkout: Path
-    config_found: bool
+    #: Whether each file that `yesmerge init` writes exists in the checkout.
+    init_files_found: bool
     #: Whether `AGENTS.md` exists and no line of it holds the placeholder of the building blocks.
     building_blocks_named: bool
     registered: bool
@@ -82,13 +85,19 @@ def step_lines(scope: str, steps: Sequence[SetupStep]) -> list[str]:
 
 
 def machine_steps(facts: MachineFacts) -> list[SetupStep]:
-    """The setup steps of the machine, in the order of the section *Install* of `docs/manual.md`, then
-    a registered project and the scheduled jobs."""
+    """The setup steps of the machine: a machine config that the doctor loads, the steps of the section
+    *Install* of `docs/manual.md` in their order, then a registered project and the scheduled jobs."""
     programs = facts.missing_programs or list(REQUIRED_PROGRAMS)
     oldest_gh = shown_version(OLDEST_GH_VERSION)
     worker_file = shlex.quote(str(facts.worker_environment_file))
     project = PROJECT_FOLDER if facts.project_checkout is None else shlex.quote(str(facts.project_checkout))
     return [
+        SetupStep(
+            f"the machine config {config.MACHINE_CONFIG_PATH}",
+            "Claude",
+            "correct the file as the line `machine config:` above says",
+            facts.machine_config_loaded,
+        ),
         SetupStep(
             f"the programs {listed_text(REQUIRED_PROGRAMS)} on the PATH",
             "Claude",
@@ -125,8 +134,8 @@ def machine_steps(facts: MachineFacts) -> list[SetupStep]:
 
 
 def project_steps(facts: ProjectFacts) -> list[SetupStep]:
-    """The setup steps of the project, in the order of the section *Set up a project* of
-    `docs/manual.md`."""
+    """The setup steps of the project, each after the steps whose result it needs, such as the
+    registration after `yesmerge init`."""
     checkout = shlex.quote(str(facts.checkout))
     entry = json.dumps(str(facts.worktrees_folder), ensure_ascii=False)
     return [
@@ -134,7 +143,7 @@ def project_steps(facts: ProjectFacts) -> list[SetupStep]:
             "yesmerge.toml and the instruction files of the project",
             "the tool",
             f"run `{TOOL_NAME} init {checkout}`",
-            facts.config_found,
+            facts.init_files_found,
         ),
         SetupStep(
             "the path of the project's list of building blocks in AGENTS.md",

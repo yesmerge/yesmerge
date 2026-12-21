@@ -290,9 +290,10 @@ def test_the_jobs_count_as_installed_only_when_each_definition_file_exists(
 
 
 def write_definition_files(job_names: Sequence[str]) -> None:
-    """Write an empty definition file of each named job into the scheduler's folder of the test."""
+    """Write an empty first definition file of each named job into the scheduler's folder of the
+    test, the one file that each scheduler writes for every job."""
     jobs = service.scheduler()
     for name in job_names:
-        for path in jobs.definition_files(name, jobs.definition_folder()):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.touch()
+        path = jobs.definition_files(name, jobs.definition_folder())[0]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()

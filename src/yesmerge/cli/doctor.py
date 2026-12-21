@@ -44,6 +44,7 @@ from yesmerge.project import (
     project_config_path,
     strict_project_config,
 )
+from yesmerge.project.templates import TEMPLATE_TARGETS
 from yesmerge.store.connection import (
     DATABASE_PATH_VARIABLE,
     DEFAULT_DATABASE_PATH,
@@ -116,6 +117,7 @@ class MachineChecks(NamedTuple):
     """The result of `_machine_checks`. `github` is None when the PATH finds no gh or the machine
     config is refused, and `worker_environment` is None when the machine config is refused."""
 
+    config_loaded: bool
     failed: bool
     github: GithubCheck | None
     worker_environment_file: Path
@@ -173,20 +175,22 @@ def doctor() -> int:
     standards_warnings = standards.warnings(keep_old_parts=bool(reasons))
     for warning in standards_warnings:
         print(warning)
+    guard_problem = guard_install.user_entry_problem() if reasons else None
     if reasons:
-        print(guard_install.entry_line())
+        print(guard_install.entry_line(guard_problem))
     for warning in archive_rule_warnings(session_user_settings(USER_SETTINGS)):
         print(warning)
     for line in addon_lines(usable_addons()):
         print(line)
     projects = _registered_projects()
     facts = MachineFacts(
+        machine_config_loaded=machine.config_loaded,
         missing_programs=missing_programs,
         gh_new_enough=machine.github is not None and machine.github.new_enough,
         gh_signed_in=machine.github is not None and machine.github.signed_in,
         worker_environment_file=machine.worker_environment_file,
         claude_token_found=machine.worker_environment == "with the token",
-        standards_installed=not standards_warnings,
+        standards_installed=not standards_warnings and guard_problem is None,
         project_checkout=projects[0].primary_checkout if projects else None,
         jobs_installed=jobs_installed(),
     )
@@ -247,17 +251,17 @@ def _machine_checks() -> MachineChecks:
         machine = config.load_machine_config()
     except YesMergeError as error:
         print(f"machine config: {error}")
-        return MachineChecks(True, None, config.UsageSettings().worker_environment_file, None)
+        return MachineChecks(False, True, None, config.UsageSettings().worker_environment_file, None)
     github_check = _github_check(machine.call_timeout_seconds)
     failed = github_check is not None and not (github_check.new_enough and github_check.signed_in)
     print(plugin_check.cache_line(machine.call_timeout_seconds))
     path = machine.usage.worker_environment_file
     worker_environment = _worker_environment_state(path)
     if worker_environment == "unreadable":
-        return MachineChecks(True, github_check, path, worker_environment)
+        return MachineChecks(True, True, github_check, path, worker_environment)
     if github_check is not None and not failed:
         failed = _github_apps_failed(machine)
-    return MachineChecks(failed, github_check, path, worker_environment)
+    return MachineChecks(True, failed, github_check, path, worker_environment)
 
 
 def _github_check(timeout: float) -> GithubCheck | None:
@@ -450,9 +454,9 @@ def addon_lines(usable: UsableAddons) -> list[str]:
 
 def doctor_project(folder: Path) -> int:
     """Check the project of the primary checkout of the repository that holds `folder`, as
-    `_project_checks` says, then print the setup steps of the project, as `setup_steps.project_steps`
-    gives them. Exit 1 while the checkout holds no `yesmerge.toml`: then print only its line and the
-    setup steps."""
+    `_project_checks` says, print the warning of `worktrees_entry_warnings`, then print the setup steps
+    of the project, as `setup_steps.project_steps` gives them. Exit 1 while the checkout holds no
+    `yesmerge.toml`: then print only its line and the setup steps."""
     machine_config = config.load_machine_config()
     checkout = git.primary_checkout(folder.expanduser().resolve(), machine_config.call_timeout_seconds)
     config_found = (checkout / PROJECT_CONFIG_FILE).is_file()
@@ -462,14 +466,18 @@ def doctor_project(folder: Path) -> int:
         print(f"{checkout / PROJECT_CONFIG_FILE}: missing")
         project_config = ProjectConfig()
     worktrees = project_config.project.worktrees_folder(checkout).resolve()
+    worktrees_warnings = worktrees_entry_warnings(checkout, worktrees)
+    if config_found:
+        for warning in worktrees_warnings:
+            print(warning)
     facts = ProjectFacts(
         checkout=checkout,
-        config_found=config_found,
+        init_files_found=all((checkout / target).is_file() for target in TEMPLATE_TARGETS.values()),
         building_blocks_named=project_instructions.building_blocks_named(checkout),
         registered=checkout in {project.primary_checkout for project in _registered_projects()},
         worktrees_folder=worktrees,
         user_settings=session_user_settings(USER_SETTINGS),
-        worktrees_entry_found=not worktrees_entry_warnings(checkout, worktrees),
+        worktrees_entry_found=not worktrees_warnings,
         jobs_installed=jobs_installed(),
     )
     for line in step_lines("the project", project_steps(facts)):
@@ -482,9 +490,8 @@ def _project_checks(checkout: Path, machine_config: config.MachineConfig) -> Pro
     section with the values the tool uses, defaults included, a warning when the guard must ask
     `origin` for the default branch, the effective tier-human list with its warnings, the line of
     `approve_every_pr` while it is true, `UNMEASURED_LINE` while the checkout holds no Python file, the
-    warning of `worktrees_entry_warnings`, the machine's notices file, which Slack channels have a
-    webhook, whether a notice finds an ntfy topic, and the warnings of the check of the project's
-    instruction files. An own item number that both the machine config and `yesmerge.toml` define
+    machine's notices file, which Slack channels have a webhook, whether a notice finds an ntfy topic,
+    and the warnings of the check of the project's instruction files. An own item number that both the machine config and `yesmerge.toml` define
     raises `YesMergeError`."""
     project_config = strict_project_config(checkout)
     print(f"{project_config_path(checkout)}: valid")
@@ -501,8 +508,6 @@ def _project_checks(checkout: Path, machine_config: config.MachineConfig) -> Pro
         print(APPROVE_EVERY_PR_LINE)
     if not git.python_files(checkout, machine_config.call_timeout_seconds):
         print(UNMEASURED_LINE)
-    for warning in worktrees_entry_warnings(checkout, project_config.project.worktrees_folder(checkout).resolve()):
-        print(warning)
     files = notice_files(checkout, project_config.attention)
     missing = missing_notice_variables(files)
     print(f"notices file of the machine: {files.machine_file}")

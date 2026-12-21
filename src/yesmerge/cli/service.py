@@ -187,7 +187,9 @@ def uninstall(definition_folder: Path | None) -> int:
 def installed_files() -> list[Path]:
     """Each definition file of a scheduled job that exists in the scheduler's folder. In WSL2, also the
     task XML of the task that keeps the distribution running, when it exists."""
-    files = _definition_files()
+    jobs = scheduler()
+    folder = jobs.definition_folder()
+    files = [path for job in JOBS for path in jobs.definition_files(job.name, folder)]
     if current_platform() == "wsl":
         keeper = task_scheduler.keeper_name(_distribution())
         files += task_scheduler.definition_files(keeper, task_scheduler.definition_folder())
@@ -195,16 +197,12 @@ def installed_files() -> list[Path]:
 
 
 def jobs_installed() -> bool:
-    """Whether the definition file of each job of `JOBS` stands in the scheduler's folder, as `install`
-    writes it."""
-    return all(path.exists() for path in _definition_files())
-
-
-def _definition_files() -> list[Path]:
-    """The path of each definition file of `JOBS` in the scheduler's folder, whether it exists or not."""
+    """Whether the first definition file of each job of `JOBS` stands in the scheduler's folder. Each
+    scheduler writes that file for every job, while a later file can be missing, such as the timer of
+    an always-on job under systemd."""
     jobs = scheduler()
     folder = jobs.definition_folder()
-    return [path for job in JOBS for path in jobs.definition_files(job.name, folder)]
+    return all(jobs.definition_files(job.name, folder)[0].exists() for job in JOBS)
 
 
 def _print_removed(removed: list[Path]) -> None:

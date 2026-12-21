@@ -39,6 +39,7 @@ def test_the_next_step_is_the_first_step_that_is_not_done(steps: list[SetupStep]
 )
 def test_the_program_step_names_the_missing_programs(missing_programs: list[str], action: str) -> None:
     facts = MachineFacts(
+        machine_config_loaded=True,
         missing_programs=missing_programs,
         gh_new_enough=False,
         gh_signed_in=False,
@@ -48,6 +49,6 @@ def test_the_program_step_names_the_missing_programs(missing_programs: list[str]
         project_checkout=None,
         jobs_installed=False,
     )
-    program_step = machine_steps(facts)[0]
+    program_step = machine_steps(facts)[1]
     assert program_step.action == action
     assert program_step.done == (not missing_programs)

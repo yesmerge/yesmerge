@@ -12,7 +12,7 @@ from conftest import APP_TOKEN, GH_VERSION_CALL, LATEST_VERSION, FakePlugin, pat
 from pydantic import SecretStr
 from test_service import write_definition_files
 
-from yesmerge.cli import doctor, main, service, standards
+from yesmerge.cli import doctor, guard_install, main, service, standards
 from yesmerge.cli.doctor import (
     ARCHIVE_RULE,
     MISSING_ARCHIVE_RULE_LINE,
@@ -95,27 +95,31 @@ def test_doctor_prints_the_setup_steps_of_a_new_machine_with_the_next_step(
     worker_file = tmp_path / "worker.env"
     assert lines[lines.index("setup steps of the machine, in order:") :] == [
         "setup steps of the machine, in order:",
-        "1. done: the programs git, gh, claude and uv on the PATH; Claude: install git, gh, claude and uv as the "
+        f"1. done: the machine config {tmp_path / 'config.toml'}; Claude: correct the file as the line "
+        "`machine config:` above says",
+        "2. done: the programs git, gh, claude and uv on the PATH; Claude: install git, gh, claude and uv as the "
         "section Install of docs/manual.md says",
-        f"2. done: gh 2.94.0 or newer; Claude: install a newer gh as {github.GH_INSTALL_PAGE} says",
-        "3. done: the sign-in of gh to GitHub; the human: run `gh auth login`",
-        "4. missing: the standards, the skills and the hook below the home folder; the tool: run "
+        f"3. done: gh 2.94.0 or newer; Claude: install a newer gh as {github.GH_INSTALL_PAGE} says",
+        "4. done: the sign-in of gh to GitHub; the human: run `gh auth login`",
+        "5. missing: the standards, the skills and the hook below the home folder; the tool: run "
         "`yesmerge standards install`",
-        f"5. missing: the Claude token in {worker_file}; the human: run `claude setup-token`, and write the line "
+        f"6. missing: the Claude token in {worker_file}; the human: run `claude setup-token`, and write the line "
         f"CLAUDE_CODE_OAUTH_TOKEN=<the token> into {shlex.quote(str(worker_file))}",
-        "6. missing: a registered project; Claude: run `yesmerge doctor --project <the project folder>`, and take "
+        "7. missing: a registered project; Claude: run `yesmerge doctor --project <the project folder>`, and take "
         "its setup steps",
-        "7. missing: the scheduled jobs of the runner, the dashboard and the backup; the tool: run "
+        "8. missing: the scheduled jobs of the runner, the dashboard and the backup; the tool: run "
         "`yesmerge service install <the project folder>` in a terminal of the desktop session",
-        "next step: 4, the tool: run `yesmerge standards install`",
+        "next step: 5, the tool: run `yesmerge standards install`",
     ]
 
 
 @pytest.mark.usefixtures("programs_found", "registered_checkout")
 def test_doctor_names_no_next_step_once_every_setup_step_of_the_machine_is_done(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, user_settings: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["standards", "install"]) == 0
+    # The guard reads the user settings file of the fixture, beside the home folder of the install.
+    guard_install.write_entry(user_settings)
     (tmp_path / "worker.env").write_text("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-x\n")
     write_definition_files([job.name for job in service.JOBS])
     capsys.readouterr()
@@ -123,7 +127,7 @@ def test_doctor_names_no_next_step_once_every_setup_step_of_the_machine_is_done(
     lines = capsys.readouterr().out.splitlines()
     assert lines[-1] == "next step: none; every setup step of the machine is done"
     assert (
-        f"6. done: a registered project; Claude: run `yesmerge doctor --project {tmp_path / 'widget'}`, and take its setup steps"
+        f"7. done: a registered project; Claude: run `yesmerge doctor --project {tmp_path / 'widget'}`, and take its setup steps"
         in lines
     )
 
@@ -254,7 +258,9 @@ def test_doctor_reports_a_refused_machine_config_and_exits_one(
 ) -> None:
     (tmp_path / "config.toml").write_text("history_days = 0\n", encoding="utf-8")
     assert main(["doctor"]) == 1
-    assert "machine config: " in capsys.readouterr().out
+    lines = capsys.readouterr().out.splitlines()
+    assert any(line.startswith("machine config: ") for line in lines)
+    assert lines[-1] == "next step: 1, Claude: correct the file as the line `machine config:` above says"
 
 
 def test_doctor_with_a_registered_project_and_a_refused_machine_config_prints_every_line(
@@ -298,6 +304,23 @@ def test_doctor_warns_about_each_installed_file_that_is_missing(
             )
         ),
     ]
+
+
+@pytest.mark.usefixtures("programs_found", "connection")
+@pytest.mark.parametrize("entry_written", [False, True], ids=["no guard entry", "guard entry"])
+def test_the_standards_step_needs_the_guard_entry_while_the_install_keeps_the_old_parts(  # noqa: PLR0913 -- pytest passes each fixture and each parameter
+    user_settings: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], entry_written: bool
+) -> None:
+    monkeypatch.setattr(standards, "old_parts_reasons", lambda: ["the platform keeps the old parts"])
+    assert main(["standards", "install"]) == 0
+    if entry_written:
+        guard_install.write_entry(user_settings)
+    capsys.readouterr()
+    main(["doctor"])
+    state = "done" if entry_written else "missing"
+    assert f"5. {state}: the standards, the skills and the hook below the home folder; the tool: run " in (
+        capsys.readouterr().out
+    )
 
 
 @pytest.mark.usefixtures("programs_found", "connection")
