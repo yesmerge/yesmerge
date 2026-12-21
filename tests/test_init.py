@@ -379,7 +379,9 @@ def test_doctor_project_prints_the_worktrees_entry_that_the_settings_miss(  # no
     worktrees = checkout.parent.resolve() / "widget-worktrees"
     assert worktrees_entry_lines(checkout, capsys) == [
         MISSING_WORKTREES_ENTRY_LINE.format(
-            worktrees=worktrees, checkout=checkout, entry=json.dumps(str(worktrees)), settings=user_settings
+            worktrees=worktrees,
+            checkout=checkout,
+            command=f"yesmerge project worktrees-entry {shlex.quote(str(checkout))}",
         )
     ]
 
@@ -507,11 +509,10 @@ def test_doctor_project_prints_the_line_of_approve_every_pr_only_while_it_is_tru
 
 
 def test_doctor_project_without_a_config_prints_every_setup_step_and_init_as_the_next_step(
-    checkout: Path, user_settings: Path, capsys: pytest.CaptureFixture[str]
+    checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["doctor", "--project", str(checkout)]) == 1
     quoted = shlex.quote(str(checkout))
-    worktrees = json.dumps(str(checkout.parent.resolve() / "widget-worktrees"))
     assert capsys.readouterr().out.splitlines() == [
         f"{checkout / 'yesmerge.toml'}: missing",
         "setup steps of the project, in order:",
@@ -520,8 +521,8 @@ def test_doctor_project_without_a_config_prints_every_setup_step_and_init_as_the
         "3. missing: the path of the project's list of building blocks in AGENTS.md; Claude: write the path of the "
         f"project's list of building blocks in place of {BUILDING_BLOCKS_PLACEHOLDER} in AGENTS.md",
         f"4. missing: the registration of the project; the tool: run `yesmerge project add {quoted}`",
-        "5. missing: the worktrees folder in the Claude Code settings; the human: add the entry "
-        f"{worktrees} to permissions.additionalDirectories of {user_settings}",
+        "5. missing: the worktrees folder in the Claude Code settings; the human: run "
+        f"`yesmerge project worktrees-entry {quoted}` in a terminal of your own",
         "6. missing: the trust of Claude Code in the primary checkout; the human: run "
         f"`cd {quoted} && claude` in a terminal, accept the trust prompt, then quit",
         "7. missing: the scheduled jobs of the runner, the dashboard and the backup; the tool: run "

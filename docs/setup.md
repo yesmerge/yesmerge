@@ -93,8 +93,9 @@ project.
    backup as scheduled jobs. *The launchd jobs* of the manual says where the command runs.
 7. Claude: commit the new and the changed files, and push the commit to the default branch.
 8. The human: accept the trust prompt of Claude Code in the project's folder. A session that the
-   human opened in that folder already holds the trust. The human also adds the worktrees folder
-   that `yesmerge doctor --project .` names to the settings of Claude Code.
+   human opened in that folder already holds the trust. The human also runs
+   `yesmerge project worktrees-entry <the project's folder>` in a terminal of their own. The command
+   adds the worktrees folder to the settings of Claude Code.
 9. Claude: ask questions 4, 5 and 6 of *The interview*, and take the steps of each answer.
 
 The project is ready when each step of this section ran, and `yesmerge doctor --project .` says

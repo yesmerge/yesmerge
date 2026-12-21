@@ -182,6 +182,7 @@ def temporary_state(tmp_path: Path, user_settings: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr("yesmerge.config.MACHINE_CONFIG_PATH", tmp_path / "config.toml")
     (tmp_path / "worker.env").touch()
     monkeypatch.setattr("yesmerge.cli.doctor.USER_SETTINGS", user_settings)
+    monkeypatch.setattr("yesmerge.cli.worktrees_entry.USER_SETTINGS", user_settings)
     monkeypatch.setattr("yesmerge.cli.guard_install.USER_SETTINGS", user_settings)
     monkeypatch.setattr("yesmerge.domain.guard.entry.USER_SETTINGS", user_settings)
     monkeypatch.setattr("yesmerge.cli.plugin_check.USER_SETTINGS", user_settings)
