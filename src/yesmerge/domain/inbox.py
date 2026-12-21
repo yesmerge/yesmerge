@@ -251,8 +251,13 @@ def _worked_short_of_the_yes(facts: BranchFacts, board_row: BoardRow | None, pr:
     """Whether a holder works on PR `pr` while the PR's `board_row` does not wait for the human. A
     holder works on the PR when it drives the branch. An interactive session also works on the
     PR between its turns, while its last turn ended with no `GATE: approval` of the PR. A row that
-    waits for the human wants only the yes, and its session no longer works on it."""
+    waits for the human wants only the yes, and its session no longer works on it. A row that shows
+    another PR, such as the open delivery of the branch, leaves the test to the PR's own facts, when the
+    branch's gate is the PR's gate."""
     if board_row is not None and board_row.state == "waiting for the human":
+        return False
+    own_gate = facts.gate is not None and facts.gate.pr == pr
+    if board_row is not None and board_row.pr != pr and own_gate and board_rules.wants_only_the_yes(facts):
         return False
     return facts.driven or (facts.kept and _asked_for_the_yes_at(facts, pr) is None)
 

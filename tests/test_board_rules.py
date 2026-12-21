@@ -36,6 +36,7 @@ from yesmerge.domain.board import (
     launch_note_text,
     runs_as_a_worker,
     waited_items_text,
+    wants_only_the_yes,
 )
 from yesmerge.domain.turn_end import TurnEndLine
 from yesmerge.domain.wedge import STALL
@@ -120,8 +121,8 @@ def row_of(facts: BranchFacts, **setup: Unpack[Setup]) -> BoardRow:
         pytest.param(
             branch(pull_requests=(pull(8),), delivery=merged_task(DeliveryStep.VERIFIED)),
             {},
-            "orphaned",
-            id="a-later-open-pr-of-a-branch-with-an-open-delivery",
+            "merged",
+            id="a-later-open-pr-of-a-branch-whose-delivery-pr-github-no-longer-lists",
         ),
         pytest.param(
             branch(pull_requests=(pull(7, merged=True),), work_item=work_item("completed")),
@@ -449,6 +450,45 @@ def test_the_branch_of_an_open_delivery_on_no_plan_has_a_row_unless_an_open_pr_s
         ("fix/b", "#7", "PR 7", "merged", 7),
         ("fix/a", "#7", "PR 7", "merged", 7),
     ]
+
+
+def test_an_open_delivery_shows_in_place_of_a_later_open_pr_of_its_branch() -> None:
+    """The workers of #51 and of `fix/c` each opened a PR after the merge of #7, whose delivery waits for
+    its production check."""
+    parent = issue_plan(sub_issue(51))
+    facts = board_facts(
+        {
+            "backlog/51": branch(
+                pull_requests=(pull(7, merged=True), pull(9)), delivery=VERIFIED, gate=gate(9, "checkpoint")
+            ),
+            "fix/c": branch(delivery=VERIFIED),
+        },
+        [open_pull(9, "backlog/51"), open_pull(8, "fix/c")],
+        issue_plans=[parent],
+    )
+    whole = board(facts)
+    rows = (*whole.issue_plans[0].rows, *whole.unplanned)
+    assert [(row.branch, row.pr, row.state, row.delivery_wait, row.failing_checks) for row in rows] == [
+        ("backlog/51", 7, "merged", "checking", ()),
+        ("fix/c", 7, "merged", "checking", ()),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("facts", "wants"),
+    [
+        (branch(**WANTS_A_YES, holder=LIVES, last_turn=turn("GATE: done")), True),
+        (branch(**WANTS_A_YES, holder=LIVES_IN_A_TURN), False),
+        (branch(gate=gate(7, "checkpoint", approval="want-of-yes"), clean_review=True, holder=LIVES), False),
+        (branch(gate=gate(7, approval="want-of-yes"), holder=LIVES), False),
+        (branch(gate=gate(7), clean_review=True, holder=LIVES), False),
+    ],
+    ids=["ready-kept", "ready-driven", "failing-check", "no-clean-review", "approved"],
+)
+def test_a_pr_wants_only_the_yes_when_it_is_ready_and_its_session_no_longer_works(
+    facts: BranchFacts, wants: bool
+) -> None:
+    assert wants_only_the_yes(facts) == wants
 
 
 #: The moments of a started row, each later than the PR's opening: its lease began, its session ended

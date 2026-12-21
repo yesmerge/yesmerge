@@ -103,10 +103,10 @@ class _Subject:
 
     @property
     def merged_task(self) -> MergedTaskFacts | None:
-        """The open delivery of the row's PR after its merge. None also for a row of another PR of the
-        branch, such as a later open PR."""
-        task, pull = self.facts.delivery, self.pull
-        return task if task is not None and (pull is None or pull.number == task.row.pr_number) else None
+        """The open delivery of the row's PR after its merge. A row of a branch with an open delivery
+        shows the delivery's PR, and takes the PR's number from the delivery when GitHub lists no
+        record of the PR."""
+        return self.facts.delivery
 
     @property
     def pr(self) -> int | None:
@@ -232,14 +232,15 @@ def _plan_board_of_graph(name: str, graph: _Graph, rows: Sequence[BoardRow], pat
 
 def unplanned_rows(facts: BoardFacts) -> tuple[BoardRow, ...]:
     """A row for each open PR, then a row for each other branch that has an open delivery after the merge,
-    or whose worker `asks_before_a_pull_request`. Such a row has no dependencies, and without a tier it
-    stands in as tier human."""
+    or whose worker `asks_before_a_pull_request`. The row of an open PR whose branch has an open delivery
+    shows the delivery in its place, as `_shown_pull_request` does. Such a row has no dependencies, and
+    without a tier it stands in as tier human."""
     wanting = wanting_a_yes(facts)
 
     def row(branch: BranchFacts, pull: OpenPullRequest | None) -> BoardRow:
         subject = _Subject(
             facts=branch,
-            pull=None if pull is None else _branch_pull_request(pull),
+            pull=None if pull is None or branch.delivery is not None else _branch_pull_request(pull),
             tier=_work_item_tier(branch),
             after_line_closed=True,
             after_line_closed_at=None,
@@ -407,7 +408,7 @@ def _row(subject: _Subject, task_id: str, title: str) -> BoardRow:
         since=since,
         detail=detail,
         waits_on_sub_issues=state == "blocked" and _parent_count(subject.issue) is not None,
-        failing_checks=_failing_checks(facts.gate),
+        failing_checks=() if task is not None else _failing_checks(facts.gate),
         wedge=None if holder is None else holder.wedge,
         launch_note=note if state in TRIED_BY_A_PASS and note is not None and note.kind in _SHOWN_NOTES else None,
     )
@@ -459,11 +460,9 @@ def _open_pull_request_state(subject: _Subject) -> BoardState | None:
     facts, pull = subject.facts, subject.pull
     if pull is None or pull.draft:
         return None
-    ready = facts.clean_review and facts.gate is not None and not _failing_checks(facts.gate)
-    reason = approval_reason(facts.gate)
-    deliverable = ready and reason == "ok"
+    deliverable = _is_ready(facts) and approval_reason(facts.gate) == "ok"
     line = facts.last_turn_end_line
-    if ready and reason == "want-of-yes" and not still_works(facts):
+    if wants_only_the_yes(facts):
         return "waiting for the human"
     if facts.kept:
         return "in review"
@@ -472,6 +471,17 @@ def _open_pull_request_state(subject: _Subject) -> BoardState | None:
     if is_human_stop(line, subject.wanting_a_yes):
         return "in review"
     return "waiting" if line is not None and line.startswith(WAITING_PREFIX) else "orphaned"
+
+
+def wants_only_the_yes(facts: BranchFacts) -> bool:
+    """Whether the branch's open PR is ready and wants only the human's yes, while its session no longer
+    works on it."""
+    return _is_ready(facts) and approval_reason(facts.gate) == "want-of-yes" and not still_works(facts)
+
+
+def _is_ready(facts: BranchFacts) -> bool:
+    """Whether a clean review covers the branch's open PR and no task check of its gate fails."""
+    return facts.clean_review and facts.gate is not None and not _failing_checks(facts.gate)
 
 
 def still_works(facts: BranchFacts) -> bool:
@@ -635,10 +645,16 @@ def approval_reason(gate: GateResult | None) -> ApprovalReason:
 
 
 def _shown_pull_request(facts: BranchFacts) -> BranchPullRequest | None:
-    """The PR that the row of the branch shows: the open PR, else the newest merged PR, else the newest
-    PR. A merged PR goes before a newer PR that closed without a merge, as for the runner, which starts
-    no worker on the branch of a merged PR. GitHub numbers PRs in the order they open, so the newest PR
-    has the highest number. A worker can open a second PR on the branch after the merge of its first PR."""
+    """The PR that the row of the branch shows: the PR of the open delivery, else the open PR, else the
+    newest merged PR, else the newest PR. A worker can open a second PR on the branch after the merge of
+    its first PR, and the row then shows the merged task while its delivery is open, by S6 of the design
+    `docs/specs/2026-12-20-issue-open-until-delivered-design.md`. With an open delivery whose PR GitHub
+    no longer lists, the function gives no PR, and the row takes the PR's number and title from the
+    delivery. A merged PR goes before a newer PR that closed without a merge, as for the runner, which
+    starts no worker on the branch of a merged PR. GitHub numbers PRs in the order they open, so the
+    newest PR has the highest number."""
+    if facts.delivery is not None:
+        return next((pull for pull in facts.pull_requests if pull.number == facts.delivery.row.pr_number), None)
     return max(
         facts.pull_requests,
         key=lambda pull: (pull.closed_at is None, pull.merged_at is not None, pull.number),
