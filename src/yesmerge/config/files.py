@@ -5,7 +5,7 @@ for the Slack webhook and the files that `[usage] worker_environment_file` and `
 import codecs
 import re
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +83,22 @@ def dotenv_name(line: str) -> str | None:
     comment."""
     name, equals, _ = line.strip().removeprefix("export ").partition("=")
     return name.strip() if equals and not name.startswith("#") else None
+
+
+def dotenv_text_or_empty(path: Path) -> str:
+    """The text of the dotenv file, as `dotenv_text` reads it, or an empty text when the file does
+    not exist."""
+    return dotenv_text(path) if path.exists() else ""
+
+
+def dotenv_text_with(text: str, values: Mapping[str, str | None]) -> str:
+    """`text`, the text of a dotenv file, without each line that sets a name of `values`, and with one
+    line `<name>=<value>` at the end for each name whose value is not None. A None value so removes
+    the name. Every other line stays."""
+    kept = [line for line in text.splitlines() if dotenv_name(line) not in values]
+    added = [f"{name}={value}" for name, value in values.items() if value is not None]
+    lines = [*kept, *added]
+    return "\n".join(lines) + "\n" if lines else ""
 
 
 def dotenv_text(path: Path) -> str:

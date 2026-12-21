@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from yesmerge.config.files import dotenv_value, dotenv_values
+from yesmerge.config.files import dotenv_text_with, dotenv_value, dotenv_values
 from yesmerge.models import YesMergeError
 
 
@@ -71,3 +71,21 @@ def test_dotenv_values_refuses_a_file_of_another_or_a_mixed_encoding(tmp_path: P
     assert str(refusal.value) == (
         f"{path} is neither UTF-8 nor UTF-16 with a byte order mark; write the file again as UTF-8"
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "values", "written"),
+    [
+        ("", {"TOKEN": "t1"}, "TOKEN=t1\n"),
+        ("OTHER=1", {"TOKEN": "t1"}, "OTHER=1\nTOKEN=t1\n"),
+        ("# a comment\nexport TOKEN=t0\nOTHER=1\n", {"TOKEN": "t1"}, "# a comment\nOTHER=1\nTOKEN=t1\n"),
+        ("TOKEN=a\nTOKEN_FILE=b\n", {"TOKEN": "t1"}, "TOKEN_FILE=b\nTOKEN=t1\n"),
+        ("TOKEN=a\nURL=u\n", {"TOKEN": None, "URL": "v"}, "URL=v\n"),
+        ("TOKEN=a\n", {"TOKEN": None}, ""),
+    ],
+)
+def test_dotenv_text_with_keeps_every_other_line_and_ends_with_the_lines_of_the_values(
+    text: str, values: dict[str, str | None], written: str
+) -> None:
+    """A None value removes the name's lines and adds no line."""
+    assert dotenv_text_with(text, values) == written

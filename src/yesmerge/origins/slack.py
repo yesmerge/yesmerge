@@ -10,7 +10,7 @@ from yesmerge.origins.webhooks import WebhookPost, post
 #: The environment variable that holds the webhook's URL. It wins over a project's dotenv file.
 WEBHOOK_URL_VARIABLE = "YESMERGE_SLACK_WEBHOOK_URL"
 #: The host of every Slack webhook.
-_WEBHOOK_HOST = "hooks.slack.com"
+WEBHOOK_HOST = "hooks.slack.com"
 #: The longest text of a Block Kit section. Slack refuses a longer one, and then the line with it.
 _SECTION_TEXT_CHARACTERS = 3000
 
@@ -29,7 +29,7 @@ def post_line(url: str, notice: Notice, timeout: float) -> None:
     if links:
         payload["blocks"] = _blocks(notice.text, links)
     headers = {"Content-Type": "application/json"}
-    post(WebhookPost("the Slack webhook", _WEBHOOK_HOST, url, json.dumps(payload).encode(), headers), timeout)
+    post(WebhookPost("the Slack webhook", WEBHOOK_HOST, url, json.dumps(payload).encode(), headers), timeout)
 
 
 def _blocks(text: str, links: list[NoticeLink]) -> list[dict[str, object]]:

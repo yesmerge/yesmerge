@@ -11,7 +11,7 @@ from platform_marks import only_on_posix
 
 from yesmerge.cli import main, worker_token
 from yesmerge.cli.lease import SESSION_MARKER_VARIABLE
-from yesmerge.cli.worker_token import text_with_token, token_of_output
+from yesmerge.cli.worker_token import token_of_output
 from yesmerge.origins import claude_setup_token
 from yesmerge.platform import Platform
 
@@ -38,22 +38,6 @@ def test_the_token_of_the_output_is_the_last_one_without_the_terminal_sequences(
     assert token_of_output(output) == token
 
 
-@pytest.mark.parametrize(
-    ("text", "written"),
-    [
-        ("", f"CLAUDE_CODE_OAUTH_TOKEN={TOKEN}\n"),
-        ("OTHER=1", f"OTHER=1\nCLAUDE_CODE_OAUTH_TOKEN={TOKEN}\n"),
-        (OLD_TEXT, NEW_TEXT),
-        (
-            "CLAUDE_CODE_OAUTH_TOKEN=a\nCLAUDE_CODE_OAUTH_TOKEN_FILE=b\n",
-            f"CLAUDE_CODE_OAUTH_TOKEN_FILE=b\nCLAUDE_CODE_OAUTH_TOKEN={TOKEN}\n",
-        ),
-    ],
-)
-def test_the_file_keeps_every_other_line_and_ends_with_the_one_token_line(text: str, written: str) -> None:
-    assert text_with_token(text, TOKEN) == written
-
-
 @pytest.fixture
 def worker_file(tmp_path: Path) -> Path:
     """The worker environment file of the machine config, with an old token and another line."""
@@ -62,16 +46,6 @@ def worker_file(tmp_path: Path) -> Path:
     path.parent.mkdir()
     path.write_text(OLD_TEXT, encoding="utf-8")
     return path
-
-
-@pytest.fixture
-def in_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The standard input and the standard output count as a terminal."""
-
-    def is_a_terminal(descriptor: int) -> bool:
-        return descriptor in {worker_token.STANDARD_INPUT, worker_token.STANDARD_OUTPUT}
-
-    monkeypatch.setattr(os, "isatty", is_a_terminal)
 
 
 def no_terminal(_descriptor: int) -> bool:

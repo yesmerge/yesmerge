@@ -28,7 +28,7 @@ from sample_rows import PARENT_ROWS, RANKED_LIST_PARENT_ROWS, insert
 
 from yesmerge import addons
 from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE
-from yesmerge.cli import main
+from yesmerge.cli import main, own_terminal
 from yesmerge.cli.lease import SESSION_MARKER_VARIABLE
 from yesmerge.cli.test_slots import SLOT_FILE_NAME, SLOTS_FOLDER_NAME
 from yesmerge.config import MachineConfig
@@ -244,6 +244,17 @@ def outside_a_session(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every test runs a command as the human's terminal runs it, outside any Claude session. A test
     of a command inside a session sets the variable itself."""
     monkeypatch.delenv(SESSION_MARKER_VARIABLE, raising=False)
+
+
+@pytest.fixture
+def in_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The standard input and the standard output count as a terminal, as for a command that the
+    human types, such as `yesmerge config notices`."""
+
+    def is_a_terminal(descriptor: int) -> bool:
+        return descriptor in {own_terminal.STANDARD_INPUT, own_terminal.STANDARD_OUTPUT}
+
+    monkeypatch.setattr(os, "isatty", is_a_terminal)
 
 
 @pytest.fixture
