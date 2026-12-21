@@ -34,9 +34,12 @@ as the notes of the GitHub release.
 
 ### Changed
 
-- The issue of a PR stays open until the PR's delivery ends. The gate now refuses a PR of a branch
-  `backlog/<n>` whose title, body or commit message closes issue n at the merge, by a word such as
-  `Closes`. Write `Issue: #<n>` in its place.
+- GitHub no longer closes the issue of a PR at the merge. `yesmerge deliver` closes the issue after
+  the deploy and the probes. When the PR body holds commands under "After the merge",
+  `yesmerge complete` closes the issue after the production check.
+- The gate refuses a PR of a branch `backlog/<n>` whose title, body or commit message closes issue n
+  at the merge, by a word such as `Closes`. It also refuses a PR that so closes the parent issue of a
+  plan that the PR adds. Remove each such closing word, and write `Issue: #<n>` in the PR body.
 - A production check counts a job run only after the last command of "After the merge".
 - The runner counts no launch that started no worker toward the day's relaunches.
 
