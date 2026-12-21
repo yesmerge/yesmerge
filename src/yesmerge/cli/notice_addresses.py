@@ -59,8 +59,8 @@ ADDRESSES = (
 
 
 def write_notice_addresses() -> int:
-    """Ask for each address, send a test notice to each address that the file will hold, and write the
-    file when every test notice went out. A failed test notice leaves the file as it was."""
+    """Ask for each address, check the URL of each address that the file will hold, send a test
+    notice to each, and write the file when every test notice went out. A failed test notice leaves the file as it was."""
     refuse_outside_a_terminal("yesmerge config notices")
     machine = load_machine_config()
     path = machine.notices.environment_file
@@ -69,6 +69,8 @@ def write_notice_addresses() -> int:
         rewrite.changes = _changes(old_values)
         merged = {address.variable: old_values.get(address.variable) for address in ADDRESSES} | rewrite.changes
         new_values = {variable: value for variable, value in merged.items() if value}
+        for address in ADDRESSES:
+            _refuse_a_wrong_url(address, new_values.get(address.variable))
         send_test_notices(new_values, machine.call_timeout_seconds)
     _print_result(path, new_values)
     return 0
@@ -83,21 +85,19 @@ def _changes(old_values: dict[str, str]) -> dict[str, str | None]:
 
 def _typed_answer(address: NoticeAddress, old_values: dict[str, str]) -> str:
     """The text that the human typed into the hidden prompt of the address: a URL, an empty text that
-    keeps the address, or `REMOVE_ANSWER`. A URL that is no URL of the address refuses, and the
-    refusal quotes no part of the text, because the text is a secret."""
+    keeps the address, or `REMOVE_ANSWER`."""
     state = "set" if old_values.get(address.variable) else "not set"
-    typed = getpass(
+    return getpass(
         f"{address.variable}, {address.description}, now {state}. Paste the URL, press Enter to keep it, "
         f"or type {REMOVE_ANSWER} to remove it; the prompt hides it: "
     ).strip()
-    if typed and typed != REMOVE_ANSWER:
-        _refuse_a_wrong_url(address, typed)
-    return typed
 
 
-def _refuse_a_wrong_url(address: NoticeAddress, typed: str) -> None:
-    """Refuse a text that is no http or https URL, or whose host is not the host of the address."""
-    if not is_web_address(typed, address.host):
+def _refuse_a_wrong_url(address: NoticeAddress, url: str | None) -> None:
+    """Refuse a URL of the address, typed or kept, that is no http or https URL, or whose host is not
+    the host of the address. The refusal quotes no part of the URL, because the URL is a secret. An
+    address without a URL passes."""
+    if url is not None and not is_web_address(url, address.host):
         of_host = "" if address.host is None else f" of {address.host}"
         raise YesMergeError(f"{address.variable} needs an http or https URL{of_host}; the notices file stays as it was")
 
@@ -135,6 +135,6 @@ def _send_test_notice(variable: str, url: str, timeout: float) -> None:
 def _print_result(path: Path, values: dict[str, str]) -> None:
     """Name the file, and say when it holds no address."""
     if not values:
-        print(f"wrote {path}; it holds no notice address, so no Slack line and no ntfy message goes out")
+        print(f"wrote {path}; the file holds no notice address")
         return
     print(f"wrote {path}; check each channel with `yesmerge doctor --project <the project's folder>`")

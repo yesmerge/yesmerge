@@ -332,6 +332,7 @@ def test_a_missing_dotenv_file_gives_no_webhook(tmp_path: Path) -> None:
         ("https://", None, False),
         ("ftp://ntfy.sh/topic", None, False),
         ("https://ntfy.sh/secret topic", None, False),
+        ("http://[::1/topic", None, False),
         ("https://ntfy.sh/topic\t", None, False),
         ("https://hooks.slack.com/services/T/B/x", "hooks.slack.com", True),
         ("https://ntfy.sh/topic", "hooks.slack.com", False),

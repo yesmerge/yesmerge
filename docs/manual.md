@@ -1692,7 +1692,8 @@ try.
 
 ### Set up the notices
 
-Create the addresses first:
+Create the address of each channel that you want first. At the prompt of a channel that you do not
+want, press Enter.
 
 - **An ntfy topic**: Install the ntfy app on the phone, and subscribe to a topic with a long random
   name, such as `yesmerge-` and 20 random letters. The address is `https://ntfy.sh/<the topic>`.

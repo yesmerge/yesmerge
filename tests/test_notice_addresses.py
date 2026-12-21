@@ -112,7 +112,7 @@ def test_enter_keeps_each_address_and_still_tests_it(
 
 
 @pytest.mark.usefixtures("in_a_terminal")
-def test_a_missing_file_without_an_address_says_that_no_slack_line_and_no_ntfy_message_goes_out(  # noqa: PLR0913 -- pytest passes each fixture as a parameter of its own
+def test_a_missing_file_without_an_address_says_that_the_file_holds_none(  # noqa: PLR0913 -- pytest passes each fixture as a parameter of its own
     tmp_path: Path, sends: FakeSends, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     typed_into_the_prompts(monkeypatch, ["", "", ""])
@@ -121,7 +121,7 @@ def test_a_missing_file_without_an_address_says_that_no_slack_line_and_no_ntfy_m
 
     assert (tmp_path / "notices.env").read_text(encoding="utf-8") == ""
     assert sends.urls == []
-    assert "holds no notice address, so no Slack line and no ntfy message goes out" in capsys.readouterr().out
+    assert "the file holds no notice address" in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("in_a_terminal")
@@ -144,9 +144,9 @@ def test_a_failed_test_notice_leaves_the_file_as_it_was(  # noqa: PLR0913 -- pyt
 @pytest.mark.parametrize(
     ("answers", "message"),
     [
-        (["ntfy.sh/a-secret-topic"], "NTFY_TOPIC_URL needs an http or https URL"),
+        (["ntfy.sh/a-secret-topic", "", ""], "NTFY_TOPIC_URL needs an http or https URL"),
         (
-            ["", "https://ntfy.sh/a-secret-slack"],
+            ["", "https://ntfy.sh/a-secret-slack", ""],
             "SLACK_YESMERGE_WEBHOOK_URL needs an http or https URL of hooks.slack.com",
         ),
         (["", "", "a-secret text"], "SLACK_YESMERGE_REPORTS_WEBHOOK_URL needs an http or https URL of hooks.slack.com"),
@@ -170,6 +170,24 @@ def test_a_wrong_url_refuses_without_a_quote_of_the_url(  # noqa: PLR0913 -- pyt
     assert "secret" not in error
     assert sends.urls == []
     assert notices_file.read_text(encoding="utf-8") == OLD_TEXT
+
+
+@pytest.mark.usefixtures("in_a_terminal")
+def test_a_kept_url_with_a_space_refuses_before_any_send(  # noqa: PLR0913 -- pytest passes each fixture as a parameter of its own
+    notices_file: Path, sends: FakeSends, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A URL that a hand edit saved is checked as a typed URL is, so that no send error quotes it."""
+    text = "NTFY_TOPIC_URL=https://ntfy.sh/a secret topic\n"
+    notices_file.write_text(text, encoding="utf-8")
+    typed_into_the_prompts(monkeypatch, ["", "", ""])
+
+    assert main(["config", "notices"]) == 1
+
+    error = capsys.readouterr().err
+    assert "NTFY_TOPIC_URL needs an http or https URL; the notices file stays as it was" in error
+    assert "secret" not in error
+    assert sends.urls == []
+    assert notices_file.read_text(encoding="utf-8") == text
 
 
 @pytest.mark.usefixtures("outside_its_own_terminal")

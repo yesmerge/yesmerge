@@ -59,8 +59,12 @@ _OPENER = urllib.request.build_opener(_RefuseRedirect)
 
 def is_web_address(url: str, host: str | None) -> bool:
     """Whether `url` is an http or https URL with a host and without a character that `http.client`
-    refuses, and names `host` when `host` is not None."""
-    parts = urllib.parse.urlsplit(url)
+    refuses, and names `host` when `host` is not None. A URL that `urlsplit` cannot split, such as one
+    with an unmatched IPv6 bracket, is no web address."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
     allowed = _REFUSED_URL_CHARACTER.search(url) is None
     return allowed and parts.scheme in _WEB_SCHEMES and bool(parts.hostname) and host in {None, parts.hostname}
 
