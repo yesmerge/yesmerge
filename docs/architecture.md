@@ -383,7 +383,9 @@ Commands a worker calls:
 - `yesmerge config`: `set` changes one key of the machine config, in place of a write of the file,
   which the guard refuses. The command validates the change, keeps a backup of the file and sends the
   human a notice. `worker-token` runs `claude setup-token` in the human's own terminal, and writes its
-  token into the worker environment file, so that the token passes through no chat.
+  token into the worker environment file, so that the token passes through no chat. `notices` reads
+  the ntfy topic and each Slack webhook from a hidden prompt in the human's own terminal, sends a test
+  notice to each, and writes the machine's notices file when every test notice went out.
 - `yesmerge claude-file`: `write` writes `.pre-commit-config.yaml`, a file below `.github/`, or a
   skill, a command or a subagent below `.claude/` in the worktree of a feature branch, for a worker
   whose own write Claude Code refuses. The rules of the write live in

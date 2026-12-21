@@ -45,6 +45,7 @@ from yesmerge.cli import (
     list_of_keeps,
     machine_config,
     note,
+    notice_addresses,
     project,
     public_text_source,
     review,
@@ -568,6 +569,12 @@ def _add_config_actions(parser: argparse.ArgumentParser) -> None:
         "with every other line kept and, on macOS, Linux and WSL2, the mode 600",
     )
     set_run(worker_token_parser, lambda _arguments: worker_token.write_worker_token())
+    notices_parser = actions.add_parser(
+        "notices",
+        help="in your own terminal, read the ntfy topic and each Slack webhook from a hidden prompt, send a test "
+        "notice to each, and write the machine's notices file when every test notice went out",
+    )
+    set_run(notices_parser, lambda _arguments: notice_addresses.write_notice_addresses())
 
 
 def add_delivery_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> None:
