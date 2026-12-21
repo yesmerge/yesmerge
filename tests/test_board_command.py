@@ -277,10 +277,11 @@ def test_the_board_reads_the_facts_of_each_open_pr_once_from_the_threads_of_the_
     fake: FakeGithub, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The gate of each PR then finds the copies young. PR #40 on `backlog/40` also has its
-    issue read ahead."""
+    issue read ahead. `compare` reads the default branch against each PR's own head."""
     fake.add(40, "backlog/40", "OPEN", widget_opened(fake))
+    fake.heads = {2: "2" * 40, 9: "9" * 40, 40: "4" * 40}
     reads: list[tuple[str, object, str]] = []
-    for name in ("mergeability", "files", "diff", "review_threads", "issue"):
+    for name in ("mergeability", "files", "diff", "review_threads", "issue", "compare"):
         read = getattr(github, name)
 
         def recorded(*arguments: object, name: str = name, read: Callable[..., object] = read) -> object:
@@ -289,11 +290,38 @@ def test_the_board_reads_the_facts_of_each_open_pr_once_from_the_threads_of_the_
 
         monkeypatch.setattr(github, name, recorded)
     printed(capsys, "board")
-    pull_request_reads = [(name, number) for name, number, _ in reads if name != "issue"]
+    pull_request_reads = [(name, number) for name, number, _ in reads if name not in {"issue", "compare"}]
     kinds = ("diff", "files", "mergeability", "review_threads")
     assert sorted(pull_request_reads) == sorted((name, number) for name in kinds for number in (2, 9, 40))
+    assert len([name for name, _, _ in reads if name == "compare"]) == len(fake.heads)
     assert [name for name, number, _ in reads if name == "issue" and number == 40] == ["issue"]
     assert all(thread.startswith("github") for name, number, thread in reads if name != "issue" or number == 40)
+
+
+@pytest.mark.usefixtures("database")
+def test_the_board_reads_the_issues_above_a_plan_and_their_sub_issues_from_the_threads_of_the_refresh(
+    fake: FakeGithub, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Issue 60 holds issue 50, the parent of the plan of `add_parent_plan`, and issue 70 holds issue 60.
+    The board reads each level of the issues above the backlog in parallel, so no read of an issue above
+    the backlog and no read of a list of sub-issues comes from the main thread."""
+    add_parent_plan(fake)
+    fake.parents[50] = 60
+    fake.parents[60] = 70
+    add_other_issue(fake, 60, "The goal")
+    add_other_issue(fake, 70, "The mission")
+    reads: list[tuple[str, object, str]] = []
+    for name in ("issue", "sub_issues"):
+        read = getattr(github, name)
+
+        def recorded(*arguments: object, name: str = name, read: Callable[..., object] = read) -> object:
+            reads.append((name, arguments[1], threading.current_thread().name))
+            return read(*arguments)
+
+        monkeypatch.setattr(github, name, recorded)
+    assert printed(capsys, "board", "70")[0] == "#70 The mission:"
+    assert {(name, number) for name, number, _ in reads} >= {("issue", 60), ("issue", 70), ("sub_issues", 70)}
+    assert all(thread.startswith("github") for _, number, thread in reads if number in {60, 70})
 
 
 @pytest.mark.usefixtures("database")

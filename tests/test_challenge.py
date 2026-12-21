@@ -26,7 +26,13 @@ from yesmerge import config, workers
 from yesmerge.cli import challenge, direction_events, headless_runs, main
 from yesmerge.cli import tier as tier_module
 from yesmerge.cli.complexity_comments import Refreshed
-from yesmerge.cli.direction_events import REVIEW_RECORD_SIGNALS, PullRequestRecords, unanswered_events
+from yesmerge.cli.direction_events import (
+    REVIEW_RECORD_SIGNALS,
+    PullRequestRecords,
+    events_of_signal,
+    reads_diff_comments,
+    unanswered_events,
+)
 from yesmerge.cli.standards import PACKAGE_SKILLS
 from yesmerge.cli.vendor_origins import VENDOR_ORIGINS
 from yesmerge.domain.backlog import ItemText, item_body
@@ -2031,6 +2037,38 @@ def review_run(work_item_id: int, review_number: int, head: str) -> NewReviewRun
         recorded_at=NOW,
         reviewer_session_id=None,
     )
+
+
+@pytest.mark.parametrize(("score", "reads"), [(8, True), (1, False)])
+def test_the_second_review_reads_the_diff_comments_through_the_records_only_after_a_serious_finding(  # noqa: PLR0913
+    database: sqlite3.Connection,
+    fake_github: FakeGithub,
+    monkeypatch: pytest.MonkeyPatch,
+    score: int,
+    reads: bool,
+) -> None:
+    """A score of 8 is serious, a score of 1 is not. The records read the comments through
+    `read_diff_comments`, once per event, and never from GitHub."""
+    item = work_item(database, fake_github)
+    second_round(database, item, monkeypatch, score)
+    found = find_work_item(database, item)
+    assert found is not None
+    assert reads_diff_comments(database, found) is reads
+    asked: list[int] = []
+    on_diff = github.diff_comments("acme/widget", PR, 10)
+
+    def read_diff_comments(pr: int) -> list[DiffComment]:
+        asked.append(pr)
+        return on_diff
+
+    def ask_github(_repo: str, _number: int, _timeout: float) -> list[DiffComment]:
+        pytest.fail("the records asked GitHub")
+
+    monkeypatch.setattr(github, "diff_comments", ask_github)
+    project = registered_project(database, Path.cwd())
+    records = PullRequestRecords(database, project, found, Path.cwd(), 10, read_diff_comments=read_diff_comments)
+    events = events_of_signal(records, "second-review")
+    assert (len(events), asked) == ((1, [PR]) if reads else (0, []))
 
 
 def test_change_rewrite_at_second_review_is_stored_keeps_the_tier_and_prints_the_subject_and_the_rule(  # noqa: PLR0913

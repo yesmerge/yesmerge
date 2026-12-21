@@ -30,6 +30,7 @@ from yesmerge.services.github_cache import (
     GithubCache,
     cached,
     calls_for_stale_copies,
+    copies_in_background,
     refresh_copies,
     stored_copy,
 )
@@ -283,6 +284,26 @@ def test_the_calls_of_a_refresh_run_at_the_same_time(cache: GithubCache, monkeyp
     monkeypatch.setattr(github, "files", files)
     refresh_copies(cache, calls_for_stale_copies(cache, FILES, [str(number) for number in range(PARALLEL_CALLS)], HOUR))
     assert stored_copy(cache.connection, 1, FILES, str(PARALLEL_CALLS - 1)) is not None
+
+
+def test_the_background_calls_run_while_the_block_runs_and_store_their_copies_when_it_ends(
+    cache: GithubCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The call waits until the block lets it answer, so calls that ran after the block would time out."""
+    started, answer = threading.Event(), threading.Event()
+
+    def files(_repo: str, number: int, _timeout: float) -> list[ChangedFile]:
+        started.set()
+        assert answer.wait(5)
+        return files_of(number)
+
+    monkeypatch.setattr(github, "files", files)
+    with copies_in_background(cache, calls_for_stale_copies(cache, FILES, ["1"], HOUR)):
+        assert started.wait(5)
+        assert stored_copy(cache.connection, 1, FILES, "1") is None
+        answer.set()
+    stored = stored_copy(cache.connection, 1, FILES, "1")
+    assert stored is not None and stored.answer == files_of(1)
 
 
 def test_a_refresh_inside_a_transaction_is_refused_before_github_is_asked(

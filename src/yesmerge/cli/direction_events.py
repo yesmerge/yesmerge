@@ -41,7 +41,7 @@ from yesmerge.models import Project, YesMergeError
 from yesmerge.models.challenges import PullRequestSignal
 from yesmerge.models.complexity import AlarmNumbers
 from yesmerge.models.github import DiffComment, Issue
-from yesmerge.models.reviews import ReviewFinding
+from yesmerge.models.reviews import ReviewFinding, ReviewRun
 from yesmerge.models.work import WorkItem
 from yesmerge.origins import git, github
 from yesmerge.project import ProjectConfig, default_branch_of, load_project_config
@@ -74,6 +74,9 @@ class PullRequestRecords:
     project_config: ProjectConfig | None = None
     #: The read of an issue by its number, such as a read through the cache. None reads GitHub live.
     read_issue: Callable[[int], Issue] | None = None
+    #: The read of the review comments on a PR's diff by the PR's number, such as a read through the
+    #: cache. None reads GitHub live.
+    read_diff_comments: Callable[[int], list[DiffComment]] | None = None
 
     @cached_property
     def config(self) -> ProjectConfig:
@@ -93,6 +96,11 @@ class PullRequestRecords:
         if self.read_issue is None:
             return github.issue(self.project.repo, number, self.timeout)
         return self.read_issue(number)
+
+    def diff_comments(self, pr: int) -> list[DiffComment]:
+        if self.read_diff_comments is None:
+            return github.diff_comments(self.project.repo, pr, self.timeout)
+        return self.read_diff_comments(pr)
 
 
 def events_of_signal(records: PullRequestRecords, signal: PullRequestSignal) -> list[SignalEvent]:
@@ -212,18 +220,30 @@ def unanswered_events(records: PullRequestRecords, signals: Sequence[PullRequest
     ]
 
 
+def reads_diff_comments(connection: Connection, item: WorkItem) -> bool:
+    """Whether the signal `second-review` reads the review comments on the diff of the item's PR: the
+    item has a PR, and round 2 of its newest cycle of stage E has a serious accepted finding."""
+    return item.pr_number is not None and bool(_second_review(connection, item)[1])
+
+
+def _second_review(connection: Connection, item: WorkItem) -> tuple[Sequence[ReviewRun], list[ReviewFinding]]:
+    """The review runs of the item's newest cycle of stage E, and the findings of that cycle's round 2 that
+    `second_review_findings` gives."""
+    cycle = newest_cycle(review_runs_of(connection, item.id))
+    return cycle, second_review_findings(cycle, stage_e_findings_of_work_item(connection, item.id))
+
+
 def _second_review_events(records: PullRequestRecords) -> list[SignalEvent]:
     """The event of the signal `second-review` of the newest cycle of stage E, which reads the findings of that
     cycle's round 2 alone. Without a serious accepted finding of that round the read reaches neither git nor
     GitHub."""
-    cycle = newest_cycle(review_runs_of(records.connection, records.item.id))
-    findings = second_review_findings(cycle, stage_e_findings_of_work_item(records.connection, records.item.id))
+    cycle, findings = _second_review(records.connection, records.item)
     pr = records.item.pr_number
     if not findings or pr is None:
         return []
     base = cycle[0].head_sha
     head_of_run = {run.id: run.head_sha for run in cycle}
-    on_diff = diff_comments_by_id(records.project.repo, pr, records.timeout)
+    on_diff = comments_by_id(records.diff_comments(pr))
     places = [finding_place(finding, head_of_run[finding.run_id], on_diff) for finding in findings]
     return second_review_events(
         places, {head: _changed_since(records, base, head) for head in {place.head_sha for place in places}}, base
@@ -238,9 +258,9 @@ def _changed_since(records: PullRequestRecords, base: str, head: str) -> dict[st
     return changed_lines(git.diff(records.checkout, base, head, records.timeout))
 
 
-def diff_comments_by_id(repo: str, pr: int, timeout: float) -> dict[int, DiffComment]:
-    """The review comments on the diff of PR `pr`, by their ids."""
-    return {comment.id: comment for comment in github.diff_comments(repo, pr, timeout)}
+def comments_by_id(comments: Sequence[DiffComment]) -> dict[int, DiffComment]:
+    """The review comments on a PR's diff, by their ids."""
+    return {comment.id: comment for comment in comments}
 
 
 def finding_place(finding: ReviewFinding, head_sha: str, on_diff: dict[int, DiffComment]) -> FindingPlace:

@@ -2,8 +2,9 @@
 `refresh_copies`, which asks GitHub in parallel for the copies that later `cached` reads will need. A
 merge decision never reads through them: it asks `origins.github` live."""
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
@@ -18,6 +19,7 @@ from yesmerge.models.github import (
     CheckRun,
     ClosedPullRequestTitle,
     Comparison,
+    DiffComment,
     Issue,
     ListedIssue,
     OpenItem,
@@ -119,6 +121,11 @@ REVIEW_THREADS = CachedKind(
     "threads",
     lambda repo, key, timeout: github.review_threads(repo, int(key), timeout),
     TypeAdapter(list[ReviewThread]),
+)
+DIFF_COMMENTS = CachedKind(
+    "diff_comments",
+    lambda repo, key, timeout: github.diff_comments(repo, int(key), timeout),
+    TypeAdapter(list[DiffComment]),
 )
 
 
@@ -223,13 +230,24 @@ def calls_for_stale_copies[Answer](  # noqa: PLR0913 — one object of the cache
 
 
 def refresh_copies(cache: GithubCache, calls: Sequence[CopyCall]) -> None:
-    """Make the calls, `PARALLEL_CALLS` at a time, and store each answer as the new copy. Only the
-    calling thread reads and writes the database. A call that fails stores nothing, so the later
-    `cached` read of that copy asks GitHub again, and its caller meets the error."""
+    """Make the calls, `PARALLEL_CALLS` at a time, and store each answer as the new copy, as
+    `copies_in_background` does around no other work."""
+    with copies_in_background(cache, calls):
+        pass
+
+
+@contextmanager
+def copies_in_background(cache: GithubCache, calls: Sequence[CopyCall]) -> Generator[None]:
+    """Make the calls, `PARALLEL_CALLS` at a time, while the caller's block runs, and store each answer
+    as the new copy when the block ends. The block can read other copies meanwhile, such as the plans of
+    the board while the copies of its PRs arrive. Only the calling thread reads and writes the database.
+    A call that fails stores nothing, so the later `cached` read of that copy asks GitHub again, and its
+    caller meets the error."""
     if cache.connection.in_transaction:
         raise AssertionError("refresh_copies calls GitHub, and no transaction may span a network call")
     with ThreadPoolExecutor(max_workers=PARALLEL_CALLS, thread_name_prefix="github") as pool:
         answers = [(call, pool.submit(call.observe)) for call in calls]
+        yield
         for call, answer in answers:
             try:
                 observation = answer.result()

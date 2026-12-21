@@ -57,6 +57,7 @@ from yesmerge.services.github_cache import (
     CHECK_RUNS,
     COMPARE,
     DIFF,
+    DIFF_COMMENTS,
     FILES,
     ISSUE,
     ISSUE_KEY,
@@ -279,6 +280,7 @@ class PullRequestFacts:
             run.timeout,
             project_config=run.config,
             read_issue=lambda number: run.read(ISSUE, f"{ISSUE_KEY}{number}"),
+            read_diff_comments=lambda pr: run.read(DIFF_COMMENTS, str(pr)),
         )
 
     def escalation_events(self) -> list[SignalEvent]:
