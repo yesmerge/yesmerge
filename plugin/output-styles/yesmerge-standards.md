@@ -303,6 +303,9 @@ Invoke the `writing-design-specs` skill, and follow its section *B. The steps of
 4. Commit, push and open the PR.
    - Give the PR the label `tier:auto` or `tier:human`, and write the tier line as the paragraph
      **The tier line.** of *Task tiers* says.
+   - On a branch `backlog/<n>`, name issue n in the PR body as `Issue: #<n>`. Write in the PR
+     title, the PR body and each commit message no word that closes the issue at the merge, such as
+     `Closes`.
    - Name in the PR body each requirement of the issue that the PR leaves out, and why.
    - For a change that skipped stage B, write in the PR body the one sentence that the bullet
      **A design beyond one sentence** of stage B asks for.
@@ -324,6 +327,7 @@ Invoke the `writing-design-specs` skill, and follow its section *B. The steps of
      command under `sudo` or a decision.
    - **A one-off step that the PR's change needs in production**: Write the exact command of each
      such step in the section "After the merge" of the PR body, each in a code block of its own.
+     Write above each code block one line that says what the command does.
      Mark a command that only the human can run with `(human)`. Mark a command that is a
      destructive or irreversible operation with `(destructive)`, such as a `DROP TABLE`. Write a
      change of the machine config, `~/.config/yesmerge/config.toml`, as
@@ -497,9 +501,8 @@ the yes on a PR covers the delivery.
    `yesmerge evidence run <pr>`, record stage D again, and run `yesmerge deliver <pr>` again in the
    primary checkout. When the two sides made design decisions that cannot both stay, and no check
    shows which one is right, stop with a decision brief and `GATE: decision`.
-3. Close the delivery as the bullet below that matches the command's output says. A probe is one
-   check that the command of the setting `[deliver] verify` runs against production.
-   - **The command printed that the PR is delivered and its probes passed.**
+3. Close the delivery as the bullet below that matches the command's output says.
+   - **The command printed that the PR is delivered.**
      1. Run each command of the section "After the merge" of the PR body, in the listed order. Ask
         the human to run each command marked `(human)`, and run the next command after the human
         says that the command ran. After the last command, or at the first command that fails,
@@ -524,6 +527,8 @@ the yes on a PR covers the delivery.
         production as its section *The production check* says.
      5. When the change works, run `yesmerge complete <pr> --observed "<what you saw>"`. When the
         change does not work, go on as the bullet below that names the cause says.
+        When issue n of the PR's branch `backlog/<n>` closed and you found a missing action, open issue n
+        again after `yesmerge complete`, with `gh issue reopen <n>`. Name the action in a comment.
      6. Invoke the `messages-to-the-human` skill, and write the completion note.
      7. Archive the session when the note leaves the human nothing to do and the session has
         `archive_session`, the tool of the Claude app that archives a session. The human still has
