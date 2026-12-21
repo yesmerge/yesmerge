@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from yesmerge.cli.setup_steps import MachineFacts, SetupStep, machine_steps, step_lines
+from yesmerge.cli.setup_steps import MachineFacts, SetupStep, jobs_left_out, machine_steps, step_lines
 
 #: Two steps of a scope, for the cases of `step_lines`.
 SIGN_IN = SetupStep("the sign-in of gh to GitHub", "the human", "run `gh auth login`", done=False)
@@ -47,8 +47,18 @@ def test_the_program_step_names_the_missing_programs(missing_programs: list[str]
         claude_token_found=False,
         standards_installed=False,
         project_checkout=None,
+        clones_only=False,
         jobs_installed=False,
     )
     program_step = machine_steps(facts)[1]
     assert program_step.action == action
     assert program_step.done == (not missing_programs)
+
+
+@pytest.mark.parametrize(
+    ("installed", "clone", "left_out"),
+    [(False, True, True), (True, True, False), (False, False, False), (True, False, False)],
+    ids=["second machine", "clone with the jobs", "first machine", "first machine with the jobs"],
+)
+def test_only_a_clone_without_the_jobs_leaves_out_the_jobs_step(installed: bool, clone: bool, left_out: bool) -> None:
+    assert jobs_left_out(installed, clone=clone) == left_out

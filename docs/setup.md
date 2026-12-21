@@ -65,8 +65,9 @@ The machine is ready when `yesmerge doctor` exits 0.
 
 ## 3. Set up the project
 
-On a second machine, take only steps 5, 6 and 8, and the machine's part of questions 4, 5 and 6
-of *The interview*.
+On a second machine, take only steps 5 and 8, and the machine's part of questions 4 and 5 of *The
+interview*. Install no scheduled job there, because only one machine may run the runner of a
+project.
 
 1. Claude: give the project a GitHub repository. In a folder without a commit, run `git init` when
    the folder holds no git repository, and write a first commit, such as a `README.md`. When no
@@ -177,9 +178,8 @@ file, as the rule **Secrets** says.
 
 ### Question 6: Does the runner start backlog issues on its own?
 
-The switches of `yesmerge project set` hold the answer. Only one machine may run the runner. A
-second machine installs the three scheduled jobs too, and keeps the runner switch off, so that it
-launches and supervises no worker of the project.
+The switches of `yesmerge project set` hold the answer. Ask the question only on the one machine that
+runs the runner of the project.
 
 | Option | What it means |
 |---|---|
