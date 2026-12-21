@@ -69,11 +69,12 @@ On a second machine, take only steps 5, 6 and 8, and the machine's part of quest
 of *The interview*.
 
 1. Claude: give the project a GitHub repository. In a folder without a commit, run `git init` when
-   the folder holds no git repository, and write a first commit, such as a `README.md`. When the
-   folder has no remote `origin`, ask question 1 of *The interview*, and run
-   `gh repo create <the name> --private --source . --push`, or with `--public`. Otherwise check
-   with `gh repo view` that `gh` reads the repository of `origin`, and push the first commit to it
-   when it holds no commit.
+   the folder holds no git repository, and write a first commit, such as a `README.md`. When no
+   remote of the folder names a GitHub repository, ask question 1 of *The interview*, and run
+   `gh repo create <the name> --private --source . --push`, or with `--public`. Otherwise make the
+   project's GitHub repository the remote `origin`, because `yesmerge project add` reads `origin`.
+   Check with `gh repo view` that `gh` reads it, and push the first commit to it when it holds no
+   commit.
 2. The tool: `yesmerge init .`. The command writes `yesmerge.toml`, `CLAUDE.md`, `AGENTS.md` and
    `.claude/settings.json`, and keeps each of the four files that exists.
 3. Existing project, Claude: merge the files that the command kept. Run `yesmerge init` in a new
@@ -154,7 +155,9 @@ Choose a stable probe, because the next PR merges only after the probes of the l
 
 Recommend no App for a sample project, and the App before the first real project. Once each owner
 of the human's projects has an App, set `human_github_login` as step 8 of *Install* of the manual
-says, with `yesmerge config set human_github_login <the login> --quote "<the human's whole message>"`.
+says. When the agents wrote under the human's login before, set `human_github_login_since` first,
+to the time from which only the human writes under the login. Set each key with
+`yesmerge config set <the key> <the value> --quote "<the human's whole message>"`.
 From then on, a comment that the human writes on GitHub counts as the human's words, so the human
 can answer an agent from a phone. Until then, the human answers in a Claude Code session, which
 records the answer with `yesmerge answer`.
@@ -187,7 +190,8 @@ launches and supervises no worker of the project.
 | Runner on, backlog on | The runner starts the waiting issues, up to the daily cap. |
 
 Recommend the runner off for the first three issues. Each worker spends the human's Claude plan, so
-the human sees the cost of one issue first. Then turn both switches on with a small cap, with
+the human sees the cost of one issue first. Then turn both switches on with a small cap, on the one
+machine that runs the project's workers, with
 `yesmerge project set <owner/name> --runner on --backlog on --cap 5`.
 
 ### Question 7: Which kinds of change always wait for your yes?
