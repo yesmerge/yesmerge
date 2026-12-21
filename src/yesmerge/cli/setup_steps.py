@@ -60,6 +60,8 @@ class ProjectFacts(NamedTuple):
     checkout: Path
     #: Whether each file that `yesmerge init` writes exists in the checkout.
     init_files_found: bool
+    #: Whether `yesmerge.toml` sets `[checks]`.
+    checks_set: bool
     #: Whether `AGENTS.md` exists and no line of it holds the placeholder of the building blocks.
     building_blocks_named: bool
     registered: bool
@@ -151,6 +153,13 @@ def project_steps(facts: ProjectFacts) -> list[SetupStep]:
             "the tool",
             f"run `{TOOL_NAME} init {checkout}`",
             facts.init_files_found,
+        ),
+        SetupStep(
+            "the commands of [checks] in yesmerge.toml",
+            "Claude",
+            "find the project's lint, test and coverage commands, check that each one passes on the default "
+            "branch, and write them as precommit, tests and coverage in [checks] of yesmerge.toml",
+            facts.checks_set,
         ),
         SetupStep(
             "the path of the project's list of building blocks in AGENTS.md",

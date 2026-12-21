@@ -17,7 +17,8 @@ from yesmerge.prompts import PACKAGE_PROMPTS, filled_prompt
 
 _FOLDER = Path(__file__).parent
 _CONFIG_TEMPLATE = _FOLDER / PROJECT_CONFIG_FILE
-_SETTINGS_TEMPLATE = _FOLDER / "claude_settings.json"
+#: The template of `.claude/settings.json`, which enables the plugin and names the output style.
+SETTINGS_TEMPLATE = _FOLDER / "claude_settings.json"
 _CLAUDE_TEMPLATE = PACKAGE_PROMPTS / "init" / "claude_instructions.md"
 #: A markdown file below the installed folder, such as a standard of a reading list.
 _INSTALLED_FILE = re.compile(re.escape(INSTALLED_ROOT) + r"[\w./-]+\.md")
@@ -30,7 +31,7 @@ BUILDING_BLOCKS_PLACEHOLDER = "<the path of the list>"
 #: so they live in `yesmerge.prompts`.
 TEMPLATE_TARGETS: dict[Path, Path] = {
     _CONFIG_TEMPLATE: Path(PROJECT_CONFIG_FILE),
-    _SETTINGS_TEMPLATE: Path(".claude") / "settings.json",
+    SETTINGS_TEMPLATE: Path(".claude") / "settings.json",
     _CLAUDE_TEMPLATE: Path("CLAUDE.md"),
     AGENTS_TEMPLATE: Path("AGENTS.md"),
 }
@@ -129,7 +130,7 @@ def _merged(folder: Path, template: Path, target: Path) -> _Merge:
         return _Merge(None, {})
     if not path.exists():
         return _Merge(template_text, {})
-    if template == _SETTINGS_TEMPLATE:
+    if template == SETTINGS_TEMPLATE:
         return _merged_settings(path, cast(dict[str, object], json.loads(template_text)))
     existing = path.read_text(encoding="utf-8")
     if template == AGENTS_TEMPLATE:

@@ -7,8 +7,9 @@ that are missing or differ from the package, the guard's entry in the user setti
 while that file lacks the auto mode rule for the archive of a finished session, each add-on, and the
 setup steps of the machine. With `--project`, the project's `yesmerge.toml`, the read of its default
 branch, its effective tier-human list, a warning while its checkout holds no Python file, a warning
-while the Claude Code settings miss its worktrees folder, its instruction files, whether Claude Code
-trusts its primary checkout, and the setup steps of the project instead."""
+while the Claude Code settings miss its worktrees folder, its instruction files, a warning while its
+`[checks]`, its output style or the import of its `CLAUDE.md` is missing, whether Claude Code trusts its
+primary checkout, and the setup steps of the project instead."""
 
 import json
 import os
@@ -476,6 +477,7 @@ def doctor_project(folder: Path) -> int:
     facts = ProjectFacts(
         checkout=checkout,
         init_files_found=all((checkout / target).is_file() for target in TEMPLATE_TARGETS.values()),
+        checks_set=project_config.checks is not None,
         building_blocks_named=project_instructions.building_blocks_named(checkout),
         registered=checkout in {project.primary_checkout for project in _registered_projects()},
         worktrees_folder=worktrees,
@@ -496,7 +498,8 @@ def _project_checks(checkout: Path, machine_config: config.MachineConfig) -> Pro
     `origin` for the default branch, the effective tier-human list with its warnings, the line of
     `approve_every_pr` while it is true, `UNMEASURED_LINE` while the checkout holds no Python file, the
     machine's notices file, which Slack channels have a webhook, whether a notice finds an ntfy topic,
-    and the warnings of the check of the project's instruction files. An own item number that both the machine config and `yesmerge.toml` define
+    the warnings of the check of the project's instruction files, and the setup warnings of
+    `project_instructions.setup_warnings`. An own item number that both the machine config and `yesmerge.toml` define
     raises `YesMergeError`."""
     project_config = strict_project_config(checkout)
     print(f"{project_config_path(checkout)}: valid")
@@ -522,6 +525,8 @@ def _project_checks(checkout: Path, machine_config: config.MachineConfig) -> Pro
     topic_found = NTFY_TOPIC_VARIABLE not in missing
     print(f"ntfy topic: {'found' if topic_found else 'none, so no notice reaches the ntfy app'}")
     for warning in project_instructions.warnings(checkout, standards.release_documents()):
+        print(warning)
+    for warning in project_instructions.setup_warnings(checkout, project_config):
         print(warning)
     return project_config
 

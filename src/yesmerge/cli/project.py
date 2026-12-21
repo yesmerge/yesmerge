@@ -3,7 +3,7 @@
 
 from pathlib import Path
 
-from yesmerge.cli import plugin_check
+from yesmerge.cli import plugin_check, project_instructions
 from yesmerge.config import load_machine_config
 from yesmerge.domain.direction import DIRECTION_LABEL
 from yesmerge.domain.escapes import ESCAPE_LABEL
@@ -40,13 +40,14 @@ PROJECT_LABELS = (*TIER_LABELS, BACKLOG_ISSUE_LABEL, DIRECTION_ISSUE_LABEL, ESCA
 
 def add(folder: Path) -> int:
     """Register the repository that holds `folder`: validate the `yesmerge.toml` of its primary
-    checkout, check that `gh` reads the repository, create and keep its labels, install the plugin in
+    checkout, print the warnings of `project_instructions.setup_warnings`, which refuse nothing, check that `gh` reads the repository, create and keep its labels, install the plugin in
     the primary checkout, then write its row. A second run changes nothing. A failed install registers
     no project. Every git, GitHub and Claude call runs before the database opens, so no transaction
     waits on one."""
     timeout = load_machine_config().call_timeout_seconds
     checkout = git.primary_checkout(folder.expanduser().resolve(), timeout)
-    strict_project_config(checkout)
+    for warning in project_instructions.setup_warnings(checkout, strict_project_config(checkout)):
+        print(warning)
     repo = github.repository_name(git.origin_repository(checkout, timeout), timeout)
     _keep_labels(repo, timeout)
     plugin_check.install(checkout)

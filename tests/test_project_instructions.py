@@ -13,6 +13,7 @@ from yesmerge.names import PLUGIN_ID
 from yesmerge.origins import agent_clis
 from yesmerge.origins.claude import PluginRow
 from yesmerge.platform import Platform
+from yesmerge.project import strict_project_config
 from yesmerge.project.templates import BUILDING_BLOCKS_PLACEHOLDER, write_template_files
 
 
@@ -473,3 +474,117 @@ def test_the_entries_of_every_platform_stay_at_each_install_and_go_at_the_uninst
     assert standards.old_parts(home) == [f"the {event} entry of {settings_path}" for event in SESSION_EVENTS]
     standards.remove_old_parts(home)
     assert json.loads(settings_path.read_text()) == {}
+
+
+#: The `[checks]` of a project that sets every command.
+CHECKS = '[checks]\nprecommit = "lint"\ntests = "test"\ncoverage = "cover"\n'
+
+
+def setup_check(checkout: Path, config_text: str = CHECKS) -> list[str]:
+    (checkout / "yesmerge.toml").write_text(config_text)
+    return project_instructions.setup_warnings(checkout, strict_project_config(checkout))
+
+
+def test_a_project_as_init_writes_it_with_checks_gets_no_setup_warning(checkout: Path) -> None:
+    assert setup_check(checkout) == []
+
+
+def test_a_project_without_checks_gets_a_setup_warning(checkout: Path) -> None:
+    assert setup_check(checkout, "") == [
+        f"warning: {checkout / 'yesmerge.toml'} sets no [checks], so `yesmerge evidence run` refuses every PR of the "
+        "project; write the commands precommit, tests and coverage in [checks]"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("settings", "named"),
+    [
+        (None, "no outputStyle"),
+        ({"enabledPlugins": {PLUGIN_ID: True}}, "no outputStyle"),
+        ({"outputStyle": "plain"}, 'the outputStyle "plain"'),
+        ({"outputStyle": "yesmerge:yesmerge-reader"}, 'the outputStyle "yesmerge:yesmerge-reader"'),
+    ],
+    ids=["no-file", "no-key", "another-style", "the-reader-style"],
+)
+def test_settings_without_the_standards_style_get_a_setup_warning(
+    checkout: Path, settings: dict[str, object] | None, named: str
+) -> None:
+    path = checkout / ".claude" / "settings.json"
+    if settings is None:
+        path.unlink()
+    else:
+        path.write_text(json.dumps(settings))
+    assert setup_check(checkout) == [
+        f"warning: {path} names {named}, so a session of the project gets the standards only when it follows the "
+        'reading list of AGENTS.md; set "outputStyle": "yesmerge:yesmerge-standards" in the file'
+    ]
+
+
+def test_settings_that_are_no_settings_file_get_the_reason(checkout: Path) -> None:
+    path = checkout / ".claude" / "settings.json"
+    path.write_text("{")
+    assert setup_check(checkout)[0].startswith(
+        f"warning: the check of the output style failed: {path} is not a settings file: "
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("# Widget\n\n@AGENTS.md\n\nThe project's own rules.\n", []),
+        ("@./AGENTS.md\n", []),
+        *(
+            (
+                text,
+                ["warning: {path} imports no AGENTS.md, so Claude Code reads no reading list; add the line @AGENTS.md"],
+            )
+            for text in ("# Widget\n\nThe project's own rules.\n", "    @AGENTS.md\n", "@docs/AGENTS.md\n")
+        ),
+        (None, ["warning: {checkout} has no CLAUDE.md, so Claude Code reads no AGENTS.md; `yesmerge init` writes it"]),
+    ],
+    ids=[
+        "import-among-own-lines",
+        "relative-import",
+        "no-import",
+        "indented-import",
+        "import-of-another-file",
+        "no-file",
+    ],
+)
+def test_a_claude_md_without_the_import_gets_a_setup_warning(
+    checkout: Path, text: str | None, expected: list[str]
+) -> None:
+    path = checkout / "CLAUDE.md"
+    if text is None:
+        path.unlink()
+    else:
+        path.write_text(text)
+    assert setup_check(checkout) == [line.format(path=path, checkout=checkout) for line in expected]
+
+
+@pytest.mark.parametrize("folder_at_claude_md", [False, True], ids=["claude-md-no-utf-8", "folder-at-claude-md"])
+def test_files_that_cannot_be_read_give_the_reason_in_place_of_a_crash(
+    checkout: Path, folder_at_claude_md: bool
+) -> None:
+    """A folder in place of the settings file, and a `CLAUDE.md` that is no UTF-8 or is a folder."""
+    settings = checkout / ".claude" / "settings.json"
+    settings.unlink()
+    settings.mkdir()
+    claude_instructions = checkout / "CLAUDE.md"
+    if folder_at_claude_md:
+        claude_instructions.unlink()
+        claude_instructions.mkdir()
+    else:
+        claude_instructions.write_bytes(b"\xff@AGENTS.md\n")
+    found = setup_check(checkout)
+    assert [line.split(":", 2)[:2] for line in found] == [
+        ["warning", " the check of the output style failed"],
+        ["warning", " the check of the import of AGENTS.md failed"],
+    ]
+
+
+@only_on_posix
+def test_a_claude_md_that_links_to_agents_md_gets_no_setup_warning(checkout: Path) -> None:
+    (checkout / "CLAUDE.md").unlink()
+    (checkout / "CLAUDE.md").symlink_to("AGENTS.md")
+    assert setup_check(checkout) == []
