@@ -22,7 +22,7 @@ last column names it, and exits 1 when a required row fails.
 | `git` | the worktrees, the branches and the merges | `yesmerge doctor` |
 | `gh` 2.94.0 or newer, signed in to GitHub with `gh auth login` | every read and write of a PR, an issue or a label; `yesmerge backlog file --parent` runs `gh issue edit --parent`, which gh 2.94.0 added | `yesmerge doctor` checks the program, its version and `gh auth status` |
 | A GitHub repository for each project | the PRs, the issues and the merge gate live on GitHub | `yesmerge project add` |
-| uv 0.9.17 or newer | the install below; `uv self update` updates an older uv, and uv fetches a Python for the tool when the machine has no Python 3.14 or newer | `yesmerge doctor` checks the program, not its version |
+| uv 0.9.17 or newer | the install below; `uv self update` updates an older uv, and uv fetches Python 3.14 for the tool when the machine has none | `yesmerge doctor` checks the program, not its version |
 | 3 GB of free memory for a worker | `yesmerge runner launch` and the runner refuse a launch below it, as *The memory of a launch* says | nothing |
 
 Two more CLIs are optional. Each one adds a reviewer of another model family:
@@ -60,10 +60,11 @@ three commands of step 2.
    git config --global user.email "<your mail address>"
    ```
 
-3. Install YesMerge: `uv tool install yesmerge`. The tool runs on a Python 3.14 or newer of the
-   machine. When the machine has only an older Python, uv fetches Python 3.14. A new Mac after step 2
-   is such a machine, because Apple's Command Line Tools, which Homebrew needs, hold Python 3.9. When
-   the machine has no Python at all, uv fetches the newest Python, such as 3.15.
+3. Install YesMerge: `uv tool install --python 3.14 yesmerge`. The tool runs on Python 3.14, and uv
+   fetches Python 3.14 when the machine has none. Keep `--python 3.14`. Without it, uv installs the
+   tool for the machine's own Python. On a machine with Python 3.12 or 3.13, such as Ubuntu 24.04,
+   uv then picks the release 0.0.0, which only reserves the name on PyPI. The install then fails
+   with `No executables are provided by package yesmerge`.
 4. Write the standards, the skills and the hook below the home folder: `yesmerge standards install`
 5. Create the long-lived token with `yesmerge config worker-token`, in a terminal of your own. The
    command runs `claude setup-token`, which opens a browser and prints the token. The command then
@@ -211,7 +212,7 @@ Windows lets no process delete the file of a running program, and each process o
 program of the installed tool. An upgrade or a second `uv tool install` while such a process runs
 removes part of the tool and stops with `Access is denied. (os error 5)`. `yesmerge` then no longer
 runs, and `uv tool install --reinstall` refuses the broken install. `uv tool uninstall yesmerge` and
-then `uv tool install yesmerge` repair it.
+then `uv tool install --python 3.14 yesmerge` repair it.
 
 The tool reports the version of the git tag `vX.Y.Z` that its build came from. A PR never edits the
 version. A checkout on a release tag reports the tag's version. A checkout past the newest tag
@@ -448,10 +449,10 @@ still show you the list.
 `uv tool uninstall yesmerge` keeps two things of uv: the Python that uv fetched for the tool, about
 70 MB in `~/.local/share/uv/python/`, and uv's download cache in `~/.cache/uv/`. Two lists find
 that Python. `uv python list --only-installed --managed-python` lists each Python in that folder.
-`uv tool list --show-python` names the Python of each tool, such as `[CPython 3.15.3]`. Before the
+`uv tool list --show-python` names the Python of each tool, such as `[CPython 3.14.2]`. Before the
 uninstall, the second list names the Python of `yesmerge`. A Python of the first list is free to
 remove when the second list names it for no other tool and you did not install it yourself, such as
-by `uv python install`. `uv python uninstall <its version>`, such as `uv python uninstall 3.15.3`,
+by `uv python install`. `uv python uninstall <its version>`, such as `uv python uninstall 3.14.2`,
 removes it, and `uv cache clean` removes the cache.
 
 ## Try the sample project

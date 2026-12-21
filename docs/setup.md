@@ -52,7 +52,8 @@ Skip each step whose result the machine already holds, such as a program on the 
 2. The human: sign in to GitHub with `gh auth login`, in a terminal of their own.
 3. Claude: read `git config --global user.name` and `git config --global user.email`. Ask the human
    for each value that is missing, and set it.
-4. The tool: `uv tool install yesmerge`, then `yesmerge standards install`.
+4. The tool: `uv tool install --python 3.14 yesmerge`, then `yesmerge standards install`. Keep
+   `--python 3.14`.
 5. The human: run `yesmerge config worker-token` in a terminal of their own. The command runs
    `claude setup-token` and writes the token of the workers into its file. Wait until the human says
    that the command ended.
