@@ -553,7 +553,9 @@ worktree, but the prompt to accept is the one of the primary checkout. Claude Co
 question in a folder below a trusted folder, so the trust of a folder above the primary checkout
 counts too. `yesmerge doctor --project` names the trust as a missing setup step while the global
 config file of Claude Code records the trust of neither. That file is `.claude.json` in the folder of
-`CLAUDE_CONFIG_DIR`, or `~/.claude.json` without the variable.
+`CLAUDE_CONFIG_DIR` of a worker's environment, or `~/.claude.json` without the variable. The worker
+environment file of the machine and the project's `[runner] environment_file` can set the variable.
+Then the command of the step sets it too.
 
 The worktrees folder is `[project] worktrees_root` of `yesmerge.toml`. When the project leaves the key
 out, the folder is `<the primary checkout>-worktrees` beside the primary checkout, such as

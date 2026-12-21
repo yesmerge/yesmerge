@@ -498,6 +498,38 @@ def test_doctor_project_reads_the_trust_from_the_folder_of_claude_config_dir(  #
     assert line.startswith(f"5. done: {TRUST_STEP_PART}")
 
 
+@pytest.mark.parametrize("variable_file", ["worker.env", "widget/project.env"], ids=["machine", "project"])
+def test_doctor_project_reads_the_trust_from_the_config_folder_of_a_worker(  # noqa: PLR0913 -- pytest hands each fixture and each parametrized value as its own argument
+    checkout: Path, claude_global_config: Path, capsys: pytest.CaptureFixture[str], variable_file: str
+) -> None:
+    """The worker's `CLAUDE_CONFIG_DIR` comes from the machine's worker environment file or from the
+    project's `[runner] environment_file`, and the step's command gives the trust to that folder."""
+    (checkout / "yesmerge.toml").write_text('[runner]\nenvironment_file = "project.env"\n')
+    (checkout / "project.env").write_text("")
+    write_trust(claude_global_config, {checkout.resolve(): True})
+    config_folder = claude_global_config.parent / "worker claude"
+    (claude_global_config.parent / variable_file).write_text(f"{CLAUDE_CONFIG_VARIABLE}={config_folder}\n")
+    (line,) = trust_step_lines(checkout, capsys)
+    command = f"cd {shlex.quote(str(checkout))} && {CLAUDE_CONFIG_VARIABLE}={shlex.quote(str(config_folder))} claude"
+    assert line == (
+        f"5. missing: {TRUST_STEP_PART}; the human: run `{command}` in a terminal, accept the trust prompt, then quit"
+    )
+    write_trust(config_folder / ".claude.json", {checkout.resolve(): True})
+    (line,) = trust_step_lines(checkout, capsys)
+    assert line.startswith(f"5. done: {TRUST_STEP_PART}")
+
+
+def test_doctor_project_names_a_project_environment_file_that_it_cannot_read(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (checkout / "yesmerge.toml").write_text('[runner]\nenvironment_file = "missing.env"\n')
+    warning, step = trust_step_lines(checkout, capsys)
+    assert warning.startswith(
+        f"warning: the check of the trust of {checkout.resolve()} failed: [runner] environment_file "
+    )
+    assert step.startswith(f"5. missing: {TRUST_STEP_PART}")
+
+
 @pytest.mark.parametrize("text", ["not json", '{"projects": []}'], ids=["not json", "projects not an object"])
 def test_doctor_project_names_a_global_config_that_it_cannot_read(  # noqa: PLR0913 -- pytest hands each fixture and each parametrized value as its own argument
     checkout: Path, claude_global_config: Path, capsys: pytest.CaptureFixture[str], text: str

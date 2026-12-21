@@ -16,13 +16,14 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 from yesmerge import config, tool_version
-from yesmerge.claude_config import session_global_config, session_user_settings
+from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE, session_global_config, session_user_settings
 from yesmerge.cli import guard_install, plugin_check, project_instructions, standards
 from yesmerge.cli.addons import UsableAddons, usable_addons
 from yesmerge.cli.github_app import checked_reach
 from yesmerge.cli.plugin_check import LOCAL_SETTINGS, PROJECT_SETTINGS
 from yesmerge.cli.service import jobs_installed
 from yesmerge.cli.setup_steps import MachineFacts, ProjectFacts, machine_steps, project_steps, step_lines
+from yesmerge.cli.worker_start import claude_environment
 from yesmerge.config import CLAUDE_TOKEN_VARIABLE
 from yesmerge.config.claude_settings import additional_directories, auto_mode_allow_rules, trusted_folder
 from yesmerge.config.files import dotenv_values
@@ -455,9 +456,9 @@ def addon_lines(usable: UsableAddons) -> list[str]:
 def doctor_project(folder: Path) -> int:
     """Check the project of the primary checkout of the repository that holds `folder`, as
     `_project_checks` says, print the warning of `worktrees_entry_warnings`, read the trust of the
-    checkout, as `_checkout_trusted` says, then print the setup steps of the project, as
+    checkout, as `_checkout_trust` says, then print the setup steps of the project, as
     `setup_steps.project_steps` gives them. Exit 1 while the checkout holds no `yesmerge.toml`: then
-    print only its line, the warning of `_checkout_trusted` and the setup steps."""
+    print only its line, the warning of `_checkout_trust` and the setup steps."""
     machine_config = config.load_machine_config()
     checkout = git.primary_checkout(folder.expanduser().resolve(), machine_config.call_timeout_seconds)
     config_found = (checkout / PROJECT_CONFIG_FILE).is_file()
@@ -471,6 +472,7 @@ def doctor_project(folder: Path) -> int:
     if config_found:
         for warning in worktrees_warnings:
             print(warning)
+    trusted, worker_claude_config = _checkout_trust(checkout, project_config.runner.environment_file)
     facts = ProjectFacts(
         checkout=checkout,
         init_files_found=all((checkout / target).is_file() for target in TEMPLATE_TARGETS.values()),
@@ -479,7 +481,8 @@ def doctor_project(folder: Path) -> int:
         worktrees_folder=worktrees,
         user_settings=session_user_settings(USER_SETTINGS),
         worktrees_entry_found=not worktrees_warnings,
-        checkout_trusted=_checkout_trusted(checkout),
+        checkout_trusted=trusted,
+        worker_claude_config=worker_claude_config,
         jobs_installed=jobs_installed(),
     )
     for line in step_lines("the project", project_steps(facts)):
@@ -543,15 +546,18 @@ def worktrees_entry_warnings(checkout: Path, worktrees: Path) -> list[str]:
     ]
 
 
-def _checkout_trusted(checkout: Path) -> bool:
-    """Whether Claude Code records the trust of the primary checkout `checkout`, from which a worker's
-    worktree takes its trust. A global config file of Claude Code that cannot be read prints a warning
-    with the reason, and counts as no trust."""
+def _checkout_trust(checkout: Path, environment_file: Path | None) -> tuple[bool, str | None]:
+    """Whether the Claude Code of a worker records the trust of the primary checkout `checkout`, from
+    which a worker's worktree takes its trust, and the `CLAUDE_CONFIG_DIR` of the worker's environment.
+    That environment holds the variables of the project's `[runner] environment_file`. A file that
+    cannot be read prints a warning with the reason, and counts as no trust."""
     try:
-        return trusted_folder(session_global_config(CLAUDE_GLOBAL_CONFIG), checkout)
+        environment = claude_environment(checkout, environment_file)
+        trusted = trusted_folder(session_global_config(CLAUDE_GLOBAL_CONFIG, environment), checkout)
     except (YesMergeError, OSError) as error:
         print(f"warning: the check of the trust of {checkout} failed: {error}")
-        return False
+        return False, None
+    return trusted, environment.get(CLAUDE_CONFIG_VARIABLE)
 
 
 def tier_human_lines(effective: EffectiveList) -> list[str]:
