@@ -68,17 +68,24 @@ def _validated[Model: BaseModel](path: Path, model: type[Model], values: dict[st
 def dotenv_values(path: Path) -> dict[str, str]:
     """The values that the file sets. A line may start with `export ` and quote its value. A line
     that starts with `#` sets nothing. The names stand in the order of their last lines. A missing
-    file raises `OSError`, and a file that `_dotenv_text` cannot decode raises `YesMergeError`."""
+    file raises `OSError`, and a file that `dotenv_text` cannot decode raises `YesMergeError`."""
     values: dict[str, str] = {}
-    for line in _dotenv_text(path).splitlines():
-        name, equals, value = line.strip().removeprefix("export ").partition("=")
-        if equals and not name.startswith("#"):
-            values.pop(name.strip(), None)
-            values[name.strip()] = dotenv_value(value)
+    for line in dotenv_text(path).splitlines():
+        name = dotenv_name(line)
+        if name is not None:
+            values.pop(name, None)
+            values[name] = dotenv_value(line.strip().partition("=")[2])
     return values
 
 
-def _dotenv_text(path: Path) -> str:
+def dotenv_name(line: str) -> str | None:
+    """The name that the dotenv line `line` sets, or None for a line that sets nothing, such as a
+    comment."""
+    name, equals, _ = line.strip().removeprefix("export ").partition("=")
+    return name.strip() if equals and not name.startswith("#") else None
+
+
+def dotenv_text(path: Path) -> str:
     """The text of the dotenv file without its byte order mark. The file is UTF-16 when it starts with
     a mark of `_UTF16_MARKS`, and else UTF-8. A file that does not decode raises `YesMergeError` that
     names the file and the repair, and quotes no byte of the file, because the file holds secrets. A

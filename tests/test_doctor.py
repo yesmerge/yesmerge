@@ -103,8 +103,8 @@ def test_doctor_prints_the_setup_steps_of_a_new_machine_with_the_next_step(
         "4. done: the sign-in of gh to GitHub; the human: run `gh auth login`",
         "5. missing: the standards, the skills and the hook below the home folder; the tool: run "
         "`yesmerge standards install`",
-        f"6. missing: the Claude token in {worker_file}; the human: run `claude setup-token`, and write the line "
-        f"CLAUDE_CODE_OAUTH_TOKEN=<the token> into {shlex.quote(str(worker_file))}",
+        f"6. missing: the Claude token in {worker_file}; the human: run `yesmerge config worker-token` in a "
+        "terminal of your own",
         "7. missing: a registered project; Claude: run `yesmerge doctor --project <the project folder>`, and take "
         "its setup steps",
         "8. missing: the scheduled jobs of the runner, the dashboard and the backup; the tool: run "

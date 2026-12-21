@@ -148,13 +148,13 @@ git config --global user.email "<your mail address>"
 gh auth login                          # opens your browser
 uv tool install yesmerge
 yesmerge standards install             # also adds hooks to ~/.claude/settings.json
-claude setup-token                     # opens your browser, then prints a token
-mkdir -p ~/.config/yesmerge
+yesmerge config worker-token           # runs claude setup-token, which opens your browser
 ```
 
-Open the new file `~/.config/yesmerge/worker.env` in an editor, and write the token into it as the line
-`CLAUDE_CODE_OAUTH_TOKEN=<the token>`. Then check the machine with `yesmerge doctor`, which exits 1 when a
-required part is missing. Repair `worker.env` when the doctor warns that the file holds no
+`yesmerge config worker-token` writes the token of `claude setup-token` into
+`~/.config/yesmerge/worker.env`, so the token passes through no chat. Then check the
+machine with `yesmerge doctor`, which exits 1 when a required part is missing. Run
+`yesmerge config worker-token` again when the doctor warns that the file holds no
 `CLAUDE_CODE_OAUTH_TOKEN`. The sample runs with the other warnings of the doctor.
 
 Try one pass of the cycle on the sample project, a small task list on SQLite. A small fix merges
