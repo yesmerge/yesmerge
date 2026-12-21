@@ -15,12 +15,13 @@ as the notes of the GitHub release.
 
 ## [Unreleased]
 
-## [0.1207.0] - 2026-12-21
+## [0.1207.1] - 2026-12-21
 
 ### Added
 
 - `docs/setup.md`, the setup guide of a machine and a project. The manual and the READMEs point to it.
-- `yesmerge config worker-token` writes the token of `claude setup-token` into `worker.env`.
+- `yesmerge config worker-token` writes the token of `claude setup-token` into `worker.env`. It keeps
+  a line that you save into `worker.env` during its sign-in.
 - `yesmerge config notices` reads each notice address from a hidden prompt, tests the address and
   writes `notices.env`.
 - `yesmerge doctor` prints the setup steps in order, with the one next step. On a clone of a set-up
@@ -33,7 +34,9 @@ as the notes of the GitHub release.
 
 ### Changed
 
-- The issue of a PR stays open until the PR's delivery ends.
+- The issue of a PR stays open until the PR's delivery ends. The gate now refuses a PR of a branch
+  `backlog/<n>` whose title, body or commit message closes issue n at the merge, by a word such as
+  `Closes`. Write `Issue: #<n>` in its place.
 - A production check counts a job run only after the last command of "After the merge".
 - The runner counts no launch that started no worker toward the day's relaunches.
 
