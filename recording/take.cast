@@ -171,7 +171,7 @@
 [2.583, "o", "18:14:38  step 0: the gate passed at 1f919060, tier human\r\n"]
 [0.674, "o", "18:14:39  1f919060 contains main 0cdb772a, so the merge result is the head's tree, which the evidence run tested\r\n"]
 [0.378, "o", "18:14:39  read the approval again right before the merge: approved at 2026-12-20T18:14+00:00, head then 1f919060\r\n"]
-[3.276, "o", "18:14:43  soikis-family-test/tasklist#2 is closed already\r\n"]
+[3.276, "o", "18:14:43  demo-user/tasklist#2 is closed already\r\n"]
 [0.003, "o", "18:14:43  step 1: merged #3 as 28034af8\r\n"]
 [0.002, "o", "18:14:43  step 2: no deploy command\r\n"]
 [0.001, "o", "18:14:43  step 3: no migration\r\n"]
