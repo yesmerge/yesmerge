@@ -99,6 +99,10 @@ NO_DEFAULT_BRANCH_LINE = (
 APPROVE_EVERY_PR_LINE = (
     "approve_every_pr: true; every PR waits for the human's yes on the PR, and a yes on an issue covers no PR"
 )
+#: The next step while a Slack channel or the ntfy topic has no address.
+NOTICES_COMMAND_LINE = (
+    "to add an address, run `yesmerge config notices` in a terminal of your own; it sends a test notice to each one"
+)
 #: The warning of a checkout without a Python file, the only files that ruff and complexipy measure.
 UNMEASURED_LINE = (
     "warning: the checkout holds no Python file, and ruff and complexipy measure only Python. So the tier-auto "
@@ -557,6 +561,8 @@ def _project_checks(checkout: Path, machine_config: config.MachineConfig) -> Pro
         print(f"Slack {channel_variable}: {'found' if found else 'none, so its notices reach no Slack channel'}")
     topic_found = NTFY_TOPIC_VARIABLE not in missing
     print(f"ntfy topic: {'found' if topic_found else 'none, so no notice reaches the ntfy app'}")
+    if missing:
+        print(NOTICES_COMMAND_LINE)
     for warning in project_instructions.warnings(checkout, standards.release_documents()):
         print(warning)
     for warning in project_instructions.setup_warnings(checkout, project_config):

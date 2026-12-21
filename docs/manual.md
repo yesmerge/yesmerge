@@ -1631,7 +1631,8 @@ Without any of them, no ntfy message goes. The topic's name is a secret, because
 the name can read the topic.
 
 `yesmerge doctor --project` names the machine's notices file, and says which Slack channels have a
-webhook and whether a notice finds a topic. The health step of each runner pass logs at WARNING,
+webhook and whether a notice finds a topic. While one of them finds no address, the doctor names
+`yesmerge config notices`, which *Set up the notices* below describes. The health step of each runner pass logs at WARNING,
 in the health log, each channel and the topic that a project's notices find no URL for.
 
 Each notice has a class, which sets the priority of its ntfy message. The human picks the sound of
@@ -1689,6 +1690,29 @@ A pass settles the throttled note of a backlog issue that no pass tries. Example
 whose only launch is Start now, and an issue whose PR closed, which no launch starts.
 A pass also settles the failed note of a branch that has no open work item and that the pass did not
 try.
+
+### Set up the notices
+
+Create the address of each channel that you want first. At the prompt of a channel that you do not
+want, press Enter.
+
+- **An ntfy topic**: Install the ntfy app on the phone, and subscribe to a topic with a long random
+  name, such as `yesmerge-` and 20 random letters. The address is `https://ntfy.sh/<the topic>`.
+- **A Slack webhook**: At https://api.slack.com/apps, create an app from scratch in your
+  workspace. Turn on *Incoming Webhooks*, then add a webhook for the channel, such as `#yesmerge`.
+  Slack shows an address that starts with `https://hooks.slack.com/services/`. Add a second webhook
+  for the reports channel, such as `#yesmerge-reports`.
+
+Then run `yesmerge config notices` in a terminal of your own, outside Claude Code. The command asks
+for the ntfy topic and for the webhook of each Slack channel in a hidden prompt, so no address
+passes through a chat. At each prompt, paste the address, press Enter to keep the address that the
+file holds, or type `-` to remove it.
+
+The command then sends a test notice to each address that the file will hold. It writes the file
+only when every test notice went out. The command keeps every other line of the file, and gives the
+file the mode 600 on macOS, Linux and WSL2. It refuses to run inside a Claude session, such as a
+command with the prefix `!`, and in a shell without a terminal. The lookup orders above decide
+whether a notice takes an address of the file or another one.
 
 ## Attention
 
