@@ -147,6 +147,62 @@ def test_the_labels_of_the_found_terms_come_once_each_in_the_order_of_the_texts(
     assert found_labels(texts, TERMS) == ("name 1", "the home folder")
 
 
+def test_an_allowed_text_of_the_names_file_belongs_to_each_name_that_it_holds() -> None:
+    private_text.NAMES_FILE.write_text("doe\n!AlexDoe\n!Jane Doe\nwidget\n!the shop\n", encoding="utf-8")
+
+    assert machine_terms()[:2] == [
+        LeakTerm("name 1 of the names file", "doe", allowed=("AlexDoe", "Jane Doe")),
+        LeakTerm("name 4 of the names file", "widget"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Ask alexdoe/shop and Jane Doe.", "Ask alexdoe/shop and Jane Doe."),
+        ("Ask alexdoe-janedoe.", "Ask alexdoe-janedoe."),
+        ("Ask alexdoe and doe-family-test.", "Ask alexdoe and {private-name}-family-test."),
+        ("Mail alexdoe@example.com.", "Mail {private-mail}."),
+    ],
+    ids=[
+        "only-allowed-texts",
+        "a-shorter-allowed-text-inside-a-longer-one",
+        "name-outside-an-allowed-text",
+        "longer-name-holds-the-allowed-text",
+    ],
+)
+def test_a_public_text_keeps_each_allowed_text_whole_and_hides_the_name_everywhere_else(
+    text: str, expected: str
+) -> None:
+    """`{private-name}` and `{private-mail}` stand for the aliases of the two names."""
+    private_text.NAMES_FILE.write_text(
+        "doe\nalexdoe@example.com\n!alexdoe\n!Jane Doe\n!alexdoe-janedoe\n", encoding="utf-8"
+    )
+    key_file().write_text(ALIAS_KEY, encoding="utf-8")
+    names = private_text.with_name_aliases(machine_terms())
+
+    posted = public_text(text)
+
+    assert posted == expected.replace("{private-name}", names[0].alias).replace("{private-mail}", names[1].alias)
+    assert with_private_names(posted) == text
+    assert bool(found_labels([text], names)) == (posted != text)
+
+
+@pytest.mark.parametrize(
+    ("text", "terms"),
+    [
+        ("alexdoe-old and doe", [LeakTerm("name 1", "doe", allowed=("alexdoe",)), LeakTerm("name 2", "doe-old")]),
+        (
+            "my/Users/alex/page and doe",
+            [LeakTerm("name 1", "doe", allowed=("my/Users/alex",)), *home_terms(Path("/Users/alex"))],
+        ),
+    ],
+    ids=["another-name", "the-home-folder"],
+)
+def test_a_term_inside_the_allowed_text_of_another_term_masks_the_whole_text(text: str, terms: list[LeakTerm]) -> None:
+    assert masked(text, terms) == "{private}"
+
+
 #: The tail of a made-up token, built at run time, so that no secret scan of a push reads this file
 #: as a real token.
 TOKEN_TAIL = "a1B2" * 9

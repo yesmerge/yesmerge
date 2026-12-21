@@ -43,7 +43,9 @@ standard, a skill or a prompt gives to `--label`.
 - `src/yesmerge/config/`: the reader of the machine config, `~/.config/yesmerge/config.toml`, which
   the human edits and `yesmerge config set` changes. `machine_edit.py` changes one key in the text of
   the file, and names the keys whose change needs the human's yes. `private_text.py` reads the private names of the maintainer's names file
-  and the home folder. The leak check refuses them in a commit, and each write of
+  and the home folder. A name counts nowhere inside an allowed text of the names file, a line that
+  starts with `!`, such as a public login that holds the name. The leak check refuses the names and
+  the home folder in a commit, and each write of
   `src/yesmerge/origins/github.py` to a public repository writes an alias in place of each, such as
   `{private-3f9a1c2e}` for a name. `yesmerge comments` puts the names back. The key of the aliases
   is `private-names.key` beside the names file. A write to a public repository posts nothing when

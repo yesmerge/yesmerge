@@ -3,10 +3,12 @@ folder.
 
 The names file, by default `~/.config/yesmerge/private-names.txt`, holds the private names, such as
 the names of private projects and the maintainer's mail address, one per line. A line that starts
-with `#` is a comment. The file stays outside the repository, because the repository is public.
-Without the file, the terms hold only the home folder, as on the machine of a contributor who has no
-private names. The home folder counts also in the form of the folder names of Claude Code, such as
-`-Users-alex`.
+with `#` is a comment. A line that starts with `!` names an allowed text, a public text that holds a
+private name, such as the public login `alexdoe` that holds the private name `doe`. A name stays
+whole in each allowed text that holds it, and counts everywhere else. The file stays outside the
+repository, because the repository is public. Without the file, the terms hold only the home folder,
+as on the machine of a contributor who has no private names. The home folder counts also in the
+form of the folder names of Claude Code, such as `-Users-alex`.
 
 The leak check of `scripts/leak_check.py` refuses such text in a commit. The GitHub origin rewrites
 such text in each text that it writes to a public repository. It writes `~` in place of the home
@@ -43,6 +45,8 @@ from yesmerge.models.notices import NTFY_TOPIC_VARIABLE, SLACK_CHANNEL_VARIABLES
 NAMES_FILE = Path.home() / ".config" / "yesmerge" / "private-names.txt"
 #: The first character of a comment line, and the empty first character of a blank line.
 COMMENT_OR_BLANK = ("#", "")
+#: The first character of a line of the names file that names an allowed text.
+ALLOWED_PREFIX = "!"
 #: The name of the file with the key of the aliases, in the folder of the names file. The first use of
 #: an alias writes the file. A new key gives each name a new alias, and an old alias then stays unread.
 ALIAS_KEY_FILE_NAME = "private-names.key"
@@ -69,20 +73,29 @@ SECRET_MASK = "{secret}"
 @dataclass(frozen=True)
 class LeakTerm:
     """A text that the repository must not publish, how a report names it, and the text that stands in
-    its place in a public text."""
+    its place in a public text. The text counts nowhere inside one of its allowed texts."""
 
     label: str
     text: str
     alias: str = MASK
+    allowed: tuple[str, ...] = ()
 
 
 def private_names(names_file: Path) -> list[LeakTerm]:
-    """The private names of `names_file`, or no name when the file does not exist."""
+    """The private names of `names_file`, each with the allowed texts of the file that hold it, or no
+    name when the file does not exist."""
     if not names_file.is_file():
         return []
-    lines = enumerate((line.strip() for line in names_file.read_text(encoding="utf-8").splitlines()), start=1)
+    lines = list(enumerate((line.strip() for line in names_file.read_text(encoding="utf-8").splitlines()), start=1))
+    allowed = [line.removeprefix(ALLOWED_PREFIX) for _, line in lines if line.startswith(ALLOWED_PREFIX)]
     return [
-        LeakTerm(f"name {number} of the names file", line) for number, line in lines if line[:1] not in COMMENT_OR_BLANK
+        LeakTerm(
+            f"name {number} of the names file",
+            line,
+            allowed=tuple(text for text in allowed if line.casefold() in text.casefold()),
+        )
+        for number, line in lines
+        if line[:1] not in (*COMMENT_OR_BLANK, ALLOWED_PREFIX)
     ]
 
 
@@ -135,9 +148,17 @@ def _alias_key(key_file: Path) -> bytes:
 
 
 def found_terms(text: str, terms: Sequence[LeakTerm]) -> list[LeakTerm]:
-    """The terms that `text` holds, in any case."""
+    """The terms that `text` holds, in any case, outside the allowed texts of each term."""
     folded = text.casefold()
-    return [term for term in terms if term.text.casefold() in folded]
+    return [term for term in terms if term.text.casefold() in _without_allowed(folded, term)]
+
+
+def _without_allowed(folded: str, term: LeakTerm) -> str:
+    """`folded`, a case-folded text, with a line break in place of each allowed text of `term`. The
+    longer allowed text goes first, so that a shorter one inside it leaves it whole."""
+    for allowed in sorted(term.allowed, key=len, reverse=True):
+        folded = folded.replace(allowed.casefold(), "\n")
+    return folded
 
 
 def found_labels(texts: Sequence[str], terms: Sequence[LeakTerm]) -> tuple[str, ...]:
@@ -167,15 +188,23 @@ def with_private_names(text: str) -> str:
 def _with_aliases(text: str, terms: Sequence[LeakTerm]) -> str:
     """`text` with the alias of each term in place of the term, in any case. One pass replaces every
     term, so that no term is replaced inside an alias, such as the name `ada` in `{private-ada01c2e}`.
-    Of two terms at one place, the longer one counts. A term that only case folding finds, such as
-    `STRASSE` for `Straße`, gives `MASK` in place of the whole text."""
+    Of two terms at one place, the longer one counts. An allowed text of a term stays as it is. A term
+    that `found_terms` still finds after the replacement gives `MASK` in place of the whole text. Such
+    a term is one that only case folding finds, such as `STRASSE` for `Straße`, or one inside the
+    allowed text of another term."""
     if not terms:
         return text
-    longest_first = sorted(terms, key=lambda term: len(term.text), reverse=True)
-    pattern = re.compile("|".join(f"({re.escape(term.text)})" for term in longest_first), re.IGNORECASE)
-    if found_terms(pattern.sub("\n", text), terms):
+    aliases: dict[str, str | None] = {allowed: None for term in terms for allowed in term.allowed}
+    aliases.update({term.text: term.alias for term in terms})
+    longest_first = sorted(aliases.items(), key=lambda part: len(part[0]), reverse=True)
+    pattern = re.compile("|".join(f"({re.escape(part)})" for part, _ in longest_first), re.IGNORECASE)
+
+    def alias(match: re.Match[str]) -> str | None:
+        return longest_first[(match.lastindex or 0) - 1][1]
+
+    if found_terms(pattern.sub(lambda match: "\n" if alias(match) else match.group(), text), terms):
         return MASK
-    return pattern.sub(lambda match: longest_first[(match.lastindex or 0) - 1].alias, text)
+    return pattern.sub(lambda match: alias(match) or match.group(), text)
 
 
 @dataclass(frozen=True)

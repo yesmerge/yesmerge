@@ -74,6 +74,18 @@ def test_the_check_passes_clean_files_and_reads_the_target_of_a_symbolic_link(
     assert "src/link:1 holds name 3 of the names file" in capsys.readouterr().out
 
 
+def test_the_check_passes_an_allowed_text_and_refuses_the_name_outside_it(
+    repository: Path, names: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    names.write_text(f"{PRIVATE_NAME}\n!public-{PRIVATE_NAME}\n", encoding="utf-8")
+    allowed = write(repository, "src/login.py", f"# Signed in as PUBLIC-{PRIVATE_NAME.upper()}.\n")
+    leaking = write(repository, "src/test.py", f"# Signed in as public-{PRIVATE_NAME} and {PRIVATE_NAME}-test.\n")
+
+    assert leak_check.main([allowed, "--names", str(names)]) == 0
+    assert leak_check.main([allowed, leaking, "--names", str(names)]) == 1
+    assert "src/test.py:1 holds name 1 of the names file" in capsys.readouterr().out
+
+
 def test_without_a_names_file_the_check_refuses_only_the_home_folder(
     repository: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
