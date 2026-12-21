@@ -583,7 +583,7 @@ def _merge_problem(pull_request: PullRequest, default_branch: str, *, unsettled_
             f"a rule of {default_branch} blocks the merge, such as a required check that has not passed or not started"
         )
     if pull_request.merge_state == "BEHIND":
-        return f"a rule of {default_branch} needs the branch up to date with it; update the branch"
+        return f"a rule of {default_branch} needs the branch up to date with {default_branch}; update the branch"
     return None
 
 

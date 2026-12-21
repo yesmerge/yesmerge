@@ -1372,7 +1372,7 @@ def with_merge_state(merge_state: MergeState) -> PullRequest:
             "a rule of main blocks the merge, such as a required check that has not passed or not started"
         )),
         (with_merge_state("BEHIND"), False, failed(
-            "a rule of main needs the branch up to date with it; update the branch"
+            "a rule of main needs the branch up to date with main; update the branch"
         )),
         (with_merge_state("UNSTABLE"), False, passed("GitHub would merge it")),
     ],
