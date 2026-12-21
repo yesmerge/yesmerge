@@ -53,8 +53,7 @@ Skip each step whose result the machine already holds, such as a program on the 
 3. Claude: read `git config --global user.name` and `git config --global user.email`. Ask the human
    for each value that is missing, and set it.
 4. The tool: `uv tool install --python 3.14 yesmerge`, then `yesmerge standards install`. Keep
-   `--python 3.14`. Without it, a machine with Python 3.12 or 3.13 gets the empty release 0.0.0,
-   and the install fails.
+   `--python 3.14`.
 5. The human: run `yesmerge config worker-token` in a terminal of their own. The command runs
    `claude setup-token` and writes the token of the workers into its file. Wait until the human says
    that the command ended.
