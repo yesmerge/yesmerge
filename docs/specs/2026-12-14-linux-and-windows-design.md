@@ -539,8 +539,9 @@ The suite runs on all three platforms:
 The contract tests of `origins/processes.py` run against `psutil` on Linux and Windows, and keep
 their macOS runs. The tests of the macOS quarantine run only on macOS.
 
-`.github/workflows/tests.yml` runs `uv run pytest` on `ubuntu-latest`, `windows-latest` and
-`macos-latest` at each push and each PR. The job runs only when the repository's owner is `yesmerge`.
+`.github/workflows/tests.yml` runs `uv run pytest` on `ubuntu-latest` and `windows-latest` at each
+push to main and each PR. Only a push to main runs it on `macos-latest` too, because GitHub often
+found no hosted macOS machine for the run of a PR (#224). The job runs only when the repository's owner is `yesmerge`.
 Before the export of #2732, the workflow therefore runs nowhere, and the private repository pays no
 minutes. Until then, the test days of section 3.10 run the suite on each machine.
 
@@ -579,7 +580,7 @@ session runs one cycle itself in the foreground, because #2726 asks there for th
 session.
 
 **The phases in CI.** T17 adds the job `platform-check` to `.github/workflows/tests.yml`, beside the
-suite, on the same three runners and under the same owner condition. The job runs the phases
+suite, on the same runners as the suite and under the same owner condition. The job runs the phases
 `before`, `install`, `hooks` and `uninstall`, and does not call the phases `jobs` and
 `after-restart`. A hosted runner ends with its job, so no scheduled job could run a second pass,
 and no restart can happen. The test days check the jobs.
