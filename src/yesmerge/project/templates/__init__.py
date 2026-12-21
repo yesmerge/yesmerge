@@ -99,6 +99,7 @@ def write_template_files(folder: Path) -> list[TemplateWrite]:
     # Every text is ready before the first write, so a settings file that cannot be read stops the
     # command before it changes any file.
     merges = {folder / target: _merged(folder, template, target) for template, target in TEMPLATE_TARGETS.items()}
+    _refuse_shared_files(merges)
     writes = list[TemplateWrite]()
     for path, merge in merges.items():
         if merge.settings is not None:
@@ -118,6 +119,17 @@ def write_template_files(folder: Path) -> list[TemplateWrite]:
                 file.write(merge.text)
         writes.append(TemplateWrite(path, outcome, merge.kept_settings))
     return writes
+
+
+def _refuse_shared_files(merges: dict[Path, _Merge]) -> None:
+    """Refuse two merges that would write one file through a link, such as a `yesmerge.toml` that
+    links to `AGENTS.md`, because the second write would replace the first."""
+    files = [path.resolve() for path, merge in merges.items() if merge.text is not None or merge.settings is not None]
+    shared = sorted({str(file) for file in files if files.count(file) > 1})
+    if shared:
+        raise YesMergeError(
+            f"two templates of `yesmerge init` would go to one file through a link: {', '.join(shared)}"
+        )
 
 
 def _merged(folder: Path, template: Path, target: Path) -> _Merge:

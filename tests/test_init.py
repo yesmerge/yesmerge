@@ -217,6 +217,16 @@ def test_init_writes_a_template_at_the_missing_target_of_a_link(
     assert (checkout / new_file).read_text() == text
 
 
+@only_on_posix
+def test_init_refuses_two_templates_that_a_link_sends_to_one_file(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (checkout / "yesmerge.toml").symlink_to("AGENTS.md")
+    assert main(["init", str(checkout)]) == 1
+    assert f"would go to one file through a link: {checkout.resolve() / 'AGENTS.md'}" in capsys.readouterr().err
+    assert not any((checkout / target).exists() for target in TEMPLATE_TARGETS.values())
+
+
 def test_a_second_init_changes_no_file(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (checkout / "CLAUDE.md").write_text(OWN_TEXT)
     (checkout / "AGENTS.md").write_text(OWN_TEXT)
