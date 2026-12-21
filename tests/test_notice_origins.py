@@ -21,7 +21,7 @@ from yesmerge import config
 from yesmerge.config.files import first_dotenv_value
 from yesmerge.models import YesMergeError
 from yesmerge.models.notices import Notice, NoticeClass, NoticeLink
-from yesmerge.origins import command, desktop, slack
+from yesmerge.origins import command, desktop, slack, webhooks
 from yesmerge.origins.webhooks import RetryLaterError
 
 
@@ -321,3 +321,21 @@ def test_the_dotenv_webhook_is_the_first_variable_the_file_sets(
 
 def test_a_missing_dotenv_file_gives_no_webhook(tmp_path: Path) -> None:
     assert first_dotenv_value(tmp_path / ".env", ["QUOTED_URL"]) is None
+
+
+@pytest.mark.parametrize(
+    ("url", "host", "is_address"),
+    [
+        ("https://ntfy.sh/topic", None, True),
+        ("http://10.0.0.2:8080/topic", None, True),
+        ("ntfy.sh/topic", None, False),
+        ("https://", None, False),
+        ("ftp://ntfy.sh/topic", None, False),
+        ("https://hooks.slack.com/services/T/B/x", "hooks.slack.com", True),
+        ("https://ntfy.sh/topic", "hooks.slack.com", False),
+    ],
+)
+def test_a_web_address_has_an_http_scheme_a_host_and_the_named_host(
+    url: str, host: str | None, is_address: bool
+) -> None:
+    assert webhooks.is_web_address(url, host) is is_address

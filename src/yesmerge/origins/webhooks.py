@@ -18,6 +18,8 @@ _FIRST_SERVER_ERROR = 500
 #: The errors with which a connection finds no route to the host. Python raises them as a plain
 #: `OSError`, and not as a `ConnectionError`.
 _NO_ROUTE_ERRNOS = frozenset({errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN, errno.EHOSTDOWN})
+#: The schemes of the URL of a notice service.
+_WEB_SCHEMES = frozenset({"http", "https"})
 
 
 class RetryLaterError(YesMergeError):
@@ -49,6 +51,12 @@ class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
 
 
 _OPENER = urllib.request.build_opener(_RefuseRedirect)
+
+
+def is_web_address(url: str, host: str | None) -> bool:
+    """Whether `url` is an http or https URL with a host, and names `host` when `host` is not None."""
+    parts = urllib.parse.urlsplit(url)
+    return parts.scheme in _WEB_SCHEMES and bool(parts.hostname) and host in {None, parts.hostname}
 
 
 def post(webhook: WebhookPost, timeout: float) -> None:

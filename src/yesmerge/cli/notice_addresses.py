@@ -6,7 +6,6 @@ line of the file, and gives the file the mode 600, which lets only the human rea
 address passes through a chat. The command refuses to run inside a Claude session or without a
 terminal."""
 
-import urllib.parse
 from dataclasses import dataclass
 from getpass import getpass
 from pathlib import Path
@@ -25,6 +24,7 @@ from yesmerge.models.notices import (
     NoticeClass,
 )
 from yesmerge.origins import ntfy, slack
+from yesmerge.origins.webhooks import is_web_address
 from yesmerge.store.slot_locks import held_lock
 
 #: The answer to a prompt that removes the address from the file.
@@ -34,8 +34,6 @@ TEST_TEXT = "YesMerge test notice: {variable} reaches this channel."
 #: The class whose ntfy priority the test message takes, so that the phone plays the sound of a PR
 #: that waits for the human's yes.
 TEST_CLASS = NoticeClass.NEEDS_YOU
-#: The schemes of a notice address.
-_URL_SCHEMES = frozenset({"http", "https"})
 #: How long a second run waits before it looks again at the lock of the first run.
 _LOCK_WAIT_SECONDS = 0.1
 
@@ -110,11 +108,9 @@ def _typed_answer(address: NoticeAddress, old_values: dict[str, str]) -> str:
 
 def _refuse_a_wrong_url(address: NoticeAddress, typed: str) -> None:
     """Refuse a text that is no http or https URL, or whose host is not the host of the address."""
-    parts = urllib.parse.urlsplit(typed)
-    wrong_host = address.host is not None and parts.hostname != address.host
-    if parts.scheme not in _URL_SCHEMES or not parts.hostname or wrong_host:
-        expected = "an http or https URL" if address.host is None else f"an https URL of {address.host}"
-        raise YesMergeError(f"{address.variable} needs {expected}; the notices file stays as it was")
+    if not is_web_address(typed, address.host):
+        of_host = "" if address.host is None else f" of {address.host}"
+        raise YesMergeError(f"{address.variable} needs an http or https URL{of_host}; the notices file stays as it was")
 
 
 def send_test_notices(values: dict[str, str], timeout: float) -> None:

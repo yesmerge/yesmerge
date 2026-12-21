@@ -147,8 +147,11 @@ def test_a_failed_test_notice_leaves_the_file_as_it_was(  # noqa: PLR0913 -- pyt
     ("answers", "message"),
     [
         (["ntfy.sh/a-secret-topic"], "NTFY_TOPIC_URL needs an http or https URL"),
-        (["", "https://ntfy.sh/a-secret-slack"], "SLACK_YESMERGE_WEBHOOK_URL needs an https URL of hooks.slack.com"),
-        (["", "", "a-secret text"], "SLACK_YESMERGE_REPORTS_WEBHOOK_URL needs an https URL of hooks.slack.com"),
+        (
+            ["", "https://ntfy.sh/a-secret-slack"],
+            "SLACK_YESMERGE_WEBHOOK_URL needs an http or https URL of hooks.slack.com",
+        ),
+        (["", "", "a-secret text"], "SLACK_YESMERGE_REPORTS_WEBHOOK_URL needs an http or https URL of hooks.slack.com"),
     ],
 )
 @pytest.mark.usefixtures("in_a_terminal")

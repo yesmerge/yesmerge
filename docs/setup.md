@@ -172,8 +172,9 @@ the variable of each channel.
 | Slack | A channel with the history and a button to the PR. It needs a Slack workspace and a webhook. |
 
 Recommend ntfy. Its setup takes about two minutes, and the phone rings when a PR waits. Add Slack
-later for a human who already works in Slack. The human writes the topic or the webhook into the
-file, as the rule **Secrets** says.
+later for a human who already works in Slack. The human runs `yesmerge config notices` in a
+terminal of their own, as the rule **Secrets** says. The command asks for each address in a hidden
+prompt, sends a test notice to each, and writes the file.
 
 ### Question 6: Does the runner start backlog issues on its own?
 
