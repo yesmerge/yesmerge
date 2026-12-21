@@ -30,6 +30,7 @@ from yesmerge.models.github import (
     Comment,
     IssueReference,
     Mergeable,
+    MergeState,
     PullRequest,
     PullRequestState,
     ReviewThread,
@@ -1324,7 +1325,12 @@ def test_the_migrations_check_of_a_project_without_a_migration_glob_says_that_it
 
 
 def pull_request(  # noqa: PLR0913
-    state: PullRequestState = "OPEN", mergeable: Mergeable = "MERGEABLE", *, draft: bool = False, base: str = "main"
+    state: PullRequestState = "OPEN",
+    mergeable: Mergeable = "MERGEABLE",
+    *,
+    draft: bool = False,
+    base: str = "main",
+    merge_state: MergeState = "CLEAN",
 ) -> PullRequest:
     return PullRequest(
         number=7,
@@ -1337,6 +1343,7 @@ def pull_request(  # noqa: PLR0913
         base_branch=base,
         labels=(),
         mergeable=mergeable,
+        merge_state=merge_state,
         merge_sha="e" * 40 if state == "MERGED" else None,
         merged_at=NOW if state == "MERGED" else None,
         author="acme",
@@ -1361,8 +1368,18 @@ def pull_request(  # noqa: PLR0913
             "GitHub has not settled the mergeability; run the gate again in a moment"
         )),
         (pull_request(mergeable="UNKNOWN"), True, passed("GitHub would merge it")),
+        (pull_request(merge_state="BLOCKED"), False, failed(
+            "a rule of main blocks the merge, such as a required check that has not passed or not started"
+        )),
+        (pull_request(merge_state="BEHIND"), False, failed(
+            "a rule of main needs the branch up to date with it; update the branch"
+        )),
+        (pull_request(merge_state="UNSTABLE"), False, passed("GitHub would merge it")),
     ],
-    ids=["mergeable", "merged", "other-base", "closed", "draft", "conflicting", "unsettled", "unsettled-on-the-board"],
+    ids=[
+        "mergeable", "merged", "other-base", "closed", "draft", "conflicting", "unsettled", "unsettled-on-the-board",
+        "blocked-by-a-rule", "behind", "unstable",
+    ],
 )  # fmt: skip
 def test_whether_github_would_merge_the_pr(answer: PullRequest, unsettled_passes: bool, outcome: CheckOutcome) -> None:
     assert gate.mergeable(answer, "main", unsettled_passes=unsettled_passes) == outcome

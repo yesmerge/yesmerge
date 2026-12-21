@@ -51,7 +51,7 @@ of `src/yesmerge/cli/gate.py` gives instead:
 | `ci_jobs` | a job of `[checks] ci_jobs` of `yesmerge.toml` without a run at the PR's head, or with a run that did not end green, such as a skipped run or one that still runs. Each run of a matrix job counts, such as `tests (ubuntu-latest)`. A project that names no job passes. | `ci_jobs` of `domain/gate.py` |
 | `manifest` | a plan document that the PR adds in `[project] plans_dir` with a task block that the plan reader refuses | `manifest` of `domain/gate.py`, `added_plans` of `domain/plans.py` |
 | `migrations` | a PR that carries a migration file while the open delivery of another PR has not applied its own migration files | `migrations` of `domain/gate.py`, `owes_migration` of `domain/deliveries.py` |
-| `mergeable` | a PR that targets another branch than the default branch, or is closed, a draft, in conflict with the default branch, or of a mergeability that GitHub has not settled. The board counts an unsettled mergeability as a pass. | `mergeable` of `domain/gate.py` |
+| `mergeable` | a PR that targets another branch than the default branch, or is closed, a draft, in conflict with the default branch, blocked by a rule of the default branch, such as a required check of a ruleset, or of a mergeability that GitHub has not settled. The board counts an unsettled mergeability as a pass. | `mergeable` of `domain/gate.py` |
 | `previous_delivery` | the open delivery of another PR that is merged and whose probes have not passed | `previous_delivery` of `domain/gate.py`, `is_blocking` of `domain/deliveries.py` |
 
 Every path in the table's column "The code" is under `src/yesmerge/`.

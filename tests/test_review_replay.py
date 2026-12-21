@@ -312,6 +312,7 @@ def merged(registered_checkout: RegisteredCheckout, monkeypatch: pytest.MonkeyPa
             base_branch="main",
             labels=(),
             mergeable="UNKNOWN",
+            merge_state="UNKNOWN",
             merge_sha=merge,
             merged_at=NOW,
             author="acme",

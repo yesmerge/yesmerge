@@ -578,6 +578,12 @@ def _merge_problem(pull_request: PullRequest, default_branch: str, *, unsettled_
         return "GitHub reports conflicts with the default branch; update the branch"
     if pull_request.mergeable == "UNKNOWN" and not unsettled_passes:
         return "GitHub has not settled the mergeability; run the gate again in a moment"
+    if pull_request.merge_state == "BLOCKED":
+        return (
+            f"a rule of {default_branch} blocks the merge, such as a required check that has not passed or not started"
+        )
+    if pull_request.merge_state == "BEHIND":
+        return f"a rule of {default_branch} needs the branch up to date with it; update the branch"
     return None
 
 
