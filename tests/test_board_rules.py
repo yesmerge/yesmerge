@@ -677,11 +677,30 @@ def test_a_closed_split_sub_issue_without_a_plan_counts_its_sub_issues_as_github
     assert (result.tasks, result.rows[0].state) == (SubIssueCount(total=5, closed=4), "done")
 
 
-def test_a_branch_with_two_prs_refuses_the_board() -> None:
+@pytest.mark.parametrize(
+    ("facts", "shown"),
+    [
+        (branch(pull_requests=(pull(9), pull(4, merged=True))), 9),
+        (branch(pull_requests=(pull(4, merged=True), pull(9, merged=True))), 9),
+        (branch(pull_requests=(pull(4), pull(9, closed=True))), 4),
+        (branch(pull_requests=(pull(4, merged=True), pull(9, closed=True))), 4),
+        (branch(pull_requests=(pull(4, closed=True), pull(9, closed=True))), 9),
+    ],
+    ids=[
+        "open-after-merged",
+        "newest-of-merged",
+        "open-before-closed",
+        "merged-before-closed",
+        "newest-of-closed",
+    ],
+)
+def test_a_branch_with_two_prs_shows_the_open_pr_the_newest_merged_or_else_the_newest(
+    facts: BranchFacts, shown: int
+) -> None:
     parent = issue_plan(sub_issue(51))
-    two = branch(pull_requests=(pull(4, merged=True), pull(9)))
-    with pytest.raises(YesMergeError, match=r"#51 has 2 PRs on backlog/51: #4, #9"):
-        issue_plan_board(parent, board_facts({"backlog/51": two}, issue_plans=[parent]))
+    board = board_facts({"backlog/51": facts}, issue_plans=[parent])
+    row = issue_plan_board(parent, board).rows[0]
+    assert row.pr == shown
 
 
 @pytest.mark.parametrize(

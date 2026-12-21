@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from yesmerge.cli.gate import GateRun
-from yesmerge.domain.backlog import backlog_line, backlog_wait, parse_body
+from yesmerge.domain.backlog import backlog_line, backlog_wait, newest_merged_pull_request, parse_body
 from yesmerge.domain.clock import local_day_start, next_local_day_start
 from yesmerge.domain.direction import open_checks, pause_of
 from yesmerge.domain.display import local_time
@@ -91,7 +91,7 @@ def _merged_pull_request(branch: Branch) -> int | None:
     resumes, and for a branch without a merged PR."""
     if any(pull.closed_at is None for pull in branch.pull_requests):
         return None
-    return max((pull.number for pull in branch.pull_requests if pull.merged_at is not None), default=None)
+    return newest_merged_pull_request(branch.pull_requests)
 
 
 def blocking_named_items(run: GateRun, issues: Sequence[BacklogIssue]) -> frozenset[int]:

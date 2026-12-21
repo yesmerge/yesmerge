@@ -578,13 +578,15 @@ def test_the_board_prints_the_plan_of_the_parent_of_a_parent_issue(
 
 
 @pytest.mark.usefixtures("database")
-def test_the_board_refuses_a_sub_issue_branch_with_two_prs(
+def test_the_board_shows_the_second_pr_of_a_sub_issue_branch_after_the_first_merged(
     fake: FakeGithub, capsys: pytest.CaptureFixture[str]
 ) -> None:
     add_parent_plan(fake)
-    fake.add(7, "backlog/52", "CLOSED", widget_opened(fake))
-    assert main(["board"]) == 1
-    assert capsys.readouterr().err == "yesmerge: #52 has 2 PRs on backlog/52: #6, #7\n"
+    fake.add(6, "backlog/52", "MERGED", widget_opened(fake))
+    fake.add(7, "backlog/52", "OPEN", widget_opened(fake))
+    assert printed(capsys, "board", "50")[2] == (
+        "  #52  Issue 52                                           human orphaned             #7      since 1 d    blocks=1"
+    )
 
 
 @pytest.mark.parametrize(
