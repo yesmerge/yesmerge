@@ -451,6 +451,26 @@ def test_the_branch_of_an_open_delivery_on_no_plan_has_a_row_unless_an_open_pr_s
     ]
 
 
+def test_an_open_delivery_shows_in_place_of_a_later_open_pr_of_its_branch() -> None:
+    """The workers of #51 and of `fix/c` each opened a PR after the merge of #7, whose delivery waits for
+    its production check."""
+    parent = issue_plan(sub_issue(51))
+    facts = board_facts(
+        {
+            "backlog/51": branch(pull_requests=(pull(7, merged=True), pull(9)), delivery=VERIFIED),
+            "fix/c": branch(delivery=VERIFIED),
+        },
+        [open_pull(9, "backlog/51"), open_pull(8, "fix/c")],
+        issue_plans=[parent],
+    )
+    whole = board(facts)
+    rows = (*whole.issue_plans[0].rows, *whole.unplanned)
+    assert [(row.branch, row.pr, row.state, row.delivery_wait) for row in rows] == [
+        ("backlog/51", 7, "merged", "checking"),
+        ("fix/c", 7, "merged", "checking"),
+    ]
+
+
 #: The moments of a started row, each later than the PR's opening: its lease began, its session ended
 #: the turn of its last turn-end line, and its session last acted.
 HELD, ASKED, ACTED = (NOW - timedelta(hours=hours) for hours in (5, 3, 1))

@@ -104,7 +104,7 @@ class _Subject:
     @property
     def merged_task(self) -> MergedTaskFacts | None:
         """The open delivery of the row's PR after its merge. None also for a row of another PR of the
-        branch, such as a later open PR."""
+        branch, which a row shows only when GitHub lists no PR of the delivery."""
         task, pull = self.facts.delivery, self.pull
         return task if task is not None and (pull is None or pull.number == task.row.pr_number) else None
 
@@ -232,14 +232,15 @@ def _plan_board_of_graph(name: str, graph: _Graph, rows: Sequence[BoardRow], pat
 
 def unplanned_rows(facts: BoardFacts) -> tuple[BoardRow, ...]:
     """A row for each open PR, then a row for each other branch that has an open delivery after the merge,
-    or whose worker `asks_before_a_pull_request`. Such a row has no dependencies, and without a tier it
-    stands in as tier human."""
+    or whose worker `asks_before_a_pull_request`. The row of an open PR whose branch has an open delivery
+    shows the delivery in its place, as `_shown_pull_request` does. Such a row has no dependencies, and
+    without a tier it stands in as tier human."""
     wanting = wanting_a_yes(facts)
 
     def row(branch: BranchFacts, pull: OpenPullRequest | None) -> BoardRow:
         subject = _Subject(
             facts=branch,
-            pull=None if pull is None else _branch_pull_request(pull),
+            pull=None if pull is None or branch.delivery is not None else _branch_pull_request(pull),
             tier=_work_item_tier(branch),
             after_line_closed=True,
             after_line_closed_at=None,
@@ -635,13 +636,16 @@ def approval_reason(gate: GateResult | None) -> ApprovalReason:
 
 
 def _shown_pull_request(facts: BranchFacts) -> BranchPullRequest | None:
-    """The PR that the row of the branch shows: the open PR, else the newest merged PR, else the newest
-    PR. A merged PR goes before a newer PR that closed without a merge, as for the runner, which starts
-    no worker on the branch of a merged PR. GitHub numbers PRs in the order they open, so the newest PR
-    has the highest number. A worker can open a second PR on the branch after the merge of its first PR."""
+    """The PR that the row of the branch shows: the PR of the open delivery, else the open PR, else the
+    newest merged PR, else the newest PR. A worker can open a second PR on the branch after the merge of
+    its first PR, and the row then shows the merged task while its delivery is open, by S6 of the design
+    `docs/specs/2026-12-20-issue-open-until-delivered-design.md`. A merged PR goes before a newer PR
+    that closed without a merge, as for the runner, which starts no worker on the branch of a merged PR.
+    GitHub numbers PRs in the order they open, so the newest PR has the highest number."""
+    delivered = None if facts.delivery is None else facts.delivery.row.pr_number
     return max(
         facts.pull_requests,
-        key=lambda pull: (pull.closed_at is None, pull.merged_at is not None, pull.number),
+        key=lambda pull: (pull.number == delivered, pull.closed_at is None, pull.merged_at is not None, pull.number),
         default=None,
     )
 

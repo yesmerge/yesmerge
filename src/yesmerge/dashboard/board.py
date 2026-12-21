@@ -36,7 +36,13 @@ from yesmerge.dashboard.statuses import (
 )
 from yesmerge.domain import board as board_rules
 from yesmerge.domain import inbox as inbox_rules
-from yesmerge.domain.backlog import BacklogBody, backlog_wait, merged_pull_request_text, parse_body
+from yesmerge.domain.backlog import (
+    BacklogBody,
+    backlog_wait,
+    merged_pull_request_text,
+    newest_merged_pull_request,
+    parse_body,
+)
 from yesmerge.domain.display import local_time
 from yesmerge.domain.kinds import backlog_branch
 from yesmerge.domain.markdown import plain_line
@@ -109,7 +115,8 @@ class RowView(FrozenModel):
     pr_opened_at: datetime | None = None
     #: The words of the open siblings that the row waits for, by `waited_items_text`. Empty without one.
     waits_for: str = ""
-    #: `yesmerge complete` closed the delivery of the row's PR.
+    #: `yesmerge complete` closed the delivery of the branch's newest merged PR, which the Done words
+    #: name. The row can show a later PR that did not merge.
     checked_in_production: bool = False
 
 
@@ -347,7 +354,7 @@ def _board(  # noqa: PLR0913
             pr_title="" if pull is None else pull.title,
             pr_opened_at=None if pull is None else pull.created_at,
             waits_for=board_rules.waited_items_text([int(one.removeprefix("#")) for one in row.blocked_by], facts),
-            checked_in_production=row.pr in completed,
+            checked_in_production=newest_merged_pull_request(branch.pull_requests) in completed,
         )
 
     return ProjectBoard(
