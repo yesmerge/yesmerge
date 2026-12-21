@@ -23,7 +23,15 @@ from yesmerge.cli.addons import UsableAddons, usable_addons
 from yesmerge.cli.github_app import checked_reach
 from yesmerge.cli.plugin_check import LOCAL_SETTINGS, PROJECT_SETTINGS
 from yesmerge.cli.service import jobs_installed
-from yesmerge.cli.setup_steps import MachineFacts, ProjectFacts, machine_steps, project_steps, step_lines
+from yesmerge.cli.setup_steps import (
+    JOBS_LEFT_OUT_LINE,
+    MachineFacts,
+    ProjectFacts,
+    jobs_left_out,
+    machine_steps,
+    project_steps,
+    step_lines,
+)
 from yesmerge.cli.worker_start import claude_environment
 from yesmerge.config import CLAUDE_TOKEN_VARIABLE
 from yesmerge.config.claude_settings import additional_directories, auto_mode_allow_rules, trusted_folder
@@ -121,10 +129,12 @@ class GithubCheck(NamedTuple):
 
 class MachineChecks(NamedTuple):
     """The result of `_machine_checks`. `github` is None when the PATH finds no gh or the machine
-    config is refused, and `worker_environment` is None when the machine config is refused."""
+    config is refused, and `worker_environment` is None when the machine config is refused. A refused
+    machine config gives the default `call_timeout_seconds`."""
 
     config_loaded: bool
     failed: bool
+    call_timeout_seconds: float
     github: GithubCheck | None
     worker_environment_file: Path
     worker_environment: WorkerEnvironmentState | None
@@ -198,8 +208,12 @@ def doctor() -> int:
         claude_token_found=machine.worker_environment == "with the token",
         standards_installed=not standards_warnings and guard_problem is None,
         project_checkout=projects[0].primary_checkout if projects else None,
+        clones_only=bool(projects)
+        and all(_is_clone(project.primary_checkout, machine.call_timeout_seconds) for project in projects),
         jobs_installed=jobs_installed(),
     )
+    if jobs_left_out(facts.jobs_installed, clone=facts.clones_only):
+        print(JOBS_LEFT_OUT_LINE)
     for line in step_lines("the machine", machine_steps(facts)):
         print(line)
     return 1 if failed else 0
@@ -257,17 +271,21 @@ def _machine_checks() -> MachineChecks:
         machine = config.load_machine_config()
     except YesMergeError as error:
         print(f"machine config: {error}")
-        return MachineChecks(False, True, None, config.UsageSettings().worker_environment_file, None)
+        defaults = config.MachineConfig()
+        return MachineChecks(
+            False, True, defaults.call_timeout_seconds, None, defaults.usage.worker_environment_file, None
+        )
     github_check = _github_check(machine.call_timeout_seconds)
     failed = github_check is not None and not (github_check.new_enough and github_check.signed_in)
     print(plugin_check.cache_line(machine.call_timeout_seconds))
     path = machine.usage.worker_environment_file
     worker_environment = _worker_environment_state(path)
+    timeout = machine.call_timeout_seconds
     if worker_environment == "unreadable":
-        return MachineChecks(True, True, github_check, path, worker_environment)
+        return MachineChecks(True, True, timeout, github_check, path, worker_environment)
     if github_check is not None and not failed:
         failed = _github_apps_failed(machine)
-    return MachineChecks(True, failed, github_check, path, worker_environment)
+    return MachineChecks(True, failed, timeout, github_check, path, worker_environment)
 
 
 def _github_check(timeout: float) -> GithubCheck | None:
@@ -489,11 +507,26 @@ def doctor_project(folder: Path) -> int:
         worktrees_entry_found=not worktrees_warnings,
         checkout_trusted=trusted,
         worker_claude_config=worker_claude_config,
+        clone=_is_clone(checkout, machine_config.call_timeout_seconds),
         jobs_installed=jobs_installed(),
     )
+    if jobs_left_out(facts.jobs_installed, clone=facts.clone):
+        print(JOBS_LEFT_OUT_LINE)
     for line in step_lines("the project", project_steps(facts)):
         print(line)
     return 0 if config_found else 1
+
+
+def _is_clone(checkout: Path, timeout: float) -> bool:
+    """Whether the commit of HEAD of the primary checkout `checkout` holds `yesmerge.toml`, as in a clone of
+    a project that another machine set up. A checkout that git cannot read prints a warning and is no
+    clone, such as the folder of a registered project that the human moved, so its setup steps keep the
+    scheduled jobs."""
+    try:
+        return git.head_holds_file(checkout, PROJECT_CONFIG_FILE, timeout)
+    except YesMergeError as error:
+        print(f"warning: the read of yesmerge.toml in the commit of HEAD of {checkout} failed: {error}")
+        return False
 
 
 def _project_checks(checkout: Path, machine_config: config.MachineConfig) -> ProjectConfig:
