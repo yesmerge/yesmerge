@@ -133,11 +133,6 @@ def remove_hooks(settings: dict[str, object], event: str, removed: list[dict[str
         settings.pop("hooks")
 
 
-def settings_text(settings: dict[str, object]) -> str:
-    """The text of a settings file that holds `settings`."""
-    return json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
-
-
 def write_settings(settings_path: Path, settings: dict[str, object]) -> None:
     """Write the settings through a temporary file and a rename. A settings path that is a link keeps
     the link, and the file the link points at gets the settings. On Windows the rename fails while
@@ -148,7 +143,8 @@ def write_settings(settings_path: Path, settings: dict[str, object]) -> None:
     with tempfile.NamedTemporaryFile(
         "w", encoding="utf-8", dir=settings_path.parent, suffix=".tmp", delete=False
     ) as written:
-        written.write(settings_text(settings))
+        json.dump(settings, written, indent=2, ensure_ascii=False)
+        written.write("\n")
     try:
         Path(written.name).replace(settings_path)
     except PermissionError as error:

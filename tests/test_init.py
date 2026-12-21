@@ -134,10 +134,14 @@ def test_init_adds_each_missing_key_to_existing_settings_and_keeps_every_own_val
         "permissions": {"allow": ["Bash(make test)"]},
         "enabledPlugins": {"other@market": True, "yesmerge@yesmerge": False},
         "outputStyle": "Explanatory",
+        "env": {"PROJECT_MODE": "dev"},
     }
     settings_path.write_text(json.dumps(own))
     assert main(["init", str(checkout)]) == 0
-    assert json.loads(settings_path.read_text()) == {**own, "env": {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "0"}}
+    assert json.loads(settings_path.read_text()) == {
+        **own,
+        "env": {"PROJECT_MODE": "dev", "CLAUDE_CODE_USE_POWERSHELL_TOOL": "0"},
+    }
     lines = capsys.readouterr().out.splitlines()
     assert f"merged the template into: {settings_path}" in lines
     assert [line for line in lines if line.startswith("warning:")] == [

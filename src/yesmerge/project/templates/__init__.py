@@ -9,7 +9,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import NamedTuple, cast
 
-from yesmerge.config.claude_settings import read_settings, settings_text, write_settings
+from yesmerge.config.claude_settings import read_settings, write_settings
 from yesmerge.domain.instruction_text import INSTALLED_ROOT
 from yesmerge.models import YesMergeError
 from yesmerge.project import PROJECT_CONFIG_FILE
@@ -81,11 +81,11 @@ class TemplateWrite(NamedTuple):
 
 
 class _Merge(NamedTuple):
-    #: The new text of the target, or `None` when the target stays as it is.
+    #: The new text of the target, or `None` when the target keeps its text.
     text: str | None
     kept_settings: dict[str, object]
     #: The merged settings of an existing settings file that the merge changes, which `write_settings`
-    #: writes in place of `text`.
+    #: writes. The merge of a settings file leaves `text` at `None`.
     settings: dict[str, object] | None = None
 
 
@@ -99,11 +99,11 @@ def write_template_files(folder: Path) -> list[TemplateWrite]:
     merges = {folder / target: _merged(folder, template, target) for template, target in TEMPLATE_TARGETS.items()}
     writes = list[TemplateWrite]()
     for path, merge in merges.items():
-        if merge.text is None:
-            outcome = TemplateOutcome.KEPT
-        elif merge.settings is not None:
+        if merge.settings is not None:
             outcome = TemplateOutcome.MERGED
             write_settings(path, merge.settings)
+        elif merge.text is None:
+            outcome = TemplateOutcome.KEPT
         elif path.exists():
             outcome = TemplateOutcome.MERGED
             path.write_text(merge.text, encoding="utf-8")
@@ -146,9 +146,7 @@ def _merged_settings(path: Path, template: dict[str, object]) -> _Merge:
     settings = read_settings(path)
     merged = copy.deepcopy(settings)
     kept = _add_missing_keys(merged, template, "")
-    if merged == settings:
-        return _Merge(None, kept)
-    return _Merge(settings_text(merged), kept, merged)
+    return _Merge(None, kept, None if merged == settings else merged)
 
 
 def _add_missing_keys(settings: dict[str, object], template: dict[str, object], prefix: str) -> dict[str, object]:
