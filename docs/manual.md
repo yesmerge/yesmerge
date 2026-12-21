@@ -438,10 +438,13 @@ holds the lock. It removes the state folder after it releases the lock, whose fi
 run. A second run lists only what is left.
 
 Last, the command prints each file of each registered project that names YesMerge, from
-`yesmerge.toml`, `.claude/settings.json`, `CLAUDE.md` and `AGENTS.md`. You remove those files by a
-commit of the project. It then prints `run: uv tool uninstall yesmerge`, the command that removes
-the package. The guard refuses `yesmerge uninstall --yes` in a session, so only you run the removal.
-An agent can still show you the list.
+`yesmerge.toml`, `.claude/settings.json`, `CLAUDE.md` and `AGENTS.md`. Remove the parts of YesMerge
+from each file by a commit of the project. Remove the whole file only when YesMerge wrote all of
+it, because `yesmerge init` merges its templates into the project's own files. When you remove
+`AGENTS.md`, also remove the line `@AGENTS.md` from `CLAUDE.md`, which the list leaves out. The
+command then prints `run: uv tool uninstall yesmerge`, the command that removes the package. The
+guard refuses `yesmerge uninstall --yes` in a session, so only you run the removal. An agent can
+still show you the list.
 
 `uv tool uninstall yesmerge` keeps two things of uv: the Python that uv fetched for the tool, about
 70 MB in `~/.local/share/uv/python/`, and uv's download cache in `~/.cache/uv/`. Two lists find
@@ -594,7 +597,20 @@ the head, or has a run that is queued, running, skipped or failed. A job that ru
 repositories, such as a job with `if: github.repository_owner == 'yesmerge'`, ends skipped in every
 other repository. So name such a job only in a repository where the job runs.
 
-`init` never overwrites a file that exists. The `AGENTS.md` it writes names the three installed
+In an existing project, `init` merges each template into the file that exists, and keeps the
+file's own text:
+
+- `.claude/settings.json` gains each key of the template that it lacks, such as the plugin and the
+  output style. A key that the file sets to its own value keeps that value, and `init` prints a
+  warning with the template's value.
+- `AGENTS.md` gets the template above its own text, unless the file already names a `.md` file
+  below `~/.local/share/yesmerge/`, such as a standard of an older reading list. Remove each
+  rule of the project that the reading list now covers.
+- `CLAUDE.md` gets the line `@AGENTS.md` above its own text, unless the file holds the line or is a
+  link to `AGENTS.md`.
+- `yesmerge.toml` stays as it is.
+
+The `AGENTS.md` it writes names the three installed
 standards `~/.local/share/yesmerge/cycle-standards.md`, `~/.local/share/yesmerge/writing-standards.md`
 and `~/.local/share/yesmerge/coding-standards.md`, which `yesmerge standards install` writes. A
 session without the output style reads the files because `AGENTS.md` tells it to. A session whose

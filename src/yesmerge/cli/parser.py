@@ -371,7 +371,7 @@ def _run_inbox(inbox_parser: argparse.ArgumentParser, arguments: argparse.Namesp
 def add_setup_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> None:
     """The commands that set up a project and the machine, added through `add_parser` of the top-level
     commands."""
-    init_parser = add_parser("init", help="write the template files of a new project, keeping existing ones")
+    init_parser = add_parser("init", help="write the template files of a project, merging them into existing ones")
     init_parser.add_argument("path", help="the top folder of the project's working tree")
     set_run(init_parser, lambda arguments: init.init(Path(arguments.path)))
     sample_parser = add_parser("sample", help="the sample project, a small task list for a first run of the cycle")

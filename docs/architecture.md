@@ -442,7 +442,7 @@ Commands that read, print or set up:
 - `yesmerge github-app`: `add` checks on GitHub a GitHub App that an owner of repositories installed,
   and stores it in place of the owner's earlier App.
 - `yesmerge init`: writes `yesmerge.toml`, `.claude/settings.json`, `CLAUDE.md` and `AGENTS.md`
-  into a new project.
+  into a new project, and merges the last three into the files of an existing project.
 - `yesmerge project`: `add` installs the Claude Code plugin in a repository's primary checkout
   and registers the repository. `list` lists the registered repositories with their values on this
   machine, and `set` changes the runner switch, the backlog switch or the daily cap of one of them.
