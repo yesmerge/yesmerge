@@ -160,7 +160,7 @@ _PULL_REQUEST_QUERY = f"""
 query($owner: String!, $name: String!, $number: Int!) {{
   repository(owner: $owner, name: $name) {{
     pullRequest(number: $number) {{
-      number title body state isDraft headRefName headRefOid baseRefName mergeable mergedAt
+      number title body state isDraft headRefName headRefOid baseRefName mergeable mergeStateStatus mergedAt
       mergeCommit {{ oid }} author {{ __typename login }} authorAssociation
       labels(first: {_PAGE_SIZE}) {{ totalCount nodes {{ name }} }}
     }}
