@@ -520,7 +520,7 @@ second run changes nothing.
 `project add` and `yesmerge doctor --project` print a warning while `yesmerge.toml` sets no `[checks]`,
 because `yesmerge evidence run` refuses every PR of such a project. They also warn while
 `.claude/settings.json` names another output style than `yesmerge:yesmerge-standards`, and while
-`CLAUDE.md` lacks the line `@AGENTS.md`. `project add` registers the project all the same.
+`CLAUDE.md` imports no `AGENTS.md`. `project add` registers the project all the same.
 
 The runner, the dashboard and the daily backup run as scheduled jobs. Neither the install nor
 `project add` installs them. After the first `project add`, run `yesmerge service install <the project>` in a terminal of the

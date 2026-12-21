@@ -36,7 +36,6 @@ from yesmerge.names import TOOL_NAME
 from yesmerge.project import ProjectConfig, project_config_path
 from yesmerge.project.templates import (
     BUILDING_BLOCKS_PLACEHOLDER,
-    CLAUDE_TEMPLATE,
     SETTINGS_TEMPLATE,
     TEMPLATE_TARGETS,
     agents_instructions,
@@ -87,8 +86,7 @@ def warnings(checkout: Path, release_documents: Mapping[Path, bytes]) -> list[st
 def setup_warnings(checkout: Path, project_config: ProjectConfig) -> list[str]:
     """One line while `project_config`, the `yesmerge.toml` of the primary checkout `checkout`, sets no
     `[checks]`, one line while the project's settings file names another output style than the
-    template of `yesmerge init`, and one line while `CLAUDE.md` lacks a line of its template, the import
-    of `AGENTS.md`."""
+    template of `yesmerge init`, and the lines of `_import_warnings`."""
     checks_lines = (
         [
             f"warning: {project_config_path(checkout)} sets no [checks], so `{TOOL_NAME} evidence run` refuses "
@@ -102,12 +100,13 @@ def setup_warnings(checkout: Path, project_config: ProjectConfig) -> list[str]:
 
 def _output_style_warnings(checkout: Path) -> list[str]:
     """One line while the settings file of `checkout` names another output style than the template of
-    `yesmerge init`, or none. A file that is no settings file gives one line with the reason."""
+    `yesmerge init`, or none. A file that cannot be read or is no settings file gives one line with the
+    reason."""
     expected = read_settings(SETTINGS_TEMPLATE)[_OUTPUT_STYLE_KEY]
     settings = checkout / TEMPLATE_TARGETS[SETTINGS_TEMPLATE]
     try:
         found = read_settings(settings).get(_OUTPUT_STYLE_KEY)
-    except YesMergeError as error:
+    except (YesMergeError, OSError) as error:
         return [f"warning: the check of the output style failed: {error}"]
     if found == expected:
         return []
@@ -119,17 +118,22 @@ def _output_style_warnings(checkout: Path) -> list[str]:
 
 
 def _import_warnings(checkout: Path) -> list[str]:
-    """One line for each line of the `CLAUDE.md` template, the import of `AGENTS.md`, that the
-    `CLAUDE.md` of `checkout` lacks."""
-    claude_instructions = checkout / TEMPLATE_TARGETS[CLAUDE_TEMPLATE]
+    """One line while `CLAUDE.md` of `checkout` is missing, and one line while no `@` import of it names
+    `AGENTS.md` of `checkout`. Claude Code reads an import below the folder of its file, such as
+    `@./AGENTS.md`. A file that cannot be read gives one line with the reason."""
+    claude_instructions = checkout / "CLAUDE.md"
     if not claude_instructions.is_file():
         return [f"warning: {checkout} has no CLAUDE.md, so Claude Code reads no AGENTS.md; `yesmerge init` writes it"]
-    found_lines = {line.strip() for line in claude_instructions.read_text(encoding="utf-8").splitlines()}
+    try:
+        text = claude_instructions.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        return [f"warning: the check of the import of AGENTS.md failed: {error}"]
+    imported = {(checkout / name).resolve() for name in _INCLUDED_FILE.findall(text)}
+    if (checkout / "AGENTS.md").resolve() in imported:
+        return []
     return [
-        f"warning: {claude_instructions} lacks the line {line}, so Claude Code reads no AGENTS.md and no reading "
-        "list; add the line"
-        for line in CLAUDE_TEMPLATE.read_text(encoding="utf-8").splitlines()
-        if line not in found_lines
+        f"warning: {claude_instructions} imports no AGENTS.md, so Claude Code reads no reading list; "
+        "add the line @AGENTS.md"
     ]
 
 

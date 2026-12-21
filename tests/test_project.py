@@ -194,8 +194,8 @@ def test_the_add_warns_of_each_missing_setup_part_and_registers_the_project_all_
         f'warning: {widget / ".claude" / "settings.json"} names the outputStyle "plain", so a session of the project '
         'gets the standards only when it follows the reading list of AGENTS.md; set "outputStyle": '
         '"yesmerge:yesmerge-standards" in the file',
-        f"warning: {widget / 'CLAUDE.md'} lacks the line @AGENTS.md, so Claude Code reads no AGENTS.md and no "
-        "reading list; add the line",
+        f"warning: {widget / 'CLAUDE.md'} imports no AGENTS.md, so Claude Code reads no reading list; add the line "
+        "@AGENTS.md",
     ]
     assert lines[-1] == f"registered: acme/widget at {widget}"
 

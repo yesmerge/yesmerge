@@ -17,14 +17,12 @@ AGENTS_TEMPLATE = PACKAGE_PROMPTS / "init" / "agents_instructions.md"
 BUILDING_BLOCKS_PLACEHOLDER = "<the path of the list>"
 #: The template of `.claude/settings.json`, which enables the plugin and names the output style.
 SETTINGS_TEMPLATE = _FOLDER / "claude_settings.json"
-#: The template of `CLAUDE.md`, which imports `AGENTS.md`.
-CLAUDE_TEMPLATE = PACKAGE_PROMPTS / "init" / "claude_instructions.md"
 #: Each template file, and the path in the project it becomes. The instruction files are prompts,
 #: so they live in `yesmerge.prompts`.
 TEMPLATE_TARGETS: dict[Path, Path] = {
     _CONFIG_TEMPLATE: Path(PROJECT_CONFIG_FILE),
     SETTINGS_TEMPLATE: Path(".claude") / "settings.json",
-    CLAUDE_TEMPLATE: Path("CLAUDE.md"),
+    PACKAGE_PROMPTS / "init" / "claude_instructions.md": Path("CLAUDE.md"),
     AGENTS_TEMPLATE: Path("AGENTS.md"),
 }
 

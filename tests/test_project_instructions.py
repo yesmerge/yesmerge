@@ -532,16 +532,24 @@ def test_settings_that_are_no_settings_file_get_the_reason(checkout: Path) -> No
     ("text", "expected"),
     [
         ("# Widget\n\n@AGENTS.md\n\nThe project's own rules.\n", []),
-        (
-            "# Widget\n\nThe project's own rules.\n",
-            [
-                "warning: {path} lacks the line @AGENTS.md, so Claude Code reads no AGENTS.md and no reading list; "
-                "add the line"
-            ],
+        ("@./AGENTS.md\n", []),
+        *(
+            (
+                text,
+                ["warning: {path} imports no AGENTS.md, so Claude Code reads no reading list; add the line @AGENTS.md"],
+            )
+            for text in ("# Widget\n\nThe project's own rules.\n", "    @AGENTS.md\n", "@docs/AGENTS.md\n")
         ),
         (None, ["warning: {checkout} has no CLAUDE.md, so Claude Code reads no AGENTS.md; `yesmerge init` writes it"]),
     ],
-    ids=["import-among-own-lines", "no-import", "no-file"],
+    ids=[
+        "import-among-own-lines",
+        "relative-import",
+        "no-import",
+        "indented-import",
+        "import-of-another-file",
+        "no-file",
+    ],
 )
 def test_a_claude_md_without_the_import_gets_a_setup_warning(
     checkout: Path, text: str | None, expected: list[str]
@@ -552,3 +560,16 @@ def test_a_claude_md_without_the_import_gets_a_setup_warning(
     else:
         path.write_text(text)
     assert setup_check(checkout) == [line.format(path=path, checkout=checkout) for line in expected]
+
+
+def test_files_that_cannot_be_read_give_the_reason_in_place_of_a_crash(checkout: Path) -> None:
+    """A folder in place of the settings file, and a `CLAUDE.md` that is no UTF-8."""
+    settings = checkout / ".claude" / "settings.json"
+    settings.unlink()
+    settings.mkdir()
+    (checkout / "CLAUDE.md").write_bytes(b"\xff@AGENTS.md\n")
+    found = setup_check(checkout)
+    assert [line.split(":", 2)[:2] for line in found] == [
+        ["warning", " the check of the output style failed"],
+        ["warning", " the check of the import of AGENTS.md failed"],
+    ]
