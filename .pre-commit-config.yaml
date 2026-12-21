@@ -17,10 +17,11 @@ repos:
         types: [python]
       - id: basedpyright
         name: basedpyright
+        # A commit type-checks only its staged files. `[checks] precommit` of yesmerge.toml runs the hook with
+        # `--all-files`, so a type error that a change causes in an unchanged file still stops the PR.
         entry: uv run basedpyright
         language: system
         types: [python]
-        pass_filenames: false
       - id: leak-check
         name: leak check
         entry: uv run python scripts/leak_check.py
