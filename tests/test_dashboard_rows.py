@@ -69,7 +69,7 @@ from yesmerge.domain.direction import DIRECTION_LABEL
 from yesmerge.domain.display import local_clock, local_time
 from yesmerge.domain.runner import DAILY_CAP_REACHED
 from yesmerge.models import DEFAULT_DAILY_CAP, MAX_DAILY_CAP, Project, ProjectSettings, ProjectSettingsChange
-from yesmerge.models.github import BacklogIssue, Closing, ListedIssue
+from yesmerge.models.github import BacklogIssue, Branch, Closing, ListedIssue
 from yesmerge.models.launch_notes import LaunchNote
 from yesmerge.models.usage import LaunchBlockScope, LaunchCause
 from yesmerge.models.work import Claim
@@ -173,6 +173,24 @@ def test_the_tasks_tab_lists_each_piece_of_work_once_grouped_by_its_next_step(
     assert "All 6 Needs you 2 Running 0 Up next 4 Waiting 0 Done 0" in text_of(page)
     assert "wedged workers" not in text_of(page)
     assert "production checks owed" not in text_of(page)
+
+
+def test_the_backlog_line_reads_its_branches_once_from_the_threads_of_the_refresh(
+    board_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The four issues of the backlog are the backlog line. The board reads their branches ahead in a
+    thread, and the backlog line of the dashboard then finds the copy young."""
+    reads: list[tuple[frozenset[str], str]] = []
+    branches = github.branches
+
+    def recorded(repo: str, names: list[str], timeout: float) -> dict[str, Branch]:
+        reads.append((frozenset(names), threading.current_thread().name))
+        return branches(repo, names, timeout)
+
+    monkeypatch.setattr(github, "branches", recorded)
+    assert board_client.get("/board").status_code == 200
+    line = frozenset(f"backlog/{number}" for number in (40, 41, 42, 43))
+    assert [thread[: len("github")] for names, thread in reads if names == line] == ["github"]
 
 
 def test_the_header_counts_each_delivery_that_owes_a_production_check(

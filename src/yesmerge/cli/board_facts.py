@@ -189,7 +189,7 @@ def _pull_request_calls(run: GateRun, cache: GithubCache, pulls: Sequence[OpenPu
     issues = [f"{ISSUE_KEY}{issue}" for pull in pulls if (issue := backlog_issue(pull.head_branch)) is not None]
     heads = [pull.head_sha for pull in pulls]
     checks = run.config.checks
-    commented = [str(pull.number) for pull in pulls if _reads_diff_comments(run, pull)]
+    commented = [key for pull in pulls if (key := _diff_comments_key(run, pull)) is not None]
     return [
         *calls_for_stale_copies(cache, MERGEABILITY, numbers, run.max_age),
         *calls_for_stale_copies(cache, FILES, numbers, run.max_age),
@@ -215,15 +215,15 @@ def _comparison_calls(run: GateRun, cache: GithubCache, heads: Sequence[str]) ->
     return calls_for_stale_copies(cache, kind, heads, run.max_age)
 
 
-def _reads_diff_comments(run: GateRun, pull: OpenPullRequest) -> bool:
-    """Whether the gate of the open PR reads the review comments on its diff, as `reads_diff_comments`
-    says of the PR's work item, which the gate finds by `work_item_of_pr_or_branch`. A PR without a work
-    item fails its gate before the read, so the board asks nothing ahead for it."""
+def _diff_comments_key(run: GateRun, pull: OpenPullRequest) -> str | None:
+    """The key of the diff comments that the gate of the open PR reads, the PR number of the PR's work
+    item, which the gate finds by `work_item_of_pr_or_branch`. None when `reads_diff_comments` says that
+    the gate reads none. A PR without a work item fails its gate before the read."""
     try:
         item = work_item_of_pr_or_branch(run.connection, run.project, pull.number, lambda: pull.head_branch)
     except YesMergeError:
-        return False
-    return reads_diff_comments(run.connection, item)
+        return None
+    return str(item.pr_number) if reads_diff_comments(run.connection, item) else None
 
 
 def _merged_tasks(run: GateRun, table: Sequence[ProcessRow]) -> dict[str, MergedTaskFacts]:

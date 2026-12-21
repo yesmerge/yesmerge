@@ -276,32 +276,6 @@ def test_a_second_board_within_the_maximum_age_reads_nothing_from_github(
     assert fake.calls[reads:] == []
 
 
-@pytest.mark.usefixtures("database")
-def test_the_board_reads_the_facts_of_each_open_pr_once_from_the_threads_of_the_refresh(
-    fake: FakeGithub, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The gate of each PR then finds the copies young. PR #40 on `backlog/40` also has its
-    issue read ahead. `compare` reads the default branch against each PR's own head."""
-    fake.add(40, "backlog/40", "OPEN", widget_opened(fake))
-    fake.heads = {2: "2" * 40, 9: "9" * 40, 40: "4" * 40}
-    reads: list[tuple[str, object, str]] = []
-    for name in ("mergeability", "files", "diff", "review_threads", "issue", "compare"):
-        read = getattr(github, name)
-
-        def recorded(*arguments: object, name: str = name, read: Callable[..., object] = read) -> object:
-            reads.append((name, arguments[1], threading.current_thread().name))
-            return read(*arguments)
-
-        monkeypatch.setattr(github, name, recorded)
-    printed(capsys, "board")
-    pull_request_reads = [(name, number) for name, number, _ in reads if name not in {"issue", "compare"}]
-    kinds = ("diff", "files", "mergeability", "review_threads")
-    assert sorted(pull_request_reads) == sorted((name, number) for name in kinds for number in (2, 9, 40))
-    assert len([name for name, _, _ in reads if name == "compare"]) == len(fake.heads)
-    assert [name for name, number, _ in reads if name == "issue" and number == 40] == ["issue"]
-    assert all(thread.startswith("github") for name, number, thread in reads if name != "issue" or number == 40)
-
-
 def recorded_reads(monkeypatch: pytest.MonkeyPatch, *names: str) -> list[tuple[str, object, str]]:
     """The name, the second argument and the thread of each later call of the functions `names` of
     `github`."""
@@ -315,6 +289,24 @@ def recorded_reads(monkeypatch: pytest.MonkeyPatch, *names: str) -> list[tuple[s
 
         monkeypatch.setattr(github, name, recorded)
     return reads
+
+
+@pytest.mark.usefixtures("database")
+def test_the_board_reads_the_facts_of_each_open_pr_once_from_the_threads_of_the_refresh(
+    fake: FakeGithub, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The gate of each PR then finds the copies young. PR #40 on `backlog/40` also has its
+    issue read ahead. `compare` reads the default branch against each PR's own head."""
+    fake.add(40, "backlog/40", "OPEN", widget_opened(fake))
+    fake.heads = {2: "2" * 40, 9: "9" * 40, 40: "4" * 40}
+    reads = recorded_reads(monkeypatch, "mergeability", "files", "diff", "review_threads", "issue", "compare")
+    printed(capsys, "board")
+    pull_request_reads = [(name, number) for name, number, _ in reads if name not in {"issue", "compare"}]
+    kinds = ("diff", "files", "mergeability", "review_threads")
+    assert sorted(pull_request_reads) == sorted((name, number) for name in kinds for number in (2, 9, 40))
+    assert len([name for name, _, _ in reads if name == "compare"]) == len(fake.heads)
+    assert [name for name, number, _ in reads if name == "issue" and number == 40] == ["issue"]
+    assert all(thread.startswith("github") for name, number, thread in reads if name != "issue" or number == 40)
 
 
 def second_review_of_pr_9(connection: sqlite3.Connection, score: int) -> None:
@@ -417,15 +409,7 @@ def test_the_board_reads_the_issues_above_a_plan_and_their_sub_issues_from_the_t
     fake.parents[60] = 70
     add_other_issue(fake, 60, "The goal")
     add_other_issue(fake, 70, "The mission")
-    reads: list[tuple[str, object, str]] = []
-    for name in ("issue", "sub_issues"):
-        read = getattr(github, name)
-
-        def recorded(*arguments: object, name: str = name, read: Callable[..., object] = read) -> object:
-            reads.append((name, arguments[1], threading.current_thread().name))
-            return read(*arguments)
-
-        monkeypatch.setattr(github, name, recorded)
+    reads = recorded_reads(monkeypatch, "issue", "sub_issues")
     assert printed(capsys, "board", "70")[0] == "#70 The mission:"
     assert {(name, number) for name, number, _ in reads} >= {("issue", 60), ("issue", 70), ("sub_issues", 70)}
     assert all(thread.startswith("github") for _, number, thread in reads if number in {60, 70})
