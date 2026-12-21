@@ -448,6 +448,8 @@ Commands that read, print or set up:
 - `yesmerge project`: `add` installs the Claude Code plugin in a repository's primary checkout
   and registers the repository. `list` lists the registered repositories with their values on this
   machine, and `set` changes the runner switch, the backlog switch or the daily cap of one of them.
+  `worktrees-entry` adds the project's worktrees folder to the additional directories of the Claude
+  Code user settings, and runs only in the human's own terminal.
 - `yesmerge sample`: `create` writes the sample project of `src/yesmerge/project/templates/sample/`,
   a small task list, into a new git repository, and `issues` files its two backlog issues: a small
   fix and a schema migration. `create --language go` writes the Go sample of

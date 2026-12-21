@@ -2,7 +2,6 @@
 each step of the setup in order, with its state, its owner and its command, and then the one next step.
 The doctor asks nothing, so a human and an agent can both run it again after each step."""
 
-import json
 import shlex
 from collections.abc import Sequence
 from pathlib import Path
@@ -10,6 +9,7 @@ from typing import Literal, NamedTuple
 
 from yesmerge import config
 from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE
+from yesmerge.cli.worktrees_entry import worktrees_entry_command
 from yesmerge.domain.approvals import listed_text
 from yesmerge.names import TOOL_NAME
 from yesmerge.origins.github import GH_INSTALL_PAGE, OLDEST_GH_VERSION, shown_version
@@ -75,9 +75,6 @@ class ProjectFacts(NamedTuple):
     #: Whether `AGENTS.md` exists and no line of it holds the placeholder of the building blocks.
     building_blocks_named: bool
     registered: bool
-    worktrees_folder: Path
-    #: The user settings file of Claude Code, in which the human adds the worktrees folder.
-    user_settings: Path
     worktrees_entry_found: bool
     #: Whether the Claude Code of a worker records the trust of the checkout, which a worker cannot answer.
     checkout_trusted: bool
@@ -157,7 +154,6 @@ def project_steps(facts: ProjectFacts) -> list[SetupStep]:
     """The setup steps of the project, each after the steps whose result it needs, such as the
     registration after `yesmerge init`. A clone leaves out the scheduled jobs, as `jobs_left_out` says."""
     checkout = shlex.quote(str(facts.checkout))
-    entry = json.dumps(str(facts.worktrees_folder), ensure_ascii=False)
     config_folder = facts.worker_claude_config
     claude = "claude" if config_folder is None else f"{CLAUDE_CONFIG_VARIABLE}={shlex.quote(config_folder)} claude"
     return [
@@ -190,7 +186,7 @@ def project_steps(facts: ProjectFacts) -> list[SetupStep]:
         SetupStep(
             "the worktrees folder in the Claude Code settings",
             "the human",
-            f"add the entry {entry} to permissions.additionalDirectories of {facts.user_settings}",
+            f"run `{worktrees_entry_command(facts.checkout)}` in a terminal of your own",
             facts.worktrees_entry_found,
         ),
         SetupStep(
