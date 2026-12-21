@@ -137,8 +137,8 @@ _LINE_REFUSED = re.compile(r"\bHTTP 422\b")
 _ISSUE_GONE = re.compile(r"\bHTTP (404|410)\b")
 #: How `gh` reports a number that GitHub shows no PR under, in its answer to a GraphQL query.
 _PULL_REQUEST_GONE = re.compile(r"Could not resolve to a PullRequest with the number of \d+")
-#: The PRs `branches` reads for one branch, the oldest first. A worker opens a second PR on a branch only
-#: after the merge of its first PR, so a branch rarely holds more than two.
+#: The newest PRs `branches` reads for one branch, so that an open PR is among them. A worker opens a
+#: second PR on a branch only after the merge of its first PR, so a branch rarely holds more than two.
 BRANCH_PULL_REQUESTS = 10
 #: The most PRs `pull_requests_closed_since` reads, the most that GitHub's search returns. A day
 #: with more is refused, because the PRs past the limit would go unread.
@@ -439,8 +439,8 @@ def resolve_review_thread(repo: str, thread_id: str, timeout: float) -> None:
 
 
 def branches(repo: str, names: Sequence[str], timeout: float) -> dict[str, Branch]:
-    """Each branch of `names`: whether it exists on GitHub, and its first `BRANCH_PULL_REQUESTS`
-    PRs of every state. One GraphQL call answers for every branch."""
+    """Each branch of `names`: whether it exists on GitHub, and its newest `BRANCH_PULL_REQUESTS`
+    PRs of every state, the oldest of them first. One GraphQL call answers for every branch."""
     unique = list(dict.fromkeys(names))
     if not unique:
         return {}
@@ -1062,7 +1062,7 @@ def _branches_query(count: int) -> str:
     state, and the alias `ref{i}` is null when the branch is not on GitHub."""
     variables = "".join(f", $branch{index}: String!, $ref{index}: String!" for index in range(count))
     fields = " ".join(
-        f"pulls{index}: pullRequests(headRefName: $branch{index}, first: {BRANCH_PULL_REQUESTS}) "
+        f"pulls{index}: pullRequests(headRefName: $branch{index}, last: {BRANCH_PULL_REQUESTS}) "
         "{ nodes { number title isDraft createdAt closedAt mergedAt author { __typename login } authorAssociation } } "
         f"ref{index}: ref(qualifiedName: $ref{index}) {{ name }}"
         for index in range(count)

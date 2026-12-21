@@ -470,6 +470,16 @@ def test_a_sub_issue_branch_with_two_merged_prs_shows_the_title_of_the_newer(
     assert (view.row.pr, view.pr_title) == (72, "PR 72")
 
 
+def test_two_open_prs_of_one_head_branch_show_their_own_titles(
+    board_database: sqlite3.Connection, board_github: FakeGithub
+) -> None:
+    for pr in (81, 82):
+        board_github.add(pr, "fix/twin", "OPEN", widget_opened(board_github))
+    board = project_board(board_database, list_projects(board_database)[0])
+    views = [view for view in board.rows if view.row.branch == "fix/twin"]
+    assert sorted((view.row.pr, view.pr_title) for view in views) == [(81, "PR 81"), (82, "PR 82")]
+
+
 def test_an_open_parent_issue_whose_every_sub_issue_closed_stays_in_sight_after_its_spec_pr_merged(
     board_client: TestClient, board_github: FakeGithub
 ) -> None:

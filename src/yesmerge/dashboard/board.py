@@ -328,17 +328,14 @@ def _board(  # noqa: PLR0913
     whole = board_rules.board(facts, with_finished=True)
     listed = inbox_rules.inbox(facts, whole)
     awaiting = inbox_rules.awaiting_the_human(listed)
-    open_pulls = {pull.head_branch: pull for pull in facts.open_pull_requests}
     completed = {
         row.pr_number for row in facts.deliveries if row.outcome == "completed" and row.stage == DeliveryStep.VERIFIED
     }
 
     def view(row: BoardRow) -> RowView:
         branch = facts.branches[row.branch]
-        open_pull = open_pulls.get(row.branch)
-        pull = next(
-            (one for one in (open_pull, *branch.pull_requests) if one is not None and one.number == row.pr), None
-        )
+        open_pull = next((one for one in facts.open_pull_requests if one.number == row.pr), None)
+        pull = open_pull or next((one for one in branch.pull_requests if one.number == row.pr), None)
         return RowView(
             row=row,
             last_activity=board_rules.newest(branch.acted_at, None if open_pull is None else open_pull.updated_at),
