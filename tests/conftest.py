@@ -118,8 +118,17 @@ if TYPE_CHECKING:
 #: Reviews tab use, and the `usage_` fixtures of `usage_scene`, which the tests of the Usage tab and
 #: the History tab use. A test file that defines its own `checkout` or `scene` uses its own. The
 #: plugin `secret_leaks` gives every test the leak check of the known secrets, and `pytester` runs
-#: that check's own tests.
-pytest_plugins = ("runner_pass_scene", "widget_board", "reviews_scene", "usage_scene", "secret_leaks", "pytester")
+#: that check's own tests. The plugin `duration_groups` gives the options `--test-group` and
+#: `--store-file-durations`, by which the CI splits the Windows tests over two machines.
+pytest_plugins = (
+    "runner_pass_scene",
+    "widget_board",
+    "reviews_scene",
+    "usage_scene",
+    "secret_leaks",
+    "pytester",
+    "duration_groups",
+)
 
 #: The lock of the check and the copy of `copied_migrations`.
 TEMPLATE_COPY_LOCK = threading.Lock()
