@@ -124,6 +124,12 @@ def _drift_warnings(checkout: Path, template: str) -> list[str]:
     return drifted[:1]
 
 
+def building_blocks_named(checkout: Path) -> bool:
+    """Whether the checkout's `AGENTS.md` exists and no line of it still holds the placeholder of the
+    building blocks."""
+    return (checkout / "AGENTS.md").is_file() and not _placeholder_warnings(checkout)
+
+
 def _placeholder_warnings(checkout: Path) -> list[str]:
     """One line for each line of `AGENTS.md` that still holds the placeholder of the building blocks."""
     agents = checkout / "AGENTS.md"

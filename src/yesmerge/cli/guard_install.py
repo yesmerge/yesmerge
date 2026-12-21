@@ -93,11 +93,16 @@ def _add_guard_entry(settings: dict[str, object]) -> None:
     add_entry(settings, _GUARD_EVENT, entry)
 
 
-def entry_line() -> str:
-    """The doctor's line: whether the user settings file holds the guard's entry, and whether the
-    entry runs the installed tool on the matcher that the install writes."""
-    problem = entry_problem(USER_SETTINGS)
+def entry_line(problem: str | None) -> str:
+    """The doctor's line on the `problem` that `entry_problem` found in the user settings file: whether
+    the file holds the guard's entry, and whether the entry runs the installed tool on the matcher that
+    the install writes."""
     return f"guard entry: {problem or f'{USER_SETTINGS} runs {TOOL_COMMAND}'}"
+
+
+def user_entry_problem() -> str | None:
+    """The problem that `entry_problem` finds in the guard's entry of the user settings file."""
+    return entry_problem(USER_SETTINGS)
 
 
 def refuse_a_wrong_entry(settings_path: Path) -> None:
