@@ -13,21 +13,17 @@ import re
 from getpass import getpass
 
 from yesmerge.cli.own_terminal import refuse_outside_a_terminal
+from yesmerge.cli.private_dotenv import private_dotenv_rewrite
 from yesmerge.config import CLAUDE_TOKEN_VARIABLE, load_machine_config
-from yesmerge.config.files import dotenv_text_or_empty, dotenv_text_with
-from yesmerge.config.github_apps import write_private
 from yesmerge.models import YesMergeError
 from yesmerge.origins.claude_setup_token import SETUP_TOKEN_ACTION, setup_token_run
 from yesmerge.platform import program_on_path
-from yesmerge.store.slot_locks import held_lock
 
 #: The token that `claude setup-token` prints, such as `sk-ant-oat01-` and its secret part.
 TOKEN_PATTERN = re.compile(r"sk-ant-oat\d+-[A-Za-z0-9_-]+")
 #: A control sequence of a terminal, such as a color or a cursor move, which the output of
 #: `claude setup-token` holds between its words.
 _TERMINAL_SEQUENCE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]")
-#: How long a second run waits before it looks again at the lock of the first run.
-_LOCK_WAIT_SECONDS = 0.1
 
 
 def write_worker_token() -> int:
@@ -39,10 +35,8 @@ def write_worker_token() -> int:
     if claude is None:
         raise YesMergeError("no program claude is on the PATH; install Claude Code first")
     path = load_machine_config().usage.worker_environment_file
-    with held_lock([path.with_name(f"{path.name}.lock")], _LOCK_WAIT_SECONDS):
-        old_text = dotenv_text_or_empty(path)
-        token = _token_of_setup_token(claude)
-        write_private(path, dotenv_text_with(old_text, {CLAUDE_TOKEN_VARIABLE: token}).encode())
+    with private_dotenv_rewrite(path) as rewrite:
+        rewrite.changes[CLAUDE_TOKEN_VARIABLE] = _token_of_setup_token(claude)
     print(f"wrote {CLAUDE_TOKEN_VARIABLE} into {path}; check it with `yesmerge doctor`")
     return 0
 

@@ -69,8 +69,13 @@ def dotenv_values(path: Path) -> dict[str, str]:
     """The values that the file sets. A line may start with `export ` and quote its value. A line
     that starts with `#` sets nothing. The names stand in the order of their last lines. A missing
     file raises `OSError`, and a file that `dotenv_text` cannot decode raises `YesMergeError`."""
+    return dotenv_text_values(dotenv_text(path))
+
+
+def dotenv_text_values(text: str) -> dict[str, str]:
+    """The values that `text`, the text of a dotenv file, sets, as `dotenv_values` reads them."""
     values: dict[str, str] = {}
-    for line in dotenv_text(path).splitlines():
+    for line in text.splitlines():
         name = dotenv_name(line)
         if name is not None:
             values.pop(name, None)

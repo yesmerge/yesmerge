@@ -11,9 +11,8 @@ from getpass import getpass
 from pathlib import Path
 
 from yesmerge.cli.own_terminal import refuse_outside_a_terminal
+from yesmerge.cli.private_dotenv import private_dotenv_rewrite
 from yesmerge.config import load_machine_config
-from yesmerge.config.files import dotenv_text_or_empty, dotenv_text_with, dotenv_values
-from yesmerge.config.github_apps import write_private
 from yesmerge.models import YesMergeError
 from yesmerge.models.notices import (
     NTFY_PRIORITIES,
@@ -25,7 +24,6 @@ from yesmerge.models.notices import (
 )
 from yesmerge.origins import ntfy, slack
 from yesmerge.origins.webhooks import is_web_address
-from yesmerge.store.slot_locks import held_lock
 
 #: The answer to a prompt that removes the address from the file.
 REMOVE_ANSWER = "-"
@@ -34,8 +32,6 @@ TEST_TEXT = "YesMerge test notice: {variable} reaches this channel."
 #: The class whose ntfy priority the test message takes, so that the phone plays the sound of a PR
 #: that waits for the human's yes.
 TEST_CLASS = NoticeClass.NEEDS_YOU
-#: How long a second run waits before it looks again at the lock of the first run.
-_LOCK_WAIT_SECONDS = 0.1
 
 
 @dataclass(frozen=True)
@@ -64,19 +60,16 @@ ADDRESSES = (
 
 def write_notice_addresses() -> int:
     """Ask for each address, send a test notice to each address that the file will hold, and write the
-    file when every test notice went out. A lock file beside the file makes a second run wait until
-    the first run wrote the file. A failed test notice leaves the file as it was."""
+    file when every test notice went out. A failed test notice leaves the file as it was."""
     refuse_outside_a_terminal("yesmerge config notices")
     machine = load_machine_config()
     path = machine.notices.environment_file
-    with held_lock([path.with_name(f"{path.name}.lock")], _LOCK_WAIT_SECONDS):
-        old_text = dotenv_text_or_empty(path)
-        old_values = dotenv_values(path) if old_text else {}
-        changes = _changes(old_values)
-        merged = {address.variable: old_values.get(address.variable) for address in ADDRESSES} | changes
+    with private_dotenv_rewrite(path) as rewrite:
+        old_values = rewrite.old_values
+        rewrite.changes = _changes(old_values)
+        merged = {address.variable: old_values.get(address.variable) for address in ADDRESSES} | rewrite.changes
         new_values = {variable: value for variable, value in merged.items() if value}
         send_test_notices(new_values, machine.call_timeout_seconds)
-        write_private(path, dotenv_text_with(old_text, changes).encode())
     _print_result(path, new_values)
     return 0
 
