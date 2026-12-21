@@ -85,6 +85,9 @@ class DurationRecorder:
         self.seconds[file_of(report.nodeid)] += report.duration
 
     def pytest_sessionfinish(self) -> None:
+        # A run that ran no test, such as a run with `--collect-only`, keeps the record as it is.
+        if not self.seconds:
+            return
         record = {file: round(seconds, RECORD_DIGITS) for file, seconds in sorted(self.seconds.items())}
         self.path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
 

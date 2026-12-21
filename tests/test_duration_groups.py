@@ -103,6 +103,16 @@ def test_a_run_that_stores_the_durations_writes_one_line_per_test_file(
     assert all(seconds >= 0 for seconds in record.values())
 
 
+def test_a_run_that_stores_the_durations_and_runs_no_test_keeps_the_record(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _sample_suite(pytester, monkeypatch)
+    record = pytester.path / DURATIONS_PATH
+    record.write_text(json.dumps(SAMPLE_RECORD), encoding="utf-8")
+    assert _run(pytester, "--store-file-durations", "--collect-only").ret == pytest.ExitCode.OK
+    assert json.loads(record.read_text(encoding="utf-8")) == SAMPLE_RECORD
+
+
 def test_a_group_outside_its_count_stops_the_run_with_a_usage_error(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
