@@ -31,10 +31,12 @@ class DotenvRewrite:
 
 @contextmanager
 def private_dotenv_rewrite(path: Path) -> Generator[DotenvRewrite]:
-    """Hold the lock of `path`, and yield the rewrite with the file's text. When the `with` block of
-    the caller ends without an exception, write the file with the changes of the rewrite, with every
-    other line kept. An exception leaves the file as it was."""
+    """Hold the lock of `path`, and yield the rewrite with the file's text. A file that cannot be read
+    refuses before the `with` block of the caller runs. When that block ends without an exception, read
+    the file again, and write it with the changes of the rewrite, with every other line kept. So a line
+    that the human saves in an editor during the block, such as during a browser sign-in, stays. An
+    exception leaves the file as it was."""
     with held_lock([path.with_name(f"{path.name}.lock")], _LOCK_WAIT_SECONDS):
         rewrite = DotenvRewrite(dotenv_text_or_empty(path))
         yield rewrite
-        write_private(path, dotenv_text_with(rewrite.old_text, rewrite.changes).encode())
+        write_private(path, dotenv_text_with(dotenv_text_or_empty(path), rewrite.changes).encode())
