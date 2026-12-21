@@ -85,11 +85,9 @@ three commands of step 2.
    finished session*. A session that takes the other steps for you names this step, and leaves it to
    you.
 
-Claude Code can also take the steps for you, and fit each step to your machine. Paste this prompt
-into a Claude Code session:
-
-> Install YesMerge as the section *Install* of `docs/manual.md` of
-> https://github.com/yesmerge/yesmerge says, and run `yesmerge doctor` at the end.
+[The setup guide](setup.md) gives the order of these steps and of the steps of a project, and who
+takes each step. Claude Code takes the steps for you when you type the sentence of the guide into a
+session in the project's folder.
 
 ### Install on native Windows
 
@@ -519,6 +517,10 @@ the scope `delete_repo` for it, which `gh auth refresh -s delete_repo` adds.
 
 ## Set up a project
 
+[The setup guide](setup.md) gives the order of the steps of a new project, an existing project and a
+clone on a second machine, and the questions that fill `yesmerge.toml`. This section gives the facts
+of each step.
+
 ```bash
 yesmerge init ~/dev/newproject             # writes yesmerge.toml, .claude/settings.json, CLAUDE.md, AGENTS.md
 yesmerge doctor --project ~/dev/newproject # validates yesmerge.toml and prints every section
@@ -529,6 +531,11 @@ yesmerge project add ~/dev/newproject
 `gh` cannot read. It creates `tier:auto`, `tier:human`, `backlog` and `direction` when one is
 missing, sets each label's color and description, installs the plugin, then registers the project. A
 second run changes nothing.
+
+`project add` and `yesmerge doctor --project` print a warning while `yesmerge.toml` sets no `[checks]`,
+because `yesmerge evidence run` refuses every PR of such a project. They also warn while
+`.claude/settings.json` names another output style than `yesmerge:yesmerge-standards`, and while
+`CLAUDE.md` imports no `AGENTS.md`. `project add` registers the project all the same.
 
 The runner, the dashboard and the daily backup run as scheduled jobs. Neither the install nor
 `project add` installs them. After the first `project add`, run `yesmerge service install <the project>` in a terminal of the

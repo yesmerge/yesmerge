@@ -1,0 +1,221 @@
+# Set up YesMerge
+
+This guide sets up YesMerge on a machine and in one project. You are the Claude Code session that
+takes the steps. The human opens Claude Code in the project's folder and types one sentence:
+
+> Set up YesMerge for this project as https://github.com/yesmerge/yesmerge/blob/main/docs/setup.md says.
+
+The sentence works on a machine without YesMerge, because the first steps install it. [The
+manual](manual.md) holds the facts of each step, such as the commands of each platform.
+
+## Rules for every step
+
+- **Owner**: Each step names its owner. The tool takes a step that has one right result, such as a
+  file write, a label or a scheduled job: you run the command. Claude, that is you, takes a step
+  that needs a read of the project, such as the test command. The human takes each sign-in, each
+  secret, each prompt of a password and each choice of a preference.
+- **The doctor**: From step 4 of *2. Set up the machine* on, run `yesmerge doctor` after each
+  step, and `yesmerge doctor --project .` once the project holds `yesmerge.toml`. Each output ends
+  with the setup steps in order and the next step. Leave each failure, warning and setup step that
+  a later step of this guide takes to that step. Repair every other failure before you go on.
+- **Secrets**: Ask the human for no token, no webhook address and no ntfy topic in the chat. The
+  human writes each secret in a terminal of their own, outside Claude Code, because a command that
+  the human runs with `!` in the chat puts its output into the chat. Check the result with the
+  doctor.
+- **Questions**: Read the repository first. Ask the human only the questions of *The interview*
+  that the repository cannot answer. Show the options of each question with the recommended option
+  first, and take the recommended option when the human has no opinion.
+- **A yes**: Ask the human for a yes before you create a GitHub repository and before you push to
+  the default branch.
+
+## 1. Find the path
+
+Read the folder of the session, and pick one path:
+
+| The folder | The path |
+|---|---|
+| holds `yesmerge.toml` | a second machine: a clone of a project that YesMerge already runs |
+| holds a git repository with code, and no `yesmerge.toml` | an existing project |
+| is empty, or holds no commit | a new project |
+
+Tell the human the path in one sentence, and go on.
+
+## 2. Set up the machine
+
+Skip each step whose result the machine already holds, such as a program on the PATH. On native Windows, take the changes of
+*Install on native Windows* of the manual.
+
+1. Claude: install `git`, `gh` and `uv`, as step 2 of *Install* of the manual says for the
+   platform. Your commands run without a terminal, so the human runs each install that asks for a
+   password, such as the Homebrew installer or `sudo apt install git`. Show the human the command,
+   and wait until the human says that the install ended.
+2. The human: sign in to GitHub with `gh auth login`, in a terminal of their own.
+3. Claude: read `git config --global user.name` and `git config --global user.email`. Ask the human
+   for each value that is missing, and set it.
+4. The tool: `uv tool install yesmerge`, then `yesmerge standards install`.
+5. The human: create the token of the workers with `claude setup-token`, and write it into the file
+   that step 5 of *Install* of the manual names. Show the human that step, and wait until the human
+   says that the file is written.
+6. Optional, Claude: when the human uses the Codex CLI or the Antigravity CLI, run
+   `yesmerge standards install` again after its sign-in.
+7. Optional, the human: the auto mode rule of step 9 of *Install* of the manual, for the Claude
+   app. Name the step to the human, and leave it to the human.
+
+The machine is ready when `yesmerge doctor` exits 0.
+
+## 3. Set up the project
+
+On a second machine, take only steps 5, 6 and 8, and the machine's part of questions 4, 5 and 6
+of *The interview*.
+
+1. Claude: give the project a GitHub repository. In a folder without a commit, run `git init` when
+   the folder holds no git repository, and write a first commit, such as a `README.md`. When no
+   remote of the folder names a GitHub repository, ask question 1 of *The interview*, and run
+   `gh repo create <the name> --private --source . --push`, or with `--public`. Otherwise make the
+   project's GitHub repository the remote `origin`, because `yesmerge project add` reads `origin`.
+   Check with `gh repo view` that `gh` reads it, and push the first commit to it when it holds no
+   commit.
+2. The tool: `yesmerge init .`. The command writes `yesmerge.toml`, `CLAUDE.md`, `AGENTS.md` and
+   `.claude/settings.json`, and merges its templates into each of the last three files that exists.
+3. Existing project, Claude: for each key that `yesmerge init` warns the project's settings keep,
+   such as `outputStyle`, show the human the project's value and the template's value. Set the
+   template's value when the human agrees. Remove each rule of the project's own `AGENTS.md` text
+   that the reading list above it now covers.
+4. Claude: ask questions 2, 3, 7 and 8 of *The interview*, and write the answers into
+   `yesmerge.toml`. Write the steps that a new worktree needs, such as `uv sync`, into `[setup]`.
+   Replace the placeholder of the building blocks in `AGENTS.md` with the path of the project's
+   list of building blocks, such as `docs/architecture.md`. Write a short list when the project
+   has none.
+5. The tool: `yesmerge project add .`.
+6. The tool: `yesmerge service install .`, which installs the runner, the dashboard and the daily
+   backup as scheduled jobs. *The launchd jobs* of the manual says where the command runs.
+7. Claude: commit the new and the changed files, and push the commit to the default branch.
+8. The human: accept the trust prompt of Claude Code in the project's folder. A session that the
+   human opened in that folder already holds the trust. The human also adds the worktrees folder
+   that `yesmerge doctor --project .` names to the settings of Claude Code.
+9. Claude: ask questions 4, 5 and 6 of *The interview*, and take the steps of each answer.
+
+The project is ready when each step of this section ran, and `yesmerge doctor --project .` says
+that every setup step is done and prints no warning that a step of this guide repairs. Then tell the human the first command, such as
+`yesmerge runner launch backlog/<n>` for the first issue.
+
+## The interview
+
+### Question 1: Should I create a GitHub repository, private or public?
+
+YesMerge needs a GitHub repository, because the issues, the PRs and the merge live on GitHub.
+
+| Option | What it means |
+|---|---|
+| The project already has a repository | You use it, and ask nothing. |
+| A new private repository | Only the human sees the code, the issues and the agents' comments. |
+| A new public repository | Everyone sees them, also each log line that an agent posts. |
+
+Recommend private. A private repository can become public later. A public repository that becomes
+private can leave copies behind.
+
+### Question 2: I found these test, lint and coverage commands. Are they right?
+
+The gate needs three commands in `[checks]` of `yesmerge.toml`: `precommit` for the lint, `tests`
+for the whole suite, and `coverage` for the changed lines. A PR merges only when all three pass.
+Find the commands in the project, and run each one on the default branch before you ask.
+
+| Option | What it means |
+|---|---|
+| Accept the commands | You found them in the project, and each one passed on the default branch. |
+| Correct a command | The human names the command that the human runs by hand today. |
+| The project has no tests yet | You add a small test setup as the first PR. |
+
+Recommend that the human accept the commands when all three pass now. A command that fails on the
+default branch blocks every PR. Keep the coverage limit at its default.
+
+### Question 3: How does the project deploy, and which command proves that production works?
+
+After a merge, YesMerge can run a deploy command and a probe. A probe is one check that production
+still works, such as a request to a health page. The answer goes into `[deliver]` of
+`yesmerge.toml`.
+
+| Option | What it means |
+|---|---|
+| Nothing runs in production | A library or a script has no deploy. The delivery ends at the merge. |
+| The code runs from this machine | The deploy is `git pull --ff-only` in the project's folder. |
+| A real deploy | The human names the deploy command, and one command that checks the live service. |
+
+Recommend the first option when the human is not sure. Add a probe once a real service exists.
+Choose a stable probe, because the next PR merges only after the probes of the last delivery pass.
+
+### Question 4: Do the agents write on GitHub under a name of their own?
+
+| Option | What it means |
+|---|---|
+| No App | The agents post under the human's own login. GitHub cannot tell their words from the human's. |
+| A GitHub App | The agents post as a bot. The human takes three steps in the browser, as *A GitHub App for the agents* of the manual says, and you run `yesmerge github-app add`. |
+
+Recommend no App for a sample project, and the App before the first real project. Once each owner
+of the human's projects has an App, set `human_github_login` as step 8 of *Install* of the manual
+says. When the agents wrote under the human's login before, set `human_github_login_since` first,
+to the time from which only the human writes under the login. Set each key with
+`yesmerge config set <the key> <the value> --quote "<the human's whole message>"`.
+From then on, a comment that the human writes on GitHub counts as the human's words, so the human
+can answer an agent from a phone. Until then, the human answers in a Claude Code session, which
+records the answer with `yesmerge answer`.
+
+### Question 5: Where do notices go?
+
+A notice tells the human that a PR or a decision waits. *Notices* of the manual names the file and
+the variable of each channel.
+
+| Option | What it means |
+|---|---|
+| The desktop banner alone | No setup. The human sees a notice only at the machine. |
+| ntfy | A free phone app with push messages. The human chooses a topic name, which is a secret. |
+| Slack | A channel with the history and a button to the PR. It needs a Slack workspace and a webhook. |
+
+Recommend ntfy. Its setup takes about two minutes, and the phone rings when a PR waits. Add Slack
+later for a human who already works in Slack. The human writes the topic or the webhook into the
+file, as the rule **Secrets** says.
+
+### Question 6: Does the runner start backlog issues on its own?
+
+The switches of `yesmerge project set` hold the answer. Only one machine may run the runner. A
+second machine installs the three scheduled jobs too, and keeps the runner switch off, so that it
+launches and supervises no worker of the project.
+
+| Option | What it means |
+|---|---|
+| Runner off | The human starts each worker, with `yesmerge runner launch backlog/<n>`. |
+| Runner on, backlog off | The runner looks after the open PRs, and starts no new issue. |
+| Runner on, backlog on | The runner starts the waiting issues, up to the daily cap. |
+
+Recommend the runner off for the first three issues. Each worker spends the human's Claude plan, so
+the human sees the cost of one issue first. Then turn both switches on with a small cap, on the one
+machine that runs the project's workers, with
+`yesmerge project set <owner/name> --runner on --backlog on --cap 5`.
+
+### Question 7: Which kinds of change always wait for your yes?
+
+The tier-human list names the kinds of risky change, such as a schema migration or a secret.
+`yesmerge doctor --project .` prints the list, and *Who approves what* of the manual gives the keys.
+
+| Option | What it means |
+|---|---|
+| Keep every switch at `human` | Each risky PR waits for the human. |
+| Set a switch to `auto` | PRs of that kind merge without the human. |
+| Add an own item | Every change under a path that the human names, such as `src/billing/`, waits for the human. |
+
+Recommend every switch at `human` at the start. Keep destructive operations and secrets at `human`
+always. The more useful question for a beginner is the third row: name the one folder where a
+mistake costs the most.
+
+### Question 8: Does every PR wait for your yes in the first week?
+
+`yesmerge init` writes `approve_every_pr = true` into `yesmerge.toml`.
+
+| Option | What it means |
+|---|---|
+| Keep the line | Every PR waits for the human. Each request says whether the PR would have merged alone. |
+| Remove the line | A safe PR merges without the human from the first day. |
+
+Recommend that the human keep the line for the first week. The human learns how the tool sorts the
+PRs, at the price of one yes per PR. Remove the line once the sorting matches the human's own
+judgment.

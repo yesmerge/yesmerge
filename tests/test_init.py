@@ -17,6 +17,11 @@ from yesmerge.prompts import PACKAGE_PROMPTS, SHARED_FOLDER, filled_prompt
 #: The standards that a reviewer, a challenger, an inventor and the judge read.
 READER_STANDARDS = ("writing-standards.md", "coding-standards.md")
 _REPOSITORY = Path(__file__).parent.parent
+#: The action of the setup step of `[checks]`.
+CHECKS_ACTION = (
+    "find the project's lint, test and coverage commands, check that each one passes on the default branch, and "
+    "write them as precommit, tests and coverage in [checks] of yesmerge.toml"
+)
 
 
 def filled_challenger_prompt(name: str) -> str:
@@ -421,29 +426,34 @@ def test_doctor_project_without_a_config_prints_every_setup_step_and_init_as_the
         f"{checkout / 'yesmerge.toml'}: missing",
         "setup steps of the project, in order:",
         f"1. missing: yesmerge.toml and the instruction files of the project; the tool: run `yesmerge init {quoted}`",
-        "2. missing: the path of the project's list of building blocks in AGENTS.md; Claude: write the path of the "
+        f"2. missing: the commands of [checks] in yesmerge.toml; Claude: {CHECKS_ACTION}",
+        "3. missing: the path of the project's list of building blocks in AGENTS.md; Claude: write the path of the "
         f"project's list of building blocks in place of {BUILDING_BLOCKS_PLACEHOLDER} in AGENTS.md",
-        f"3. missing: the registration of the project; the tool: run `yesmerge project add {quoted}`",
-        "4. missing: the worktrees folder in the Claude Code settings; the human: add the entry "
+        f"4. missing: the registration of the project; the tool: run `yesmerge project add {quoted}`",
+        "5. missing: the worktrees folder in the Claude Code settings; the human: add the entry "
         f"{worktrees} to permissions.additionalDirectories of {user_settings}",
-        "5. missing: the scheduled jobs of the runner, the dashboard and the backup; the tool: run "
+        "6. missing: the scheduled jobs of the runner, the dashboard and the backup; the tool: run "
         f"`yesmerge service install {quoted}` in a terminal of the desktop session",
         f"next step: 1, the tool: run `yesmerge init {quoted}`",
     ]
 
 
-def test_doctor_project_after_init_names_the_building_blocks_as_the_next_step(
+def test_doctor_project_after_init_warns_of_the_missing_checks_and_names_them_as_the_next_step(
     checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """The template of `yesmerge.toml` leaves `[checks]` out, and `yesmerge init` writes the output style
+    and the import of `AGENTS.md`."""
     assert main(["init", str(checkout)]) == 0
     capsys.readouterr()
     assert main(["doctor", "--project", str(checkout)]) == 0
     lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if "[checks]" in line and line.startswith("warning: ")] == [
+        f"warning: {checkout / 'yesmerge.toml'} sets no [checks], so `yesmerge evidence run` refuses every PR of "
+        "the project; write the commands precommit, tests and coverage in [checks]"
+    ]
+    assert not [line for line in lines if "outputStyle" in line or "@AGENTS.md" in line]
     assert lines[lines.index("setup steps of the project, in order:") + 1].startswith("1. done: yesmerge.toml ")
-    assert lines[-1] == (
-        "next step: 2, Claude: write the path of the project's list of building blocks in place of "
-        f"{BUILDING_BLOCKS_PLACEHOLDER} in AGENTS.md"
-    )
+    assert lines[-1] == f"next step: 2, Claude: {CHECKS_ACTION}"
 
 
 def test_doctor_project_names_init_while_a_file_of_init_is_missing(
