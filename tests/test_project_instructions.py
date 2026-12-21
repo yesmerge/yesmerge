@@ -562,12 +562,20 @@ def test_a_claude_md_without_the_import_gets_a_setup_warning(
     assert setup_check(checkout) == [line.format(path=path, checkout=checkout) for line in expected]
 
 
-def test_files_that_cannot_be_read_give_the_reason_in_place_of_a_crash(checkout: Path) -> None:
-    """A folder in place of the settings file, and a `CLAUDE.md` that is no UTF-8."""
+@pytest.mark.parametrize("folder_at_claude_md", [False, True], ids=["claude-md-no-utf-8", "folder-at-claude-md"])
+def test_files_that_cannot_be_read_give_the_reason_in_place_of_a_crash(
+    checkout: Path, folder_at_claude_md: bool
+) -> None:
+    """A folder in place of the settings file, and a `CLAUDE.md` that is no UTF-8 or is a folder."""
     settings = checkout / ".claude" / "settings.json"
     settings.unlink()
     settings.mkdir()
-    (checkout / "CLAUDE.md").write_bytes(b"\xff@AGENTS.md\n")
+    claude_instructions = checkout / "CLAUDE.md"
+    if folder_at_claude_md:
+        claude_instructions.unlink()
+        claude_instructions.mkdir()
+    else:
+        claude_instructions.write_bytes(b"\xff@AGENTS.md\n")
     found = setup_check(checkout)
     assert [line.split(":", 2)[:2] for line in found] == [
         ["warning", " the check of the output style failed"],

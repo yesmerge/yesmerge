@@ -122,7 +122,7 @@ def _import_warnings(checkout: Path) -> list[str]:
     `AGENTS.md` of `checkout`. Claude Code reads an import below the folder of its file, such as
     `@./AGENTS.md`. A file that cannot be read gives one line with the reason."""
     claude_instructions = checkout / "CLAUDE.md"
-    if not claude_instructions.is_file():
+    if not claude_instructions.exists():
         return [f"warning: {checkout} has no CLAUDE.md, so Claude Code reads no AGENTS.md; `yesmerge init` writes it"]
     try:
         text = claude_instructions.read_text(encoding="utf-8")
