@@ -1,15 +1,23 @@
 """The files `yesmerge init` writes into a project, the sample project of `yesmerge sample create`,
 and the functions that write them."""
 
+import copy
+import json
 import shutil
+from enum import StrEnum
 from pathlib import Path
+from typing import NamedTuple, cast
 
+from yesmerge.config.claude_settings import read_settings, settings_text
+from yesmerge.domain.instruction_text import INSTALLED_ROOT
 from yesmerge.models import YesMergeError
 from yesmerge.project import PROJECT_CONFIG_FILE
 from yesmerge.prompts import PACKAGE_PROMPTS, filled_prompt
 
 _FOLDER = Path(__file__).parent
 _CONFIG_TEMPLATE = _FOLDER / PROJECT_CONFIG_FILE
+_SETTINGS_TEMPLATE = _FOLDER / "claude_settings.json"
+_CLAUDE_TEMPLATE = PACKAGE_PROMPTS / "init" / "claude_instructions.md"
 #: The template of `AGENTS.md`, which `yesmerge init` fills with the placeholder of the building blocks.
 AGENTS_TEMPLATE = PACKAGE_PROMPTS / "init" / "agents_instructions.md"
 #: The text that `AGENTS.md` holds in place of the project's list of building blocks, for the human
@@ -19,8 +27,8 @@ BUILDING_BLOCKS_PLACEHOLDER = "<the path of the list>"
 #: so they live in `yesmerge.prompts`.
 TEMPLATE_TARGETS: dict[Path, Path] = {
     _CONFIG_TEMPLATE: Path(PROJECT_CONFIG_FILE),
-    _FOLDER / "claude_settings.json": Path(".claude") / "settings.json",
-    PACKAGE_PROMPTS / "init" / "claude_instructions.md": Path("CLAUDE.md"),
+    _SETTINGS_TEMPLATE: Path(".claude") / "settings.json",
+    _CLAUDE_TEMPLATE: Path("CLAUDE.md"),
     AGENTS_TEMPLATE: Path("AGENTS.md"),
 }
 
@@ -53,18 +61,93 @@ def write_sample(folder: Path, language: str) -> None:
             (folder / name_in_package).rename(folder / name_in_sample)
 
 
-def write_template_files(folder: Path) -> list[tuple[Path, bool]]:
-    """Write each template into the working tree at `folder`, and return each target with whether
-    this call wrote it. An existing file is never overwritten."""
+class TemplateOutcome(StrEnum):
+    """What `write_template_files` did with one target, in the words that `yesmerge init` prints."""
+
+    WROTE = "wrote"
+    MERGED = "merged the template into"
+    KEPT = "kept, it exists"
+
+
+class TemplateWrite(NamedTuple):
+    path: Path
+    outcome: TemplateOutcome
+    #: Each dotted key, such as `outputStyle`, whose own value the project's settings file keeps in
+    #: place of the template's value, with the template's value.
+    kept_settings: dict[str, object]
+
+
+class _Merge(NamedTuple):
+    #: The new text of the target, or `None` when the target stays as it is.
+    text: str | None
+    kept_settings: dict[str, object]
+
+
+def write_template_files(folder: Path) -> list[TemplateWrite]:
+    """Write each template into the working tree at `folder`, or merge it into the existing target as
+    `_merged` says, and return what this call did with each target."""
     if not (folder / ".git").exists():
         raise YesMergeError(f"{folder} is not the top folder of a git working tree")
-    texts = {
-        folder / target: agents_instructions() if template == AGENTS_TEMPLATE else template.read_text(encoding="utf-8")
-        for template, target in TEMPLATE_TARGETS.items()
-        if not (folder / target).exists()
-    }
-    for path, text in texts.items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("x", encoding="utf-8") as file:
-            file.write(text)
-    return [(folder / target, folder / target in texts) for target in TEMPLATE_TARGETS.values()]
+    # Every text is ready before the first write, so a settings file that cannot be read stops the
+    # command before it changes any file.
+    merges = {folder / target: _merged(folder, template, target) for template, target in TEMPLATE_TARGETS.items()}
+    writes = list[TemplateWrite]()
+    for path, merge in merges.items():
+        if merge.text is None:
+            outcome = TemplateOutcome.KEPT
+        elif path.exists():
+            outcome = TemplateOutcome.MERGED
+            path.write_text(merge.text, encoding="utf-8")
+        else:
+            outcome = TemplateOutcome.WROTE
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("x", encoding="utf-8") as file:
+                file.write(merge.text)
+        writes.append(TemplateWrite(path, outcome, merge.kept_settings))
+    return writes
+
+
+def _merged(folder: Path, template: Path, target: Path) -> _Merge:
+    """The text of `target` after the merge of `template`. A missing target gets the whole template.
+    An existing `yesmerge.toml` stays as it is. Each other existing target keeps its own text and
+    gains the template's part that it lacks."""
+    path = folder / target
+    template_text = agents_instructions() if template == AGENTS_TEMPLATE else template.read_text(encoding="utf-8")
+    if not path.exists():
+        return _Merge(template_text, {})
+    if template == _SETTINGS_TEMPLATE:
+        return _merged_settings(path, cast(dict[str, object], json.loads(template_text)))
+    existing = path.read_text(encoding="utf-8")
+    if template == AGENTS_TEMPLATE:
+        # A file that names the installed folder already holds a reading list, such as one of an older
+        # release. The drift check of `yesmerge doctor --project` reports where it differs.
+        return _Merge(None if INSTALLED_ROOT in existing else f"{template_text}\n{existing}", {})
+    if template == _CLAUDE_TEMPLATE:
+        # A `CLAUDE.md` that is a link to `AGENTS.md` already loads `AGENTS.md`.
+        imports = path.resolve() == (folder / "AGENTS.md").resolve() or template_text.strip() in existing.splitlines()
+        return _Merge(None if imports else f"{template_text}\n{existing}", {})
+    return _Merge(None, {})
+
+
+def _merged_settings(path: Path, template: dict[str, object]) -> _Merge:
+    """The settings of `path` with each key of `template` that they lack, at any depth."""
+    settings = read_settings(path)
+    merged = copy.deepcopy(settings)
+    kept = _add_missing_keys(merged, template, "")
+    return _Merge(None if merged == settings else settings_text(merged), kept)
+
+
+def _add_missing_keys(settings: dict[str, object], template: dict[str, object], prefix: str) -> dict[str, object]:
+    """Add to `settings` each key of `template` that `settings` lacks, at any depth. Return each dotted
+    key, below `prefix`, whose value in `settings` differs from the template's value, with the
+    template's value."""
+    kept = dict[str, object]()
+    for key, value in template.items():
+        own = settings.get(key)
+        if key not in settings:
+            settings[key] = copy.deepcopy(value)
+        elif isinstance(value, dict) and isinstance(own, dict):
+            kept |= _add_missing_keys(cast(dict[str, object], own), cast(dict[str, object], value), f"{prefix}{key}.")
+        elif own != value:
+            kept[f"{prefix}{key}"] = value
+    return kept

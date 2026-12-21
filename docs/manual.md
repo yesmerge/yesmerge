@@ -573,7 +573,20 @@ the head, or has a run that is queued, running, skipped or failed. A job that ru
 repositories, such as a job with `if: github.repository_owner == 'yesmerge'`, ends skipped in every
 other repository. So name such a job only in a repository where the job runs.
 
-`init` never overwrites a file that exists. The `AGENTS.md` it writes names the three installed
+In an existing project, `init` merges each template into the file that exists, and keeps the
+file's own text:
+
+- `.claude/settings.json` gains each key of the template that it lacks, such as the plugin and the
+  output style. A key that the file sets to its own value keeps that value, and `init` prints a
+  warning with the template's value.
+- `AGENTS.md` gets the template above its own text, unless the file already names
+  `~/.local/share/yesmerge/`. Replace the placeholder of the building blocks, and remove each own
+  rule that the reading list now covers.
+- `CLAUDE.md` gets the line `@AGENTS.md` above its own text, unless the file holds the line or is a
+  link to `AGENTS.md`.
+- `yesmerge.toml` stays as it is.
+
+The `AGENTS.md` it writes names the three installed
 standards `~/.local/share/yesmerge/cycle-standards.md`, `~/.local/share/yesmerge/writing-standards.md`
 and `~/.local/share/yesmerge/coding-standards.md`, which `yesmerge standards install` writes. A
 session without the output style reads the files because `AGENTS.md` tells it to. A session whose

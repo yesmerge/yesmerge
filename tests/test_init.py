@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 from conftest import MakeRepository, git, unfilled_slots
+from platform_marks import only_on_posix
 
 from yesmerge import config
 from yesmerge.cli import main
@@ -92,11 +93,85 @@ def test_the_reading_list_names_the_writing_and_the_coding_standards() -> None:
     assert all(f"`~/.local/share/yesmerge/{name}`" in reading_list for name in READER_STANDARDS)
 
 
-def test_init_never_overwrites_an_existing_file(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    (checkout / "CLAUDE.md").write_text("the project's own instructions\n")
+OWN_TEXT = "# Widget\n\nRun `make test` before you push.\n"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        ("AGENTS.md", OWN_TEXT, agents_instructions() + "\n" + OWN_TEXT, "merged the template into"),
+        ("AGENTS.md", "- `~/.local/share/yesmerge/cycle-standards.md`\n", None, "kept, it exists"),
+        ("CLAUDE.md", OWN_TEXT, "@AGENTS.md\n\n" + OWN_TEXT, "merged the template into"),
+        ("CLAUDE.md", OWN_TEXT + "@AGENTS.md\n", None, "kept, it exists"),
+        ("yesmerge.toml", "[project]\n", None, "kept, it exists"),
+    ],
+    ids=["agents-own", "agents-reading-list", "claude-own", "claude-import", "config"],
+)
+def test_init_merges_the_template_into_an_existing_file(
+    checkout: Path, capsys: pytest.CaptureFixture[str], case: tuple[str, str, str | None, str]
+) -> None:
+    """`case` is the target, its text before `yesmerge init`, its text after, `None` for the same text,
+    and the outcome that `yesmerge init` prints."""
+    target, before, after, outcome = case
+    (checkout / target).write_text(before)
     assert main(["init", str(checkout)]) == 0
-    assert f"kept, it exists: {checkout / 'CLAUDE.md'}" in capsys.readouterr().out
-    assert (checkout / "CLAUDE.md").read_text() == "the project's own instructions\n"
+    assert f"{outcome}: {checkout / target}" in capsys.readouterr().out.splitlines()
+    assert (checkout / target).read_text() == (before if after is None else after)
+
+
+def test_init_adds_each_missing_key_to_existing_settings_and_keeps_every_own_value(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings_path = checkout / ".claude" / "settings.json"
+    settings_path.parent.mkdir()
+    own = {
+        "permissions": {"allow": ["Bash(make test)"]},
+        "enabledPlugins": {"other@market": True},
+        "outputStyle": "Explanatory",
+    }
+    settings_path.write_text(json.dumps(own))
+    assert main(["init", str(checkout)]) == 0
+    assert json.loads(settings_path.read_text()) == {
+        "permissions": {"allow": ["Bash(make test)"]},
+        "enabledPlugins": {"other@market": True, "yesmerge@yesmerge": True},
+        "outputStyle": "Explanatory",
+        "env": {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "0"},
+    }
+    lines = capsys.readouterr().out.splitlines()
+    assert f"merged the template into: {settings_path}" in lines
+    assert (
+        f"warning: {settings_path} keeps its own outputStyle; "
+        'the template of `yesmerge init` sets "yesmerge:yesmerge-standards"'
+    ) in lines
+
+
+def test_init_refuses_settings_that_it_cannot_read_and_writes_no_file(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings_path = checkout / ".claude" / "settings.json"
+    settings_path.parent.mkdir()
+    settings_path.write_text("{not json")
+    assert main(["init", str(checkout)]) == 1
+    assert f"{settings_path} is not a settings file" in capsys.readouterr().err
+    assert not any(
+        (checkout / target).exists() for target in TEMPLATE_TARGETS.values() if target != Path(".claude/settings.json")
+    )
+
+
+@only_on_posix
+def test_init_adds_no_import_to_a_claude_md_that_is_a_link_to_agents_md(checkout: Path) -> None:
+    (checkout / "AGENTS.md").write_text(OWN_TEXT)
+    (checkout / "CLAUDE.md").symlink_to("AGENTS.md")
+    assert main(["init", str(checkout)]) == 0
+    assert (checkout / "CLAUDE.md").is_symlink()
+    assert (checkout / "AGENTS.md").read_text() == agents_instructions() + "\n" + OWN_TEXT
+
+
+def test_a_second_init_changes_no_file(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (checkout / "CLAUDE.md").write_text(OWN_TEXT)
+    (checkout / "AGENTS.md").write_text(OWN_TEXT)
+    assert main(["init", str(checkout)]) == 0
+    capsys.readouterr()
     written = {path: path.read_text() for path in checkout.rglob("*") if path.is_file() and ".git" not in path.parts}
     assert main(["init", str(checkout)]) == 0
     assert capsys.readouterr().out.count("kept, it exists") == len(TEMPLATE_TARGETS)
