@@ -13,6 +13,7 @@ from yesmerge.names import PLUGIN_ID
 from yesmerge.origins import agent_clis
 from yesmerge.origins.claude import PluginRow
 from yesmerge.platform import Platform
+from yesmerge.project import strict_project_config
 from yesmerge.project.templates import BUILDING_BLOCKS_PLACEHOLDER, write_template_files
 
 
@@ -473,3 +474,81 @@ def test_the_entries_of_every_platform_stay_at_each_install_and_go_at_the_uninst
     assert standards.old_parts(home) == [f"the {event} entry of {settings_path}" for event in SESSION_EVENTS]
     standards.remove_old_parts(home)
     assert json.loads(settings_path.read_text()) == {}
+
+
+#: The `[checks]` of a project that sets every command.
+CHECKS = '[checks]\nprecommit = "lint"\ntests = "test"\ncoverage = "cover"\n'
+
+
+def setup_check(checkout: Path, config_text: str = CHECKS) -> list[str]:
+    (checkout / "yesmerge.toml").write_text(config_text)
+    return project_instructions.setup_warnings(checkout, strict_project_config(checkout))
+
+
+def test_a_project_as_init_writes_it_with_checks_gets_no_setup_warning(checkout: Path) -> None:
+    assert setup_check(checkout) == []
+
+
+def test_a_project_without_checks_gets_a_setup_warning(checkout: Path) -> None:
+    assert setup_check(checkout, "") == [
+        f"warning: {checkout / 'yesmerge.toml'} sets no [checks], so `yesmerge evidence run` refuses every PR of the "
+        "project; write the commands precommit, tests and coverage in [checks]"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("settings", "named"),
+    [
+        (None, "no outputStyle"),
+        ({"enabledPlugins": {PLUGIN_ID: True}}, "no outputStyle"),
+        ({"outputStyle": "plain"}, 'the outputStyle "plain"'),
+        ({"outputStyle": "yesmerge:yesmerge-reader"}, 'the outputStyle "yesmerge:yesmerge-reader"'),
+    ],
+    ids=["no-file", "no-key", "another-style", "the-reader-style"],
+)
+def test_settings_without_the_standards_style_get_a_setup_warning(
+    checkout: Path, settings: dict[str, object] | None, named: str
+) -> None:
+    path = checkout / ".claude" / "settings.json"
+    if settings is None:
+        path.unlink()
+    else:
+        path.write_text(json.dumps(settings))
+    assert setup_check(checkout) == [
+        f"warning: {path} names {named}, so a session of the project gets the standards only when it follows the "
+        'reading list of AGENTS.md; set "outputStyle": "yesmerge:yesmerge-standards" in the file'
+    ]
+
+
+def test_settings_that_are_no_settings_file_get_the_reason(checkout: Path) -> None:
+    path = checkout / ".claude" / "settings.json"
+    path.write_text("{")
+    assert setup_check(checkout)[0].startswith(
+        f"warning: the check of the output style failed: {path} is not a settings file: "
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("# Widget\n\n@AGENTS.md\n\nThe project's own rules.\n", []),
+        (
+            "# Widget\n\nThe project's own rules.\n",
+            [
+                "warning: {path} lacks the line @AGENTS.md, so Claude Code reads no AGENTS.md and no reading list; "
+                "add the line"
+            ],
+        ),
+        (None, ["warning: {checkout} has no CLAUDE.md, so Claude Code reads no AGENTS.md; `yesmerge init` writes it"]),
+    ],
+    ids=["import-among-own-lines", "no-import", "no-file"],
+)
+def test_a_claude_md_without_the_import_gets_a_setup_warning(
+    checkout: Path, text: str | None, expected: list[str]
+) -> None:
+    path = checkout / "CLAUDE.md"
+    if text is None:
+        path.unlink()
+    else:
+        path.write_text(text)
+    assert setup_check(checkout) == [line.format(path=path, checkout=checkout) for line in expected]

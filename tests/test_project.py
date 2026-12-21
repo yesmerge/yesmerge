@@ -18,7 +18,7 @@ from yesmerge.store.projects import project_settings
 
 #: The maker of a repository whose primary checkout holds a valid `yesmerge.toml`.
 MakeProject = Callable[[Path, str | None], Path]
-VALID_CONFIG = '[project]\ndefault_branch = "main"\n'
+VALID_CONFIG = '[project]\ndefault_branch = "main"\n[checks]\nprecommit = "lint"\ntests = "test"\ncoverage = "cover"\n'
 
 
 #: No test of this module reaches GitHub.
@@ -27,11 +27,16 @@ pytestmark = pytest.mark.usefixtures("fake_github")
 
 @pytest.fixture
 def make_project(make_repository: MakeRepository) -> MakeProject:
-    """A repository whose primary checkout holds a valid `yesmerge.toml`."""
+    """A repository whose primary checkout holds a valid `yesmerge.toml` with `[checks]`, the output style
+    in its settings file and the import of `AGENTS.md` in its `CLAUDE.md`, so that it gets no setup
+    warning."""
 
     def make(folder: Path, origin_url: str | None) -> Path:
         checkout = make_repository(folder, origin_url)
         (checkout / "yesmerge.toml").write_text(VALID_CONFIG)
+        (checkout / "CLAUDE.md").write_text("@AGENTS.md\n")
+        (checkout / ".claude").mkdir()
+        (checkout / ".claude" / "settings.json").write_text(json.dumps({"outputStyle": "yesmerge:yesmerge-standards"}))
         return checkout
 
     return make
@@ -174,6 +179,27 @@ def test_the_first_add_creates_the_labels_and_a_second_add_changes_nothing(
     assert fake_github.repository_labels["acme/widget"] == {label.name: label for label in PROJECT_LABELS}
 
 
+def test_the_add_warns_of_each_missing_setup_part_and_registers_the_project_all_the_same(
+    widget: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A project without `[checks]`, without the output style and without the import of `AGENTS.md`."""
+    (widget / "yesmerge.toml").write_text('[project]\ndefault_branch = "main"\n')
+    (widget / ".claude" / "settings.json").write_text(json.dumps({"outputStyle": "plain"}))
+    (widget / "CLAUDE.md").write_text("The project's own instructions.\n")
+    assert main(["project", "add", str(widget)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:3] == [
+        f"warning: {widget / 'yesmerge.toml'} sets no [checks], so `yesmerge evidence run` refuses every PR of the "
+        "project; write the commands precommit, tests and coverage in [checks]",
+        f'warning: {widget / ".claude" / "settings.json"} names the outputStyle "plain", so a session of the project '
+        'gets the standards only when it follows the reading list of AGENTS.md; set "outputStyle": '
+        '"yesmerge:yesmerge-standards" in the file',
+        f"warning: {widget / 'CLAUDE.md'} lacks the line @AGENTS.md, so Claude Code reads no AGENTS.md and no "
+        "reading list; add the line",
+    ]
+    assert lines[-1] == f"registered: acme/widget at {widget}"
+
+
 def test_an_existing_label_gets_its_color_and_description_and_a_missing_one_is_created(
     widget: Path, fake_github: FakeGithub, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -298,8 +324,9 @@ def test_the_add_installs_the_plugin_from_the_home_repository_in_the_primary_che
 def test_a_checkout_whose_committed_settings_enable_the_plugin_gets_no_commit_line(
     widget: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (widget / ".claude").mkdir()
-    (widget / ".claude" / "settings.json").write_text(json.dumps({"enabledPlugins": {PLUGIN_ID: True}}))
+    (widget / ".claude" / "settings.json").write_text(
+        json.dumps({"enabledPlugins": {PLUGIN_ID: True}, "outputStyle": "yesmerge:yesmerge-standards"})
+    )
     git(widget, "add", ".claude/settings.json")
     git(widget, "commit", "--quiet", "-m", "Enable the plugin")
     assert main(["project", "add", str(widget)]) == 0

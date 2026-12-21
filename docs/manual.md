@@ -517,6 +517,11 @@ yesmerge project add ~/dev/newproject
 missing, sets each label's color and description, installs the plugin, then registers the project. A
 second run changes nothing.
 
+`project add` and `yesmerge doctor --project` print a warning while `yesmerge.toml` sets no `[checks]`,
+because `yesmerge evidence run` refuses every PR of such a project. They also warn while
+`.claude/settings.json` names another output style than `yesmerge:yesmerge-standards`, and while
+`CLAUDE.md` lacks the line `@AGENTS.md`. `project add` registers the project all the same.
+
 The runner, the dashboard and the daily backup run as scheduled jobs. Neither the install nor
 `project add` installs them. After the first `project add`, run `yesmerge service install <the project>` in a terminal of the
 desktop session, as *The launchd jobs* says.
