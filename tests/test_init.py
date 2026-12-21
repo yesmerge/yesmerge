@@ -11,7 +11,12 @@ from test_service import write_definition_files
 from yesmerge import config
 from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE
 from yesmerge.cli import main, service
-from yesmerge.cli.doctor import APPROVE_EVERY_PR_LINE, MISSING_WORKTREES_ENTRY_LINE, NO_DEFAULT_BRANCH_LINE
+from yesmerge.cli.doctor import (
+    APPROVE_EVERY_PR_LINE,
+    MISSING_WORKTREES_ENTRY_LINE,
+    NO_DEFAULT_BRANCH_LINE,
+    NOTICES_COMMAND_LINE,
+)
 from yesmerge.cli.setup_steps import JOBS_LEFT_OUT_LINE
 from yesmerge.domain.review_launch import REVIEWER_OPENING
 from yesmerge.models import YesMergeError
@@ -298,6 +303,7 @@ def test_doctor_project_reads_the_primary_checkout_from_a_linked_worktree(
     assert "[checks] not set" in lines
     assert "Slack SLACK_YESMERGE_WEBHOOK_URL: none, so its notices reach no Slack channel" in lines
     assert "ntfy topic: none, so no notice reaches the ntfy app" in lines
+    assert NOTICES_COMMAND_LINE in lines
 
 
 def test_doctor_project_says_which_channel_the_project_and_the_machine_give_a_webhook(
@@ -313,6 +319,18 @@ def test_doctor_project_says_which_channel_the_project_and_the_machine_give_a_we
     assert "Slack SLACK_YESMERGE_WEBHOOK_URL: found" in lines
     assert "Slack SLACK_YESMERGE_REPORTS_WEBHOOK_URL: none, so its notices reach no Slack channel" in lines
     assert "ntfy topic: found" in lines
+
+
+def test_doctor_project_names_no_notices_command_when_each_channel_finds_an_address(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (checkout / "yesmerge.toml").write_text("")
+    (config.MACHINE_CONFIG_PATH.parent / "notices.env").write_text(
+        "NTFY_TOPIC_URL=https://ntfy.example/t\nSLACK_YESMERGE_WEBHOOK_URL=https://hooks.example/m\n"
+        "SLACK_YESMERGE_REPORTS_WEBHOOK_URL=https://hooks.example/r\n"
+    )
+    assert main(["doctor", "--project", str(checkout)]) == 0
+    assert NOTICES_COMMAND_LINE not in capsys.readouterr().out.splitlines()
 
 
 @pytest.mark.parametrize(
