@@ -370,7 +370,8 @@ of the project. The owner is `the human` for a sign-in, a secret or a choice of 
 last line names the next step, the first step that is not done, or says that every step is done.
 Take that step, and run the doctor again. The step of the machine for a project runs `yesmerge
 doctor --project`. On a checkout without `yesmerge.toml`, `yesmerge doctor --project` prints only
-that the file is missing and the setup steps, and exits 1.
+that the file is missing and the setup steps, and exits 1. It also prints a warning there when it
+cannot read the global config file of Claude Code, which records the trust of a folder.
 
 ### The archive of a finished session
 
@@ -548,7 +549,11 @@ cd <the primary checkout> && claude    # accept the trust prompt, then quit
 Claude Code asks for trust per folder, and a worker cannot answer the prompt. Claude Code 2.1.353 takes
 the trust of a git worktree from its primary checkout, and not from the worktrees folder. Without that
 trust, each worker launch fails with "Workspace not trusted". The message names the folder of the
-worktree, but the prompt to accept is the one of the primary checkout.
+worktree, but the prompt to accept is the one of the primary checkout. Claude Code asks no trust
+question in a folder below a trusted folder, so the trust of a folder above the primary checkout
+counts too. `yesmerge doctor --project` names the trust as a missing setup step while the global
+config file of Claude Code records the trust of neither. That file is `.claude.json` in the folder of
+`CLAUDE_CONFIG_DIR`, or `~/.claude.json` without the variable.
 
 The worktrees folder is `[project] worktrees_root` of `yesmerge.toml`. When the project leaves the key
 out, the folder is `<the primary checkout>-worktrees` beside the primary checkout, such as

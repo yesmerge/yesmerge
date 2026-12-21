@@ -66,6 +66,8 @@ class ProjectFacts(NamedTuple):
     #: The user settings file of Claude Code, in which the human adds the worktrees folder.
     user_settings: Path
     worktrees_entry_found: bool
+    #: Whether Claude Code records the trust of the checkout, which a worker cannot answer.
+    checkout_trusted: bool
     jobs_installed: bool
 
 
@@ -163,6 +165,12 @@ def project_steps(facts: ProjectFacts) -> list[SetupStep]:
             "the human",
             f"add the entry {entry} to permissions.additionalDirectories of {facts.user_settings}",
             facts.worktrees_entry_found,
+        ),
+        SetupStep(
+            "the trust of Claude Code in the primary checkout",
+            "the human",
+            f"run `cd {checkout} && claude` in a terminal, accept the trust prompt, then quit",
+            facts.checkout_trusted,
         ),
         _jobs_step(checkout, facts.jobs_installed),
     ]
