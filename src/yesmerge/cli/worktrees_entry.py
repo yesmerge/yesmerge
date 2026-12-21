@@ -64,6 +64,7 @@ def add_worktrees_entry(folder: Path) -> int:
     write_settings(settings_path, settings)
     entry = json.dumps(str(worktrees), ensure_ascii=False)
     print(
-        f"added {entry} to permissions.additionalDirectories of {settings_path}; check it with `yesmerge doctor --project`"
+        f"added {entry} to permissions.additionalDirectories of {settings_path}; check it with "
+        f"`{TOOL_NAME} doctor --project {shlex.quote(str(checkout))}`"
     )
     return 0

@@ -75,7 +75,6 @@ class ProjectFacts(NamedTuple):
     #: Whether `AGENTS.md` exists and no line of it holds the placeholder of the building blocks.
     building_blocks_named: bool
     registered: bool
-    worktrees_folder: Path
     worktrees_entry_found: bool
     #: Whether the Claude Code of a worker records the trust of the checkout, which a worker cannot answer.
     checkout_trusted: bool

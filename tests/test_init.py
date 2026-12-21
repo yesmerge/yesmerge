@@ -379,7 +379,9 @@ def test_doctor_project_prints_the_worktrees_entry_that_the_settings_miss(  # no
     worktrees = checkout.parent.resolve() / "widget-worktrees"
     assert worktrees_entry_lines(checkout, capsys) == [
         MISSING_WORKTREES_ENTRY_LINE.format(
-            worktrees=worktrees, checkout=checkout, command=f"yesmerge project worktrees-entry {checkout}"
+            worktrees=worktrees,
+            checkout=checkout,
+            command=f"yesmerge project worktrees-entry {shlex.quote(str(checkout))}",
         )
     ]
 

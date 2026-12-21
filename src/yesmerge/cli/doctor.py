@@ -502,7 +502,6 @@ def doctor_project(folder: Path) -> int:
         checks_set=project_config.checks is not None,
         building_blocks_named=project_instructions.building_blocks_named(checkout),
         registered=checkout in {project.primary_checkout for project in _registered_projects()},
-        worktrees_folder=worktrees,
         worktrees_entry_found=not worktrees_warnings,
         checkout_trusted=trusted,
         worker_claude_config=worker_claude_config,
