@@ -47,7 +47,7 @@ def write_worker_token() -> int:
         raise YesMergeError("no program claude is on the PATH; install Claude Code first")
     path = load_machine_config().usage.worker_environment_file
     with held_lock([path.with_name(f"{path.name}.lock")], _LOCK_WAIT_SECONDS):
-        _old_text(path)
+        _old_text(path)  # refuses a file that cannot be read, before `claude setup-token` creates a token
         token = _token_of_setup_token(claude)
         write_private(path, text_with_token(_old_text(path), token).encode())
     print(f"wrote {CLAUDE_TOKEN_VARIABLE} into {path}; check it with `yesmerge doctor`")

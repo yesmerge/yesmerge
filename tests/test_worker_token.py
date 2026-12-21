@@ -173,6 +173,22 @@ def test_a_failed_run_or_a_typed_text_that_is_no_token_leaves_the_file_as_it_was
     assert worker_file.read_text(encoding="utf-8") == OLD_TEXT
 
 
+@only_on_posix
+@pytest.mark.usefixtures("in_a_terminal")
+def test_a_file_that_cannot_be_read_refuses_before_setup_token_runs(  # noqa: PLR0913 -- pytest passes each fixture as a parameter of its own
+    tmp_path: Path, worker_file: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The script writes a marker file, which shows that `claude setup-token` ran."""
+    marker = tmp_path / "setup-token-ran"
+    fake_claude(tmp_path, monkeypatch, f'touch "{marker}"\nprintf "{SETUP_TOKEN_OUTPUT}"')
+    worker_file.write_bytes(b"OTHER=\xc3\x28\n")
+
+    assert main(["config", "worker-token"]) == 1
+
+    assert "is neither UTF-8 nor UTF-16" in capsys.readouterr().err
+    assert not marker.exists()
+
+
 @pytest.mark.parametrize("in_session", [True, False])
 def test_the_command_refuses_inside_a_session_or_without_a_terminal(  # noqa: PLR0913 -- pytest passes each fixture and each parametrized value as a parameter of its own
     tmp_path: Path,
