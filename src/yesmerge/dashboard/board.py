@@ -261,8 +261,8 @@ def _saved_at(run: GateRun) -> datetime:
 def every_project_board(*, saved_only: bool = False) -> tuple[ProjectBoard, ...]:
     """The board of every registered project, in the order of the repositories' names. Each board waits
     mostly on git and GitHub, so each project's board builds in its own thread, over its own
-    connection. With `saved_only`, a project's board reads the saved GitHub copies alone, and the board of
-    a project that lacks a copy reads GitHub."""
+    connection. With `saved_only`, a project's board reads the saved GitHub copies, as `project_board`
+    says, and the board of a project that lacks a copy reads GitHub."""
     with open_database() as connection:
         projects = list_projects(connection)
     if not projects:

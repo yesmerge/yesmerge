@@ -23,6 +23,7 @@ from yesmerge.dashboard.usage_chart import PickedWeek
 from yesmerge.models import FrozenModel, Project, YesMergeError
 from yesmerge.models.github import OpenPullRequests
 from yesmerge.origins import github
+from yesmerge.services.github_cache import MERGEABILITY
 from yesmerge.store.connection import open_database
 
 #: The `max_age` that each test reads its view with.
@@ -449,7 +450,7 @@ def test_a_restarted_server_reads_github_for_a_project_that_lacks_a_saved_copy(
 ) -> None:
     kept = TablePage(board_client.get("/board").text, "task-row").rows
     with open_database() as connection:
-        connection.execute("DELETE FROM obs_github WHERE kind = 'mergeable'")
+        connection.execute("DELETE FROM obs_github WHERE kind = ?", (MERGEABILITY.name,))
     calls = len(board_github.calls)
     restarted = with_limit_bars(dashboard_client(server.create_app()))
     page = restarted.get("/board").text
