@@ -565,7 +565,7 @@ def _add_config_actions(parser: argparse.ArgumentParser) -> None:
     worker_token_parser = actions.add_parser(
         "worker-token",
         help="run claude setup-token in your own terminal, and write its token into the worker environment file, "
-        "with every other line kept and the mode 600",
+        "with every other line kept and, on macOS, Linux and WSL2, the mode 600",
     )
     set_run(worker_token_parser, lambda _arguments: worker_token.write_worker_token())
 
