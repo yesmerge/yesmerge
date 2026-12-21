@@ -208,8 +208,8 @@ def test_with_yes_the_command_removes_each_part_and_names_the_project_files(  # 
         *(f"removed: {line}" for line in _expected_list(home, tmp_path)[3:9]),
         f"removed the guard entry from {claude_folder / 'settings.json'}",
         *(f"removed: {line}" for line in _expected_list(home, tmp_path)[10:]),
-        f"names yesmerge: {checkout / 'yesmerge.toml'}; remove it by a commit of the project",
-        f"names yesmerge: {checkout / 'AGENTS.md'}; remove it by a commit of the project",
+        f"names yesmerge: {checkout / 'yesmerge.toml'}; remove its parts of YesMerge by a commit of the project, and the file when YesMerge wrote all of it",
+        f"names yesmerge: {checkout / 'AGENTS.md'}; remove its parts of YesMerge by a commit of the project, and the file when YesMerge wrote all of it",
         "run: uv tool uninstall yesmerge",
     ]
     assert machine.removals == 1

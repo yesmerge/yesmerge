@@ -493,8 +493,8 @@ Desktop app, which loads no plugin. T11 checks these entries in the WSL2 termina
 Git for Windows. The guard reads only bash. So:
 
 - The project template holds `CLAUDE_CODE_USE_POWERSHELL_TOOL=0` in its `env`, which turns the tool
-  off where Git Bash exists. `yesmerge init` keeps an existing settings file, so an existing project
-  gets the key only when its owner adds it.
+  off where Git Bash exists. `yesmerge init` adds the key to an existing settings file that lacks
+  it, and keeps a value that the project sets.
 - The guard's matcher adds `PowerShell`. The guard refuses each PowerShell call in a registered
   project. Its consequence says that YesMerge reads only bash, and its route says "Run the command
   in the Bash tool." This holds

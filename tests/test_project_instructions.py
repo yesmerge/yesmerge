@@ -581,3 +581,10 @@ def test_files_that_cannot_be_read_give_the_reason_in_place_of_a_crash(
         ["warning", " the check of the output style failed"],
         ["warning", " the check of the import of AGENTS.md failed"],
     ]
+
+
+@only_on_posix
+def test_a_claude_md_that_links_to_agents_md_gets_no_setup_warning(checkout: Path) -> None:
+    (checkout / "CLAUDE.md").unlink()
+    (checkout / "CLAUDE.md").symlink_to("AGENTS.md")
+    assert setup_check(checkout) == []

@@ -119,8 +119,9 @@ def _output_style_warnings(checkout: Path) -> list[str]:
 
 def _import_warnings(checkout: Path) -> list[str]:
     """One line while `CLAUDE.md` of `checkout` is missing, and one line while no `@` import of it names
-    `AGENTS.md` of `checkout`. Claude Code reads an import below the folder of its file, such as
-    `@./AGENTS.md`. A file that cannot be read gives one line with the reason."""
+    `AGENTS.md` of `checkout`, unless `CLAUDE.md` is a link to `AGENTS.md`. Claude Code reads an import
+    below the folder of its file, such as `@./AGENTS.md`. A file that cannot be read gives one line with
+    the reason."""
     claude_instructions = checkout / "CLAUDE.md"
     if not claude_instructions.exists():
         return [f"warning: {checkout} has no CLAUDE.md, so Claude Code reads no AGENTS.md; `yesmerge init` writes it"]
@@ -128,8 +129,10 @@ def _import_warnings(checkout: Path) -> list[str]:
         text = claude_instructions.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         return [f"warning: the check of the import of AGENTS.md failed: {error}"]
+    agents = (checkout / "AGENTS.md").resolve()
     imported = {(checkout / name).resolve() for name in _INCLUDED_FILE.findall(text)}
-    if (checkout / "AGENTS.md").resolve() in imported:
+    # A `CLAUDE.md` that is a link to `AGENTS.md` loads `AGENTS.md` itself, as `yesmerge init` reads it.
+    if agents in imported or claude_instructions.resolve() == agents:
         return []
     return [
         f"warning: {claude_instructions} imports no AGENTS.md, so Claude Code reads no reading list; "
