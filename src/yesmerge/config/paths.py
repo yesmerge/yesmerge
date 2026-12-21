@@ -13,6 +13,8 @@ SYSTEMD_USER_TIMER_STAMPS = Path.home() / ".local" / "share" / "systemd" / "time
 USER_SETTINGS_BELOW_HOME = Path(".claude") / "settings.json"
 #: The Claude Code user settings file of this user.
 USER_SETTINGS = Path.home() / USER_SETTINGS_BELOW_HOME
+#: The global config file of Claude Code of this user, which records the trust of each folder.
+CLAUDE_GLOBAL_CONFIG = Path.home() / ".claude.json"
 #: The folder of the Claude Code transcripts, one subfolder per folder that a session worked in.
 TRANSCRIPTS = Path.home() / ".claude" / "projects"
 #: The name of the folder, below the folder of the machine config, that holds the key and the token of each

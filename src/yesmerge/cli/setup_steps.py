@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 from yesmerge import config
+from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE
 from yesmerge.config import CLAUDE_TOKEN_VARIABLE
 from yesmerge.domain.approvals import listed_text
 from yesmerge.names import TOOL_NAME
@@ -78,6 +79,10 @@ class ProjectFacts(NamedTuple):
     #: The user settings file of Claude Code, in which the human adds the worktrees folder.
     user_settings: Path
     worktrees_entry_found: bool
+    #: Whether the Claude Code of a worker records the trust of the checkout, which a worker cannot answer.
+    checkout_trusted: bool
+    #: The `CLAUDE_CONFIG_DIR` of a worker's environment, or None without the variable.
+    worker_claude_config: str | None
     #: Whether the commit of HEAD holds `yesmerge.toml`, as in a clone of a project that another machine
     #: set up.
     clone: bool
@@ -154,6 +159,8 @@ def project_steps(facts: ProjectFacts) -> list[SetupStep]:
     registration after `yesmerge init`. A clone leaves out the scheduled jobs, as `jobs_left_out` says."""
     checkout = shlex.quote(str(facts.checkout))
     entry = json.dumps(str(facts.worktrees_folder), ensure_ascii=False)
+    config_folder = facts.worker_claude_config
+    claude = "claude" if config_folder is None else f"{CLAUDE_CONFIG_VARIABLE}={shlex.quote(config_folder)} claude"
     return [
         SetupStep(
             "yesmerge.toml and the instruction files of the project",
@@ -186,6 +193,12 @@ def project_steps(facts: ProjectFacts) -> list[SetupStep]:
             "the human",
             f"add the entry {entry} to permissions.additionalDirectories of {facts.user_settings}",
             facts.worktrees_entry_found,
+        ),
+        SetupStep(
+            "the trust of Claude Code in the primary checkout",
+            "the human",
+            f"run `cd {checkout} && {claude}` in a terminal, accept the trust prompt, then quit",
+            facts.checkout_trusted,
         ),
         *_jobs_steps(checkout, facts.jobs_installed, clone=facts.clone),
     ]

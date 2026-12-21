@@ -1,4 +1,5 @@
-"""Read and write a Claude Code settings file, keeping every key that YesMerge does not change."""
+"""Read and write a Claude Code settings file, keeping every key that YesMerge does not change. Read the
+trust of a folder from the global config file of Claude Code."""
 
 import json
 import tempfile
@@ -50,6 +51,34 @@ class _AutoModeSettings(BaseModel):
     keys."""
 
     auto_mode: _AutoMode = Field(default=_AutoMode(), validation_alias="autoMode")
+
+
+class _FolderState(BaseModel):
+    #: None while Claude Code has not asked about the folder.
+    has_trust_dialog_accepted: bool | None = Field(default=None, validation_alias="hasTrustDialogAccepted")
+
+
+class _GlobalConfig(BaseModel):
+    """The part of the global config file of Claude Code that holds the state of each folder, by its
+    path. Pydantic ignores the other keys."""
+
+    projects: dict[str, _FolderState] = {}
+
+
+def trusted_folder(global_config: Path, folder: Path) -> bool:
+    """Whether the global config file `global_config` records the trust of the resolved `folder` or of a
+    folder above it. Claude Code 2.1.353 asks no trust question in a folder below a trusted folder. A file
+    that does not exist records no trust. A file whose `projects` have another shape is refused."""
+    if not global_config.exists():
+        return False
+    try:
+        state = _GlobalConfig.model_validate_json(global_config.read_bytes())
+    except ValidationError as error:
+        raise YesMergeError(
+            f"{global_config} is not a config file of Claude Code: {validation_problems(error)}"
+        ) from error
+    trusted = {Path(path) for path, folder_state in state.projects.items() if folder_state.has_trust_dialog_accepted}
+    return any(candidate in trusted for candidate in (folder, *folder.parents))
 
 
 def read_settings(settings_path: Path) -> dict[str, object]:

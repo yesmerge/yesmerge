@@ -87,6 +87,13 @@ def worker_environment(checkout: Path, environment_file: Path | None) -> dict[st
     return machine_worker_environment() | project | _app_variables(checkout, timeout)
 
 
+def claude_environment(checkout: Path, environment_file: Path | None) -> dict[str, str]:
+    """The environment of `worker_environment` without the variables of `_app_variables`, which only gh
+    and git read. So its `CLAUDE_CONFIG_DIR` names the config folder of a worker's Claude Code, and the
+    read asks GitHub nothing. A file that cannot be read refuses."""
+    return machine_worker_environment() | _project_variables(checkout, environment_file)
+
+
 def _app_variables(checkout: Path, timeout: float) -> dict[str, str]:
     """The variables that give a worker of the project of `checkout` the App of the project's owner on
     GitHub, after a renewal of its token, or none when the owner has no App of this machine. A failed

@@ -8,6 +8,7 @@ from platform_marks import only_on_posix
 from test_service import write_definition_files
 
 from yesmerge import config
+from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE
 from yesmerge.cli import main, service
 from yesmerge.cli.doctor import APPROVE_EVERY_PR_LINE, MISSING_WORKTREES_ENTRY_LINE, NO_DEFAULT_BRANCH_LINE
 from yesmerge.cli.setup_steps import JOBS_LEFT_OUT_LINE
@@ -434,7 +435,9 @@ def test_doctor_project_without_a_config_prints_every_setup_step_and_init_as_the
         f"4. missing: the registration of the project; the tool: run `yesmerge project add {quoted}`",
         "5. missing: the worktrees folder in the Claude Code settings; the human: add the entry "
         f"{worktrees} to permissions.additionalDirectories of {user_settings}",
-        "6. missing: the scheduled jobs of the runner, the dashboard and the backup; the tool: run "
+        "6. missing: the trust of Claude Code in the primary checkout; the human: run "
+        f"`cd {quoted} && claude` in a terminal, accept the trust prompt, then quit",
+        "7. missing: the scheduled jobs of the runner, the dashboard and the backup; the tool: run "
         f"`yesmerge service install {quoted}` in a terminal of the desktop session",
         f"next step: 1, the tool: run `yesmerge init {quoted}`",
     ]
@@ -455,8 +458,121 @@ def test_doctor_project_on_a_clone_leaves_out_the_jobs_step_until_the_machine_in
     assert main(["doctor", "--project", str(checkout)]) == 0
     lines = capsys.readouterr().out.splitlines()
     steps = lines[lines.index("setup steps of the project, in order:") + 1 : -1]
-    assert [step.partition(":")[0] for step in steps if "scheduled jobs" in step] == (["6. done"] if installed else [])
+    assert [step.partition(":")[0] for step in steps if "scheduled jobs" in step] == (["7. done"] if installed else [])
     assert (JOBS_LEFT_OUT_LINE in lines) != installed
+
+
+#: The part of the setup step of the project that the trust of Claude Code in the primary checkout sets up.
+TRUST_STEP_PART = "the trust of Claude Code in the primary checkout"
+
+
+def trust_step_lines(checkout: Path, capsys: pytest.CaptureFixture[str]) -> list[str]:
+    """The lines of `yesmerge doctor --project` on `checkout` that are about the trust of the checkout."""
+    capsys.readouterr()
+    assert main(["doctor", "--project", str(checkout)]) == 0
+    return [line for line in capsys.readouterr().out.splitlines() if "trust of" in line]
+
+
+def write_trust(global_config: Path, trusted: dict[Path, object]) -> None:
+    """Write a global config file of Claude Code whose `projects` give each folder the value of its trust."""
+    global_config.parent.mkdir(parents=True, exist_ok=True)
+    projects = {
+        str(folder): {"allowedTools": ["Bash(ls)"], "hasTrustDialogAccepted": value}
+        for folder, value in trusted.items()
+    }
+    global_config.write_text(json.dumps({"numStartups": 3, "projects": projects}))
+
+
+@pytest.mark.parametrize(
+    ("trusted_folder", "value", "state"),
+    [
+        (None, None, "missing"),
+        (".", True, "done"),
+        ("..", True, "done"),
+        (".", False, "missing"),
+        (".", None, "missing"),
+        ("sub", True, "missing"),
+        ("../other", True, "missing"),
+    ],
+    ids=["no file", "checkout", "folder above", "declined", "not asked", "folder below", "other folder"],
+)
+def test_doctor_project_reads_the_trust_of_the_checkout_and_of_each_folder_above_it(  # noqa: PLR0913 -- pytest hands each fixture and each parametrized value as its own argument
+    checkout: Path,
+    claude_global_config: Path,
+    capsys: pytest.CaptureFixture[str],
+    trusted_folder: str | None,
+    value: bool | None,
+    state: str,
+) -> None:
+    (checkout / "yesmerge.toml").write_text("")
+    if trusted_folder is not None:
+        write_trust(claude_global_config, {(checkout.resolve() / trusted_folder).resolve(): value})
+    (line,) = trust_step_lines(checkout, capsys)
+    assert line.startswith(f"6. {state}: {TRUST_STEP_PART}; the human: ")
+
+
+def test_doctor_project_reads_the_trust_from_the_folder_of_claude_config_dir(  # noqa: PLR0913 -- pytest hands each fixture and each parametrized value as its own argument
+    checkout: Path, claude_global_config: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (checkout / "yesmerge.toml").write_text("")
+    write_trust(claude_global_config, {checkout.resolve(): True})
+    config_folder = claude_global_config.parent / "worker-claude"
+    monkeypatch.setenv(CLAUDE_CONFIG_VARIABLE, str(config_folder))
+    (line,) = trust_step_lines(checkout, capsys)
+    assert line.startswith(f"6. missing: {TRUST_STEP_PART}")
+    write_trust(config_folder / ".claude.json", {checkout.resolve(): True})
+    (line,) = trust_step_lines(checkout, capsys)
+    assert line.startswith(f"6. done: {TRUST_STEP_PART}")
+
+
+@pytest.mark.parametrize("variable_file", ["worker.env", "widget/project.env"], ids=["machine", "project"])
+def test_doctor_project_reads_the_trust_from_the_config_folder_of_a_worker(  # noqa: PLR0913 -- pytest hands each fixture and each parametrized value as its own argument
+    checkout: Path, claude_global_config: Path, capsys: pytest.CaptureFixture[str], variable_file: str
+) -> None:
+    """The worker's `CLAUDE_CONFIG_DIR` comes from the machine's worker environment file or from the
+    project's `[runner] environment_file`, and the step's command gives the trust to that folder."""
+    (checkout / "yesmerge.toml").write_text('[runner]\nenvironment_file = "project.env"\n')
+    (checkout / "project.env").write_text("")
+    write_trust(claude_global_config, {checkout.resolve(): True})
+    config_folder = claude_global_config.parent / "worker claude"
+    (claude_global_config.parent / variable_file).write_text(f"{CLAUDE_CONFIG_VARIABLE}={config_folder}\n")
+    (line,) = trust_step_lines(checkout, capsys)
+    command = f"cd {shlex.quote(str(checkout))} && {CLAUDE_CONFIG_VARIABLE}={shlex.quote(str(config_folder))} claude"
+    assert line == (
+        f"6. missing: {TRUST_STEP_PART}; the human: run `{command}` in a terminal, accept the trust prompt, then quit"
+    )
+    write_trust(config_folder / ".claude.json", {checkout.resolve(): True})
+    (line,) = trust_step_lines(checkout, capsys)
+    assert line.startswith(f"6. done: {TRUST_STEP_PART}")
+    (config_folder / ".claude.json").write_text("not json")
+    warning, line = trust_step_lines(checkout, capsys)
+    assert warning.startswith(f"warning: the check of the trust of {checkout.resolve()} failed: ")
+    assert line.startswith(f"6. missing: {TRUST_STEP_PART}; the human: run `{command}`")
+
+
+def test_doctor_project_names_a_project_environment_file_that_it_cannot_read(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (checkout / "yesmerge.toml").write_text('[runner]\nenvironment_file = "missing.env"\n')
+    warning, step = trust_step_lines(checkout, capsys)
+    assert warning.startswith(
+        f"warning: the check of the trust of {checkout.resolve()} failed: [runner] environment_file "
+    )
+    assert step.startswith(f"6. missing: {TRUST_STEP_PART}")
+
+
+@pytest.mark.parametrize("text", ["not json", '{"projects": []}'], ids=["not json", "projects not an object"])
+def test_doctor_project_names_a_global_config_that_it_cannot_read(  # noqa: PLR0913 -- pytest hands each fixture and each parametrized value as its own argument
+    checkout: Path, claude_global_config: Path, capsys: pytest.CaptureFixture[str], text: str
+) -> None:
+    (checkout / "yesmerge.toml").write_text("")
+    claude_global_config.write_text(text)
+    warning, step = trust_step_lines(checkout, capsys)
+    assert warning.startswith(
+        f"warning: the check of the trust of {checkout.resolve()} failed: {claude_global_config} is not a config "
+        "file of Claude Code: "
+    )
+    assert step.startswith(f"6. missing: {TRUST_STEP_PART}")
 
 
 def test_doctor_project_after_init_warns_of_the_missing_checks_and_names_them_as_the_next_step(
