@@ -100,6 +100,9 @@ def write_template_files(folder: Path) -> list[TemplateWrite]:
     # command before it changes any file.
     merges = {folder / target: _merged(folder, template, target) for template, target in TEMPLATE_TARGETS.items()}
     _refuse_shared_files(merges)
+    # A target that an earlier write of this call created through a link still counts as new, so
+    # `open("x")` fails loud where a merge would replace that write.
+    new_files = {path for path in merges if not path.exists()}
     writes = list[TemplateWrite]()
     for path, merge in merges.items():
         if merge.settings is not None:
@@ -107,7 +110,7 @@ def write_template_files(folder: Path) -> list[TemplateWrite]:
             write_settings(path, merge.settings)
         elif merge.text is None:
             outcome = TemplateOutcome.KEPT
-        elif path.exists():
+        elif path not in new_files:
             outcome = TemplateOutcome.MERGED
             path.write_text(merge.text, encoding="utf-8")
         else:
@@ -123,11 +126,12 @@ def write_template_files(folder: Path) -> list[TemplateWrite]:
 
 def _refuse_shared_files(merges: dict[Path, _Merge]) -> None:
     """Refuse two merges that would write one file through a link, such as a `yesmerge.toml` that
-    links to `AGENTS.md`, because the second write would replace the first."""
+    links to `AGENTS.md`, because the second write would replace the first. The comparison ignores
+    case, because the usual volume of macOS or Windows ignores it."""
     targets_by_file = dict[str, list[str]]()
     for path, merge in merges.items():
         if merge.text is not None or merge.settings is not None:
-            targets_by_file.setdefault(str(path.resolve()), []).append(str(path))
+            targets_by_file.setdefault(str(path.resolve()).casefold(), []).append(str(path))
     shared = [" and ".join(targets) for targets in targets_by_file.values() if len(targets) > 1]
     if shared:
         raise YesMergeError(

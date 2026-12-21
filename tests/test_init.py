@@ -245,8 +245,9 @@ def test_init_refuses_two_templates_that_a_link_sends_to_one_file(
         ({"yesmerge.toml": "TEXT", "AGENTS.md": "TEXT"}, ()),
         ({"link.md": "TEXT", "AGENTS.md": "TEXT"}, ("link.md", "AGENTS.md")),
         ({"link.md": None, "AGENTS.md": "TEXT"}, ()),
+        ({"agents.md": "TEXT", "AGENTS.md": "TEXT"}, ("agents.md", "AGENTS.md")),
     ],
-    ids=["two-files", "one-file", "one-merge-keeps-its-file"],
+    ids=["two-files", "one-file", "one-merge-keeps-its-file", "one-file-in-two-cases"],
 )
 def test_refuse_shared_files(tmp_path: Path, case: tuple[dict[str, str | None], tuple[str, ...]]) -> None:
     """`case` holds the text of each merge by its target, `None` for a merge that keeps its file, and
