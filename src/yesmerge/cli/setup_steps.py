@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 from yesmerge import config
-from yesmerge.config import CLAUDE_TOKEN_VARIABLE
 from yesmerge.domain.approvals import listed_text
 from yesmerge.names import TOOL_NAME
 from yesmerge.origins.github import GH_INSTALL_PAGE, OLDEST_GH_VERSION, shown_version
@@ -91,7 +90,6 @@ def machine_steps(facts: MachineFacts) -> list[SetupStep]:
     *Install* of `docs/manual.md` in their order, then a registered project and the scheduled jobs."""
     programs = facts.missing_programs or list(REQUIRED_PROGRAMS)
     oldest_gh = shown_version(OLDEST_GH_VERSION)
-    worker_file = shlex.quote(str(facts.worker_environment_file))
     project = PROJECT_FOLDER if facts.project_checkout is None else shlex.quote(str(facts.project_checkout))
     return [
         SetupStep(
@@ -122,7 +120,7 @@ def machine_steps(facts: MachineFacts) -> list[SetupStep]:
         SetupStep(
             f"the Claude token in {facts.worker_environment_file}",
             "the human",
-            f"run `claude setup-token`, and write the line {CLAUDE_TOKEN_VARIABLE}=<the token> into {worker_file}",
+            f"run `{TOOL_NAME} config worker-token` in a terminal of your own",
             facts.claude_token_found,
         ),
         SetupStep(
