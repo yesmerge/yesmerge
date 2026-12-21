@@ -25,6 +25,14 @@ DONE = "done"
 MISSING = "missing"
 #: The placeholder of a command whose project the doctor does not know yet.
 PROJECT_FOLDER = "<the project folder>"
+#: The line that the doctor prints in place of the step of the scheduled jobs on a clone, as
+#: `jobs_left_out` says.
+JOBS_LEFT_OUT_LINE = (
+    "the scheduled jobs: no setup step, because the commit of HEAD of each project here already holds "
+    "yesmerge.toml, as in a clone of a project that another machine set up. Only one machine runs the runner of "
+    f"a project. On that machine, run `{TOOL_NAME} service install {PROJECT_FOLDER}` in a terminal of the desktop "
+    "session."
+)
 
 
 class SetupStep(NamedTuple):
@@ -50,6 +58,9 @@ class MachineFacts(NamedTuple):
     standards_installed: bool
     #: The primary checkout of the first registered project, or None while no project is registered.
     project_checkout: Path | None
+    #: Whether at least one project is registered, and the commit of HEAD of each registered project's
+    #: primary checkout holds `yesmerge.toml`.
+    clones_only: bool
     jobs_installed: bool
 
 
@@ -72,6 +83,9 @@ class ProjectFacts(NamedTuple):
     checkout_trusted: bool
     #: The `CLAUDE_CONFIG_DIR` of a worker's environment, or None without the variable.
     worker_claude_config: str | None
+    #: Whether the commit of HEAD holds `yesmerge.toml`, as in a clone of a project that another machine
+    #: set up.
+    clone: bool
     jobs_installed: bool
 
 
@@ -92,7 +106,8 @@ def step_lines(scope: str, steps: Sequence[SetupStep]) -> list[str]:
 
 def machine_steps(facts: MachineFacts) -> list[SetupStep]:
     """The setup steps of the machine: a machine config that the doctor loads, the steps of the section
-    *Install* of `docs/manual.md` in their order, then a registered project and the scheduled jobs."""
+    *Install* of `docs/manual.md` in their order, then a registered project and the scheduled jobs, which
+    a machine of clones only leaves out, as `jobs_left_out` says."""
     programs = facts.missing_programs or list(REQUIRED_PROGRAMS)
     oldest_gh = shown_version(OLDEST_GH_VERSION)
     project = PROJECT_FOLDER if facts.project_checkout is None else shlex.quote(str(facts.project_checkout))
@@ -134,13 +149,13 @@ def machine_steps(facts: MachineFacts) -> list[SetupStep]:
             f"run `{TOOL_NAME} doctor --project {project}`, and take its setup steps",
             facts.project_checkout is not None,
         ),
-        _jobs_step(project, facts.jobs_installed),
+        *_jobs_steps(project, facts.jobs_installed, clone=facts.clones_only),
     ]
 
 
 def project_steps(facts: ProjectFacts) -> list[SetupStep]:
     """The setup steps of the project, each after the steps whose result it needs, such as the
-    registration after `yesmerge init`."""
+    registration after `yesmerge init`. A clone leaves out the scheduled jobs, as `jobs_left_out` says."""
     checkout = shlex.quote(str(facts.checkout))
     entry = json.dumps(str(facts.worktrees_folder), ensure_ascii=False)
     config_folder = facts.worker_claude_config
@@ -184,16 +199,27 @@ def project_steps(facts: ProjectFacts) -> list[SetupStep]:
             f"run `cd {checkout} && {claude}` in a terminal, accept the trust prompt, then quit",
             facts.checkout_trusted,
         ),
-        _jobs_step(checkout, facts.jobs_installed),
+        *_jobs_steps(checkout, facts.jobs_installed, clone=facts.clone),
     ]
 
 
-def _jobs_step(project: str, installed: bool) -> SetupStep:
+def jobs_left_out(installed: bool, *, clone: bool) -> bool:
+    """Whether the setup steps leave out the step of the scheduled jobs: on a clone whose machine has
+    not installed the jobs, because only one machine runs the runner of a project. A machine that
+    installed the jobs keeps the step, so the step stays done on the machine that runs the runner."""
+    return clone and not installed
+
+
+def _jobs_steps(project: str, installed: bool, *, clone: bool) -> list[SetupStep]:
     """The step that installs the scheduled jobs of the runner, the dashboard and the backup, which run
-    in the shell-quoted folder `project`."""
-    return SetupStep(
-        "the scheduled jobs of the runner, the dashboard and the backup",
-        "the tool",
-        f"run `{TOOL_NAME} service install {project}` in a terminal of the desktop session",
-        installed,
-    )
+    in the shell-quoted folder `project`, or no step, as `jobs_left_out` says."""
+    if jobs_left_out(installed, clone=clone):
+        return []
+    return [
+        SetupStep(
+            "the scheduled jobs of the runner, the dashboard and the backup",
+            "the tool",
+            f"run `{TOOL_NAME} service install {project}` in a terminal of the desktop session",
+            installed,
+        )
+    ]
