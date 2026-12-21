@@ -10,8 +10,6 @@ or without a terminal, because the output of `claude setup-token` would then rea
 
 import os
 import re
-import shutil
-import subprocess
 from getpass import getpass
 from pathlib import Path
 
@@ -20,22 +18,17 @@ from yesmerge.config import CLAUDE_TOKEN_VARIABLE, load_machine_config
 from yesmerge.config.files import dotenv_text
 from yesmerge.config.github_apps import write_private
 from yesmerge.models import YesMergeError
-from yesmerge.platform import current_platform, program_on_path
+from yesmerge.origins.claude_setup_token import SETUP_TOKEN_ACTION, setup_token_run
+from yesmerge.platform import program_on_path
 
 #: The token that `claude setup-token` prints, such as `sk-ant-oat01-` and its secret part.
 TOKEN_PATTERN = re.compile(r"sk-ant-oat\d+-[A-Za-z0-9_-]+")
 #: A control sequence of a terminal, such as a color or a cursor move, which the output of
 #: `claude setup-token` holds between its words.
 _TERMINAL_SEQUENCE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]")
-#: The width of the pseudo-terminal of `claude setup-token`, wider than the token, so that the CLI
-#: breaks no line inside the token.
-_PSEUDO_TERMINAL_COLUMNS = 1000
-_SETUP_TOKEN_ACTION = "setup-token"
-#: The file descriptors of the standard input and the standard output, which the pseudo-terminal copies.
+#: The file descriptors of the standard input and the standard output, which must both be a terminal.
 STANDARD_INPUT = 0
 STANDARD_OUTPUT = 1
-#: The most bytes that one read of the pseudo-terminal takes.
-_READ_BYTES = 1024
 
 
 def write_worker_token() -> int:
@@ -67,32 +60,10 @@ def _refuse_outside_a_terminal() -> None:
 def _token_of_setup_token(claude: str) -> str:
     """The token of one run of `claude setup-token`: the token that its output holds, or else the token
     that the human types into a hidden prompt. A run that exits non-zero refuses."""
-    if current_platform() == "windows":
-        status = subprocess.run([claude, _SETUP_TOKEN_ACTION], check=False).returncode
-        output = ""
-    else:
-        status, output = _run_in_a_pseudo_terminal(claude)
+    status, output = setup_token_run(claude)
     if status != 0:
         raise YesMergeError(f"`claude setup-token` exited {status}; the worker environment file stays as it was")
     return token_of_output(output) or _typed_token()
-
-
-def _run_in_a_pseudo_terminal(claude: str) -> tuple[int, str]:
-    """Run `claude setup-token` in a pseudo-terminal that copies its output to the human's terminal
-    and the human's keys to the CLI. Return its exit status and its whole output."""
-    import pty  # noqa: PLC0415 - the module exists only on POSIX
-
-    output = bytearray()
-
-    def read_and_keep(descriptor: int) -> bytes:
-        data = os.read(descriptor, _READ_BYTES)
-        output.extend(data)
-        return data
-
-    rows = shutil.get_terminal_size().lines
-    sized = f'stty cols {_PSEUDO_TERMINAL_COLUMNS} rows {rows} && exec "$0" {_SETUP_TOKEN_ACTION}'
-    status = pty.spawn(["sh", "-c", sized, claude], read_and_keep)
-    return os.waitstatus_to_exitcode(status), output.decode("utf-8", errors="replace")
 
 
 def token_of_output(output: str) -> str | None:
@@ -104,7 +75,7 @@ def token_of_output(output: str) -> str | None:
 
 def _typed_token() -> str:
     """The token that the human types into a hidden prompt. A text that is no token refuses."""
-    typed = getpass(f"Paste the token that `claude {_SETUP_TOKEN_ACTION}` printed; the prompt hides it: ").strip()
+    typed = getpass(f"Paste the token that `claude {SETUP_TOKEN_ACTION}` printed; the prompt hides it: ").strip()
     if TOKEN_PATTERN.fullmatch(typed) is None:
         raise YesMergeError("the text is no token of `claude setup-token`; the worker environment file stays as it was")
     return typed
