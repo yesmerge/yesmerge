@@ -111,8 +111,10 @@ def write_template_files(folder: Path) -> list[TemplateWrite]:
             path.write_text(merge.text, encoding="utf-8")
         else:
             outcome = TemplateOutcome.WROTE
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("x", encoding="utf-8") as file:
+            # A link to a missing file takes up the path, so the new file goes to the link's target.
+            new_file = path.resolve()
+            new_file.parent.mkdir(parents=True, exist_ok=True)
+            with new_file.open("x", encoding="utf-8") as file:
                 file.write(merge.text)
         writes.append(TemplateWrite(path, outcome, merge.kept_settings))
     return writes

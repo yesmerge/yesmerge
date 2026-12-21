@@ -193,6 +193,30 @@ def test_init_adds_no_import_to_a_claude_md_that_is_a_link_to_agents_md(
     assert (checkout / "AGENTS.md").read_text() == after
 
 
+@only_on_posix
+@pytest.mark.parametrize(
+    "case",
+    [
+        ({"AGENTS.md": "CLAUDE.md"}, "CLAUDE.md", agents_instructions()),
+        ({"CLAUDE.md": "shared.md", "AGENTS.md": "shared.md"}, "shared.md", agents_instructions()),
+        ({"yesmerge.toml": "config/yesmerge.toml"}, "config/yesmerge.toml", template_text(Path("yesmerge.toml"))),
+        ({".claude": "claude-config"}, "claude-config/settings.json", template_text(Path(".claude/settings.json"))),
+    ],
+    ids=["agents-to-missing-claude", "both-to-missing-shared", "config", "claude-folder"],
+)
+def test_init_writes_a_template_at_the_missing_target_of_a_link(
+    checkout: Path, case: tuple[dict[str, str], str, str]
+) -> None:
+    """`case` holds a map of each link to its missing target, the file that `yesmerge init` creates
+    through a link, and the text of that file."""
+    links, new_file, text = case
+    for link, target in links.items():
+        (checkout / link).symlink_to(target)
+    assert main(["init", str(checkout)]) == 0
+    assert all((checkout / link).is_symlink() for link in links)
+    assert (checkout / new_file).read_text() == text
+
+
 def test_a_second_init_changes_no_file(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (checkout / "CLAUDE.md").write_text(OWN_TEXT)
     (checkout / "AGENTS.md").write_text(OWN_TEXT)
