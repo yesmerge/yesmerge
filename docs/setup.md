@@ -15,8 +15,9 @@ manual](manual.md) holds the facts of each step, such as the commands of each pl
   that needs a read of the project, such as the test command. The human takes each sign-in, each
   secret, each prompt of a password and each choice of a preference.
 - **The doctor**: From step 4 of *2. Set up the machine* on, run `yesmerge doctor` after each
-  step, and `yesmerge doctor --project .` once the project holds `yesmerge.toml`. Repair each
-  failure and each warning that a step of this guide repairs before you take the next step.
+  step, and `yesmerge doctor --project .` once the project holds `yesmerge.toml`. Leave each
+  failure and each warning that a later step of this guide repairs to that step. Repair every
+  other failure before you take the next step.
 - **Secrets**: Ask the human for no token, no webhook address and no ntfy topic in the chat. The
   human writes each secret in a terminal of their own, outside Claude Code, because a command that
   the human runs with `!` in the chat puts its output into the chat. Check the result with the
@@ -68,16 +69,18 @@ On a second machine, take only steps 5, 6 and 8, and the machine's part of quest
 of *The interview*.
 
 1. Claude: give the project a GitHub repository. In a folder without a commit, run `git init` when
-   the folder holds no git repository, and write a first commit, such as a `README.md`. When
-   `gh repo view` reads no repository of the folder, ask question 1 of *The interview*, and run
-   `gh repo create <the name> --private --source . --push`, or with `--public`. Otherwise push the
-   first commit to the repository that `gh repo view` reads, when the repository holds no commit.
+   the folder holds no git repository, and write a first commit, such as a `README.md`. When the
+   folder has no remote `origin`, ask question 1 of *The interview*, and run
+   `gh repo create <the name> --private --source . --push`, or with `--public`. Otherwise check
+   with `gh repo view` that `gh` reads the repository of `origin`, and push the first commit to it
+   when it holds no commit.
 2. The tool: `yesmerge init .`. The command writes `yesmerge.toml`, `CLAUDE.md`, `AGENTS.md` and
    `.claude/settings.json`, and keeps each of the four files that exists.
 3. Existing project, Claude: merge the files that the command kept. Run `yesmerge init` in a new
-   temporary git repository to read the templates. Add each key of the template's `.claude/settings.json`
-   to the project's file, put the reading list of the template above the project's own
-   `AGENTS.md`, and import `AGENTS.md` in `CLAUDE.md`.
+   temporary git repository to read the templates. Merge each entry of the template's
+   `.claude/settings.json` into the project's file, and keep the project's other entries, such as
+   its other plugins. Put the whole template `AGENTS.md` above the project's own
+   text in `AGENTS.md`, and import `AGENTS.md` in `CLAUDE.md`.
 4. Claude: ask questions 2, 3, 7 and 8 of *The interview*, and write the answers into
    `yesmerge.toml`. Write the steps that a new worktree needs, such as `uv sync`, into `[setup]`.
    Replace the placeholder of the building blocks in `AGENTS.md` with the path of the project's
@@ -148,11 +151,11 @@ Choose a stable probe, because the next PR merges only after the probes of the l
 | No App | The agents post under the human's own login. GitHub cannot tell their words from the human's. |
 | A GitHub App | The agents post as a bot. The human takes three steps in the browser, as *A GitHub App for the agents* of the manual says, and you run `yesmerge github-app add`. |
 
-Recommend no App for a sample project, and the App before the first real project. With the App, a
-comment that the human writes on GitHub counts as the human's words. So the human can answer an
-agent from a phone. Once each owner of the human's projects has an App, set `human_github_login`
-as step 8 of *Install* of the manual says. Set it with `yesmerge config set`, with the human's
-whole message of the yes in `--quote`.
+Recommend no App for a sample project, and the App before the first real project. Once each owner
+of the human's projects has an App, set `human_github_login` as step 8 of *Install* of the manual
+says, with `yesmerge config set human_github_login <the login> --quote "<the human's whole message>"`.
+From then on, a comment that the human writes on GitHub counts as the human's words, so the human
+can answer an agent from a phone.
 
 ### Question 5: Where do notices go?
 
