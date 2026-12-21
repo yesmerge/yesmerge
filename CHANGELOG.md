@@ -15,7 +15,7 @@ as the notes of the GitHub release.
 
 ## [Unreleased]
 
-## [0.1207.1] - 2026-12-21
+## [0.1208.1] - 2026-12-21
 
 ### Added
 
@@ -42,6 +42,7 @@ as the notes of the GitHub release.
   plan that the PR adds. Remove each such closing word, and write `Issue: #<n>` in the PR body.
 - A production check counts a job run only after the last command of "After the merge".
 - The runner counts no launch that started no worker toward the day's relaunches.
+- `yesmerge board` reads its GitHub copies in parallel, so it ends sooner.
 
 ### Fixed
 
