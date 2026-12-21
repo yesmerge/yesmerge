@@ -10,7 +10,7 @@
 |---|---|---|---|
 | T1 | S6 to S10 and S17; section 3.2, *The facts of a merged task*, and section 3.3, *The delivery wait* | the field `delivery` of `BranchFacts`, the field `delivery_wait` of `BoardRow`, the functions `delivery_wait` and `delivery_wait_words`, `FINISHED_STATES`, and a board row for each open delivery after the merge | nothing |
 | T2 | S11 to S15 and S19; section 3.4, *The dashboard* | the statuses, the description lines and the hover of a merged task on the Tasks tab; the words of a waiting issue and of a parent; the plan of each open parent; the whole ask of a merged task | everything that T1 exposes |
-| T3 | S1 to S5, S16, S18 and S20; section 3.1, *The close of issue n*, and section 3.5, *The cycle standard* | the close of issue n after the delivery; the commands that no session ran as sub-issues of issue n; the reopen and the comment after the merge; the sentences of the cycle standard | the dashboard of T2, so that each issue that T3 keeps open has its words |
+| T3 | S1 to S5, S16, S18 and S20; section 3.1, *The close of issue n*, and section 3.5, *The cycle standard* | the close of issue n after the delivery; the commands that no session ran as sub-issues of issue n; the gate check that keeps issue n open at the merge; the comment after the merge; the sentences of the cycle standard | the dashboard of T2, so that each issue that T3 keeps open has its words |
 
 ## Tasks
 

@@ -108,7 +108,6 @@ READS: list[Callable[[], object]] = [
     lambda: github.pull_requests_closed_since("acme/widget", date(2026, 12, 18), 1.0),
     lambda: github.review_threads("acme/widget", 7, 1.0),
     lambda: github.branches("acme/widget", ["backlog/7"], 1.0),
-    lambda: github.closing_pull_request("acme/widget", 7, 1.0),
 ]
 #: Texts that gh prints when it holds no sign-in, or when GitHub refused an expired one.
 SIGNED_OUT = [

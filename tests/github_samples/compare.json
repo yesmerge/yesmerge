@@ -12,10 +12,16 @@
  },
  "commits": [
   {
-   "sha": "96a16f1f4ec3791735561dff4c9cae19a3f8e65e"
+   "sha": "96a16f1f4ec3791735561dff4c9cae19a3f8e65e",
+   "commit": {
+    "message": "Read the orders of one day"
+   }
   },
   {
-   "sha": "bb10d40c02b3eb00a3a8ab56130ae3a5840d164b"
+   "sha": "bb10d40c02b3eb00a3a8ab56130ae3a5840d164b",
+   "commit": {
+    "message": "Show the total\n\nCloses #12"
+   }
   }
  ],
  "files": [

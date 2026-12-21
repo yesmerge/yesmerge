@@ -285,6 +285,104 @@ def test_a_failed_read_of_the_parent_prints_a_note_and_the_delivery_still_closes
     assert 4 not in fake_github.closed
 
 
+def deliver_issue_5(site: Site, database: sqlite3.Connection, fake_github: FakeGithub) -> None:
+    """PR #704 on `backlog/5` merged, its probes passed, and issue 5 is open."""
+    deliver_the_last_sub_issue(site, database, fake_github)
+    del fake_github.closed[5]
+
+
+def stand_below_step_4(database: sqlite3.Connection) -> None:
+    """The delivery of #704 stands at step 3 with a red probe."""
+    database.execute("UPDATE deliveries SET stage = 3, verification = ?", (RED,))
+
+
+def delivery_of_704(database: sqlite3.Connection) -> tuple[str | None, str | None]:
+    """The note of the delivery of #704 and the outcome of its work item, each None while it is open."""
+    query = "SELECT note, outcome FROM deliveries JOIN work_items ON work_items.id = work_item_id WHERE pr_number = 704"
+    return database.execute(query).fetchone()
+
+
+@pytest.mark.parametrize(
+    ("command", "comment", "outcome"),
+    [
+        (["complete", "704", "--observed", "the page works"], "Closed: #704 works in production: the page works", "completed"),
+        (
+            ["resolve", "704", "--reason", "the page is gone"],
+            "Closed: the delivery of #704 ends without its production check: the page is gone",
+            "resolved",
+        ),
+    ],
+    ids=["complete", "resolve"],
+)  # fmt: skip
+def test_the_close_of_a_delivery_closes_the_open_issue_first_and_a_failed_close_leaves_both_open(  # noqa: PLR0913 -- pytest gives each fixture and each value of a case by its parameter name
+    site: Site,
+    database: sqlite3.Connection,
+    capsys: pytest.CaptureFixture[str],
+    fake_github: FakeGithub,
+    command: list[str],
+    comment: str,
+    outcome: str,
+) -> None:
+    """Issue 5 is open, because a command waited. A resolve at step 4 files no command."""
+    deliver_issue_5(site, database, fake_github)
+    fake_github.bodies[704] = AFTER_THE_MERGE
+    fake_github.failing.add("close_issue")
+    code, _, _ = run(capsys, *command)
+    assert (code, delivery_of_704(database), 5 in fake_github.closed) == (1, (None, None), False)
+    fake_github.failing.clear()
+    fake_github.comments.clear()
+    code, out, err = run(capsys, *command)
+    assert (code, err, out[0]) == (0, "", "closed acme/widget#5: #704 merged")
+    assert delivery_of_704(database) == (command[-1], outcome)
+    assert fake_github.comments[0] == (5, comment)
+    assert fake_github.closed == {4: "completed", 5: "completed", 6: "not_planned"}
+    assert "create_issue" not in fake_github.calls
+
+
+def test_resolve_below_step_4_files_the_commands_under_the_issue_which_closes_at_the_last_one(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
+    site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str], fake_github: FakeGithub
+) -> None:
+    """Issue 800 holds command 1 without a parent, as a try that failed to attach the issue leaves it."""
+    deliver_issue_5(site, database, fake_github)
+    stand_below_step_4(database)
+    fake_github.bodies[704] = AFTER_THE_MERGE
+    source = 'command {} of the section "After the merge" of #704'
+    fake_github.issues[800] = ("Run it", f"**Why:** w\n\n**Where:** w\n\n**Source:** {source.format(1)}\n")
+    fake_github.labels[800] = [BACKLOG_LABEL, HUMAN_ACTION_LABEL]
+    code, out, err = run(capsys, "resolve", "704", "--reason", "web did not restart")
+    assert (code, err) == (0, "")
+    assert out[:3] == [
+        f"acme/widget#800 holds {source.format(1)} already",
+        f"filed acme/widget#801 for {source.format(2)}",
+        "left acme/widget#5 open: it has 2 open sub-issues of 2",
+    ]
+    assert (fake_github.parents[800], fake_github.parents[801]) == (5, 5)
+    assert "No session ran this command after the merge of #704" in fake_github.issues[801][1]
+    assert delivery_of_704(database) == ("web did not restart", "resolved")
+    assert run(capsys, "backlog", "done", "800")[0] == 0
+    assert 5 not in fake_github.closed
+    assert run(capsys, "backlog", "done", "801")[0] == 0
+    assert (fake_github.closed[5], fake_github.closed[4]) == ("completed", "completed")
+
+
+def test_resolve_below_step_4_without_a_command_closes_the_issue(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
+    site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str], fake_github: FakeGithub
+) -> None:
+    deliver_issue_5(site, database, fake_github)
+    stand_below_step_4(database)
+    code, out, _ = run(capsys, "resolve", "704", "--reason", "a known flake")
+    assert (code, out[0], fake_github.closed[5]) == (0, "closed acme/widget#5: #704 merged", "completed")
+
+
+def test_resolve_of_a_delivery_that_never_merged_leaves_the_issue_open(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
+    site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str], fake_github: FakeGithub
+) -> None:
+    deliver_issue_5(site, database, fake_github)
+    database.execute("UPDATE deliveries SET stage = 0, merge_sha = NULL, merged_at = NULL, verification = NULL")
+    code, _, _ = run(capsys, "resolve", "704", "--reason", "a conflict with main")
+    assert (code, 5 in fake_github.closed, fake_github.comments) == (0, False, [])
+
+
 def file_the_production_checks(fake_github: FakeGithub) -> None:
     """Issue 900 marks the production check of #701. Issue 902 marks the production check of #702. Issue 903 has the title of issue 900 and no label
     `backlog`."""

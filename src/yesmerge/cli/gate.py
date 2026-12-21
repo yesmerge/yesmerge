@@ -39,6 +39,7 @@ from yesmerge.models.github import (
     BACKLOG_LABEL,
     ChangedFile,
     CheckRun,
+    Comparison,
     Issue,
     IssueReference,
     ListedIssue,
@@ -66,7 +67,7 @@ from yesmerge.services.github_cache import (
     CachedKind,
     GithubCache,
     cached,
-    merge_base_kind,
+    comparison_kind,
 )
 from yesmerge.store.challenges import challenges_of_work_item
 from yesmerge.store.complexity import checkpoints_of
@@ -232,9 +233,20 @@ class PullRequestFacts:
             return self._local_diff()
 
     @cached_property
+    def _comparison(self) -> Comparison:
+        """The default branch compared with the PR's head."""
+        return self.run.read(comparison_kind(self.run.default_branch), self.head)
+
+    @property
     def merge_base(self) -> str:
         """The merge base of the PR's head and the default branch."""
-        return self.run.read(merge_base_kind(self.run.default_branch), self.head)
+        return self._comparison.merge_base
+
+    @property
+    def merge_text(self) -> str:
+        """The PR's title, its body and the message of each of its commits, the texts whose closing words,
+        such as `Closes #12`, GitHub follows at the merge. The message of the merge commit holds the title."""
+        return "\n\n".join([self.pull_request.title, self.pull_request.body, *self._comparison.messages])
 
     def check_runs(self) -> list[CheckRun]:
         """The newest run of each check of each check suite at the PR's head, as `github.check_runs`
@@ -377,7 +389,12 @@ class PullRequestFacts:
 
     @property
     def manifest_facts(self) -> gate.ManifestFacts:
-        return gate.ManifestFacts(files=self.files, text_at_head=self._text_at_head)
+        return gate.ManifestFacts(
+            repo=self.run.project.repo,
+            merge_text=lambda: self.merge_text,
+            files=self.files,
+            text_at_head=self._text_at_head,
+        )
 
     def _text_at_head(self, path: str) -> str:
         """The file's text at the head, from the primary checkout after a fetch of the head."""
@@ -441,6 +458,10 @@ _Rule = Callable[[PullRequestFacts], CheckOutcome]
 #: The checks after `tier_history`, in the order of the old gate's table.
 _CHECKS: tuple[tuple[str, _Rule], ...] = (
     ("intake_line", lambda pr: gate.intake_line(pr.pull_request.body, pr.tier_state.intake, pr.run.human_list)),
+    (
+        "issue_stays_open",
+        lambda pr: gate.issue_stays_open(pr.run.project.repo, pr.pull_request.head_branch, lambda: pr.merge_text),
+    ),
     ("escape_line", lambda pr: escape_line_check(pr.escape_facts)),
     ("checkpoint", lambda pr: gate.checkpoint(pr.tier, pr.checked_tier, lambda: pr.checkpoint_facts)),
     (

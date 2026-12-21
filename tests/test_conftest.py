@@ -21,16 +21,6 @@ def test_the_fake_add_comment_returns_the_url_of_the_new_comment() -> None:
     assert fake.add_comment("acme/widget", 7, "second", 1.0) == "https://github.com/acme/widget/issues/7#issuecomment-2"
 
 
-def test_the_fake_merge_closes_only_the_open_issues_that_the_body_closes() -> None:
-    """Issue 31 is open, issue 32 closed as not planned by a person, and issue 33 is not on GitHub."""
-    fake = FakeGithub()
-    fake.issues = {31: ("issue 31", ""), 32: ("issue 32", "")}
-    fake.closed[32] = "not_planned"
-    fake.bodies[9] = "Closes #31\nfixes: #32\nResolved #33\nSee #34"
-    fake.close_the_referenced_issues(9)
-    assert (fake.closed, fake.closers) == ({31: "completed", 32: "not_planned"}, {31: 9})
-
-
 @pytest.mark.parametrize("utc_clock", ["11:59:45", "12:00:15", "00:00:00", "23:59:59"])
 def test_the_noon_zone_reads_now_within_the_first_minute_after_noon(
     utc_clock: str, monkeypatch: pytest.MonkeyPatch
