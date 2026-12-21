@@ -30,6 +30,7 @@ from yesmerge.models.github import (
     Comment,
     IssueReference,
     Mergeable,
+    MergeState,
     PullRequest,
     PullRequestState,
     ReviewThread,
@@ -1343,11 +1344,17 @@ def pull_request(  # noqa: PLR0913
         base_branch=base,
         labels=(),
         mergeable=mergeable,
+        merge_state="CLEAN",
         merge_sha="e" * 40 if state == "MERGED" else None,
         merged_at=NOW if state == "MERGED" else None,
         author="acme",
         author_role="OWNER",
     )
+
+
+def with_merge_state(merge_state: MergeState) -> PullRequest:
+    """An open PR without conflicts, whose merge state of GitHub is `merge_state`."""
+    return pull_request().model_copy(update={"merge_state": merge_state})
 
 
 @pytest.mark.parametrize(
@@ -1367,8 +1374,18 @@ def pull_request(  # noqa: PLR0913
             "GitHub has not settled the mergeability; run the gate again in a moment"
         )),
         (pull_request(mergeable="UNKNOWN"), True, passed("GitHub would merge it")),
+        (with_merge_state("BLOCKED"), False, failed(
+            "a rule of main blocks the merge, such as a required check that has not passed or not started"
+        )),
+        (with_merge_state("BEHIND"), False, failed(
+            "a rule of main needs the branch up to date with main; update the branch"
+        )),
+        (with_merge_state("UNSTABLE"), False, passed("GitHub would merge it")),
     ],
-    ids=["mergeable", "merged", "other-base", "closed", "draft", "conflicting", "unsettled", "unsettled-on-the-board"],
+    ids=[
+        "mergeable", "merged", "other-base", "closed", "draft", "conflicting", "unsettled", "unsettled-on-the-board",
+        "blocked-by-a-rule", "behind", "unstable",
+    ],
 )  # fmt: skip
 def test_whether_github_would_merge_the_pr(answer: PullRequest, unsettled_passes: bool, outcome: CheckOutcome) -> None:
     assert gate.mergeable(answer, "main", unsettled_passes=unsettled_passes) == outcome
