@@ -1710,8 +1710,8 @@ file holds, or type `-` to remove it.
 The command then sends a test notice to each address that the file will hold. It writes the file
 only when every test notice went out. The command keeps every other line of the file, and gives the
 file the mode 600 on macOS, Linux and WSL2. It refuses to run inside a Claude session, such as a
-command with the prefix `!`, and in a shell without a terminal. An address that the environment
-variables or the project's dotenv file give still wins over the file, as the lists above say.
+command with the prefix `!`, and in a shell without a terminal. The lookup orders above decide
+whether a notice takes an address of the file or another one.
 
 ## Attention
 
