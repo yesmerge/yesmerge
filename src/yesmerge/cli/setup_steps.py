@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 from yesmerge import config
-from yesmerge.config import CLAUDE_TOKEN_VARIABLE
+from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE
 from yesmerge.domain.approvals import listed_text
 from yesmerge.names import TOOL_NAME
 from yesmerge.origins.github import GH_INSTALL_PAGE, OLDEST_GH_VERSION, shown_version
@@ -68,6 +68,10 @@ class ProjectFacts(NamedTuple):
     #: The user settings file of Claude Code, in which the human adds the worktrees folder.
     user_settings: Path
     worktrees_entry_found: bool
+    #: Whether the Claude Code of a worker records the trust of the checkout, which a worker cannot answer.
+    checkout_trusted: bool
+    #: The `CLAUDE_CONFIG_DIR` of a worker's environment, or None without the variable.
+    worker_claude_config: str | None
     jobs_installed: bool
 
 
@@ -91,7 +95,6 @@ def machine_steps(facts: MachineFacts) -> list[SetupStep]:
     *Install* of `docs/manual.md` in their order, then a registered project and the scheduled jobs."""
     programs = facts.missing_programs or list(REQUIRED_PROGRAMS)
     oldest_gh = shown_version(OLDEST_GH_VERSION)
-    worker_file = shlex.quote(str(facts.worker_environment_file))
     project = PROJECT_FOLDER if facts.project_checkout is None else shlex.quote(str(facts.project_checkout))
     return [
         SetupStep(
@@ -122,7 +125,7 @@ def machine_steps(facts: MachineFacts) -> list[SetupStep]:
         SetupStep(
             f"the Claude token in {facts.worker_environment_file}",
             "the human",
-            f"run `claude setup-token`, and write the line {CLAUDE_TOKEN_VARIABLE}=<the token> into {worker_file}",
+            f"run `{TOOL_NAME} config worker-token` in a terminal of your own",
             facts.claude_token_found,
         ),
         SetupStep(
@@ -140,6 +143,8 @@ def project_steps(facts: ProjectFacts) -> list[SetupStep]:
     registration after `yesmerge init`."""
     checkout = shlex.quote(str(facts.checkout))
     entry = json.dumps(str(facts.worktrees_folder), ensure_ascii=False)
+    config_folder = facts.worker_claude_config
+    claude = "claude" if config_folder is None else f"{CLAUDE_CONFIG_VARIABLE}={shlex.quote(config_folder)} claude"
     return [
         SetupStep(
             "yesmerge.toml and the instruction files of the project",
@@ -172,6 +177,12 @@ def project_steps(facts: ProjectFacts) -> list[SetupStep]:
             "the human",
             f"add the entry {entry} to permissions.additionalDirectories of {facts.user_settings}",
             facts.worktrees_entry_found,
+        ),
+        SetupStep(
+            "the trust of Claude Code in the primary checkout",
+            "the human",
+            f"run `cd {checkout} && {claude}` in a terminal, accept the trust prompt, then quit",
+            facts.checkout_trusted,
         ),
         _jobs_step(checkout, facts.jobs_installed),
     ]

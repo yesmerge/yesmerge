@@ -161,6 +161,15 @@ def user_settings(tmp_path: Path) -> Path:
 
 
 @pytest.fixture(autouse=True)
+def claude_global_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The test's global config file of Claude Code, which records the trust of each folder. No test reads
+    the real one."""
+    path = tmp_path / ".claude.json"
+    monkeypatch.setattr("yesmerge.cli.doctor.CLAUDE_GLOBAL_CONFIG", path)
+    return path
+
+
+@pytest.fixture(autouse=True)
 def temporary_state(tmp_path: Path, user_settings: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Every test gets its own database file, its own machine config, its own empty worker
     environment file, its own user settings file of Claude Code, its own home folder for the

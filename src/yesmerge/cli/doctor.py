@@ -8,8 +8,8 @@ while that file lacks the auto mode rule for the archive of a finished session, 
 setup steps of the machine. With `--project`, the project's `yesmerge.toml`, the read of its default
 branch, its effective tier-human list, a warning while its checkout holds no Python file, a warning
 while the Claude Code settings miss its worktrees folder, its instruction files, a warning while its
-`[checks]`, its output style or the import of its `CLAUDE.md` is missing, and the setup steps of the
-project instead."""
+`[checks]`, its output style or the import of its `CLAUDE.md` is missing, whether Claude Code trusts its
+primary checkout, and the setup steps of the project instead."""
 
 import json
 import os
@@ -17,18 +17,19 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 from yesmerge import config, tool_version
-from yesmerge.claude_config import session_user_settings
+from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE, session_global_config, session_user_settings
 from yesmerge.cli import guard_install, plugin_check, project_instructions, standards
 from yesmerge.cli.addons import UsableAddons, usable_addons
 from yesmerge.cli.github_app import checked_reach
 from yesmerge.cli.plugin_check import LOCAL_SETTINGS, PROJECT_SETTINGS
 from yesmerge.cli.service import jobs_installed
 from yesmerge.cli.setup_steps import MachineFacts, ProjectFacts, machine_steps, project_steps, step_lines
+from yesmerge.cli.worker_start import claude_environment
 from yesmerge.config import CLAUDE_TOKEN_VARIABLE
-from yesmerge.config.claude_settings import additional_directories, auto_mode_allow_rules
+from yesmerge.config.claude_settings import additional_directories, auto_mode_allow_rules, trusted_folder
 from yesmerge.config.files import dotenv_values
 from yesmerge.config.github_apps import GH_TOKEN_VARIABLES, RegisteredApp, app_folder, registered_apps
-from yesmerge.config.paths import USER_SETTINGS
+from yesmerge.config.paths import CLAUDE_GLOBAL_CONFIG, USER_SETTINGS
 from yesmerge.domain.human_list import EffectiveItem, EffectiveList, built_in_item, effective_list
 from yesmerge.domain.model_prices import MODEL_PRICES
 from yesmerge.domain.vendors import VENDORS
@@ -459,9 +460,10 @@ def addon_lines(usable: UsableAddons) -> list[str]:
 
 def doctor_project(folder: Path) -> int:
     """Check the project of the primary checkout of the repository that holds `folder`, as
-    `_project_checks` says, print the warning of `worktrees_entry_warnings`, then print the setup steps
-    of the project, as `setup_steps.project_steps` gives them. Exit 1 while the checkout holds no
-    `yesmerge.toml`: then print only its line and the setup steps."""
+    `_project_checks` says, print the warning of `worktrees_entry_warnings`, read the trust of the
+    checkout, as `_checkout_trust` says, then print the setup steps of the project, as
+    `setup_steps.project_steps` gives them. Exit 1 while the checkout holds no `yesmerge.toml`: then
+    print only its line, the warning of `_checkout_trust` and the setup steps."""
     machine_config = config.load_machine_config()
     checkout = git.primary_checkout(folder.expanduser().resolve(), machine_config.call_timeout_seconds)
     config_found = (checkout / PROJECT_CONFIG_FILE).is_file()
@@ -475,6 +477,7 @@ def doctor_project(folder: Path) -> int:
     if config_found:
         for warning in worktrees_warnings:
             print(warning)
+    trusted, worker_claude_config = _checkout_trust(checkout, project_config.runner.environment_file)
     facts = ProjectFacts(
         checkout=checkout,
         init_files_found=all((checkout / target).is_file() for target in TEMPLATE_TARGETS.values()),
@@ -484,6 +487,8 @@ def doctor_project(folder: Path) -> int:
         worktrees_folder=worktrees,
         user_settings=session_user_settings(USER_SETTINGS),
         worktrees_entry_found=not worktrees_warnings,
+        checkout_trusted=trusted,
+        worker_claude_config=worker_claude_config,
         jobs_installed=jobs_installed(),
     )
     for line in step_lines("the project", project_steps(facts)):
@@ -550,6 +555,22 @@ def worktrees_entry_warnings(checkout: Path, worktrees: Path) -> list[str]:
     return [
         MISSING_WORKTREES_ENTRY_LINE.format(worktrees=worktrees, checkout=checkout, entry=entry, settings=user_settings)
     ]
+
+
+def _checkout_trust(checkout: Path, environment_file: Path | None) -> tuple[bool, str | None]:
+    """Whether the Claude Code of a worker records the trust of the primary checkout `checkout`, from
+    which a worker's worktree takes its trust, and the `CLAUDE_CONFIG_DIR` of the worker's environment.
+    That environment holds the variables of the project's `[runner] environment_file`. A file that
+    cannot be read prints a warning with the reason, and counts as no trust. The config folder stays
+    known when only the global config file cannot be read."""
+    config_folder = None
+    try:
+        environment = claude_environment(checkout, environment_file)
+        config_folder = environment.get(CLAUDE_CONFIG_VARIABLE)
+        return trusted_folder(session_global_config(CLAUDE_GLOBAL_CONFIG, environment), checkout), config_folder
+    except (YesMergeError, OSError) as error:
+        print(f"warning: the check of the trust of {checkout} failed: {error}")
+        return False, config_folder
 
 
 def tier_human_lines(effective: EffectiveList) -> list[str]:

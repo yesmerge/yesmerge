@@ -53,9 +53,9 @@ Skip each step whose result the machine already holds, such as a program on the 
 3. Claude: read `git config --global user.name` and `git config --global user.email`. Ask the human
    for each value that is missing, and set it.
 4. The tool: `uv tool install yesmerge`, then `yesmerge standards install`.
-5. The human: create the token of the workers with `claude setup-token`, and write it into the file
-   that step 5 of *Install* of the manual names. Show the human that step, and wait until the human
-   says that the file is written.
+5. The human: run `yesmerge config worker-token` in a terminal of their own. The command runs
+   `claude setup-token` and writes the token of the workers into its file. Wait until the human says
+   that the command ended.
 6. Optional, Claude: when the human uses the Codex CLI or the Antigravity CLI, run
    `yesmerge standards install` again after its sign-in.
 7. Optional, the human: the auto mode rule of step 9 of *Install* of the manual, for the Claude
