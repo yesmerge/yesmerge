@@ -132,6 +132,14 @@ still under way.
 | 3 GB of free memory, and up to 1.5 GB more for each worker that already runs | the runner starts no worker below it |
 | Optional: the Codex CLI `codex` and the Antigravity CLI `agy`, each signed in | a reviewer of a second and a third vendor |
 
+To set up YesMerge for your own project, open Claude Code in the project's folder, and type this
+sentence. The session installs what the machine lacks, and asks you only what it cannot read from
+the project:
+
+> Set up YesMerge for this project as https://github.com/yesmerge/yesmerge/blob/main/docs/setup.md says.
+
+To set up the machine by hand and try the sample project, take the steps below.
+
 Give git your name, sign in to GitHub, and install YesMerge:
 
 ```bash
@@ -216,6 +224,8 @@ human, and answers for the code.
 
 ## Documentation
 
+- [The setup guide](https://github.com/yesmerge/yesmerge/blob/main/docs/setup.md): the order of the setup steps, who takes each
+  step, and the questions of the setup.
 - [The manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md): each command, setting and file.
 - [How the gate, the guard and an approval decide](https://github.com/yesmerge/yesmerge/blob/main/docs/how-devcycle-decides.md): the code behind
   each decision.

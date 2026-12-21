@@ -85,11 +85,9 @@ three commands of step 2.
    finished session*. A session that takes the other steps for you names this step, and leaves it to
    you.
 
-Claude Code can also take the steps for you, and fit each step to your machine. Paste this prompt
-into a Claude Code session:
-
-> Install YesMerge as the section *Install* of `docs/manual.md` of
-> https://github.com/yesmerge/yesmerge says, and run `yesmerge doctor` at the end.
+[The setup guide](setup.md) gives the order of these steps and of the steps of a project, and who
+takes each step. Claude Code takes the steps for you when you type the sentence of the guide into a
+session in the project's folder.
 
 ### Install on native Windows
 
@@ -518,6 +516,10 @@ Delete the GitHub repository with `gh repo delete tasklist` when you are done. T
 the scope `delete_repo` for it, which `gh auth refresh -s delete_repo` adds.
 
 ## Set up a project
+
+[The setup guide](setup.md) gives the order of the steps of a new project, an existing project and a
+clone on a second machine, and the questions that fill `yesmerge.toml`. This section gives the facts
+of each step.
 
 ```bash
 yesmerge init ~/dev/newproject             # writes yesmerge.toml, .claude/settings.json, CLAUDE.md, AGENTS.md
