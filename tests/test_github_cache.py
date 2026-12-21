@@ -30,6 +30,7 @@ from yesmerge.services.github_cache import (
     REVIEW_THREADS,
     CachedKind,
     GithubCache,
+    NoSavedCopyError,
     cached,
     calls_for_stale_copies,
     copies_in_background,
@@ -329,6 +330,6 @@ def test_a_saved_only_cache_reads_a_copy_of_any_age_and_never_asks_github(
     saved = replace(cache, saved_only=True)
     assert cached(saved, OPEN_PULL_REQUESTS, "", LIVE) == first
     assert calls_for_stale_copies(saved, OPEN_PULL_REQUESTS, [""], LIVE) == []
-    with pytest.raises(YesMergeError, match="no saved copy of backlog_issues '' of acme/widget"):
+    with pytest.raises(NoSavedCopyError, match="no saved copy of backlog_issues '' of acme/widget"):
         cached(saved, BACKLOG_ISSUES, "", HOUR)
     assert open_pull_requests.calls == [("acme/widget", CALL_TIMEOUT)]

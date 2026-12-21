@@ -60,7 +60,7 @@ from yesmerge.models.work import BranchLease
 from yesmerge.origins import git
 from yesmerge.project import ProjectConfig
 from yesmerge.project.settings import settings_of
-from yesmerge.services.github_cache import BACKLOG_ISSUES, OPEN_PULL_REQUESTS, stored_copy
+from yesmerge.services.github_cache import BACKLOG_ISSUES, OPEN_PULL_REQUESTS, NoSavedCopyError, stored_copy
 from yesmerge.store.connection import Connection, DatabaseOperationalError, open_database
 from yesmerge.store.launch_notes import launch_notes_of_project
 from yesmerge.store.projects import list_projects
@@ -219,8 +219,8 @@ class ProjectBoard(FrozenModel):
 
 def project_board(connection: Connection, project: Project, *, saved_only: bool = False) -> ProjectBoard:
     """The project's board from one gathering of its facts, the plans of parent issues among them, with
-    its open issues that carry the label `backlog`. With `saved_only`, the board reads the saved GitHub
-    copies at any age and asks GitHub nothing."""
+    its open issues that carry the label `backlog`. With `saved_only`, the board reads its GitHub facts
+    from the saved copies at any age, apart from the live reads that the docstring of `gate` names."""
     try:
         run = new_run(connection, project, cached=True)
         if saved_only:
@@ -261,8 +261,8 @@ def _saved_at(run: GateRun) -> datetime:
 def every_project_board(*, saved_only: bool = False) -> tuple[ProjectBoard, ...]:
     """The board of every registered project, in the order of the repositories' names. Each board waits
     mostly on git and GitHub, so each project's board builds in its own thread, over its own
-    connection. With `saved_only`, a project's board reads the saved GitHub copies alone, and a project
-    that lacks a copy reads GitHub."""
+    connection. With `saved_only`, a project's board reads the saved GitHub copies alone, and the board of
+    a project that lacks a copy reads GitHub."""
     with open_database() as connection:
         projects = list_projects(connection)
     if not projects:
@@ -273,10 +273,12 @@ def every_project_board(*, saved_only: bool = False) -> tuple[ProjectBoard, ...]
 
 def _one_board(project: Project, *, saved_only: bool) -> ProjectBoard:
     with open_database() as connection:
-        board = project_board(connection, project, saved_only=saved_only)
-        if board.problem is not None and saved_only:
-            return project_board(connection, project)
-        return board
+        if saved_only:
+            try:
+                return project_board(connection, project, saved_only=True)
+            except NoSavedCopyError:
+                pass
+        return project_board(connection, project)
 
 
 def kept_through_refusal(kept: ProjectBoard | None, new: ProjectBoard) -> ProjectBoard:

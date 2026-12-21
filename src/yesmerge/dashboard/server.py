@@ -841,7 +841,7 @@ class _Dashboard:
             "editor_name": load_machine_config().editor.name,
             "group_colors": GROUP_COLORS,
             "group_titles": GROUP_TITLES,
-            **self._header_context(filters.project, *(board.saved_at or board.facts.now for board in boards)),
+            **self._header_context(filters.project, *(board.facts.now for board in boards)),
             "saved_age": _saved_age(boards),
             "no_plan": NO_PLAN,
             "approvable_items": approvable_items(),

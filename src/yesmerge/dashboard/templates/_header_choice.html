@@ -11,7 +11,7 @@
     {% if choice_html %}{{ choice_html }}{% else %}{{ choice_select(choice_label, choice_links) }}{% endif %}
     {% with bars = machine_bars %}{% include "_limit_bars.html" %}{% endwith %}
     {% if saved_age %}
-    <p class="computed-line" data-hint="the board shows the GitHub facts that the dashboard saved this long ago, and a new read of GitHub runs now">updated {{ saved_age | duration }} ago</p>
+    <p class="computed-line" data-hint="the board shows the GitHub facts that the dashboard saved this long ago">updated {{ saved_age | duration }} ago</p>
     {% else %}
     <p class="computed-line" data-hint="every figure on this tab was read at this moment or later, apart from a part that an add-on adds to a tab of the dashboard, which can be older">computed {{ computed_at | clock }}</p>
     {% endif %}

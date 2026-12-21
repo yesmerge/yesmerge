@@ -441,3 +441,19 @@ def test_a_restarted_server_shows_the_board_of_the_saved_copies_with_their_age_a
     assert TablePage(read, "task-row").rows == kept
     assert "updated 12 min ago" not in read
     assert "computed " in read
+
+
+@ON_THE_WIDGET_BOARD
+def test_a_restarted_server_reads_github_for_a_project_that_lacks_a_saved_copy(
+    board_client: TestClient, board_github: FakeGithub
+) -> None:
+    kept = TablePage(board_client.get("/board").text, "task-row").rows
+    with open_database() as connection:
+        connection.execute("DELETE FROM obs_github WHERE kind = 'mergeable'")
+    calls = len(board_github.calls)
+    restarted = with_limit_bars(dashboard_client(server.create_app()))
+    page = restarted.get("/board").text
+    assert len(board_github.calls) > calls
+    assert TablePage(page, "task-row").rows == kept
+    assert "no saved copy" not in page
+    assert "computed " in page

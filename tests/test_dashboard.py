@@ -248,12 +248,11 @@ def test_a_warm_app_builds_the_board_the_usage_week_and_the_reviews_before_any_r
     monkeypatch.setattr(server, "reviews_view", counted_reviews)
     app = dashboard_client(server.create_app(warm=True))
     join_builds()
-    assert set(built) == {"saved board", "board", "reviews", "usage"}
-    count = len(built)
+    assert sorted(built) == ["board", "reviews", "usage"]
     app.get("/usage")
     app.get("/board")
     app.get("/reviews")
-    assert len(built) == count
+    assert len(built) == 3
 
 
 @pytest.mark.parametrize("holder_address", [dashboard.HOST, "0.0.0.0"])

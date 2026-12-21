@@ -157,8 +157,13 @@ class GithubCache:
     project: Project
     timeout: float
     #: Read each copy at any age and ask GitHub nothing, as the dashboard's first board after a start
-    #: does. A read of a missing copy raises.
+    #: does. A read of a missing copy raises `NoSavedCopyError`.
     saved_only: bool = False
+
+
+class NoSavedCopyError(Exception):
+    """A cache of `saved_only` holds no copy of a read. It is no `YesMergeError`, so no check of the gate
+    turns it into a failed check: the dashboard builds that project's board from GitHub instead."""
 
 
 #: The `max_age` of a read that asks GitHub now and stores the answer as the new copy.
@@ -280,7 +285,7 @@ def _saved_copy[Answer](cache: GithubCache, kind: CachedKind[Answer], key: str) 
     nothing."""
     stored = stored_copy(cache.connection, cache.project.id, kind, key)
     if stored is None:
-        raise YesMergeError(f"no saved copy of {kind.name} {key!r} of {cache.project.repo}")
+        raise NoSavedCopyError(f"no saved copy of {kind.name} {key!r} of {cache.project.repo}")
     return stored
 
 

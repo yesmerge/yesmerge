@@ -5,7 +5,9 @@ age, which stores a copy of each answer. The review comments on a PR's diff, whi
 `direction` reads for the signal `second-review`, come from `cached` too. Two reads stay live: the
 conversation comments that the check `protected_paths` reads for an own item with paths and words,
 because the cache table holds no kind for them, and an issue of another registered project in the walk
-of the check `approval`, as `issue_read` says."""
+of the check `approval`, as `issue_read` says. A run of saved copies, the dashboard's first board, reads
+that issue from the saved copies too. In every run, git fetches a PR's head commit that the primary
+checkout lacks."""
 
 import sys
 from collections.abc import Callable, Sequence
