@@ -10,7 +10,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Protocol
 
-from yesmerge.cli.doctor import REQUIRED_PROGRAMS
 from yesmerge.config import load_machine_config
 from yesmerge.domain.guard.state import TOOL_COMMAND
 from yesmerge.domain.runner import PASS_INTERVAL
@@ -18,7 +17,7 @@ from yesmerge.models import YesMergeError
 from yesmerge.models.scheduled_jobs import JobSettings, LoadedJob, ScheduledJob, remove_existing
 from yesmerge.names import TOOL_NAME
 from yesmerge.origins import git, launchd, systemd, task_scheduler
-from yesmerge.platform import Platform, current_platform, program_on_path
+from yesmerge.platform import REQUIRED_PROGRAMS, Platform, current_platform, program_on_path
 from yesmerge.store.connection import (
     DATABASE_PATH_VARIABLE,
     DatabaseOperationalError,
@@ -188,13 +187,24 @@ def uninstall(definition_folder: Path | None) -> int:
 def installed_files() -> list[Path]:
     """Each definition file of a scheduled job that exists in the scheduler's folder. In WSL2, also the
     task XML of the task that keeps the distribution running, when it exists."""
-    jobs = scheduler()
-    folder = jobs.definition_folder()
-    files = [path for job in JOBS for path in jobs.definition_files(job.name, folder)]
+    files = _definition_files()
     if current_platform() == "wsl":
         keeper = task_scheduler.keeper_name(_distribution())
         files += task_scheduler.definition_files(keeper, task_scheduler.definition_folder())
     return [path for path in files if path.exists()]
+
+
+def jobs_installed() -> bool:
+    """Whether the definition file of each job of `JOBS` stands in the scheduler's folder, as `install`
+    writes it."""
+    return all(path.exists() for path in _definition_files())
+
+
+def _definition_files() -> list[Path]:
+    """The path of each definition file of `JOBS` in the scheduler's folder, whether it exists or not."""
+    jobs = scheduler()
+    folder = jobs.definition_folder()
+    return [path for job in JOBS for path in jobs.definition_files(job.name, folder)]
 
 
 def _print_removed(removed: list[Path]) -> None:

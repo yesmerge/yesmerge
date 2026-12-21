@@ -11,6 +11,8 @@ from typing import Literal
 
 from yesmerge.models import YesMergeError
 
+#: The programs that the tool calls, which the PATH of the doctor and of each scheduled job must find.
+REQUIRED_PROGRAMS = ("git", "gh", "claude", "uv")
 #: The platforms that the tool runs on. `wsl` is Linux inside WSL2.
 Platform = Literal["macos", "linux", "wsl", "windows"]
 #: The file whose text names the kernel on Linux. Under WSL2 the text holds the word `microsoft`.

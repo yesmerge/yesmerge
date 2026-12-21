@@ -271,3 +271,28 @@ def test_install_waits_for_the_lock_of_the_move_and_then_stops(  # noqa: PLR0913
     assert f"another run holds {service.MOVE_LOCK} after 0.3 s" in capsys.readouterr().err
     assert launchctl.loaded == LABELS
     assert not any(command.startswith(("bootout", "bootstrap")) for command in launchctl.commands)
+
+
+@pytest.mark.parametrize(
+    ("written_jobs", "installed"),
+    [
+        ((), False),
+        ((service.RUNNER_JOB_NAME, service.DASHBOARD_JOB_NAME), False),
+        ((service.RUNNER_JOB_NAME, service.DASHBOARD_JOB_NAME, service.BACKUP_JOB_NAME), True),
+    ],
+    ids=["no job", "the backup job missing", "every job"],
+)
+def test_the_jobs_count_as_installed_only_when_each_definition_file_exists(
+    written_jobs: Sequence[str], installed: bool
+) -> None:
+    write_definition_files(written_jobs)
+    assert service.jobs_installed() == installed
+
+
+def write_definition_files(job_names: Sequence[str]) -> None:
+    """Write an empty definition file of each named job into the scheduler's folder of the test."""
+    jobs = service.scheduler()
+    for name in job_names:
+        for path in jobs.definition_files(name, jobs.definition_folder()):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()

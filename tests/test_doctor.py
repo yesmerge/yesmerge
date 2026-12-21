@@ -1,5 +1,6 @@
 import json
 import re
+import shlex
 import sqlite3
 import sys
 from collections.abc import Callable, Generator, Mapping, Sequence
@@ -9,12 +10,12 @@ from pathlib import Path
 import pytest
 from conftest import APP_TOKEN, GH_VERSION_CALL, LATEST_VERSION, FakePlugin, path_without
 from pydantic import SecretStr
+from test_service import write_definition_files
 
-from yesmerge.cli import doctor, main, standards
+from yesmerge.cli import doctor, main, service, standards
 from yesmerge.cli.doctor import (
     ARCHIVE_RULE,
     MISSING_ARCHIVE_RULE_LINE,
-    REQUIRED_PROGRAMS,
     REVIEWER_PROGRAMS,
     platform_problem,
     windows_drive_problem,
@@ -25,7 +26,7 @@ from yesmerge.models.github import HumanAccount
 from yesmerge.names import PLUGIN_ID
 from yesmerge.origins import agent_clis, github, systemd
 from yesmerge.origins.github_app import AppKey
-from yesmerge.platform import Platform, current_platform
+from yesmerge.platform import REQUIRED_PROGRAMS, Platform, current_platform
 from yesmerge.store import connection as database_connection
 from yesmerge.store.connection import open_database
 from yesmerge.store.projects import add_project
@@ -79,6 +80,52 @@ def test_doctor_passes_a_fresh_install_without_a_database(
     output = capsys.readouterr().out
     assert f"database: none yet at {missing}; `yesmerge project add` creates it" in output
     assert not missing.parent.exists()
+
+
+@pytest.mark.usefixtures("programs_found")
+def test_doctor_prints_the_setup_steps_of_a_new_machine_with_the_next_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing = tmp_path / "state" / "yesmerge.db"
+    monkeypatch.delenv("YESMERGE_DB", raising=False)
+    monkeypatch.setattr(database_connection, "DEFAULT_DATABASE_PATH", missing)
+    monkeypatch.setattr(doctor, "DEFAULT_DATABASE_PATH", missing)
+    assert main(["doctor"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    worker_file = tmp_path / "worker.env"
+    assert lines[lines.index("setup steps of the machine, in order:") :] == [
+        "setup steps of the machine, in order:",
+        "1. done: the programs git, gh, claude and uv on the PATH; Claude: install git, gh, claude and uv as the "
+        "section Install of docs/manual.md says",
+        f"2. done: gh 2.94.0 or newer; Claude: install a newer gh as {github.GH_INSTALL_PAGE} says",
+        "3. done: the sign-in of gh to GitHub; the human: run `gh auth login`",
+        "4. missing: the standards, the skills and the hook below the home folder; the tool: run "
+        "`yesmerge standards install`",
+        f"5. missing: the Claude token in {worker_file}; the human: run `claude setup-token`, and write the line "
+        f"CLAUDE_CODE_OAUTH_TOKEN=<the token> into {shlex.quote(str(worker_file))}",
+        "6. missing: a registered project; Claude: run `yesmerge doctor --project <the project folder>`, and take "
+        "its setup steps",
+        "7. missing: the scheduled jobs of the runner, the dashboard and the backup; the tool: run "
+        "`yesmerge service install <the project folder>` in a terminal of the desktop session",
+        "next step: 4, the tool: run `yesmerge standards install`",
+    ]
+
+
+@pytest.mark.usefixtures("programs_found", "registered_checkout")
+def test_doctor_names_no_next_step_once_every_setup_step_of_the_machine_is_done(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["standards", "install"]) == 0
+    (tmp_path / "worker.env").write_text("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-x\n")
+    write_definition_files([job.name for job in service.JOBS])
+    capsys.readouterr()
+    main(["doctor"])
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1] == "next step: none; every setup step of the machine is done"
+    assert (
+        f"6. done: a registered project; Claude: run `yesmerge doctor --project {tmp_path / 'widget'}`, and take its setup steps"
+        in lines
+    )
 
 
 @pytest.mark.parametrize(

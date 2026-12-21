@@ -361,6 +361,16 @@ set while the owner of a registered project has no App, because the agents' comm
 your login. A machine config without `human_github_login` gets a warning and fails nothing. The
 doctor never prints a token.
 
+`yesmerge doctor` ends with the setup steps of the machine, in order, and `yesmerge doctor --project`
+ends with the setup steps of the project. Each line of the list holds the state of the step, `done` or
+`missing`, the part that the step sets up, the owner of the step and its command. The owner is `the
+tool` for a step with one right result, such as a file write. The owner is `Claude` for a step that
+needs a read of the machine or of the project. The owner is `the human` for a sign-in, a secret or a
+choice of a preference. The last line names the next step, the first step that is not done, or says
+that every step is done. Take that step, and run the doctor again. The step of the machine for a
+project runs `yesmerge doctor --project`. On a checkout without `yesmerge.toml`, `yesmerge doctor
+--project` prints only that the file is missing and the setup steps, and exits 1.
+
 ### The archive of a finished session
 
 At the end of a delivery that leaves you nothing to do, a session of the Claude app archives itself.

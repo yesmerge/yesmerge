@@ -4,14 +4,16 @@ worker environment file with its Claude token, the GitHub App of each registered
 own GitHub login of the machine config, the agent
 CLIs of the reviewers that round 1 can go without, the installed files and the links of the skills
 that are missing or differ from the package, the guard's entry in the user settings file, a warning
-while that file lacks the auto mode rule for the archive of a finished session, and each add-on. With
-`--project`, the project's `yesmerge.toml`, the read of its default branch, its
-effective tier-human list, a warning while its checkout holds no Python file, a warning while the
-Claude Code settings miss its worktrees folder, and its instruction files instead."""
+while that file lacks the auto mode rule for the archive of a finished session, each add-on, and the
+setup steps of the machine. With `--project`, the project's `yesmerge.toml`, the read of its default
+branch, its effective tier-human list, a warning while its checkout holds no Python file, a warning
+while the Claude Code settings miss its worktrees folder, its instruction files and the setup steps of
+the project instead."""
 
 import json
 import os
 from pathlib import Path
+from typing import Literal, NamedTuple
 
 from yesmerge import config, tool_version
 from yesmerge.claude_config import session_user_settings
@@ -19,6 +21,8 @@ from yesmerge.cli import guard_install, plugin_check, project_instructions, stan
 from yesmerge.cli.addons import UsableAddons, usable_addons
 from yesmerge.cli.github_app import checked_reach
 from yesmerge.cli.plugin_check import LOCAL_SETTINGS, PROJECT_SETTINGS
+from yesmerge.cli.service import jobs_installed
+from yesmerge.cli.setup_steps import MachineFacts, ProjectFacts, machine_steps, project_steps, step_lines
 from yesmerge.config import CLAUDE_TOKEN_VARIABLE
 from yesmerge.config.claude_settings import additional_directories, auto_mode_allow_rules
 from yesmerge.config.files import dotenv_values
@@ -27,14 +31,19 @@ from yesmerge.config.paths import USER_SETTINGS
 from yesmerge.domain.human_list import EffectiveItem, EffectiveList, built_in_item, effective_list
 from yesmerge.domain.model_prices import MODEL_PRICES
 from yesmerge.domain.vendors import VENDORS
-from yesmerge.models import YesMergeError
+from yesmerge.models import Project, YesMergeError
 from yesmerge.models.github import HumanAccount
 from yesmerge.models.notices import NTFY_TOPIC_VARIABLE, SLACK_CHANNEL_VARIABLES
 from yesmerge.notices import missing_notice_variables, notice_files
 from yesmerge.origins import git, github, systemd
 from yesmerge.origins.github_app import AppKey
-from yesmerge.platform import current_platform, program_on_path, project_shell
-from yesmerge.project import project_config_path, strict_project_config
+from yesmerge.platform import REQUIRED_PROGRAMS, current_platform, program_on_path, project_shell
+from yesmerge.project import (
+    PROJECT_CONFIG_FILE,
+    ProjectConfig,
+    project_config_path,
+    strict_project_config,
+)
 from yesmerge.store.connection import (
     DATABASE_PATH_VARIABLE,
     DEFAULT_DATABASE_PATH,
@@ -46,7 +55,6 @@ from yesmerge.store.migrate import latest_version, schema_version
 from yesmerge.store.projects import list_projects
 from yesmerge.store.work import usage_models
 
-REQUIRED_PROGRAMS = ("git", "gh", "claude", "uv")
 #: The folder below which WSL2 mounts the drives of Windows. A file lock and the WAL of SQLite do not
 #: hold on such a drive.
 WSL_WINDOWS_DRIVES = Path("/mnt")
@@ -93,6 +101,27 @@ MISSING_WORKTREES_ENTRY_LINE = (
     "permissions.additionalDirectories of {settings}, because the entry lets each session write into the folder."
 )
 
+#: What the read of the worker environment file found.
+WorkerEnvironmentState = Literal["unreadable", "without the token", "with the token"]
+
+
+class GithubCheck(NamedTuple):
+    """What the doctor found of the gh on the PATH."""
+
+    new_enough: bool
+    signed_in: bool
+
+
+class MachineChecks(NamedTuple):
+    """The result of `_machine_checks`. `github` is None when the PATH finds no gh or the machine
+    config is refused, and `worker_environment` is None when the machine config is refused."""
+
+    failed: bool
+    github: GithubCheck | None
+    worker_environment_file: Path
+    worker_environment: WorkerEnvironmentState | None
+
+
 #: The rule of `autoMode.allow` with which auto mode lets a session of the Claude app archive itself at
 #: stage G.
 ARCHIVE_RULE = "Archiving the agent's own session after its PR is merged"
@@ -120,7 +149,8 @@ def doctor() -> int:
     as `agy`, prints its line and fails nothing, and so do a user settings file without
     `ARCHIVE_RULE`, a worker environment file without the Claude token or with a GitHub token, a machine
     config without `human_github_login`, with or without an App, an add-on that failed to load, and a
-    fresh install without a database."""
+    fresh install without a database. The last lines are the setup steps of the machine, as
+    `setup_steps.machine_steps` gives them."""
     print(f"platform: {current_platform()}")
     print(f"yesmerge {tool_version()}")
     problem = platform_problem()
@@ -131,22 +161,17 @@ def doctor() -> int:
     if (drive_problem := windows_drive_problem(chosen_database_path())) is not None:
         print(f"database: {drive_problem}")
         failed = True
-    failed = _machine_checks_failed() or failed
+    machine = _machine_checks()
+    failed = machine.failed or failed
     for model in sorted(models - MODEL_PRICES.keys()):
         print(
             f"warning: the stored usage names {model}, which has no price in yesmerge.domain.model_prices.MODEL_PRICES"
         )
-    for program in REQUIRED_PROGRAMS:
-        location = program_on_path(program)
-        failed = failed or location is None
-        print(f"{program}: {location or 'missing from the PATH'}")
-    for program, vendor in REVIEWER_PROGRAMS.items():
-        location = (
-            program_on_path(program) or f"missing from the PATH, so round 1 runs no reviewer of the vendor {vendor}"
-        )
-        print(f"{program}: {location}")
+    missing_programs = _missing_programs()
+    failed = failed or bool(missing_programs)
     reasons = standards.old_parts_reasons()
-    for warning in standards.warnings(keep_old_parts=bool(reasons)):
+    standards_warnings = standards.warnings(keep_old_parts=bool(reasons))
+    for warning in standards_warnings:
         print(warning)
     if reasons:
         print(guard_install.entry_line())
@@ -154,7 +179,37 @@ def doctor() -> int:
         print(warning)
     for line in addon_lines(usable_addons()):
         print(line)
+    projects = _registered_projects()
+    facts = MachineFacts(
+        missing_programs=missing_programs,
+        gh_new_enough=machine.github is not None and machine.github.new_enough,
+        gh_signed_in=machine.github is not None and machine.github.signed_in,
+        worker_environment_file=machine.worker_environment_file,
+        claude_token_found=machine.worker_environment == "with the token",
+        standards_installed=not standards_warnings,
+        project_checkout=projects[0].primary_checkout if projects else None,
+        jobs_installed=jobs_installed(),
+    )
+    for line in step_lines("the machine", machine_steps(facts)):
+        print(line)
     return 1 if failed else 0
+
+
+def _missing_programs() -> list[str]:
+    """Print where the PATH finds each program of `REQUIRED_PROGRAMS` and of `REVIEWER_PROGRAMS`, and
+    return each program of `REQUIRED_PROGRAMS` that the PATH does not find."""
+    missing: list[str] = []
+    for program in REQUIRED_PROGRAMS:
+        location = program_on_path(program)
+        if location is None:
+            missing.append(program)
+        print(f"{program}: {location or 'missing from the PATH'}")
+    for program, vendor in REVIEWER_PROGRAMS.items():
+        location = (
+            program_on_path(program) or f"missing from the PATH, so round 1 runs no reviewer of the vendor {vendor}"
+        )
+        print(f"{program}: {location}")
+    return missing
 
 
 def _database_check() -> tuple[bool, set[str]]:
@@ -182,37 +237,39 @@ def _is_fresh_install() -> bool:
     return not os.environ.get(DATABASE_PATH_VARIABLE) and not DEFAULT_DATABASE_PATH.exists()
 
 
-def _machine_checks_failed() -> bool:
+def _machine_checks() -> MachineChecks:
     """Load the machine config, then check gh, the worker environment file that the config names and
     the GitHub App of each registered project, and print whether the plugin is in the plugin cache.
-    Return whether the config is refused or a check failed. The plugin line fails nothing, because no
-    project needs the plugin before it enables it. A gh that fails its own check skips the check of
-    the Apps."""
+    The result fails when the config is refused or a check failed. The plugin line fails nothing,
+    because no project needs the plugin before it enables it. A gh that fails its own check skips the
+    check of the Apps, and so does a worker environment file that cannot be read."""
     try:
         machine = config.load_machine_config()
     except YesMergeError as error:
         print(f"machine config: {error}")
-        return True
-    failed = _github_failed(machine.call_timeout_seconds)
+        return MachineChecks(True, None, config.UsageSettings().worker_environment_file, None)
+    github_check = _github_check(machine.call_timeout_seconds)
+    failed = github_check is not None and not (github_check.new_enough and github_check.signed_in)
     print(plugin_check.cache_line(machine.call_timeout_seconds))
     path = machine.usage.worker_environment_file
-    if _worker_environment_failed(path):
-        return True
-    if failed or program_on_path("gh") is None:
-        return failed
-    return _github_apps_failed(machine)
+    worker_environment = _worker_environment_state(path)
+    if worker_environment == "unreadable":
+        return MachineChecks(True, github_check, path, worker_environment)
+    if github_check is not None and not failed:
+        failed = _github_apps_failed(machine)
+    return MachineChecks(failed, github_check, path, worker_environment)
 
 
-def _github_failed(timeout: float) -> bool:
+def _github_check(timeout: float) -> GithubCheck | None:
     """Print the version of gh, then whether gh is signed in to GitHub, which every read of a PR or an
-    issue needs. Return whether either check failed. A gh older than `github.OLDEST_GH_VERSION` skips
-    the sign-in check, because such a gh can refuse the flags of the check. Print nothing when the
-    PATH does not find gh, which has its own line."""
+    issue needs. A gh older than `github.OLDEST_GH_VERSION` skips the sign-in check, because such a
+    gh can refuse the flags of the check. Print nothing, and return None, when the PATH does not find
+    gh, which has its own line."""
     if program_on_path("gh") is None:
-        return False
+        return None
     if _gh_version_failed(timeout):
-        return True
-    return _github_sign_in_failed(timeout)
+        return GithubCheck(new_enough=False, signed_in=False)
+    return GithubCheck(new_enough=True, signed_in=not _github_sign_in_failed(timeout))
 
 
 def _gh_version_failed(timeout: float) -> bool:
@@ -242,18 +299,19 @@ def _github_sign_in_failed(timeout: float) -> bool:
     return failure is not None
 
 
-def _worker_environment_failed(path: Path) -> bool:
-    """Print whether the worker environment file at `path` holds the Claude token, and return whether
-    the file cannot be read, which refuses each launch of a worker. A file without the token prints a
-    warning and fails nothing, because the `[runner] environment_file` of a project can hold it. A
-    GitHub token of the file, such as the earlier agents' `GH_TOKEN`, prints a warning that asks for the
-    removal of its line."""
+def _worker_environment_state(path: Path) -> WorkerEnvironmentState:
+    """Print whether the worker environment file at `path` holds the Claude token, and return what the
+    read found. A file that cannot be read refuses each launch of a worker. A file without the token
+    prints a warning, because the `[runner] environment_file` of a project can hold it. A GitHub token
+    of the file, such as the earlier agents' `GH_TOKEN`, prints a warning that asks for the removal of
+    its line."""
     try:
         variables = dotenv_values(path)
     except (OSError, YesMergeError) as error:
         print(f"worker environment file: {path} cannot be read: {error}; the runner launches no worker without it")
-        return True
-    if variables.get(CLAUDE_TOKEN_VARIABLE):
+        return "unreadable"
+    token_found = bool(variables.get(CLAUDE_TOKEN_VARIABLE))
+    if token_found:
         print(f"worker environment file: {path}, with {CLAUDE_TOKEN_VARIABLE}")
     else:
         print(
@@ -267,7 +325,7 @@ def _worker_environment_failed(path: Path) -> bool:
                 f"warning: the line {name}= of the worker environment file {path} has no effect any more, "
                 "because the agents write to GitHub as a GitHub App; remove the line"
             )
-    return False
+    return "with the token" if token_found else "without the token"
 
 
 def _github_apps_failed(machine: config.MachineConfig) -> bool:
@@ -278,7 +336,7 @@ def _github_apps_failed(machine: config.MachineConfig) -> bool:
     apps = registered_apps()
     without_app: list[str] = []
     failed = False
-    for repo in _registered_repositories():
+    for repo in (project.repo for project in _registered_projects()):
         owner = repo.partition("/")[0]
         app = apps.get(owner.lower())
         if app is None:
@@ -312,14 +370,14 @@ def _app_failed(repo: str, app: RegisteredApp, timeout: float) -> bool:
     return False
 
 
-def _registered_repositories() -> list[str]:
-    """The repository of each registered project. A fresh install and a database that cannot be read
-    give none, because the line of the database already names the failure."""
+def _registered_projects() -> list[Project]:
+    """Each registered project, in the order of its repository. A fresh install and a database that
+    cannot be read give none, because the line of the database already names the failure."""
     if _is_fresh_install():
         return []
     try:
         with open_read_only() as connection:
-            return [project.repo for project in list_projects(connection)]
+            return list_projects(connection)
     except YesMergeError, DatabaseError:
         return []
 
@@ -391,17 +449,43 @@ def addon_lines(usable: UsableAddons) -> list[str]:
 
 
 def doctor_project(folder: Path) -> int:
-    """Validate the `yesmerge.toml` of the primary checkout of the repository that holds `folder`,
-    print each section with the values the tool uses, defaults included, a warning when the guard
-    must ask `origin` for the default branch, the effective tier-human list with its warnings, the
-    line of `approve_every_pr` while it is true, `UNMEASURED_LINE` while the checkout holds no Python
-    file, the warning of `worktrees_entry_warnings`, the machine's notices file, which Slack channels
-    have a webhook, whether a notice finds an ntfy topic, and the warnings of the check of the project's
-    instruction files.
-    An own item number that both the machine config and `yesmerge.toml` define raises
-    `YesMergeError`."""
+    """Check the project of the primary checkout of the repository that holds `folder`, as
+    `_project_checks` says, then print the setup steps of the project, as `setup_steps.project_steps`
+    gives them. Exit 1 while the checkout holds no `yesmerge.toml`: then print only its line and the
+    setup steps."""
     machine_config = config.load_machine_config()
     checkout = git.primary_checkout(folder.expanduser().resolve(), machine_config.call_timeout_seconds)
+    config_found = (checkout / PROJECT_CONFIG_FILE).is_file()
+    if config_found:
+        project_config = _project_checks(checkout, machine_config)
+    else:
+        print(f"{checkout / PROJECT_CONFIG_FILE}: missing")
+        project_config = ProjectConfig()
+    worktrees = project_config.project.worktrees_folder(checkout).resolve()
+    facts = ProjectFacts(
+        checkout=checkout,
+        config_found=config_found,
+        building_blocks_named=project_instructions.building_blocks_named(checkout),
+        registered=checkout in {project.primary_checkout for project in _registered_projects()},
+        worktrees_folder=worktrees,
+        user_settings=session_user_settings(USER_SETTINGS),
+        worktrees_entry_found=not worktrees_entry_warnings(checkout, worktrees),
+        jobs_installed=jobs_installed(),
+    )
+    for line in step_lines("the project", project_steps(facts)):
+        print(line)
+    return 0 if config_found else 1
+
+
+def _project_checks(checkout: Path, machine_config: config.MachineConfig) -> ProjectConfig:
+    """Validate the `yesmerge.toml` of the primary checkout `checkout`, and return it. Print each
+    section with the values the tool uses, defaults included, a warning when the guard must ask
+    `origin` for the default branch, the effective tier-human list with its warnings, the line of
+    `approve_every_pr` while it is true, `UNMEASURED_LINE` while the checkout holds no Python file, the
+    warning of `worktrees_entry_warnings`, the machine's notices file, which Slack channels have a
+    webhook, whether a notice finds an ntfy topic, and the warnings of the check of the project's
+    instruction files. An own item number that both the machine config and `yesmerge.toml` define
+    raises `YesMergeError`."""
     project_config = strict_project_config(checkout)
     print(f"{project_config_path(checkout)}: valid")
     for section, values in project_config.model_dump(mode="json").items():
@@ -429,7 +513,7 @@ def doctor_project(folder: Path) -> int:
     print(f"ntfy topic: {'found' if topic_found else 'none, so no notice reaches the ntfy app'}")
     for warning in project_instructions.warnings(checkout, standards.release_documents()):
         print(warning)
-    return 0
+    return project_config
 
 
 def worktrees_entry_warnings(checkout: Path, worktrees: Path) -> list[str]:
