@@ -79,7 +79,8 @@ of *The interview*.
 3. Existing project, Claude: merge the files that the command kept. Run `yesmerge init` in a new
    temporary git repository to read the templates. Merge each entry of the template's
    `.claude/settings.json` into the project's file, and keep the project's other entries, such as
-   its other plugins. Put the whole template `AGENTS.md` above the project's own
+   its other plugins. When the project's file sets another `outputStyle`, name the replaced style
+   to the human. Put the whole template `AGENTS.md` above the project's own
    text in `AGENTS.md`, and import `AGENTS.md` in `CLAUDE.md`.
 4. Claude: ask questions 2, 3, 7 and 8 of *The interview*, and write the answers into
    `yesmerge.toml`. Write the steps that a new worktree needs, such as `uv sync`, into `[setup]`.
@@ -155,7 +156,8 @@ Recommend no App for a sample project, and the App before the first real project
 of the human's projects has an App, set `human_github_login` as step 8 of *Install* of the manual
 says, with `yesmerge config set human_github_login <the login> --quote "<the human's whole message>"`.
 From then on, a comment that the human writes on GitHub counts as the human's words, so the human
-can answer an agent from a phone.
+can answer an agent from a phone. Until then, the human answers in a Claude Code session, which
+records the answer with `yesmerge answer`.
 
 ### Question 5: Where do notices go?
 
@@ -174,8 +176,9 @@ file, as the rule **Secrets** says.
 
 ### Question 6: Does the runner start backlog issues on its own?
 
-The switches of `yesmerge project set` hold the answer. Only one machine may run the runner, so
-keep the runner switch off on a second machine while another machine runs the runner.
+The switches of `yesmerge project set` hold the answer. Only one machine may run the runner. A
+second machine installs the three scheduled jobs too, and keeps the runner switch off, so that it
+launches and supervises no worker of the project.
 
 | Option | What it means |
 |---|---|
