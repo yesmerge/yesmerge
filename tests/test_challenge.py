@@ -2040,7 +2040,7 @@ def review_run(work_item_id: int, review_number: int, head: str) -> NewReviewRun
 
 
 @pytest.mark.parametrize(("score", "reads"), [(8, True), (1, False)])
-def test_the_second_review_reads_the_diff_comments_through_the_records_only_after_a_serious_finding(  # noqa: PLR0913
+def test_the_second_review_reads_the_diff_comments_through_the_records_only_after_a_serious_finding(  # noqa: PLR0913 -- three fixtures and the two values of a case
     database: sqlite3.Connection,
     fake_github: FakeGithub,
     monkeypatch: pytest.MonkeyPatch,
