@@ -12,6 +12,8 @@ from platform_marks import only_on_posix
 from yesmerge.cli import main, worker_token
 from yesmerge.cli.lease import SESSION_MARKER_VARIABLE
 from yesmerge.cli.worker_token import text_with_token, token_of_output
+from yesmerge.origins import claude_setup_token
+from yesmerge.platform import Platform
 
 TOKEN = "sk-ant-oat01-Ab_9-xY"
 OLD_TEXT = "# the workers\nexport CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-old\nOTHER=1\n"
@@ -72,8 +74,13 @@ def in_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(os, "isatty", is_a_terminal)
 
 
-def fake_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str) -> None:
-    """Put a shell script with the lines `script` on the path of `claude` for the command."""
+def no_terminal(_descriptor: int) -> bool:
+    return False
+
+
+def fake_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str) -> Path:
+    """Put a shell script with the lines `script` on the path of `claude` for the command, and return
+    the script."""
     program = tmp_path / "claude"
     program.write_text(f'#!/bin/sh\ntest "$1" = setup-token || exit 9\n{script}\n', encoding="utf-8")
     program.chmod(0o755)
@@ -82,6 +89,7 @@ def fake_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str) ->
         return str(program)
 
     monkeypatch.setattr(worker_token, "program_on_path", found)
+    return program
 
 
 def typed_into_the_prompt(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
@@ -99,7 +107,9 @@ def test_the_command_writes_the_token_that_setup_token_prints_into_a_private_fil
     tmp_path: Path, worker_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The script fails unless its terminal is wider than the token, so that no line break splits it."""
-    fake_claude(tmp_path, monkeypatch, f'test "$(tput cols)" -gt 200 || exit 8\nprintf "{SETUP_TOKEN_OUTPUT}"')
+    fake_claude(
+        tmp_path, monkeypatch, f'test "$(stty size | cut -d " " -f 2)" -gt 200 || exit 8\nprintf "{SETUP_TOKEN_OUTPUT}"'
+    )
     worker_file.chmod(0o644)
 
     assert main(["config", "worker-token"]) == 0
@@ -162,8 +172,37 @@ def test_the_command_refuses_inside_a_session_or_without_a_terminal(  # noqa: PL
     if in_session:
         monkeypatch.setenv(SESSION_MARKER_VARIABLE, "1")
         request.getfixturevalue("in_a_terminal")
+    else:
+        monkeypatch.setattr(os, "isatty", no_terminal)
 
     assert main(["config", "worker-token"]) == 1
 
     assert "in a terminal of your own, outside Claude Code" in capsys.readouterr().err
     assert worker_file.read_text(encoding="utf-8") == OLD_TEXT
+
+
+@only_on_posix
+def test_on_windows_the_run_writes_straight_to_the_terminal_and_gives_no_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows has no pseudo-terminal, so the caller gets the exit status alone and asks for the token."""
+    program = fake_claude(tmp_path, monkeypatch, f'printf "{TOKEN}\\n"\nexit 3')
+
+    def on_windows() -> Platform:
+        return "windows"
+
+    monkeypatch.setattr(claude_setup_token, "current_platform", on_windows)
+
+    assert claude_setup_token.setup_token_run(str(program)) == (3, "")
+
+
+@only_on_posix
+@pytest.mark.usefixtures("in_a_terminal")
+def test_the_command_writes_a_missing_file_in_a_missing_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "new" / "worker.env"
+    (tmp_path / "config.toml").write_text(f"[usage]\nworker_environment_file = '{path}'\n", encoding="utf-8")
+    fake_claude(tmp_path, monkeypatch, f'printf "{SETUP_TOKEN_OUTPUT}"')
+
+    assert main(["config", "worker-token"]) == 0
+
+    assert path.read_text(encoding="utf-8") == f"CLAUDE_CODE_OAUTH_TOKEN={TOKEN}\n"

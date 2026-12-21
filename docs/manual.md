@@ -110,22 +110,22 @@ Run the commands in PowerShell, and change these steps of the section *Install*:
 - **Step 5, the token**: After `claude setup-token` prints the token, `yesmerge config worker-token`
   asks for the token in a hidden prompt. Copy the token from the window, and paste it into the prompt.
 
+Windows PowerShell 5.1 knows no `&&`. Run the two commands of a line such as
+`cd ~/dev/newproject && claude` one after the other.
+
 ### The token of the workers
 
 `yesmerge config worker-token` runs `claude setup-token`, and writes the token that it prints into the
 file of `[usage] worker_environment_file`, by default `~/.config/yesmerge/worker.env`. The command
 replaces each line `CLAUDE_CODE_OAUTH_TOKEN=` of the file, keeps every other line, and gives the file
-the mode 600, which lets only you read it. So the token passes through no chat and no clipboard.
+the mode 600, which lets only you read it on macOS, Linux and WSL2. So the token passes through no chat.
 
-On macOS, Linux and WSL2, the command reads the token from the output of `claude setup-token`. On
-native Windows, and when that output holds no token, the command asks for the token in a hidden
-prompt. The command refuses to run inside a Claude session, such as a command with the prefix `!`,
+On macOS, Linux and WSL2, the command reads the token from the output of `claude setup-token`, so
+the token passes through no clipboard either. On native Windows, and when that output holds no
+token, the command asks for the token in a hidden prompt, and you paste the token there. The command refuses to run inside a Claude session, such as a command with the prefix `!`,
 and in a shell without a terminal, because the token would then reach the chat or a log. A failed
 `claude setup-token` leaves the file as it was. Run the command again when the doctor warns that the
 file holds no `CLAUDE_CODE_OAUTH_TOKEN`, or when a worker fails on its sign-in.
-
-Windows PowerShell 5.1 knows no `&&`. Run the two commands of a line such as
-`cd ~/dev/newproject && claude` one after the other.
 
 ## A GitHub App for the agents
 

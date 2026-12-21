@@ -144,7 +144,7 @@ yesmerge config worker-token           # runs claude setup-token, which opens yo
 ```
 
 `yesmerge config worker-token` writes the token of `claude setup-token` into
-`~/.config/yesmerge/worker.env`, so the token passes through no chat and no clipboard. Then check the
+`~/.config/yesmerge/worker.env`, so the token passes through no chat. Then check the
 machine with `yesmerge doctor`, which exits 1 when a required part is missing. Run
 `yesmerge config worker-token` again when the doctor warns that the file holds no
 `CLAUDE_CODE_OAUTH_TOKEN`. The sample runs with the other warnings of the doctor.

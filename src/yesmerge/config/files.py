@@ -71,11 +71,18 @@ def dotenv_values(path: Path) -> dict[str, str]:
     file raises `OSError`, and a file that `dotenv_text` cannot decode raises `YesMergeError`."""
     values: dict[str, str] = {}
     for line in dotenv_text(path).splitlines():
-        name, equals, value = line.strip().removeprefix("export ").partition("=")
-        if equals and not name.startswith("#"):
-            values.pop(name.strip(), None)
-            values[name.strip()] = dotenv_value(value)
+        name = dotenv_name(line)
+        if name is not None:
+            values.pop(name, None)
+            values[name] = dotenv_value(line.strip().partition("=")[2])
     return values
+
+
+def dotenv_name(line: str) -> str | None:
+    """The name that the dotenv line `line` sets, or None for a line that sets nothing, such as a
+    comment."""
+    name, equals, _ = line.strip().removeprefix("export ").partition("=")
+    return name.strip() if equals and not name.startswith("#") else None
 
 
 def dotenv_text(path: Path) -> str:
