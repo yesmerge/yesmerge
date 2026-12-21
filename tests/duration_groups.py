@@ -78,7 +78,7 @@ class DurationRecorder:
     """Sums the seconds of each test file of the run, and writes them as the record at the end."""
 
     def __init__(self, path: Path) -> None:
-        self.path = path
+        self.path: Path = path
         self.seconds: defaultdict[str, float] = defaultdict(float)
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
