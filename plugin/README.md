@@ -18,8 +18,8 @@ the GitHub CLI `gh` and [uv](https://docs.astral.sh/uv/).
    yesmerge doctor
    ```
 
-2. Set up a repository, as *Install* of
-   [the manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md#install) says. The
+2. Set up a repository, as
+   [the setup guide](https://github.com/yesmerge/yesmerge/blob/main/docs/setup.md) says. The
    command `yesmerge project add` installs the plugin from the marketplace of this repository, and
    enables `yesmerge@yesmerge` in the repository's `.claude/settings.json`.
 
