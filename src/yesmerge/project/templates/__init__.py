@@ -23,8 +23,8 @@ _CLAUDE_TEMPLATE = PACKAGE_PROMPTS / "init" / "claude_instructions.md"
 _INSTALLED_FILE = re.compile(re.escape(INSTALLED_ROOT) + r"[\w./-]+\.md")
 #: The template of `AGENTS.md`, which `yesmerge init` fills with the placeholder of the building blocks.
 AGENTS_TEMPLATE = PACKAGE_PROMPTS / "init" / "agents_instructions.md"
-#: The text that `AGENTS.md` holds in place of the project's list of building blocks, for the human
-#: to replace. No key of `yesmerge.toml` names the list.
+#: The text that `AGENTS.md` holds in place of the project's list of building blocks, for Claude to
+#: replace. No key of `yesmerge.toml` names the list.
 BUILDING_BLOCKS_PLACEHOLDER = "<the path of the list>"
 #: Each template file, and the path in the project it becomes. The instruction files are prompts,
 #: so they live in `yesmerge.prompts`.

@@ -1,4 +1,5 @@
 import json
+import shlex
 from pathlib import Path
 
 import pytest
@@ -259,9 +260,13 @@ def test_doctor_project_warns_when_the_guard_must_ask_origin_for_the_default_bra
 
 
 def worktrees_entry_lines(checkout: Path, capsys: pytest.CaptureFixture[str]) -> list[str]:
-    """The lines of `yesmerge doctor --project` about the worktrees folder."""
+    """The warnings of `yesmerge doctor --project` about the worktrees folder."""
     assert main(["doctor", "--project", str(checkout)]) == 0
-    return [line for line in capsys.readouterr().out.splitlines() if "worktrees folder" in line]
+    return [
+        line
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith("warning:") and "worktrees folder" in line
+    ]
 
 
 def write_additional_directories(settings_path: Path, entries: object) -> None:
@@ -404,3 +409,51 @@ def test_doctor_project_prints_the_line_of_approve_every_pr_only_while_it_is_tru
         (checkout / "yesmerge.toml").write_text("[tiers]\n")
     assert main(["doctor", "--project", str(checkout)]) == 0
     assert (APPROVE_EVERY_PR_LINE in capsys.readouterr().out.splitlines()) == initialized
+
+
+def test_doctor_project_without_a_config_prints_every_setup_step_and_init_as_the_next_step(
+    checkout: Path, user_settings: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["doctor", "--project", str(checkout)]) == 1
+    quoted = shlex.quote(str(checkout))
+    worktrees = json.dumps(str(checkout.parent.resolve() / "widget-worktrees"))
+    assert capsys.readouterr().out.splitlines() == [
+        f"{checkout / 'yesmerge.toml'}: missing",
+        "setup steps of the project, in order:",
+        f"1. missing: yesmerge.toml and the instruction files of the project; the tool: run `yesmerge init {quoted}`",
+        "2. missing: the path of the project's list of building blocks in AGENTS.md; Claude: write the path of the "
+        f"project's list of building blocks in place of {BUILDING_BLOCKS_PLACEHOLDER} in AGENTS.md",
+        f"3. missing: the registration of the project; the tool: run `yesmerge project add {quoted}`",
+        "4. missing: the worktrees folder in the Claude Code settings; the human: add the entry "
+        f"{worktrees} to permissions.additionalDirectories of {user_settings}",
+        "5. missing: the scheduled jobs of the runner, the dashboard and the backup; the tool: run "
+        f"`yesmerge service install {quoted}` in a terminal of the desktop session",
+        f"next step: 1, the tool: run `yesmerge init {quoted}`",
+    ]
+
+
+def test_doctor_project_after_init_names_the_building_blocks_as_the_next_step(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["init", str(checkout)]) == 0
+    capsys.readouterr()
+    assert main(["doctor", "--project", str(checkout)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[lines.index("setup steps of the project, in order:") + 1].startswith("1. done: yesmerge.toml ")
+    assert lines[-1] == (
+        "next step: 2, Claude: write the path of the project's list of building blocks in place of "
+        f"{BUILDING_BLOCKS_PLACEHOLDER} in AGENTS.md"
+    )
+
+
+def test_doctor_project_names_init_while_a_file_of_init_is_missing(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A project with `yesmerge.toml` and without `AGENTS.md` gets `yesmerge init` as the next step, which
+    writes the missing file and keeps the others."""
+    (checkout / "yesmerge.toml").write_text("")
+    assert main(["doctor", "--project", str(checkout)]) == 0
+    assert (
+        capsys.readouterr().out.splitlines()[-1]
+        == f"next step: 1, the tool: run `yesmerge init {shlex.quote(str(checkout))}`"
+    )
