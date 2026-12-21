@@ -1,10 +1,9 @@
 """`yesmerge gate check`: the merge gate over PRs of the project whose repository holds the current
 folder. A live gate writes nothing. Each check reads its facts live, and a read that fails fails the
 check that made it. With `--cached`, every GitHub fact comes from `cached` with the board's maximum
-age, which stores a copy of each answer. The two exceptions are the review comments that the check
-`direction` reads live for the signal `second-review`, and the conversation comments that the check
-`protected_paths` reads live for an own item with paths and words, because the cache table holds no
-kind for them."""
+age, which stores a copy of each answer. The one exception is the conversation comments that the
+check `protected_paths` reads live for an own item with paths and words, because the cache table holds
+no kind for them."""
 
 import sys
 from collections.abc import Callable, Sequence

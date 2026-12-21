@@ -18,6 +18,7 @@ from widget_board import (
     add_other_issue,
     add_widget_pull_requests,
     add_widget_work,
+    backlog_issue,
     hold_by_a_live_worker,
     open_lease,
     respond,
@@ -25,19 +26,22 @@ from widget_board import (
     widget_opened,
 )
 
-from yesmerge.cli import main
+from yesmerge.cli import main, remote_default_branch
 from yesmerge.domain.backlog import ItemText, item_body
 from yesmerge.domain.deliveries import OBSERVATION_SOURCE, production_check_title
 from yesmerge.domain.display import local_clock
 from yesmerge.domain.leases import SESSION_END
 from yesmerge.domain.tiers import CHALLENGE_REASON_PREFIX, answer_reason_words
+from yesmerge.models import YesMergeError
 from yesmerge.models.answers import NewHumanAnswer
 from yesmerge.models.challenges import NewChallenge, PullRequestSignal
-from yesmerge.models.github import CheckRun
+from yesmerge.models.github import CheckRun, DiffComment
+from yesmerge.models.reviews import NewReviewFinding, NewReviewRun
 from yesmerge.models.tier_changes import NewTierChange
 from yesmerge.origins import github
 from yesmerge.store.challenges import add_challenge
 from yesmerge.store.human_answers import add_answer
+from yesmerge.store.reviews import add_review_run
 from yesmerge.store.rows import utc_text
 from yesmerge.store.tier_changes import add_tier_change
 from yesmerge.store.work import end_lease, leases_of, set_pr_number, work_items_of_branch
@@ -296,6 +300,109 @@ def test_the_board_reads_the_facts_of_each_open_pr_once_from_the_threads_of_the_
     assert len([name for name, _, _ in reads if name == "compare"]) == len(fake.heads)
     assert [name for name, number, _ in reads if name == "issue" and number == 40] == ["issue"]
     assert all(thread.startswith("github") for name, number, thread in reads if name != "issue" or number == 40)
+
+
+def recorded_reads(monkeypatch: pytest.MonkeyPatch, *names: str) -> list[tuple[str, object, str]]:
+    """The name, the second argument and the thread of each later call of the functions `names` of
+    `github`."""
+    reads: list[tuple[str, object, str]] = []
+    for name in names:
+        read = getattr(github, name)
+
+        def recorded(*arguments: object, name: str = name, read: Callable[..., object] = read) -> object:
+            reads.append((name, arguments[1], threading.current_thread().name))
+            return read(*arguments)
+
+        monkeypatch.setattr(github, name, recorded)
+    return reads
+
+
+def second_review_of_pr_9(connection: sqlite3.Connection, score: int) -> None:
+    """A work item of PR #9 whose stage E ran round 1 and round 2, with one accepted finding of `score`
+    in round 2. A score of 8 is serious, a score of 1 is not."""
+    started = utc_text(datetime.now(UTC) - timedelta(hours=3))
+    insert(connection, "work_items", {"project_id": 1, "branch": "fix/typo", "pr_number": 9, "started_at": started})
+    [item] = work_items_of_branch(connection, 1, "fix/typo")
+    for review_number in (1, 2):
+        run = NewReviewRun(
+            work_item_id=item.id,
+            head_sha=str(review_number) * 40,
+            review_number=review_number,
+            vendor="codex",
+            model="gpt-5.6-sol",
+            implementer_model="claude-opus-5-5",
+            role="scheduled",
+            status="ok",
+            independence="clean",
+            independence_note=None,
+            started_at=datetime.now(UTC) - timedelta(hours=3 - review_number),
+            duration_s=None,
+            recorded_at=datetime.now(UTC),
+            reviewer_session_id=None,
+        )
+        finding = NewReviewFinding(
+            artifact="code",
+            dedup_key=f"9-code-{review_number:02d}",
+            comment_url=f"https://github.com/acme/widget/pull/9#discussion_r{review_number}",
+            severity_claimed="must-fix",
+            gate_failed="none",
+            score=score,
+            fix_disposition="as-proposed",
+            note=None,
+        )
+        add_review_run(connection, run, [finding])
+
+
+@pytest.mark.parametrize(("score", "read_ahead"), [(8, [9]), (1, [])])
+def test_the_board_reads_the_diff_comments_ahead_only_for_a_pr_with_a_serious_finding_of_round_2(  # noqa: PLR0913 -- three fixtures and the two values of a case
+    database: sqlite3.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    score: int,
+    read_ahead: list[int],
+) -> None:
+    """The comments on the diff of PR #9 are none, so the direction check refuses the finding's place,
+    and the board still prints."""
+    second_review_of_pr_9(database, score)
+
+    def no_comments(_repo: str, _number: int, _timeout: float) -> list[DiffComment]:
+        return []
+
+    monkeypatch.setattr(github, "diff_comments", no_comments)
+    reads = recorded_reads(monkeypatch, "diff_comments")
+    printed(capsys, "board")
+    assert [number for _, number, thread in reads if thread.startswith("github")] == read_ahead
+
+
+@pytest.mark.usefixtures("database")
+def test_a_default_branch_that_git_cannot_name_asks_no_comparison_ahead_and_the_board_still_prints(
+    fake: FakeGithub, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refused(*_arguments: object) -> str:
+        raise YesMergeError("git cannot name the default branch of origin")
+
+    monkeypatch.setattr(remote_default_branch, "default_branch", refused)
+    reads = recorded_reads(monkeypatch, "compare")
+    printed(capsys, "board")
+    assert reads == []
+    assert fake.compared == []
+
+
+def test_the_board_reads_the_delivered_pr_and_the_branches_of_the_backlog_line_from_the_threads_of_the_refresh(
+    fake: FakeGithub, database: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PR #5 on `backlog/51` merged, and its delivery waits after the merge. Issue #43 is the one issue of
+    the backlog line."""
+    fake.put_issue(backlog_issue(43, ("tier:auto",), 1))
+    fake.add(5, "backlog/51", "MERGED", widget_opened(fake))
+    add_open_delivery(database, "backlog/51", 5, fake.now - timedelta(minutes=12))
+    reads = recorded_reads(monkeypatch, "pull_request", "branches")
+    assert main(["board"]) == 0
+    assert ("pull_request", 5) in [(name, number) for name, number, _ in reads]
+    line_reads = [thread for name, names, thread in reads if name == "branches" and names == ["backlog/43"]]
+    assert line_reads != []
+    assert all(thread.startswith("github") for thread in line_reads)
+    assert all(thread.startswith("github") for name, number, thread in reads if (name, number) == ("pull_request", 5))
 
 
 @pytest.mark.usefixtures("database")

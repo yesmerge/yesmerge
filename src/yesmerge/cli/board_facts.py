@@ -13,6 +13,7 @@ from pathlib import Path
 from yesmerge.cli.backlog_line import branches_key, startable_issues
 from yesmerge.cli.direction_events import reads_diff_comments
 from yesmerge.cli.gate import GateRun, PullRequestFacts, evaluate
+from yesmerge.cli.work_items import work_item_of_pr_or_branch
 from yesmerge.domain.after_the_merge import after_the_merge_commands, lines_above_the_commands
 from yesmerge.domain.backlog import parse_body
 from yesmerge.domain.board import asks_before_a_pull_request, runs_as_a_worker
@@ -216,9 +217,13 @@ def _comparison_calls(run: GateRun, cache: GithubCache, heads: Sequence[str]) ->
 
 def _reads_diff_comments(run: GateRun, pull: OpenPullRequest) -> bool:
     """Whether the gate of the open PR reads the review comments on its diff, as `reads_diff_comments`
-    says of the newest work item of the PR's branch."""
-    items = work_items_of_branch(run.connection, run.project.id, pull.head_branch)
-    return bool(items) and reads_diff_comments(run.connection, items[-1])
+    says of the PR's work item, which the gate finds by `work_item_of_pr_or_branch`. A PR without a work
+    item fails its gate before the read, so the board asks nothing ahead for it."""
+    try:
+        item = work_item_of_pr_or_branch(run.connection, run.project, pull.number, lambda: pull.head_branch)
+    except YesMergeError:
+        return False
+    return reads_diff_comments(run.connection, item)
 
 
 def _merged_tasks(run: GateRun, table: Sequence[ProcessRow]) -> dict[str, MergedTaskFacts]:

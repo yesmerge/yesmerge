@@ -199,8 +199,9 @@ def _observation[Answer](  # noqa: PLR0913 — one object of the four would be t
     )
 
 
-#: The most calls to GitHub that `refresh_copies` makes at one time. GitHub limits the concurrent
-#: requests of one account, so the pool stays small.
+#: The most calls to GitHub that one `copies_in_background` makes at one time. GitHub limits the
+#: concurrent requests of one account, so the pool stays small. The board holds two such pools at one
+#: time, the copies of its PRs and one level of its plans.
 PARALLEL_CALLS = 6
 
 
@@ -244,7 +245,7 @@ def copies_in_background(cache: GithubCache, calls: Sequence[CopyCall]) -> Gener
     A call that fails stores nothing, so the later `cached` read of that copy asks GitHub again, and its
     caller meets the error."""
     if cache.connection.in_transaction:
-        raise AssertionError("refresh_copies calls GitHub, and no transaction may span a network call")
+        raise AssertionError("copies_in_background calls GitHub, and no transaction may span a network call")
     with ThreadPoolExecutor(max_workers=PARALLEL_CALLS, thread_name_prefix="github") as pool:
         answers = [(call, pool.submit(call.observe)) for call in calls]
         yield
