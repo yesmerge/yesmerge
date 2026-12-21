@@ -63,6 +63,7 @@ from yesmerge.models.github import (
     LabelList,
     ListedIssue,
     Mergeable,
+    MergeState,
     NamedItemState,
     NewIssue,
     OpenItem,
@@ -1307,6 +1308,8 @@ class FakeGithub:
         self.drafts: set[int] = set()
         #: Whether GitHub can merge each PR into the default branch.
         self.mergeable: Mergeable = "UNKNOWN"
+        #: Whether the rules of the default branch let GitHub merge each PR.
+        self.merge_state: MergeState = "UNKNOWN"
         #: The names of the functions of `github` whose call fails, as GitHub's answer of HTTP 502 makes it fail.
         self.failing: set[str] = set()
         self.diff_too_large = False
@@ -1732,6 +1735,7 @@ class FakeGithub:
             base_branch="main",
             labels=tuple(self.labels[number]),
             mergeable=self.mergeable,
+            merge_state=self.merge_state,
             merge_sha=self.merge_shas.get(number, "def") if merged else None,
             merged_at=self.closed_at.get(number, opened) if merged else None,
             author="acme",

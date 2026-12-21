@@ -112,6 +112,10 @@ PullRequestState = Literal["OPEN", "CLOSED", "MERGED"]
 #: GitHub computes `MERGEABLE` or `CONFLICTING` lazily. `UNKNOWN` means it has not finished, and
 #: it stays `UNKNOWN` for a PR that is closed or merged.
 Mergeable = Literal["MERGEABLE", "CONFLICTING", "UNKNOWN"]
+#: GitHub's `mergeStateStatus`, which also reads the rules of the base branch, such as the required
+#: checks of a ruleset. `BLOCKED` means that a rule blocks the merge, and `BEHIND` means that a rule
+#: needs the branch up to date with its base.
+MergeState = Literal["BEHIND", "BLOCKED", "CLEAN", "DIRTY", "DRAFT", "HAS_HOOKS", "UNKNOWN", "UNSTABLE"]
 
 
 class OpenPullRequest(FrozenModel):
@@ -152,6 +156,7 @@ class PullRequest(_GithubAnswer):
     base_branch: str = Field(validation_alias="baseRefName")
     labels: LabelNames
     mergeable: Mergeable
+    merge_state: MergeState = Field(validation_alias="mergeStateStatus")
     #: GitHub gives `mergeCommit` as null before the merge.
     merge_sha: str | None = Field(default=None, validation_alias=AliasPath("mergeCommit", "oid"))
     merged_at: AwareDatetime | None = Field(validation_alias="mergedAt")

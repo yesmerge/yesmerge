@@ -785,6 +785,21 @@ def test_a_gate_refusal_prints_the_table_and_closes_the_row(
     assert (row["stage"], row["note"]) == (0, note)
 
 
+def test_a_pr_that_a_rule_of_github_blocks_closes_at_step_0_before_the_rerun(
+    site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site.hub.merge_state = "BLOCKED"
+    code, out, err = deliver(capsys, 7)
+    note = (
+        "the gate refused #7: mergeable: a rule of main blocks the merge, such as a required check that has "
+        "not passed or not started"
+    )
+    assert (code, err) == (1, f"yesmerge: {note}; the delivery closed at step 0\n")
+    assert "the gate passed" not in out
+    (row,) = delivery_rows(database)
+    assert (row["stage"], row["note"]) == (0, note)
+
+
 @pytest.mark.parametrize(
     ("answer", "outcome"),
     [("refused", (1, 0, True)), ("unreachable", (1, 0, False)), ("lost", (0, 4, False))],

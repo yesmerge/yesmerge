@@ -12,6 +12,7 @@
           "headRefOid": "5be4849d1c7ae234455da8e74b2dd481a174750e",
           "baseRefName": "master",
           "mergeable": "MERGEABLE",
+          "mergeStateStatus": "CLEAN",
           "mergedAt": null,
           "mergeCommit": null,
           "author": {
