@@ -22,9 +22,13 @@ manual](manual.md) holds the facts of each step, such as the commands of each pl
   human writes each secret in a terminal of their own, outside Claude Code, because a command that
   the human runs with `!` in the chat puts its output into the chat. Check the result with the
   doctor.
-- **Questions**: Read the repository first. Ask the human only the questions of *The interview*
-  that the repository cannot answer. Show the options of each question with the recommended option
-  first, and take the recommended option when the human has no opinion.
+- **Questions**: Read the repository first. Ask the human each question of *The interview* that
+  the repository cannot answer. The repository never answers a question about a preference, such
+  as question 7 or 8, and a file that you wrote in this setup answers no question. Show the options
+  of each question with the recommended option first.
+- **Answers**: Ask the questions of one step in one message, and end your turn. Take the step
+  after the human answers. Take the recommended option when the human's answer leaves the choice
+  to you.
 - **A yes**: Ask the human for a yes before you create a GitHub repository and before you push to
   the default branch.
 
@@ -82,8 +86,10 @@ project.
    such as `outputStyle`, show the human the project's value and the template's value. Set the
    template's value when the human agrees. Remove each rule of the project's own `AGENTS.md` text
    that the reading list above it now covers.
-4. Claude: ask questions 2, 3, 7 and 8 of *The interview*, and write the answers into
-   `yesmerge.toml`. Write the steps that a new worktree needs, such as `uv sync`, into `[setup]`.
+4. Claude: ask questions 2, 3, 7 and 8 of *The interview*. After the human answers, write the
+   answers into `yesmerge.toml`. When the project has no tests yet, write into `[checks]` the
+   commands of the test setup that you plan, and build the test setup in the first PR, after step
+   9. Write the steps that a new worktree needs, such as `uv sync`, into `[setup]`.
    Replace the placeholder of the building blocks in `AGENTS.md` with the path of the project's
    list of building blocks, such as `docs/architecture.md`. Write a short list when the project
    has none.
