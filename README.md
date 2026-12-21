@@ -9,8 +9,8 @@ schema migration or a secret, waits for your yes.
 
 <img alt="A terminal recording of 20 seconds. The gate fails a PR with a schema migration, because it finds no yes. The command yesmerge approve records the yes, and the gate then passes. The command yesmerge deliver merges the PR." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/gate-recording.gif">
 
-The recording is a real run on the sample project of the section *Quick start*, with the waits cut. An
-agent played the developer, and typed the yes into a Claude Code session before the recording. In your
+The recording is a real run on the sample project of the section *Quick start*, with the waits cut and
+the name of the test account replaced. An agent played the developer, and typed the yes into a Claude Code session before the recording. In your
 project, you type the yes into a session, and the session then records it and delivers the PR.
 
 <picture>
