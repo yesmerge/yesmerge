@@ -37,17 +37,19 @@ _LOCK_WAIT_SECONDS = 0.1
 
 def write_worker_token() -> int:
     """Run `claude setup-token`, and write its token into the worker environment file. A file that
-    cannot be read refuses before `claude setup-token` creates a token. A lock file beside the file
-    makes a second run wait until the first run wrote the file."""
+    cannot be read refuses before `claude setup-token` creates a token. The write keeps the lines of
+    the file as it stands after the sign-in, so that a line that the human saves in an editor during
+    the sign-in stays. A lock file beside the file makes a second run wait until the first run wrote
+    the file."""
     _refuse_outside_a_terminal()
     claude = program_on_path("claude")
     if claude is None:
         raise YesMergeError("no program claude is on the PATH; install Claude Code first")
     path = load_machine_config().usage.worker_environment_file
     with held_lock([path.with_name(f"{path.name}.lock")], _LOCK_WAIT_SECONDS):
-        old_text = _old_text(path)
+        _old_text(path)
         token = _token_of_setup_token(claude)
-        write_private(path, text_with_token(old_text, token).encode())
+        write_private(path, text_with_token(_old_text(path), token).encode())
     print(f"wrote {CLAUDE_TOKEN_VARIABLE} into {path}; check it with `yesmerge doctor`")
     return 0
 

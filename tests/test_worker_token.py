@@ -120,6 +120,21 @@ def test_the_command_writes_the_token_that_setup_token_prints_into_a_private_fil
 
 @only_on_posix
 @pytest.mark.usefixtures("in_a_terminal")
+def test_a_line_that_the_human_saves_during_the_sign_in_stays_in_the_file(
+    tmp_path: Path, worker_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The script stands in for an editor that saves a line into the file while the sign-in waits."""
+    fake_claude(tmp_path, monkeypatch, f'printf "SAVED=2\\n" >> "{worker_file}"\nprintf "{SETUP_TOKEN_OUTPUT}"')
+
+    assert main(["config", "worker-token"]) == 0
+
+    assert (
+        worker_file.read_text(encoding="utf-8") == f"# the workers\nOTHER=1\nSAVED=2\nCLAUDE_CODE_OAUTH_TOKEN={TOKEN}\n"
+    )
+
+
+@only_on_posix
+@pytest.mark.usefixtures("in_a_terminal")
 def test_an_output_without_a_token_asks_for_the_token_in_a_hidden_prompt(
     tmp_path: Path, worker_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
