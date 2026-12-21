@@ -21,7 +21,6 @@ from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE, session_global_config
 from yesmerge.cli import guard_install, plugin_check, project_instructions, standards
 from yesmerge.cli.addons import UsableAddons, usable_addons
 from yesmerge.cli.github_app import checked_reach
-from yesmerge.cli.plugin_check import LOCAL_SETTINGS, PROJECT_SETTINGS
 from yesmerge.cli.service import jobs_installed
 from yesmerge.cli.setup_steps import (
     JOBS_LEFT_OUT_LINE,
@@ -33,8 +32,9 @@ from yesmerge.cli.setup_steps import (
     step_lines,
 )
 from yesmerge.cli.worker_start import claude_environment
+from yesmerge.cli.worktrees_entry import worktrees_entry_command, worktrees_folder_held
 from yesmerge.config import CLAUDE_TOKEN_VARIABLE
-from yesmerge.config.claude_settings import additional_directories, auto_mode_allow_rules, trusted_folder
+from yesmerge.config.claude_settings import auto_mode_allow_rules, trusted_folder
 from yesmerge.config.files import dotenv_values
 from yesmerge.config.github_apps import GH_TOKEN_VARIABLES, RegisteredApp, app_folder, registered_apps
 from yesmerge.config.paths import CLAUDE_GLOBAL_CONFIG, USER_SETTINGS
@@ -112,8 +112,8 @@ UNMEASURED_LINE = (
 #: its primary checkout. An agent does what a command prints, so the line leaves the edit to the human.
 MISSING_WORKTREES_ENTRY_LINE = (
     "warning: the Claude Code settings miss the worktrees folder {worktrees}, so a `cd` into a worktree does not "
-    "hold in a session that starts in {checkout}. Only the human adds the entry {entry} to "
-    "permissions.additionalDirectories of {settings}, because the entry lets each session write into the folder."
+    "hold in a session that starts in {checkout}. Only the human adds the entry, because the entry lets each "
+    "session write into the folder: run `{command}` in a terminal of your own."
 )
 
 #: What the read of the worker environment file found.
@@ -503,7 +503,6 @@ def doctor_project(folder: Path) -> int:
         building_blocks_named=project_instructions.building_blocks_named(checkout),
         registered=checkout in {project.primary_checkout for project in _registered_projects()},
         worktrees_folder=worktrees,
-        user_settings=session_user_settings(USER_SETTINGS),
         worktrees_entry_found=not worktrees_warnings,
         checkout_trusted=trusted,
         worker_claude_config=worker_claude_config,
@@ -575,18 +574,16 @@ def worktrees_entry_warnings(checkout: Path, worktrees: Path) -> list[str]:
     starts in the primary checkout `checkout`. Claude Code adds up the additional directories of the user
     settings file and of the two settings files of the checkout. A file that cannot be read gives one line
     with the reason."""
-    user_settings = session_user_settings(USER_SETTINGS)
-    settings_files = (user_settings, checkout / PROJECT_SETTINGS, checkout / LOCAL_SETTINGS)
     try:
-        entries = [entry for path in settings_files for entry in additional_directories(path)]
+        held = worktrees_folder_held(checkout, worktrees)
     except (YesMergeError, OSError) as error:
         return [f"warning: the check of the worktrees folder failed: {error}"]
-    working_folders = [checkout.resolve(), *((checkout / Path(entry).expanduser()).resolve() for entry in entries)]
-    if any(worktrees.is_relative_to(folder) for folder in working_folders):
+    if held:
         return []
-    entry = json.dumps(str(worktrees), ensure_ascii=False)
     return [
-        MISSING_WORKTREES_ENTRY_LINE.format(worktrees=worktrees, checkout=checkout, entry=entry, settings=user_settings)
+        MISSING_WORKTREES_ENTRY_LINE.format(
+            worktrees=worktrees, checkout=checkout, command=worktrees_entry_command(checkout)
+        )
     ]
 
 

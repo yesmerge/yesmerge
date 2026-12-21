@@ -581,13 +581,15 @@ The worktrees folder is `[project] worktrees_root` of `yesmerge.toml`. When the 
 out, the folder is `<the primary checkout>-worktrees` beside the primary checkout, such as
 `~/dev/newproject-worktrees`.
 
-Add the worktrees folder to `permissions.additionalDirectories` of `~/.claude/settings.json`, such as
-`"~/dev/newproject-worktrees"`. Claude Code keeps a `cd` only inside the folder in which the session
-started and the additional directories. So without the entry, a `cd` into a worktree does not hold in
-a session that you open in the primary checkout. The entry lets each session on the machine write
-into the folder, so only you add it. `yesmerge doctor --project` prints a warning with the missing
-entry. The doctor also accepts an entry of `.claude/settings.json` or `.claude/settings.local.json`
-of the primary checkout, and an entry for a folder above the worktrees folder.
+Run `yesmerge project worktrees-entry <the primary checkout>` in a terminal of your own. The command
+adds the worktrees folder to `permissions.additionalDirectories` of `~/.claude/settings.json`, and
+keeps every other key of the file. Claude Code keeps a `cd` only inside the folder in which the
+session started and the additional directories. So without the entry, a `cd` into a worktree does
+not hold in a session that you open in the primary checkout. The entry lets each session on the
+machine write into the folder, so the command refuses to run inside a Claude session.
+`yesmerge doctor --project` prints a warning while the entry is missing. The doctor and the command
+also accept an entry of `.claude/settings.json` or `.claude/settings.local.json` of the primary
+checkout, and an entry for a folder above the worktrees folder.
 
 A `[checks]` table needs all three commands `precommit`, `tests` and `coverage`. `project add`
 refuses a table without `coverage` with "checks.coverage: Field required". `yesmerge

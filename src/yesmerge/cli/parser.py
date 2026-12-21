@@ -62,6 +62,7 @@ from yesmerge.cli import (
     usage,
     work,
     worker_token,
+    worktrees_entry,
 )
 from yesmerge.domain.approvals import DEFAULT_ITEMS, NAMED_ITEM_FLAGS, Quote
 from yesmerge.domain.backlog import HUMAN_WORDS_HEADING, not_before_time
@@ -194,6 +195,13 @@ def add_project_actions(project_parser: argparse.ArgumentParser) -> None:
         help=f"the most new backlog and tier-auto work items in one local day, 0 to {MAX_DAILY_CAP}",
     )
     set_run(set_parser, lambda arguments: project.set_values(arguments.repository, _settings_change(arguments)))
+    worktrees_entry_parser = actions.add_parser(
+        "worktrees-entry",
+        help="in your own terminal, add the project's worktrees folder to permissions.additionalDirectories of the "
+        "Claude Code user settings, with every other key kept",
+    )
+    worktrees_entry_parser.add_argument("path", help="any folder of the repository, a linked worktree included")
+    set_run(worktrees_entry_parser, lambda arguments: worktrees_entry.add_worktrees_entry(Path(arguments.path)))
 
 
 def _settings_change(arguments: argparse.Namespace) -> ProjectSettingsChange:
