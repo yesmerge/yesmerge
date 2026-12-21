@@ -76,13 +76,11 @@ of *The interview*.
    Check with `gh repo view` that `gh` reads it, and push the first commit to it when it holds no
    commit.
 2. The tool: `yesmerge init .`. The command writes `yesmerge.toml`, `CLAUDE.md`, `AGENTS.md` and
-   `.claude/settings.json`, and keeps each of the four files that exists.
-3. Existing project, Claude: merge the files that the command kept. Run `yesmerge init` in a new
-   temporary git repository to read the templates. Merge each entry of the template's
-   `.claude/settings.json` into the project's file, and keep the project's other entries, such as
-   its other plugins. When the project's file sets another `outputStyle`, name the replaced style
-   to the human. Put the whole template `AGENTS.md` above the project's own
-   text in `AGENTS.md`, and import `AGENTS.md` in `CLAUDE.md`.
+   `.claude/settings.json`, and merges its templates into each of the last three files that exists.
+3. Existing project, Claude: for each key that `yesmerge init` warns the project's settings keep,
+   such as `outputStyle`, show the human the project's value and the template's value. Set the
+   template's value when the human agrees. Remove each rule of the project's own `AGENTS.md` text
+   that the reading list above it now covers.
 4. Claude: ask questions 2, 3, 7 and 8 of *The interview*, and write the answers into
    `yesmerge.toml`. Write the steps that a new worktree needs, such as `uv sync`, into `[setup]`.
    Replace the placeholder of the building blocks in `AGENTS.md` with the path of the project's
