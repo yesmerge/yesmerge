@@ -1,8 +1,12 @@
 """The check of a project's instruction files, which `yesmerge doctor --project` and `yesmerge
 standards install` print: the references from the project's files into the installed files, the drift
 of `AGENTS.md` from the template of `yesmerge init`, the keys of `yesmerge.toml` that YesMerge does
-not define, and the plugin that the committed settings enable and the primary checkout does not load."""
+not define, and the plugin that the committed settings enable and the primary checkout does not load.
+Also the setup warnings, which `yesmerge doctor --project` and `yesmerge project add` print: a
+`yesmerge.toml` without `[checks]`, settings without the output style, and a `CLAUDE.md` without the
+import of `AGENTS.md`."""
 
+import json
 import re
 import typing
 from collections.abc import Iterator, Mapping
@@ -13,6 +17,7 @@ from pydantic import BaseModel
 
 from yesmerge.cli import plugin_check
 from yesmerge.config import load_machine_config
+from yesmerge.config.claude_settings import read_settings
 from yesmerge.config.files import load_toml_model_without_unknown_keys
 from yesmerge.domain.instruction_text import (
     INSTALLED_ROOT,
@@ -26,9 +31,15 @@ from yesmerge.domain.instruction_text import (
     prose_lines,
     sentences,
 )
+from yesmerge.models import YesMergeError
 from yesmerge.names import TOOL_NAME
 from yesmerge.project import ProjectConfig, project_config_path
-from yesmerge.project.templates import BUILDING_BLOCKS_PLACEHOLDER, agents_instructions
+from yesmerge.project.templates import (
+    BUILDING_BLOCKS_PLACEHOLDER,
+    SETTINGS_TEMPLATE,
+    TEMPLATE_TARGETS,
+    agents_instructions,
+)
 
 #: The instruction files that the check starts from. The check also reads each file that one of them
 #: names, and each file that such a file names.
@@ -44,6 +55,8 @@ _BACKTICKED_FILE = re.compile(r"`([\w./-]+\.md)`")
 #: A basic or a literal TOML string on one line, whose `#` starts no comment.
 _TOML_STRING = re.compile(r'"(?:[^"\\]|\\.)*"|\'[^\']*\'')
 _KEY_IN_COMMENT = re.compile(r"(?<![\w./$-])[a-z]+(?:_[a-z0-9]+)+(?![\w./(-])")
+#: The key of a Claude Code settings file that names the output style.
+_OUTPUT_STYLE_KEY = "outputStyle"
 
 
 def warnings(checkout: Path, release_documents: Mapping[Path, bytes]) -> list[str]:
@@ -67,6 +80,63 @@ def warnings(checkout: Path, release_documents: Mapping[Path, bytes]) -> list[st
         *_placeholder_warnings(checkout),
         *_reference_warnings(checkout, _named_documents(release_documents)),
         *plugin_check.warnings(checkout, load_machine_config().call_timeout_seconds),
+    ]
+
+
+def setup_warnings(checkout: Path, project_config: ProjectConfig) -> list[str]:
+    """One line while `project_config`, the `yesmerge.toml` of the primary checkout `checkout`, sets no
+    `[checks]`, one line while the project's settings file names another output style than the
+    template of `yesmerge init`, and the lines of `_import_warnings`."""
+    checks_lines = (
+        [
+            f"warning: {project_config_path(checkout)} sets no [checks], so `{TOOL_NAME} evidence run` refuses "
+            "every PR of the project; write the commands precommit, tests and coverage in [checks]"
+        ]
+        if project_config.checks is None
+        else []
+    )
+    return [*checks_lines, *_output_style_warnings(checkout), *_import_warnings(checkout)]
+
+
+def _output_style_warnings(checkout: Path) -> list[str]:
+    """One line while the settings file of `checkout` names another output style than the template of
+    `yesmerge init`, or none. A file that cannot be read or is no settings file gives one line with the
+    reason."""
+    expected = read_settings(SETTINGS_TEMPLATE)[_OUTPUT_STYLE_KEY]
+    settings = checkout / TEMPLATE_TARGETS[SETTINGS_TEMPLATE]
+    try:
+        found = read_settings(settings).get(_OUTPUT_STYLE_KEY)
+    except (YesMergeError, OSError) as error:
+        return [f"warning: the check of the output style failed: {error}"]
+    if found == expected:
+        return []
+    named = "no outputStyle" if found is None else f"the outputStyle {json.dumps(found)}"
+    return [
+        f"warning: {settings} names {named}, so a session of the project gets the standards only when it "
+        f'follows the reading list of AGENTS.md; set "{_OUTPUT_STYLE_KEY}": {json.dumps(expected)} in the file'
+    ]
+
+
+def _import_warnings(checkout: Path) -> list[str]:
+    """One line while `CLAUDE.md` of `checkout` is missing, and one line while no `@` import of it names
+    `AGENTS.md` of `checkout`, unless `CLAUDE.md` is a link to `AGENTS.md`. Claude Code reads an import
+    below the folder of its file, such as `@./AGENTS.md`. A file that cannot be read gives one line with
+    the reason."""
+    claude_instructions = checkout / "CLAUDE.md"
+    if not claude_instructions.exists():
+        return [f"warning: {checkout} has no CLAUDE.md, so Claude Code reads no AGENTS.md; `yesmerge init` writes it"]
+    try:
+        text = claude_instructions.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        return [f"warning: the check of the import of AGENTS.md failed: {error}"]
+    agents = (checkout / "AGENTS.md").resolve()
+    imported = {(checkout / name).resolve() for name in _INCLUDED_FILE.findall(text)}
+    # A `CLAUDE.md` that is a link to `AGENTS.md` loads `AGENTS.md` itself, as `yesmerge init` reads it.
+    if agents in imported or claude_instructions.resolve() == agents:
+        return []
+    return [
+        f"warning: {claude_instructions} imports no AGENTS.md, so Claude Code reads no reading list; "
+        "add the line @AGENTS.md"
     ]
 
 
