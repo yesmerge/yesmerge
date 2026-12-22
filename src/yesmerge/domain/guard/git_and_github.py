@@ -51,6 +51,10 @@ _GH_API_RAW_FIELD_OPTIONS = frozenset({"-f", "--raw-field"})
 #: file of the value.
 _GH_API_TYPED_FIELD_OPTIONS = frozenset({"-F", "--field"})
 _GH_REPO_OPTIONS = frozenset({"-R", "--repo"})
+#: The programs that copy the text of the files that they name, as `cat <draft> > <body>` does.
+_TEXT_COPIERS = frozenset({"cat", "cp", "mv", "sed", "awk", "head", "tail"})
+#: The programs that print their own words, as `printf '[Claude] '` does.
+_TEXT_PRINTERS = frozenset({"echo", "printf"})
 #: The repository of a REST path or of a URL of github.com.
 _GH_REPOSITORY = re.compile(r"(?:^/?repos/|^https://github\.com/)(?P<repository>[^/?]+/[^/?]+)")
 #: The repository that `gh` reads from the checkout of the folder where it runs.
@@ -278,9 +282,9 @@ def public_text(command: str, commands: list[SimpleCommand]) -> Verdict | None:
     repository, so that the reads stay inside the time of the hook."""
     stops = [
         (verdict, post)
-        for simple in commands
+        for index, simple in enumerate(commands)
         if (post := _text_post(simple)) is not None
-        and (verdict := _public_text_stop(post, _source_texts(command, commands, post))) is not None
+        and (verdict := _public_text_stop(post, _source_texts(command, commands[:index], post))) is not None
     ]
     for verdict, post in sorted(stops, key=lambda stop: stop[0].rank(), reverse=True):
         if not post.context.repository_is_private(post.repository, post.context.cwd):
@@ -288,19 +292,29 @@ def public_text(command: str, commands: list[SimpleCommand]) -> Verdict | None:
     return None
 
 
-def _source_texts(command: str, commands: list[SimpleCommand], post: _TextPost) -> list[str]:
+def _source_texts(command: str, earlier: list[SimpleCommand], post: _TextPost) -> list[str]:
     """The texts that may feed `post`: each heredoc of `command`, as `--body "$(cat <<'EOF'` feeds a
-    text. For a post of a file, also the text of each file that a command of the call names by a
-    word or by `<`. The call can write the posted file from such a file before its post, as
-    `cat <draft> > <body>` does, or feed stdin from it, as `cat <draft> | gh ... --body-file -` does."""
-    if not post.posts_a_file:
-        return heredoc_bodies(command)
+    text. For a post of a file, also each text of `_call_sources` of the `earlier` commands, the
+    commands of the call before the post."""
+    heredocs = heredoc_bodies(command)
+    return [*heredocs, *_call_sources(earlier)] if post.posts_a_file else heredocs
+
+
+def _call_sources(commands: list[SimpleCommand]) -> list[str]:
+    """The texts from which a command of the call can write a posted file before the post, or feed the
+    post's stdin: the words of a program of `_TEXT_PRINTERS`, the text of each file that a program of
+    `_TEXT_COPIERS` names, and the text of each file of a `<`. An example is `cat <draft> > <body>`. The
+    words and the files of any other program stay out, such as the files of `git add`."""
+    printed = [word for simple in commands if simple.words[0] in _TEXT_PRINTERS for word in simple.words[1:]]
     named = [
         (Path(name), simple.context)
         for simple in commands
-        for name in [*simple.words[1:], *(target for redirect, target in simple.redirects if redirect == "<")]
+        for name in [
+            *(simple.words[1:] if simple.words[0] in _TEXT_COPIERS else []),
+            *(target for redirect, target in simple.redirects if redirect == "<"),
+        ]
     ]
-    return [*heredoc_bodies(command), *(_file_text(file, context) for file, context in named)]
+    return [*printed, *(_file_text(file, context) for file, context in named)]
 
 
 def _public_text_stop(post: _TextPost, sources: list[str]) -> Verdict | None:
@@ -391,10 +405,14 @@ def _option_values(arguments: list[str], options: frozenset[str]) -> list[str]:
 
 def _file_text(file: Path, context: GuardContext) -> str:
     """The text of a file that a call names, or no text when the file does not exist yet, such as a file
-    that an earlier command of the call writes. `_source_texts` reads the sources of such a file. The
-    name `-` of stdin names no file."""
+    that an earlier command of the call writes. `_source_texts` reads the sources of such a file. A file
+    that the guard cannot read, such as `/etc/sudoers`, gives no text either, because the call runs as
+    the same user and cannot read it. The name `-` of stdin names no file."""
     path = resolve(file, context)
-    return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+    try:
+        return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+    except PermissionError:
+        return ""
 
 
 def _repository(words: list[str], target: str) -> str:

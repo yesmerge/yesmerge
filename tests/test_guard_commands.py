@@ -682,6 +682,7 @@ class TestPublicText:
             "sed 's/a/b/' < draft.md > body.md; gh pr create --title t --body-file body.md",
             "cat draft.md | gh pr comment 12 --body-file -",
             "bash -c 'cat draft.md > body.md' && gh api repos/o/r/issues/3/comments -F body=@body.md",
+            f"echo 'see {HOME}/notes.md' > body.md && gh pr comment 12 --body-file body.md",
         ],
     )
     def test_a_file_from_which_the_call_writes_its_posted_file_is_read_for_the_term(
@@ -689,22 +690,34 @@ class TestPublicText:
     ) -> None:
         """The posted file does not exist yet when the guard judges the call, as in the post of #253."""
         (guard_context.cwd / "draft.md").write_text(with_home(f"see {HOME}/notes.md\n"), encoding="utf-8")
-        verdict = judge_command(command, replace(guard_context, repository_is_private=VisibilityReads()))
+        verdict = judge_command(with_home(command), replace(guard_context, repository_is_private=VisibilityReads()))
         assert (verdict.decision, verdict.rule) == ("warn", "public-text")
 
     @pytest.mark.parametrize(
-        "command",
+        ("command", "decision"),
         [
-            "cat draft.md && gh pr comment 12 --body 'all clean'",
-            "cat draft.md > body.md && gh pr comment 12 --body-file clean.md",
+            ("cat draft.md && gh pr comment 12 --body 'all clean'", "allow"),
+            ("cat draft.md > body.md && gh pr comment 12 --body-file clean.md", "warn"),
+            ("git add draft.md && gh pr create --title t --body-file clean.md", "allow"),
         ],
     )
-    def test_a_file_of_the_call_stops_only_a_post_of_a_file(self, command: str, guard_context: GuardContext) -> None:
-        """A file of the call stops a post of a file, also one that the file does not feed, as a heredoc does."""
+    def test_a_file_of_a_copier_stops_only_a_post_of_a_file(
+        self, command: str, decision: str, guard_context: GuardContext
+    ) -> None:
+        """A file that a copier names stops a post of a file, also one that the file does not feed, as a
+        heredoc does. A file of `git add` reaches no post."""
         (guard_context.cwd / "draft.md").write_text(with_home(f"see {HOME}/notes.md\n"), encoding="utf-8")
         (guard_context.cwd / "clean.md").write_text("all clean\n", encoding="utf-8")
         verdict = judge_command(command, replace(guard_context, repository_is_private=VisibilityReads()))
-        assert verdict.decision == ("warn" if "--body-file" in command else "allow")
+        assert verdict.decision == decision
+
+    def test_a_file_that_the_guard_cannot_read_gives_no_text(self, guard_context: GuardContext) -> None:
+        """The call runs as the same user, so it cannot read the file either."""
+        locked = guard_context.cwd / "locked.md"
+        locked.write_text("all clean\n", encoding="utf-8")
+        locked.chmod(0)
+        context = replace(guard_context, repository_is_private=VisibilityReads())
+        assert judge_command("cat locked.md > body.md && gh pr comment 12 --body-file body.md", context) == ALLOW
 
     def test_a_private_name_is_warned_by_its_label_only(self, guard_context: GuardContext, tmp_path: Path) -> None:
         (tmp_path / "private-names.txt").write_text("# names\nsecret-shop\n", encoding="utf-8")
