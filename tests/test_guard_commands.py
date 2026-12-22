@@ -684,6 +684,8 @@ class TestPublicText:
             "bash -c 'cat draft.md > body.md' && gh api repos/o/r/issues/3/comments -F body=@body.md",
             f"echo 'see {HOME}/notes.md' > body.md && gh pr comment 12 --body-file body.md",
             "D=draft.md; cat $D > body.md && gh pr comment 12 --body-file body.md",
+            "gh pr comment 12 --body-file - < draft.md",
+            "gh api repos/o/r/issues/3/comments --input - < draft.md",
         ],
     )
     def test_a_file_from_which_the_call_writes_its_posted_file_is_read_for_the_term(

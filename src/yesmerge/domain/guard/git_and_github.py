@@ -284,7 +284,7 @@ def public_text(command: str, commands: list[SimpleCommand]) -> Verdict | None:
         (verdict, post)
         for index, simple in enumerate(commands)
         if (post := _text_post(simple)) is not None
-        and (verdict := _public_text_stop(post, _source_texts(command, commands[:index], post))) is not None
+        and (verdict := _public_text_stop(post, _source_texts(command, commands[: index + 1], post))) is not None
     ]
     for verdict, post in sorted(stops, key=lambda stop: stop[0].rank(), reverse=True):
         if not post.context.repository_is_private(post.repository, post.context.cwd):
@@ -292,12 +292,12 @@ def public_text(command: str, commands: list[SimpleCommand]) -> Verdict | None:
     return None
 
 
-def _source_texts(command: str, earlier: list[SimpleCommand], post: _TextPost) -> list[str]:
+def _source_texts(command: str, commands: list[SimpleCommand], post: _TextPost) -> list[str]:
     """The texts that may feed `post`: each heredoc of `command`, as `--body "$(cat <<'EOF'` feeds a
-    text. For a post of a file, also each text of `_call_sources` of the `earlier` commands, the
-    commands of the call before the post."""
+    text. For a post of a file, also each text of `_call_sources` of `commands`, the commands of
+    the call up to the post and the post itself, whose `<` can feed its stdin."""
     heredocs = heredoc_bodies(command)
-    return [*heredocs, *_call_sources(earlier)] if post.posts_a_file else heredocs
+    return [*heredocs, *_call_sources(commands)] if post.posts_a_file else heredocs
 
 
 def _call_sources(commands: list[SimpleCommand]) -> list[str]:
