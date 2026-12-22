@@ -65,9 +65,10 @@ def inbox(facts: BoardFacts, board: Board) -> Inbox:
 
 def needs_you(facts: BoardFacts, board: Board, listed: Inbox) -> tuple[NeedsYouRow, ...]:
     """The items that ask the human, ranked by `blocks`, then by age. A PR item whose PR a holder works
-    on is left out, unless the PR is held or its board row waits for the human. A branch whose PR is
-    on an inbox list gets no decision item. The item of a branch with a `newer_answer` sends the human
-    to the session of the answer, as `_after_the_answer` says."""
+    on is left out, unless the PR is held or its board row waits for the human. A row whose PR is on an
+    inbox list gets no decision item. A row that shows the open delivery of its branch keeps its decision
+    item beside the item of a later PR of the branch. The item of a branch with a `newer_answer` sends the
+    human to the session of the answer, as `_after_the_answer` says."""
     board_rows = _rows_by_branch(board)
     kinds: tuple[tuple[ItemKind, tuple[InboxRow, ...]], ...] = (
         ("waiting", listed.waiting_for_human),
@@ -86,7 +87,7 @@ def needs_you(facts: BoardFacts, board: Board, listed: Inbox) -> tuple[NeedsYouR
         *listed.approved_undelivered,
         *listed.stalled_autonomous,
     )
-    items += _decision_items(facts, board, {row.branch for row in listed_rows})
+    items += _decision_items(facts, board, {row.pr for row in listed_rows})
     return _ranked(_after_the_answer(item, facts.branches[item.branch]) for item in items)
 
 
@@ -182,7 +183,7 @@ def _asked_for_the_yes_at(branch: BranchFacts, pr: int) -> datetime | None:
     return turn.at if turn is not None and approval_pr(turn.turn_end_line) == pr else None
 
 
-def _decision_items(facts: BoardFacts, board: Board, listed_branches: set[str]) -> list[NeedsYouRow]:
+def _decision_items(facts: BoardFacts, board: Board, listed_prs: set[int]) -> list[NeedsYouRow]:
     """An item for each unfinished sub-issue of a parent issue and each row on no plan whose PR is on
     no inbox list, that no live holder drives, and whose worker `asks_a_decision`. The item's text is the
     model response that asks the decision."""
@@ -190,7 +191,7 @@ def _decision_items(facts: BoardFacts, board: Board, listed_branches: set[str]) 
     for row in board.rows:
         branch = facts.branches[row.branch]
         turn = branch.last_turn
-        if row.state in FINISHED_STATES or row.branch in listed_branches or branch.driven or turn is None:
+        if row.state in FINISHED_STATES or row.pr in listed_prs or branch.driven or turn is None:
             continue
         if board_rules.asks_a_decision(branch):
             items.append(

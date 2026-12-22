@@ -13,11 +13,13 @@ from conftest import REMOTE_CONTROL_ID, SESSION_LINK, FakeClaude, FakeGithub, gi
 from widget_board import (
     PULL_REQUEST_BODY,
     a_stop_ends_the_process,
+    add_open_delivery,
     answer_in_another_session,
     backlog_issue,
     hold_by_a_live_worker,
     open_lease,
     respond,
+    widget_opened,
 )
 
 from yesmerge.cli import inbox, main, session_open
@@ -94,6 +96,27 @@ def test_the_json_lists_a_step_of_the_human_only_once_no_item_of_its_after_line_
     fake_github.put_issue(backlog_issue(45, (HUMAN_ACTION_LABEL,), 3, after=(1,)))
     steps = [task for task in tasks(inbox_command(capsys)) if task[1] == "Your step"]
     assert steps == [("acme/widget#45", "Your step", None)]
+
+
+def test_a_merged_task_lists_its_commands_before_the_ask_of_a_later_pr_of_its_branch(
+    fake_github: FakeGithub, board_database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """PR #1 of `widget/T1` merged with one command that waits, and the later #79 of the branch waits for
+    the human's yes."""
+    fake_github.bodies[1] = "## After the merge\n\nSet the repository:\n\n```bash\nset-it <repo>\n```\n"
+    add_open_delivery(board_database, "widget/T1", 1, fake_github.now - timedelta(minutes=12))
+    fake_github.add(79, "widget/T1", "OPEN", widget_opened(fake_github))
+    fake_github.bodies[79] = "The body of #79."
+    [merged] = [task for task in inbox_command(capsys).tasks if task.row.branch == "widget/T1"]
+    assert (merged.task, merged.row.status.label, merged.row.pr, merged.row.asked_pr) == (
+        "acme/widget#1",
+        "Merged · your step",
+        1,
+        79,
+    )
+    assert merged.whole_ask == (
+        "#1 is merged, run 1 command to finish: set the repository\n\n```\nset-it <repo>\n```\n\nThe body of #79."
+    )
 
 
 @pytest.mark.usefixtures("board_database")
@@ -290,6 +313,72 @@ def test_the_whole_ask_of_each_kind_of_row(  # noqa: PLR0913 -- pytest passes ea
 ) -> None:
     sources = AskSources(facts(turn_end_line), lambda pr: f"The body of #{pr}.", "The body of #50.")
     assert whole_ask(row(label, ask), sources) == expected
+
+
+def later_ask(ask: AskWords, pr: int | None) -> ShownAsk:
+    """An item of the branch of PR `pr`, or a decision item when `pr` is None."""
+    item = NeedsYouRow(
+        kind="decision" if pr is None else "waiting",
+        ask=ask,
+        branch="widget/T5",
+        pr=pr,
+        tier="human",
+        held=False,
+        blocks=0,
+        waiting_since=NOW,
+        text="The decision.\n\nGATE: decision" if pr is None else "",
+    )
+    return ShownAsk(item=item, subject="" if pr is None else f"PR {pr}")
+
+
+@pytest.mark.parametrize(
+    ("label", "asks", "expected"),
+    [
+        (
+            "Merged · your step",
+            (later_ask("Approve the implementation", 9),),
+            "the detail\n\n```\nset-it\n```\n\n```\nset-it\n```\n\nThe body of #9.",
+        ),
+        ("Merged · checking", (later_ask("Approve the implementation", 9),), "the detail\n\nThe body of #9."),
+        ("Merged · delivery failed", (later_ask("Approve the implementation", 9),), "the detail\n\nThe body of #9."),
+        (
+            "Merged · your decision",
+            (later_ask("Decide", None), later_ask("Approve the implementation", 9)),
+            "the detail\n\nThe decision.\n\nGATE: decision\n\nThe body of #9.",
+        ),
+        (
+            "Merged · your step",
+            (later_ask("Look — you answered it in another session", 9),),
+            "the detail\n\n```\nset-it\n```\n\n```\nset-it\n```\n\nThe brief.\n\nGATE: done",
+        ),
+        (
+            "Merged · your decision",
+            (
+                later_ask("Look — you answered it in another session", None),
+                later_ask("Look — you answered it in another session", 9),
+            ),
+            "the detail\n\nThe brief.\n\nGATE: done",
+        ),
+    ],
+    ids=[
+        "your-step-and-a-yes",
+        "checking-and-a-yes",
+        "delivery-failed-and-a-yes",
+        "your-decision-and-a-yes",
+        "your-step-and-an-answer",
+        "two-answered-items",
+    ],
+)
+def test_the_whole_ask_of_a_merged_task_keeps_its_own_part_before_the_ask_of_a_later_pr(
+    label: str, asks: tuple[ShownAsk, ...], expected: str
+) -> None:
+    """The row of `widget/T5` shows the open delivery of #7, and the later #9 of the branch asks the human.
+    The section "After the merge" of #7 runs one command twice, such as a check before and after a change."""
+    task = merged_task(DeliveryStep.VERIFIED, commands=("set-it", "set-it"), lines_above=("", ""))
+    branch = facts("GATE: done").model_copy(update={"delivery": task})
+    sources = AskSources(branch, lambda pr: f"The body of #{pr}.", "The body of #50.")
+    merged = row(label, None).model_copy(update={"asks": asks, "pr": 7})
+    assert whole_ask(merged, sources) == expected
 
 
 def test_the_whole_ask_leaves_out_the_parts_of_a_branch_that_the_board_did_not_read() -> None:

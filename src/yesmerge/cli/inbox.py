@@ -27,6 +27,7 @@ from yesmerge.cli.session_open import (
 )
 from yesmerge.config import load_machine_config
 from yesmerge.dashboard.board import ProjectBoard, every_project_board, project_board, with_page_reads
+from yesmerge.dashboard.statuses import DELIVERY_STATUSES
 from yesmerge.dashboard.tasks import Filters, TaskRow, board_page, project_rows, task_rows
 from yesmerge.domain.after_the_merge import fenced
 from yesmerge.domain.leases import CALLER_SESSION_VARIABLE
@@ -47,6 +48,8 @@ NEEDS_YOU = Filters(show="needs-you", group_by="next")
 _PART_BREAK = "\n\n"
 #: What ends the repository in a task id. No name of a repository holds one of the two characters.
 _REPOSITORY_END = re.compile("[#:]")
+#: The label of a merged row that waits for the human's step.
+_MERGED_YOUR_STEP = DELIVERY_STATUSES["your step"][0]
 
 
 class InteractiveSession(FrozenModel):
@@ -217,31 +220,50 @@ class AskSources:
 
 
 def whole_ask(row: TaskRow, sources: AskSources) -> str:
-    """The whole ask by the ask of the row's highest-ranked item, or by its status label when the row
-    has no ask."""
+    """The whole ask by the ask of each item of the row, the higher-ranked first, or by its status label
+    when the row has no ask. A merged row starts with the part of its delivery, because its items can
+    ask for a later PR of the branch, such as for the yes on that PR. Two items of one branch can give
+    the same text, such as the worker's last response of two answered items, and the text shows once."""
     if not row.asks:
         return _ask_of_the_status(row, sources)
-    item = row.asks[0].item
+    delivery = _delivery_part(row, sources.facts)
+    detail = "" if delivery else row.status.detail
+    texts = dict.fromkeys(_ask_of_the_item(ask.item, detail, sources).strip() for ask in row.asks)
+    return _joined(delivery, *texts)
+
+
+def _ask_of_the_item(item: NeedsYouRow, detail: str, sources: AskSources) -> str:
+    """What one item asks. An item that asks the human to look gives `detail`, then the worker's last
+    response."""
     match item.ask:
         case "Approve the spec" | "Approve the implementation":
             return _approval(item, sources)
         case "Decide a demoted PR":
             return _joined(_tier_reason(sources.facts), sources.pull_body(item.pr))
         case "Decide":
-            return _joined(item.text)
+            return item.text
         case _:
-            return _look(row, sources.facts)
+            return _look(detail, sources.facts)
 
 
 def _ask_of_the_status(row: TaskRow, sources: AskSources) -> str:
     """The whole ask of a row without an item: the issue of a step that only the human can do, the commands
     that finish a merged task, or what `_look` gives."""
-    task = sources.facts.delivery
     if row.status.label == "Your step":
         return _joined(sources.issue_body)
-    if row.status.label == "Merged · your step" and task is not None:
-        return _joined(row.status.detail, *map(fenced, task.commands))
-    return _look(row, sources.facts)
+    if row.status.label == _MERGED_YOUR_STEP and sources.facts.delivery is not None:
+        return _delivery_part(row, sources.facts)
+    return _look(row.status.detail, sources.facts)
+
+
+def _delivery_part(row: TaskRow, facts: BranchFacts) -> str:
+    """The description line of a row whose branch has an open delivery, then the commands that finish the
+    merged task when the row waits for the human's step. Empty for a row without an open delivery."""
+    task = facts.delivery
+    if task is None:
+        return ""
+    commands = task.commands if row.status.label == _MERGED_YOUR_STEP else ()
+    return _joined(row.status.detail, *map(fenced, commands))
 
 
 def _approval(item: NeedsYouRow, sources: AskSources) -> str:
@@ -253,9 +275,9 @@ def _approval(item: NeedsYouRow, sources: AskSources) -> str:
     return _joined(sources.pull_body(item.pr))
 
 
-def _look(row: TaskRow, facts: BranchFacts) -> str:
-    """The row's detail, then the worker's last response."""
-    return _joined(row.status.detail, "" if facts.last_turn is None else facts.last_turn.text)
+def _look(detail: str, facts: BranchFacts) -> str:
+    """The detail, then the worker's last response."""
+    return _joined(detail, "" if facts.last_turn is None else facts.last_turn.text)
 
 
 def _tier_reason(facts: BranchFacts) -> str:
