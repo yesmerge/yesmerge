@@ -366,5 +366,8 @@ class _TaskReads:
 
 
 def _joined(*parts: str) -> str:
-    """The parts that hold text, each without its outer blank lines, a blank line between two."""
-    return _PART_BREAK.join(filter(None, map(str.strip, parts)))
+    """The parts that hold text, each without its outer blank lines and once, a blank line between two.
+    Two items of one branch can give the same text, such as the worker's last response of two answered
+    items."""
+    stripped = (part.strip() for part in parts)
+    return _PART_BREAK.join(dict.fromkeys(part for part in stripped if part))

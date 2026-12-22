@@ -327,8 +327,22 @@ def later_ask(ask: AskWords, pr: int | None) -> ShownAsk:
             (later_ask("Look — you answered it in another session", 9),),
             "the detail\n\n```\nset-it\n```\n\nThe brief.\n\nGATE: done",
         ),
+        (
+            "Merged · your decision",
+            (
+                later_ask("Look — you answered it in another session", None),
+                later_ask("Look — you answered it in another session", 9),
+            ),
+            "the detail\n\nThe brief.\n\nGATE: done",
+        ),
     ],
-    ids=["your-step-and-a-yes", "checking-and-a-yes", "your-decision-and-a-yes", "your-step-and-an-answer"],
+    ids=[
+        "your-step-and-a-yes",
+        "checking-and-a-yes",
+        "your-decision-and-a-yes",
+        "your-step-and-an-answer",
+        "two-answered-items",
+    ],
 )
 def test_the_whole_ask_of_a_merged_task_keeps_its_own_part_before_the_ask_of_a_later_pr(
     label: str, asks: tuple[ShownAsk, ...], expected: str

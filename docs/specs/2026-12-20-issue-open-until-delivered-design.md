@@ -348,7 +348,8 @@ backlog issues (S15). On 2026-12-20, yesmerge/yesmerge had 2 such items.
 `whole_ask` of `cli/inbox.py` gives the description line and the commands for `your step` (S19). For
 `delivery failed`, it gives the description line and the worker's last response, as for every status
 without a rule of its own. A merged row that carries the ask of a later PR gives its description line,
-with the commands for `your step`, then the ask of each item of the branch.
+with the commands for `your step`, then the ask of each item of the branch. The items take the place of
+the worker's last response, because that response then comes from the session of the later PR.
 
 #### 3.5 The cycle standard
 
