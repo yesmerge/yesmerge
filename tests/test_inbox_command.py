@@ -13,11 +13,13 @@ from conftest import REMOTE_CONTROL_ID, SESSION_LINK, FakeClaude, FakeGithub, gi
 from widget_board import (
     PULL_REQUEST_BODY,
     a_stop_ends_the_process,
+    add_open_delivery,
     answer_in_another_session,
     backlog_issue,
     hold_by_a_live_worker,
     open_lease,
     respond,
+    widget_opened,
 )
 
 from yesmerge.cli import inbox, main, session_open
@@ -94,6 +96,27 @@ def test_the_json_lists_a_step_of_the_human_only_once_no_item_of_its_after_line_
     fake_github.put_issue(backlog_issue(45, (HUMAN_ACTION_LABEL,), 3, after=(1,)))
     steps = [task for task in tasks(inbox_command(capsys)) if task[1] == "Your step"]
     assert steps == [("acme/widget#45", "Your step", None)]
+
+
+def test_a_merged_task_lists_its_commands_before_the_ask_of_a_later_pr_of_its_branch(
+    fake_github: FakeGithub, board_database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """PR #1 of `widget/T1` merged with one command that waits, and the later #79 of the branch waits for
+    the human's yes."""
+    fake_github.bodies[1] = "## After the merge\n\nSet the repository:\n\n```bash\nset-it <repo>\n```\n"
+    add_open_delivery(board_database, "widget/T1", 1, fake_github.now - timedelta(minutes=12))
+    fake_github.add(79, "widget/T1", "OPEN", widget_opened(fake_github))
+    fake_github.bodies[79] = "The body of #79."
+    [merged] = [task for task in inbox_command(capsys).tasks if task.row.branch == "widget/T1"]
+    assert (merged.task, merged.row.status.label, merged.row.pr, merged.row.asked_pr) == (
+        "acme/widget#1",
+        "Merged · your step",
+        1,
+        79,
+    )
+    assert merged.whole_ask == (
+        "#1 is merged, run 1 command to finish: set the repository\n\n```\nset-it <repo>\n```\n\nThe body of #79."
+    )
 
 
 @pytest.mark.usefixtures("board_database")

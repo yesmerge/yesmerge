@@ -1269,8 +1269,9 @@ age old.
   - A merged row with an item, such as the ask of a later PR of its branch: the row's detail first.
     Each command of "After the merge" follows only when the row reads `Merged · your step`. Then
     comes the text of each item by the bullets above, the higher-ranked first. The text of a `Look`
-    item leaves out the row's detail, and a text that repeats shows once. The items take the place
-    of the worker's last response of `Merged · delivery failed`.
+    item leaves out the row's detail, and two items with the same text show it once. Every command
+    shows, in its order. The items take the place of the worker's last response of
+    `Merged · delivery failed`.
 
   The JSON lists under `problems` each board read, each read of a PR body, each read of a session
   file and a read of the session list or the process table that failed, with its project. A failed read of one task leaves that part of the task
