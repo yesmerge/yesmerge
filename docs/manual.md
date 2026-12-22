@@ -1270,8 +1270,7 @@ age old.
     Each command of "After the merge" follows only when the row reads `Merged · your step`. Then
     comes the text of each item by the bullets above, the higher-ranked first. The text of a `Look`
     item leaves out the row's detail, and a text that repeats shows once. The items take the place
-    of the worker's last response of `Merged · delivery failed`, because that response then comes
-    from the session of the later PR.
+    of the worker's last response of `Merged · delivery failed`.
 
   The JSON lists under `problems` each board read, each read of a PR body, each read of a session
   file and a read of the session list or the process table that failed, with its project. A failed read of one task leaves that part of the task

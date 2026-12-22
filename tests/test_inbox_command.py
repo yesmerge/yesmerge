@@ -314,9 +314,10 @@ def later_ask(ask: AskWords, pr: int | None) -> ShownAsk:
         (
             "Merged · your step",
             (later_ask("Approve the implementation", 9),),
-            "the detail\n\n```\nset-it\n```\n\nThe body of #9.",
+            "the detail\n\n```\nset-it\n```\n\n```\nset-it\n```\n\nThe body of #9.",
         ),
         ("Merged · checking", (later_ask("Approve the implementation", 9),), "the detail\n\nThe body of #9."),
+        ("Merged · delivery failed", (later_ask("Approve the implementation", 9),), "the detail\n\nThe body of #9."),
         (
             "Merged · your decision",
             (later_ask("Decide", None), later_ask("Approve the implementation", 9)),
@@ -325,7 +326,7 @@ def later_ask(ask: AskWords, pr: int | None) -> ShownAsk:
         (
             "Merged · your step",
             (later_ask("Look — you answered it in another session", 9),),
-            "the detail\n\n```\nset-it\n```\n\nThe brief.\n\nGATE: done",
+            "the detail\n\n```\nset-it\n```\n\n```\nset-it\n```\n\nThe brief.\n\nGATE: done",
         ),
         (
             "Merged · your decision",
@@ -339,6 +340,7 @@ def later_ask(ask: AskWords, pr: int | None) -> ShownAsk:
     ids=[
         "your-step-and-a-yes",
         "checking-and-a-yes",
+        "delivery-failed-and-a-yes",
         "your-decision-and-a-yes",
         "your-step-and-an-answer",
         "two-answered-items",
@@ -347,8 +349,9 @@ def later_ask(ask: AskWords, pr: int | None) -> ShownAsk:
 def test_the_whole_ask_of_a_merged_task_keeps_its_own_part_before_the_ask_of_a_later_pr(
     label: str, asks: tuple[ShownAsk, ...], expected: str
 ) -> None:
-    """The row of `widget/T5` shows the open delivery of #7, and the later #9 of the branch asks the human."""
-    task = merged_task(DeliveryStep.VERIFIED, commands=("set-it",), lines_above=("",))
+    """The row of `widget/T5` shows the open delivery of #7, and the later #9 of the branch asks the human.
+    The section "After the merge" of #7 runs one command twice, such as a check before and after a change."""
+    task = merged_task(DeliveryStep.VERIFIED, commands=("set-it", "set-it"), lines_above=("", ""))
     branch = facts("GATE: done").model_copy(update={"delivery": task})
     sources = AskSources(branch, lambda pr: f"The body of #{pr}.", "The body of #50.")
     merged = row(label, None).model_copy(update={"asks": asks, "pr": 7})

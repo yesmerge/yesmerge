@@ -222,12 +222,14 @@ class AskSources:
 def whole_ask(row: TaskRow, sources: AskSources) -> str:
     """The whole ask by the ask of each item of the row, the higher-ranked first, or by its status label
     when the row has no ask. A merged row starts with the part of its delivery, because its items can
-    ask for a later PR of the branch, such as for the yes on that PR."""
+    ask for a later PR of the branch, such as for the yes on that PR. Two items of one branch can give
+    the same text, such as the worker's last response of two answered items, and the text shows once."""
     if not row.asks:
         return _ask_of_the_status(row, sources)
     delivery = _delivery_part(row, sources.facts)
     detail = "" if delivery else row.status.detail
-    return _joined(delivery, *(_ask_of_the_item(ask.item, detail, sources) for ask in row.asks))
+    texts = dict.fromkeys(_ask_of_the_item(ask.item, detail, sources).strip() for ask in row.asks)
+    return _joined(delivery, *texts)
 
 
 def _ask_of_the_item(item: NeedsYouRow, detail: str, sources: AskSources) -> str:
@@ -366,8 +368,5 @@ class _TaskReads:
 
 
 def _joined(*parts: str) -> str:
-    """The parts that hold text, each without its outer blank lines and once, a blank line between two.
-    Two items of one branch can give the same text, such as the worker's last response of two answered
-    items."""
-    stripped = (part.strip() for part in parts)
-    return _PART_BREAK.join(dict.fromkeys(part for part in stripped if part))
+    """The parts that hold text, each without its outer blank lines, a blank line between two."""
+    return _PART_BREAK.join(filter(None, map(str.strip, parts)))
