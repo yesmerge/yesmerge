@@ -305,16 +305,16 @@ def _call_sources(commands: list[SimpleCommand]) -> list[str]:
     post's stdin: the words of a program of `_TEXT_PRINTERS`, the text of each file that a program of
     `_TEXT_COPIERS` names, and the text of each file of a `<`. An example is `cat <draft> > <body>`. The
     words and the files of any other program stay out, such as the files of `git add`."""
-    printed = [word for simple in commands if simple.words[0] in _TEXT_PRINTERS for word in simple.words[1:]]
-    named = [
-        (Path(name), simple.context)
-        for simple in commands
-        for name in [
-            *(simple.words[1:] if simple.words[0] in _TEXT_COPIERS else []),
+    texts: list[str] = []
+    for simple in commands:
+        program, *arguments = simple.words or [""]
+        texts += arguments if program in _TEXT_PRINTERS else []
+        files = [
+            *(arguments if program in _TEXT_COPIERS else []),
             *(target for redirect, target in simple.redirects if redirect == "<"),
         ]
-    ]
-    return [*printed, *(_file_text(file, context) for file, context in named)]
+        texts += [_file_text(Path(file), simple.context) for file in files]
+    return texts
 
 
 def _public_text_stop(post: _TextPost, sources: list[str]) -> Verdict | None:
