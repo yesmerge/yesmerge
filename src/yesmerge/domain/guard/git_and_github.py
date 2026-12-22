@@ -51,6 +51,10 @@ _GH_API_RAW_FIELD_OPTIONS = frozenset({"-f", "--raw-field"})
 #: file of the value.
 _GH_API_TYPED_FIELD_OPTIONS = frozenset({"-F", "--field"})
 _GH_REPO_OPTIONS = frozenset({"-R", "--repo"})
+#: The programs that copy the text of the files that they name, as `cat <draft> > <body>` does.
+_TEXT_COPIERS = frozenset({"cat", "cp", "mv", "sed", "awk", "head", "tail"})
+#: The programs that print their own words, as `printf '[Claude] '` does.
+_TEXT_PRINTERS = frozenset({"echo", "printf"})
 #: The repository of a REST path or of a URL of github.com.
 _GH_REPOSITORY = re.compile(r"(?:^/?repos/|^https://github\.com/)(?P<repository>[^/?]+/[^/?]+)")
 #: The repository that `gh` reads from the checkout of the folder where it runs.
@@ -257,10 +261,12 @@ def _gh_api_request(arguments: list[str]) -> tuple[str, str]:
 
 @dataclass(frozen=True)
 class _TextPost:
-    """A `gh` call that posts texts: the repository it posts to, the texts, and its context."""
+    """A `gh` call that posts texts: the repository it posts to, the texts, whether it posts a file, and
+    its context."""
 
     repository: str
     texts: list[str]
+    posts_a_file: bool
     context: GuardContext
 
 
@@ -269,16 +275,16 @@ def public_text(command: str, commands: list[SimpleCommand]) -> Verdict | None:
     the calls with a refusal first. The rule refuses a call whose text holds a secret of
     `found_secrets`, such as a token, because no report needs the value of a secret. The rule warns
     on a call whose text holds a private name or the home folder, the terms of `machine_terms`. The
-    texts of a call are the values of its text options, the files that it names and each heredoc of
-    the command, which may feed a text, as `--body "$(cat <<'EOF'` does. A heredoc that feeds no post,
-    such as the script of `python3 - <<'EOF'`, therefore also stops the post of the same call. The
-    rule reads the visibility of a repository only for a call whose text holds a term or a secret,
-    and stops at the first public repository, so that the reads stay inside the time of the hook."""
+    texts of a call are the values of its text options, the files that it names and the sources of
+    `_source_texts`, which may feed a text. A source that feeds no post, such as the script of
+    `python3 - <<'EOF'`, therefore also stops the post of the same call. The rule reads the visibility
+    of a repository only for a call whose text holds a term or a secret, and stops at the first public
+    repository, so that the reads stay inside the time of the hook."""
     stops = [
         (verdict, post)
-        for simple in commands
+        for index, simple in enumerate(commands)
         if (post := _text_post(simple)) is not None
-        and (verdict := _public_text_stop(post, heredoc_bodies(command))) is not None
+        and (verdict := _public_text_stop(post, _source_texts(command, commands[: index + 1], post))) is not None
     ]
     for verdict, post in sorted(stops, key=lambda stop: stop[0].rank(), reverse=True):
         if not post.context.repository_is_private(post.repository, post.context.cwd):
@@ -286,10 +292,35 @@ def public_text(command: str, commands: list[SimpleCommand]) -> Verdict | None:
     return None
 
 
-def _public_text_stop(post: _TextPost, heredocs: list[str]) -> Verdict | None:
-    """The verdict on `post` when its repository is public: a refusal when its texts or `heredocs` hold
+def _source_texts(command: str, commands: list[SimpleCommand], post: _TextPost) -> list[str]:
+    """The texts that may feed `post`: each heredoc of `command`, as `--body "$(cat <<'EOF'` feeds a
+    text. For a post of a file, also each text of `_call_sources` of `commands`, the commands of
+    the call up to the post and the post itself, whose `<` can feed its stdin."""
+    heredocs = heredoc_bodies(command)
+    return [*heredocs, *_call_sources(commands)] if post.posts_a_file else heredocs
+
+
+def _call_sources(commands: list[SimpleCommand]) -> list[str]:
+    """The texts from which a command of the call can write a posted file before the post, or feed the
+    post's stdin: the words of a program of `_TEXT_PRINTERS`, the text of each file that a program of
+    `_TEXT_COPIERS` names, and the text of each file of a `<`. An example is `cat <draft> > <body>`. The
+    words and the files of any other program stay out, such as the files of `git add`."""
+    texts: list[str] = []
+    for simple in commands:
+        program, *arguments = simple.words or [""]
+        texts += arguments if program in _TEXT_PRINTERS else []
+        files = [
+            *(arguments if program in _TEXT_COPIERS else []),
+            *(target for redirect, target in simple.redirects if redirect == "<"),
+        ]
+        texts += [_file_text(Path(file), simple.context) for file in files]
+    return texts
+
+
+def _public_text_stop(post: _TextPost, sources: list[str]) -> Verdict | None:
+    """The verdict on `post` when its repository is public: a refusal when its texts or `sources` hold
     a secret, else a warning when they hold a term, else None."""
-    texts = [*heredocs, *post.texts]
+    texts = [*sources, *post.texts]
     if kinds := found_secrets(texts):
         return refuse(PUBLIC_TEXT_RULE, _secret_text(kinds))
     terms = machine_terms()
@@ -313,7 +344,7 @@ def _secret_text(kinds: tuple[str, ...]) -> RuleText:
         fact=f"The call posts to a public repository a text that holds {', '.join(kinds)}.",
         consequence=_EDIT_HISTORY.format(exposure="Every reader of GitHub then can use the secret"),
         route="Remove the secret from the text, then post the text. When the secret stands in a heredoc "
-        "that feeds no post, run that command in a Bash call of its own.",
+        "or a file that feeds no post, run that command in a Bash call of its own.",
     )
 
 
@@ -331,7 +362,7 @@ def _text_post(command: SimpleCommand) -> _TextPost | None:
     else:
         return None
     texts += [_file_text(Path(file), command.context) for file in files]
-    return _TextPost(_repository(command.words, target), texts, command.context)
+    return _TextPost(_repository(command.words, target), texts, bool(files), command.context)
 
 
 def _post_target(arguments: list[str]) -> str:
@@ -373,11 +404,15 @@ def _option_values(arguments: list[str], options: frozenset[str]) -> list[str]:
 
 
 def _file_text(file: Path, context: GuardContext) -> str:
-    """The text of a file that a call posts, or no text when the file does not exist yet, such as a file
-    that an earlier command of the call writes from a heredoc. The name `-` of stdin names no file, and
-    the guard reads the text of stdin only from a heredoc."""
+    """The text of a file that a call names, or no text when the file does not exist yet, such as a file
+    that an earlier command of the call writes. `_source_texts` reads the sources of such a file. A file
+    that the guard cannot read, such as `/etc/sudoers`, gives no text either, because the call runs as
+    the same user and cannot read it. The name `-` of stdin names no file."""
     path = resolve(file, context)
-    return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+    try:
+        return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+    except PermissionError:
+        return ""
 
 
 def _repository(words: list[str], target: str) -> str:
