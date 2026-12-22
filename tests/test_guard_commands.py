@@ -674,6 +674,38 @@ class TestPublicText:
         assert judge_command("gh pr comment 12 --body-file body.md", context).rule == "public-text"
         assert judge_command("gh api repos/o/r/issues/3/comments -F body=@body.md", context).rule == "public-text"
 
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "{ printf '[Claude] '; cat draft.md; } > body.md && gh issue comment 3 --body-file body.md",
+            "cp draft.md body.md && gh pr comment 12 --body-file body.md",
+            "sed 's/a/b/' < draft.md > body.md; gh pr create --title t --body-file body.md",
+            "cat draft.md | gh pr comment 12 --body-file -",
+            "bash -c 'cat draft.md > body.md' && gh api repos/o/r/issues/3/comments -F body=@body.md",
+        ],
+    )
+    def test_a_file_from_which_the_call_writes_its_posted_file_is_read_for_the_term(
+        self, command: str, guard_context: GuardContext
+    ) -> None:
+        """The posted file does not exist yet when the guard judges the call, as in the post of #253."""
+        (guard_context.cwd / "draft.md").write_text(with_home(f"see {HOME}/notes.md\n"), encoding="utf-8")
+        verdict = judge_command(command, replace(guard_context, repository_is_private=VisibilityReads()))
+        assert (verdict.decision, verdict.rule) == ("warn", "public-text")
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "cat draft.md && gh pr comment 12 --body 'all clean'",
+            "cat draft.md > body.md && gh pr comment 12 --body-file clean.md",
+        ],
+    )
+    def test_a_file_of_the_call_stops_only_a_post_of_a_file(self, command: str, guard_context: GuardContext) -> None:
+        """A file of the call stops a post of a file, also one that the file does not feed, as a heredoc does."""
+        (guard_context.cwd / "draft.md").write_text(with_home(f"see {HOME}/notes.md\n"), encoding="utf-8")
+        (guard_context.cwd / "clean.md").write_text("all clean\n", encoding="utf-8")
+        verdict = judge_command(command, replace(guard_context, repository_is_private=VisibilityReads()))
+        assert verdict.decision == ("warn" if "--body-file" in command else "allow")
+
     def test_a_private_name_is_warned_by_its_label_only(self, guard_context: GuardContext, tmp_path: Path) -> None:
         (tmp_path / "private-names.txt").write_text("# names\nsecret-shop\n", encoding="utf-8")
         context = replace(guard_context, repository_is_private=VisibilityReads())
@@ -754,6 +786,15 @@ class TestPublicText:
         (guard_context.cwd / "body.md").write_text(f"token {GITHUB_TOKEN}\n", encoding="utf-8")
         context = replace(guard_context, repository_is_private=VisibilityReads())
         assert judge_command("gh pr comment 12 --body-file body.md", context).decision == "refuse"
+
+    def test_a_secret_of_a_file_that_writes_the_posted_file_is_refused(self, guard_context: GuardContext) -> None:
+        (guard_context.cwd / "draft.md").write_text(f"token {GITHUB_TOKEN}\n", encoding="utf-8")
+        context = replace(guard_context, repository_is_private=VisibilityReads())
+        verdict = judge_command("cat draft.md > body.md && gh pr comment 12 --body-file body.md", context)
+        assert (verdict.decision, "a heredoc or a file that feeds no post" in verdict.model_dump_json()) == (
+            "refuse",
+            True,
+        )
 
     @pytest.mark.parametrize(
         ("command", "private"),
