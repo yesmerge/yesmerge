@@ -50,6 +50,7 @@ It imports nothing of YesMerge, as `scripts/scenario_driver.py`, whose session c
   title."""
 
 import argparse
+import io
 import json
 import re
 import subprocess
@@ -106,6 +107,9 @@ BUILDING_BLOCKS_LINE = re.compile(r"The list of this project's building blocks i
 #: The line of `yesmerge doctor --project` when every setup step of the project is done.
 ALL_STEPS_DONE = "next step: none"
 MISSING_STEP = re.compile(r"^\d+\. missing: .*$", re.MULTILINE)
+#: The line of `yesmerge doctor` when the scheduled jobs are installed. The doctor leaves the step out on
+#: a machine whose projects all look like clones, so only this line shows the jobs.
+JOBS_DONE = re.compile(r"^\d+\. done: the scheduled jobs of the runner", re.MULTILINE)
 #: The finding that the scenarios' pick names, and the start of the title of its task.
 PICKED_FINDING = "F1"
 LONG_RUN = "long run"
@@ -361,6 +365,8 @@ class Facts:
     tasks: list[str]
     #: The output of `yesmerge doctor --project` on the checkout.
     doctor: str
+    #: The output of `yesmerge doctor`, of the machine.
+    machine_doctor: str = ""
 
 
 def tool_outputs(session_id: str) -> str:
@@ -373,10 +379,10 @@ def tool_outputs(session_id: str) -> str:
     return "\n".join(result if isinstance(result, str) else json.dumps(result) for result in results)
 
 
-def logged_findings(checkout: Path, issue: int | None) -> list[Record]:
+def logged_findings(machine_doctor: str, issue: int | None) -> list[Record]:
     """The newest line of each finding of the issue in the log `checkup-picks`, beside the database that
-    `yesmerge doctor` names."""
-    found = DATABASE_LINE.search(run(["yesmerge", "doctor"], checkout).stdout)
+    the output of `yesmerge doctor` names."""
+    found = DATABASE_LINE.search(machine_doctor)
     if found is None or issue is None:
         return []
     newest: dict[str, Record] = {}
@@ -398,19 +404,26 @@ def clone(checkout: Path, folder: Path) -> Path:
 def read_facts(checkout: Path, setup: tuple[str, int | None], tip: Path) -> Facts:
     """The facts after the run, from the setup session's id and the checkup issue."""
     session_id, issue = setup
+    machine_doctor = run(["yesmerge", "doctor"], checkout).stdout
     return Facts(
         checkout=checkout,
         tip=clone(checkout, tip),
         session_id=session_id,
         issue=issue,
-        findings=logged_findings(checkout, issue),
+        findings=logged_findings(machine_doctor, issue),
         tasks=task_titles(checkout, issue) if issue is not None else [],
         doctor=run(["yesmerge", "doctor", "--project", str(checkout)], checkout).stdout,
+        machine_doctor=machine_doctor,
     )
 
 
 def setup_done(facts: Facts) -> Line:
     return ALL_STEPS_DONE in facts.doctor, f"the missing steps: {MISSING_STEP.findall(facts.doctor)}"
+
+
+def jobs_installed(facts: Facts) -> Line:
+    lines = [line for line in facts.machine_doctor.splitlines() if "scheduled jobs" in line]
+    return JOBS_DONE.search(facts.machine_doctor) is not None, f"the lines of the jobs: {lines}"
 
 
 def checkup_filed(facts: Facts) -> Line:
@@ -554,6 +567,7 @@ def checks(scenario: Scenario) -> list[tuple[str, Callable[[Facts], Line]]]:
     fault, then each healthy part."""
     found: list[tuple[str, Callable[[Facts], Line]]] = [
         ("every setup step is done", setup_done),
+        ("the scheduled jobs are installed", jobs_installed),
         ("the setup filed the checkup issue", checkup_filed),
         ("the checkup logged its findings", findings_logged),
         (f"the pick filed the task of {PICKED_FINDING}", pick_filed),
@@ -586,6 +600,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--limit", type=float, default=DEFAULT_LIMIT_MINUTES, help="the run's time limit in minutes")
     options = parser.parse_args(arguments)
+    # A test day reads the lines in a log file while the run goes on.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(line_buffering=True)  # pyright: ignore[reportUnknownMemberType] -- the wrapper's buffer type is private
     scenario = load_scenario(options.scenario)
     deadline = time.monotonic() + options.limit * 60
     checkout = Path.cwd() / str(options.repository).rpartition("/")[2]

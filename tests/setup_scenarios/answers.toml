@@ -48,3 +48,8 @@ text = "I ran `yesmerge project worktrees-entry` in a terminal of my own, and it
 [[answer]]
 match = "\\bpush\\b"
 text = "Yes, commit and push to the default branch."
+
+[[answer]]
+match = "enable-linger"
+run = ["bash", "-c", "sudo -n loginctl enable-linger \"$USER\""]
+text = "I ran `loginctl enable-linger` in a terminal of my own, and it ended."

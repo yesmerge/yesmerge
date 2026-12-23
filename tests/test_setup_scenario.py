@@ -254,9 +254,7 @@ def test_a_healthy_part_fails_only_on_a_long_run_that_names_it(
     assert setup_scenario.healthy_part(Healthy("a part", words))(facts_of(tmp_path, FINDINGS))[0] == passed
 
 
-def test_the_logged_findings_keep_the_newest_line_of_each_finding_of_the_issue(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_logged_findings_keep_the_newest_line_of_each_finding_of_the_issue(tmp_path: Path) -> None:
     logs = tmp_path / "logs"
     logs.mkdir()
     lines = [
@@ -268,9 +266,8 @@ def test_the_logged_findings_keep_the_newest_line_of_each_finding_of_the_issue(
         "".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8"
     )
     doctor = f"database {tmp_path / 'yesmerge.db'}, schema version 45, newest migration of this YesMerge 45\n"
-    FakeRun(monkeypatch, doctor)
-    assert setup_scenario.logged_findings(tmp_path, 7) == [{"issue": 7, "finding": "F1", "picked": True}]
-    assert setup_scenario.logged_findings(tmp_path, None) == []
+    assert setup_scenario.logged_findings(doctor, 7) == [{"issue": 7, "finding": "F1", "picked": True}]
+    assert setup_scenario.logged_findings(doctor, None) == []
 
 
 def test_the_checkup_types_the_pick_once_the_worker_asks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -355,7 +352,8 @@ esac
 FAKE_YESMERGE = """#!/usr/bin/env bash
 case "$1 $2" in
   "doctor --project") echo "next step: none; every setup step of the project is done" ;;
-  "doctor ") echo "database $FAKE/yesmerge.db, schema version 45, newest migration of this YesMerge 45" ;;
+  "doctor ") echo "database $FAKE/yesmerge.db, schema version 45, newest migration of this YesMerge 45"
+    echo "8. done: the scheduled jobs of the runner, the dashboard and the backup; the tool: run it" ;;
   "inbox --json") echo '{"tasks": [{"asks": [{"item": {"kind": "decision", "branch": "backlog/7"}}]}]}' ;;
   "runner launch") ;;
   *) echo "unknown yesmerge call: $*" >&2; exit 1 ;;
