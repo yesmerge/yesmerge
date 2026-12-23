@@ -1,8 +1,8 @@
 """The project config file `yesmerge.toml`, the plan reader and the runner of configured project
 commands.
 
-Phases 1 and 2 use `[project]` and `[setup]`. The complexity commands use `[complexity]` and
-`[tiers]`, and the guard's rules read `[guard]`. The notices use `[attention]`, and the Stop hook
+Phases 1 and 2 use `[project]` and `[setup]`. The complexity commands use `[complexity]`,
+`[project] test_paths` and `[tiers]`, and the guard's rules read `[guard]`. The notices use `[attention]`, and the Stop hook
 uses `[runner]`. The gate reads `[project]`, `[checks]`,
 `[deliver]`, `[guard]` and `[tiers]`, `yesmerge deliver` runs `[deliver]`, the cleanup after the
 close of a merged delivery or of an abandoned work item runs `[teardown]`, and `yesmerge runner launch` reads `[project]`,
@@ -13,7 +13,7 @@ import re
 import tomllib
 from datetime import timedelta
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any, cast
 
 from pydantic import (
     AfterValidator,
@@ -94,6 +94,8 @@ class ProjectSection(ConfigTable):
     #: The folder of the design specs, relative to the repository's top folder, which the skills of
     #: stage B read.
     specs_dir: Path = Path("docs/specs")
+    #: Glob patterns of the test files, relative to the repository's top folder.
+    test_paths: list[Text] = ["**/tests/**", "**/test_*.py", "**/conftest.py"]
 
     def worktrees_folder(self, primary_checkout: Path) -> Path:
         """The folder of the project's worktrees. Without a configured root, the worktrees sit beside
@@ -277,15 +279,17 @@ class DirectionSection(ConfigTable):
 
 
 class ComplexitySection(AlarmNumbers):
-    """The commands that measure a tree, the rule that tells a test file from a source file, and the
-    numbers of the alarms. YesMerge adds the arguments of each measuring command itself."""
+    """The commands that measure a tree and the numbers of the alarms. YesMerge adds the arguments of
+    each measuring command itself."""
 
     #: The command that starts ruff in the project's environment, such as `uv run ruff`.
     ruff: Text
     #: The command that starts complexipy in the project's environment, such as `uv run complexipy`.
     complexipy: Text
-    #: Glob patterns of the test files, relative to the repository's top folder.
-    test_paths: list[Text] = ["**/tests/**", "**/test_*.py", "**/conftest.py"]
+    #: The old place of `[project] test_paths`. The read of `ProjectConfig` copies the patterns of a
+    #: file that still sets this key into `[project] test_paths`. `yesmerge doctor` warns while the
+    #: file sets this key, and leaves the key out of its print of `[complexity]`.
+    test_paths: list[Text] | None = Field(default=None, exclude=True)
     #: How long each measuring command may run.
     timeout: Duration = timedelta(minutes=5)
 
@@ -348,6 +352,11 @@ class VendorsSection(ConfigTable):
     pin_files: list[Path] = []
 
 
+def _table(value: object) -> dict[str, Any] | None:
+    """The raw table of a TOML file, or None when the value is no table."""
+    return cast("dict[str, Any]", value) if isinstance(value, dict) else None
+
+
 class ProjectConfig(ConfigTable):
     """The whole of `yesmerge.toml`. A table the file leaves out takes its defaults. `[checks]`,
     `[complexity]`, `[health]` and `[vendors]` have no defaults, so each is None when the file leaves
@@ -375,13 +384,32 @@ class ProjectConfig(ConfigTable):
             raise ValueError(f"deliver.merge_result.setup names no [setup] step: {', '.join(unknown)}")
         return self
 
+    @model_validator(mode="before")
+    @classmethod
+    def _carry_old_test_paths(cls, data: object) -> object:
+        """Copy the patterns of the old key `[complexity] test_paths` into `[project] test_paths` of the
+        raw file, so that `[project] test_paths` holds the patterns in use. A file that sets both keys
+        is refused."""
+        raw = _table(data)
+        if raw is None:
+            return data
+        complexity, project = _table(raw.get("complexity", {})), _table(raw.get("project", {}))
+        if complexity is None or project is None or "test_paths" not in complexity:
+            return data
+        if "test_paths" in project:
+            raise ValueError("[project] test_paths and [complexity] test_paths are both set; keep only [project]")
+        return {**raw, "project": {**project, "test_paths": complexity["test_paths"]}}
+
+    @property
+    def old_test_paths(self) -> list[str] | None:
+        """The patterns of the old key `[complexity] test_paths`, or None when the file leaves it out."""
+        return None if self.complexity is None else self.complexity.test_paths
+
     @property
     def test_paths(self) -> list[str]:
-        """The glob patterns of `[complexity] test_paths`, or their default when the file leaves out
-        `[complexity]`."""
-        if self.complexity is None:
-            return ComplexitySection.model_fields["test_paths"].get_default()
-        return self.complexity.test_paths
+        """The glob patterns of `[project] test_paths`, which hold the patterns of the old key
+        `[complexity] test_paths` when the file still sets the old key."""
+        return self.project.test_paths
 
     def merge_result_steps(self) -> list[Step]:
         """The `[setup]` steps that `[deliver.merge_result]` names, in the order it names them."""

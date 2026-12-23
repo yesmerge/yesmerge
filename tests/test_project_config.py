@@ -8,6 +8,7 @@ from conftest import MakeRepository, git
 from runner_error_lines import runner_errors
 
 from yesmerge.cli import main
+from yesmerge.cli.project_instructions import OLD_TEST_PATHS_LINE
 from yesmerge.models import YesMergeError
 from yesmerge.project import (
     ProjectConfig,
@@ -24,6 +25,7 @@ default_branch = "master"
 worktrees_root = "~/dev/worktrees/widget"
 plans_dir = "docs/plans"
 specs_dir = "design/specs"
+test_paths = ["tests/**"]
 
 [setup]
 steps = [
@@ -75,7 +77,6 @@ forecast_overrun_multiple = 2.0
 [complexity]
 ruff = "uv run ruff"
 complexipy = "uv run complexipy"
-test_paths = ["tests/**"]
 timeout = "2m"
 review_fix_ratio = 0.25
 """
@@ -115,11 +116,8 @@ def test_every_section_is_read(checkout: Path) -> None:
     assert (config.tiers.auto_max_cognitive_delta, config.tiers.auto_daily_cap) == (15, 4)
     assert config.tiers.forecast_overrun_multiple == 2.0
     assert config.complexity is not None
-    assert (config.complexity.ruff, config.complexity.test_paths, config.complexity.timeout) == (
-        "uv run ruff",
-        ["tests/**"],
-        timedelta(minutes=2),
-    )
+    assert (config.complexity.ruff, config.complexity.timeout) == ("uv run ruff", timedelta(minutes=2))
+    assert config.test_paths == ["tests/**"]
     assert (config.complexity.review_fix_floor, config.complexity.review_fix_ratio, config.complexity.size_smell) == (
         8,
         0.25,
@@ -131,6 +129,21 @@ def test_every_section_is_read(checkout: Path) -> None:
 def test_an_empty_file_takes_every_default(checkout: Path) -> None:
     write_config(checkout, "")
     assert load_project_config(checkout) == ProjectConfig()
+
+
+@pytest.mark.parametrize(
+    ("text", "patterns"),
+    [
+        ("", ["**/tests/**", "**/test_*.py", "**/conftest.py"]),
+        ('[project]\ntest_paths = ["spec/**"]\n', ["spec/**"]),
+        ('[complexity]\nruff = "r"\ncomplexipy = "c"\ntest_paths = ["old/**"]\n', ["old/**"]),
+    ],
+)
+def test_the_test_paths_come_from_the_project_or_from_the_old_key(
+    checkout: Path, text: str, patterns: list[str]
+) -> None:
+    write_config(checkout, text)
+    assert load_project_config(checkout).test_paths == patterns
 
 
 @pytest.mark.parametrize(
@@ -171,6 +184,10 @@ def test_an_empty_file_takes_every_default(checkout: Path) -> None:
             "complexity.review_fix_ratio: Input should be greater than 0",
         ),
         (
+            '[project]\ntest_paths = ["t/**"]\n[complexity]\nruff = "r"\ncomplexipy = "c"\ntest_paths = ["t/**"]\n',
+            "Value error, [project] test_paths and [complexity] test_paths are both set; keep only [project]",
+        ),
+        (
             '[deliver.merge_result]\nsetup = ["sync"]\n',
             "Value error, deliver.merge_result.setup names no [setup] step: sync",
         ),
@@ -194,6 +211,7 @@ def test_an_empty_file_takes_every_default(checkout: Path) -> None:
         "repeated-inventor-seat",
         "missing-measuring-command",
         "zero-ratio",
+        "test-paths-in-two-places",
         "unknown-merge-result-step",
         "dropped-guard-key",
         "dropped-proposals-dir",
@@ -414,6 +432,26 @@ def test_doctor_warns_while_the_checkout_holds_no_python_file(  # noqa: PLR0913 
     printed = [line for line in capsys.readouterr().out.splitlines() if "ruff and complexipy" in line]
     assert [line[: len(warning)] for line, warning in zip(printed, warnings, strict=False)] == warnings
     assert len(printed) == len(warnings)
+
+
+@pytest.mark.parametrize(
+    ("text", "warned", "printed_project"),
+    [
+        ('[project]\ntest_paths = ["spec/**"]\n', False, ["spec/**"]),
+        (COMPLEXITY_TEXT + 'test_paths = ["spec/**"]\n', True, ["spec/**"]),
+    ],
+    ids=["new-key", "old-key"],
+)
+def test_doctor_warns_while_the_file_sets_the_old_test_paths(  # noqa: PLR0913 -- pytest hands each fixture and each parametrized value as its own argument
+    checkout: Path, capsys: pytest.CaptureFixture[str], text: str, warned: bool, printed_project: list[str]
+) -> None:
+    write_config(checkout, text)
+    assert main(["doctor", "--project", str(checkout)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert (OLD_TEST_PATHS_LINE in lines) is warned
+    project = next(line for line in lines if line.startswith("[project] "))
+    assert json.loads(project.removeprefix("[project] "))["test_paths"] == printed_project
+    assert all("test_paths" not in line for line in lines if line.startswith("[complexity] "))
 
 
 @pytest.mark.parametrize(

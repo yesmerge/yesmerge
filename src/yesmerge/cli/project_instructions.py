@@ -3,8 +3,8 @@ standards install` print: the references from the project's files into the insta
 of `AGENTS.md` from the template of `yesmerge init`, the keys of `yesmerge.toml` that YesMerge does
 not define, and the plugin that the committed settings enable and the primary checkout does not load.
 Also the setup warnings, which `yesmerge doctor --project` and `yesmerge project add` print: a
-`yesmerge.toml` without `[checks]`, settings without the output style, and a `CLAUDE.md` without the
-import of `AGENTS.md`."""
+`yesmerge.toml` without `[checks]` or with the old key `[complexity] test_paths`, settings without the
+output style, and a `CLAUDE.md` without the import of `AGENTS.md`."""
 
 import json
 import re
@@ -96,12 +96,22 @@ def warnings(checkout: Path, release_documents: Mapping[Path, bytes]) -> list[st
     ]
 
 
+#: The warning of a `yesmerge.toml` that still sets the old key `[complexity] test_paths`.
+OLD_TEST_PATHS_LINE = (
+    "warning: yesmerge.toml sets [complexity] test_paths, which moved to [project] test_paths. YesMerge still "
+    "reads the old key; move the patterns to [project] test_paths."
+)
+
+
 def setup_warnings(checkout: Path, project_config: ProjectConfig) -> list[str]:
     """The lines of `_checks_warnings` for `project_config`, the `yesmerge.toml` of the primary
-    checkout `checkout`, one line while the project's settings file names another output style than
-    the template of `yesmerge init`, and the lines of `_import_warnings`."""
+    checkout `checkout`, `OLD_TEST_PATHS_LINE` while it sets `[complexity] test_paths`, one line while
+    the project's settings file names another output style than the template of `yesmerge init`, and
+    the lines of `_import_warnings`."""
+    old_key_lines = [] if project_config.old_test_paths is None else [OLD_TEST_PATHS_LINE]
     return [
         *_checks_warnings(checkout, project_config),
+        *old_key_lines,
         *_output_style_warnings(checkout),
         *_import_warnings(checkout),
     ]
