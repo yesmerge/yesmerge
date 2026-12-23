@@ -334,7 +334,7 @@ def test_a_plan_with_a_refused_manifest_fails_the_manifest_check_at_the_head(
     ],
     ids=["small-change-paths", "coding-standards-under-a-protected-prefix"],
 )
-def test_a_small_change_to_a_protected_markdown_file_is_measured_between_the_merge_base_and_the_head(  # noqa: PLR0913
+def test_a_small_change_to_a_protected_markdown_file_is_measured_between_the_merge_base_and_the_head(  # noqa: PLR0913 -- pytest gives each fixture and the case as one parameter
     addition: str, detail: str, fake: FakeGithub, checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A file under `[tiers] small_change_paths` waits for the small-change check. The file that
