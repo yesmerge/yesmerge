@@ -15,6 +15,7 @@ from pathlib import Path
 from yesmerge import workers
 from yesmerge.cli import usage
 from yesmerge.cli.note import project_database
+from yesmerge.cli.sql import hidden_tables_environment
 from yesmerge.cli.vendor_origins import VENDOR_ORIGINS, VendorOrigin
 from yesmerge.cli.worker_start import worker_environment
 from yesmerge.config import load_machine_config
@@ -55,6 +56,12 @@ STOP_FAILURES: dict[command.StopLimit, str] = {
     "timeout": "the run did not finish within its time limit",
     "no-output": "the run wrote no output within its first-output limit",
 }
+#: The tables that a reviewer run must not read: the findings of the reviews, which a reviewer of round 1
+#: must not see.
+REVIEWER_HIDDEN_TABLES = ("review_findings",)
+#: The tables that an inventor and the judge of the designs must not read: the reports with their
+#: models, and the judgments of earlier judges.
+DESIGNS_HIDDEN_TABLES = ("challenges", "judged_reports", "ranked_entries", "ranked_entry_reports", "ranked_choices")
 #: The line that heads each part of a split comment, and the characters that each part keeps for it.
 _PART_LINE = "*Part {index} of {count}*\n\n"
 _PART_LINE_ROOM = 40
@@ -152,6 +159,11 @@ def arm_environment(project: Project) -> dict[str, str]:
     the Stop hook off, because the run edits nothing and the hook must not hold it to work it may
     not do."""
     return checkout_arm_environment(project.primary_checkout)
+
+
+def blind_arm_environment(project: Project, hidden_tables: Sequence[str]) -> dict[str, str]:
+    """The environment of `arm_environment`, in which `yesmerge sql` refuses to read `hidden_tables`."""
+    return arm_environment(project) | hidden_tables_environment(hidden_tables)
 
 
 def checkout_arm_environment(checkout: Path) -> dict[str, str]:
