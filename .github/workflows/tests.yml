@@ -102,7 +102,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # A pull request installs the wheel of its head, which the weekly release tags, and not of GitHub's
-          # merge of the head with the newest main. The job tests keeps the merge.
+          # merge of the head with the newest main. The workflow cannot tell a release PR from another PR, so
+          # every pull request installs its head. The job `tests` keeps the merge.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           # hatch-vcs reads the version of the wheel that the phase install builds from the tags.
           fetch-depth: 0
