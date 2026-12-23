@@ -134,7 +134,6 @@ def test_an_empty_file_takes_every_default(checkout: Path) -> None:
 @pytest.mark.parametrize(
     ("text", "patterns"),
     [
-        ("", ["**/tests/**", "**/test_*.py", "**/conftest.py"]),
         ('[project]\ntest_paths = ["spec/**"]\n', ["spec/**"]),
         ('[complexity]\nruff = "r"\ncomplexipy = "c"\ntest_paths = ["old/**"]\n', ["old/**"]),
     ],
