@@ -59,7 +59,7 @@ Write only the facts and the reasons that decide the ranking. Keep the whole rep
   - why the first entry beats the second, by the goal and the risk, in at most three sentences
   - when the main claim of the first entry is wrong or not checkable, the measurement that settles the claim
   - when the first entry has the kind `symptom` and the list holds an entry of the kind `cause`, what the first entry leaves in place
-- Ranked list, with these parts for each entry:
+- Ranked list, with these parts for each of the first three entries:
   - its kind, `symptom` or `cause`
   - the mechanism in two sentences
   - the evidence for and against it
@@ -67,6 +67,8 @@ Write only the facts and the reasons that decide the ranking. Keep the whole rep
   - whether one pull request can carry it or it needs several pull requests
   - its estimated size in source lines
   - the reports it came from
+
+  Give each other entry one line with its rank, its title, its kind and the reports it came from.
 - First choices: for each report, its letter, the entry that the report put first and the rank of that entry on your list. Write "none" for a report without a first choice. When the report's first choice is not your first entry, say where your first entry differs from it.
 - Facts: each claim that you checked, the report that made it, and your mark. For a wrong claim, say what the checkout or the material shows.
 - What only the human can decide.

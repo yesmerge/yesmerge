@@ -19,7 +19,7 @@ $path_briefing
    - Write "none" in place of a position that no fact and no outside system supports.
 4. Outside systems. Name at least three outside systems or practices that reach the same goal another way, such as a message queue in place of a polling loop.
 5. Designs.
-   - Write the present design and a design that removes the path. Write also one new design for each mechanism that a fact or an outside system supports, such as the message queue of step 4. Give each design a different mechanism.
+   - Write the present design and a design that removes the path. Write also at most three new designs, each for a mechanism that a fact or an outside system supports, such as the message queue of step 4. Give each design a different mechanism.
    - Describe the present design as fairly as the new designs, because the present design may be the best one.
    - Say so in the report when you find fewer than two such mechanisms.
    - For each design, give:
