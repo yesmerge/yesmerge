@@ -15,6 +15,13 @@ as the notes of the GitHub release.
 
 ## [Unreleased]
 
+### Changed
+
+- A project whose `tests` command runs Node's test runner adds a test that loads each source file.
+  Without that test, the coverage report leaves out a file that no test loads, and diff-cover skips
+  that file. So a PR that adds a file without a test passed `[checks] min_changed_line_coverage`.
+  *Set up a project* of the manual shows the test, and the setup guide checks for it.
+
 ## [0.1220.1] - 2026-12-23
 
 ### Added

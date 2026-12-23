@@ -140,10 +140,9 @@ Write `"none"` for `precommit` or `coverage` when the project has no such comman
 `yesmerge evidence run` runs no such command, and with `coverage = "none"` the gate demands no
 changed-line coverage. `yesmerge doctor --project` warns on each `"none"`.
 Find the commands in the project, and run each one on the default branch before you ask.
-Then check that the coverage report names each source file, also a file that no test loads. When
-the report leaves out such a file, change the `tests` command or add a test, as the paragraph
-"diff-cover skips each changed file" of *Set up a project* of the manual says. Node's test runner
-leaves out such a file.
+Then add a temporary source file that no test loads, run the `tests` command, and delete the file.
+When the coverage report leaves out the file, change the `tests` command or add a test. The
+paragraph "diff-cover skips each changed file" of *Set up a project* of the manual says how.
 
 | Option | What it means |
 |---|---|
