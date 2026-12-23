@@ -23,12 +23,12 @@ plugin of the newest release.
 - The weekly release runs scenario A in a new Linux container on your Mac, with the token files of the
   test days. Scenario B joins after #273. A failed scenario holds the week's release.
 - A repair of a broken setup, a security problem or lost data releases at once.
-- The tag goes on the commit that the scenario tested. The tests of that commit install YesMerge on
-  Linux, macOS and Windows, and check each command of the guide.
+- The tag goes on the commit that the scenario tested. Before the tag, YesMerge installs on Linux,
+  macOS and Windows, and a test checks each command of the guide.
 - The release workflow moves the new branch `release`. The guide's sentence, the README, the plugin's
   links and the marketplace of `yesmerge project add` name it.
-- Your machine keeps the plugin of `main`, which matches its tool.
-- A user who added the marketplace earlier moves it, as the release notes say.
+- Your machine keeps the plugin of `main`, which matches its tool. A user who added the marketplace
+  earlier moves it, as the release notes say.
 
 ### Architecture
 
