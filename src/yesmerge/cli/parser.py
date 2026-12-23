@@ -22,6 +22,7 @@ from yesmerge.cli import (
     challenge_file,
     challenge_rule,
     challenge_suite,
+    checkup_picks,
     claude_file,
     comments,
     complexity,
@@ -66,7 +67,7 @@ from yesmerge.cli import (
     worktrees_entry,
 )
 from yesmerge.domain.approvals import DEFAULT_ITEMS, NAMED_ITEM_FLAGS, Quote
-from yesmerge.domain.backlog import HUMAN_WORDS_HEADING, not_before_time
+from yesmerge.domain.backlog import CHECKUP_TITLE, HUMAN_WORDS_HEADING, not_before_time
 from yesmerge.domain.claude_files import WRITABLE_FILES, WRITABLE_FOLDERS
 from yesmerge.domain.failed_launch import EarlierLaunches, FailedEnd
 from yesmerge.domain.human_list import built_in_item
@@ -1408,6 +1409,26 @@ def add_backlog_actions(backlog_parser: argparse.ArgumentParser) -> None:
         help="the local time before which the runner starts no worker on the issue",
     )
     set_run(not_before_parser, lambda arguments: backlog.set_not_before(arguments.issue, arguments.not_before))
+    picks_parser = actions.add_parser(
+        "picks",
+        help=f"log each finding of a checkup and whether the human picked it, then post the picks on the "
+        f"open issue titled {CHECKUP_TITLE!r}",
+    )
+    picks_parser.add_argument("issue", type=_positive, help="the checkup issue")
+    picks_parser.add_argument(
+        "findings_file", type=Path, help="the YAML file of the findings, each with its id, title, dimension and kind"
+    )
+    picks_parser.add_argument(
+        "--picked",
+        nargs="*",
+        default=[],
+        metavar="ID",
+        help="the ids of the findings that the human picked, such as F2",
+    )
+    set_run(
+        picks_parser,
+        lambda arguments: checkup_picks.picks(arguments.issue, arguments.findings_file, arguments.picked),
+    )
 
 
 def _record(arguments: argparse.Namespace) -> int:

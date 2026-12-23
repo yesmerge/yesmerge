@@ -26,6 +26,8 @@ HUMAN_ACTION_LABEL = "human-action"
 #: The label of a health issue of an urgent signature, which a pass starts before every other backlog
 #: issue, also past the daily cap.
 URGENT_LABEL = "urgent"
+#: The title of the checkup issue, the backlog issue on which a worker reads a project once after its setup.
+CHECKUP_TITLE = "Checkup of the project"
 #: The heading of the recurrence lines, one line per recurrence, the newest last.
 RECURRENCE_HEADING = "## Recurrence"
 #: The line of the recurrence heading. A carriage return of GitHub's web editor may end the line.

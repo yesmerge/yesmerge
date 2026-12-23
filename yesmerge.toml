@@ -39,7 +39,8 @@ setup = ["sync"]
 
 [guard]
 # The files the human reviews: the standards, the skills, the prompts, and the Claude
-# Code settings that hold the hooks of every session. Item 8 of the tier-human list of *Task tiers* of
+# Code settings that hold the hooks of every session. The file that `[review] coding_standards` names
+# is such a file too, without a prefix here. Item 8 of the tier-human list of *Task tiers* of
 # cycle-standards.md says when a PR that changes them, or this file, is tier human.
 protected_paths = [
     ".claude/settings",

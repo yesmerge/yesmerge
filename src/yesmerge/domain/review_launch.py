@@ -332,8 +332,8 @@ def pull_request_context(
 
 def instruction_document_clause(files: Sequence[ChangedFile], protected_prefixes: Sequence[str]) -> str:
     """The paragraph that asks a reviewer run for the reader's walk and the checklist of each Markdown file
-    that the PR changes under `protected_prefixes`, the `[guard] protected_paths` of the project, or an empty
-    text when the PR changes none. Each vendor and each round gets the same paragraph."""
+    that the PR changes under `protected_prefixes`, the `ProjectConfig.process_document_paths` of the
+    project, or an empty text when the PR changes none. Each vendor and each round gets the same paragraph."""
     documents = sorted(
         {
             path
@@ -352,7 +352,7 @@ class PromptValues:
     """The values that the prompt of one reviewer run of `vendor` joins. `slots` fills the review request,
     which the file `template` replaces when the launch names one, and `reuse` asks for the reuse
     reviewer's request. `changed_files` are the files that the PR changes, and `protected_prefixes` the
-    `[guard] protected_paths` of the project. A Claude run hands its findings in `findings_file`. The run
+    `ProjectConfig.process_document_paths` of the project. A Claude run hands its findings in `findings_file`. The run
     reads the PR in `context_file` and diffs against `base_branch`."""
 
     vendor: Vendor

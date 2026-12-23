@@ -321,8 +321,7 @@ class PullRequestFacts:
         comments = partial(github.conversation_comments, run.project.repo, self.number, run.timeout)
         return ProtectedPathFacts(
             files=self.files,
-            prefixes=config.guard.protected_paths,
-            tiers=config.tiers,
+            config=config,
             texts_of=self._texts_of,
             own=OwnPaths(run.human_list.path_items(), comments),
         )
@@ -383,7 +382,7 @@ class PullRequestFacts:
         """The PR's items of the tier-human list, as `gate.approval_items` gives them."""
         newest = tier_changes_of(self.run.connection, self.work_item.id)[-1]
         body = self.pull_request.body
-        prefixes = self.run.config.guard.protected_paths
+        prefixes = self.run.config.process_document_paths
         human_list = self.run.human_list
         return gate.approval_items(
             gate.ItemFacts(

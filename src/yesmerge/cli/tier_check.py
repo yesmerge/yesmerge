@@ -137,8 +137,7 @@ def _own_paths(worktree: Worktree, repo: str, pr: int) -> OwnPaths:
 def _protected_path_facts(worktree: Worktree, files: Sequence[ChangedFile], own: OwnPaths) -> ProtectedPathFacts:
     """The facts of the protected files among `files`, between the merge base and the head of the
     worktree, with the own items with paths `own`."""
-    config = worktree.config
-    return ProtectedPathFacts(files, config.guard.protected_paths, config.tiers, partial(_texts_of, worktree), own)
+    return ProtectedPathFacts(files, worktree.config, partial(_texts_of, worktree), own)
 
 
 def _texts_of(worktree: Worktree, path: str) -> FileTexts:

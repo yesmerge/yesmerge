@@ -18,11 +18,11 @@ PROSE_SUFFIXES = frozenset({".md", ".rst", ".txt"})
 
 def file_category(path: str, config: ProjectConfig) -> FileCategory:
     """The category of the path relative to the repository's top folder. The first test that matches
-    names the category: a protected path of `[guard] protected_paths` is an instruction document, a
-    file in `[project] specs_dir` or `[project] plans_dir` is a design document, a match of
-    `[project] test_paths` is test code, and a suffix of `PROSE_SUFFIXES` is other prose. Every
-    other file is code."""
-    if is_protected_path(path, config.guard.protected_paths):
+    names the category: a process document of `ProjectConfig.process_document_paths` is an
+    instruction document, a file in `[project] specs_dir` or `[project] plans_dir` is a design
+    document, a match of `[project] test_paths` is test code, and a suffix of `PROSE_SUFFIXES` is
+    other prose. Every other file is code."""
+    if is_protected_path(path, config.process_document_paths):
         return "instruction document"
     design_folders = (config.project.specs_dir, config.project.plans_dir)
     # The folders are paths of this platform, so compare their POSIX form with the repository path.
