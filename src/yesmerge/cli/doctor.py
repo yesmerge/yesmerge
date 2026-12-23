@@ -482,8 +482,9 @@ def doctor_project(folder: Path) -> int:
     """Check the project of the primary checkout of the repository that holds `folder`, as
     `_project_checks` says, print the warning of `worktrees_entry_warnings`, read the trust of the
     checkout, as `_checkout_trust` says, then print the setup steps of the project, as
-    `setup_steps.project_steps` gives them, with the stored readiness trial of `readiness_trial.trial_passed`. Exit 1 while the checkout holds no `yesmerge.toml`: then
-    print only its line, the warning of `_checkout_trust` and the setup steps."""
+    `setup_steps.project_steps` gives them, with the stored readiness trial of
+    `readiness_trial.trial_passed`. Exit 1 while the checkout holds no `yesmerge.toml`: then print only
+    its line, the warning of `_checkout_trust` and the setup steps."""
     machine_config = config.load_machine_config()
     checkout = git.primary_checkout(folder.expanduser().resolve(), machine_config.call_timeout_seconds)
     config_found = (checkout / PROJECT_CONFIG_FILE).is_file()

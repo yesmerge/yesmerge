@@ -155,7 +155,8 @@ def machine_steps(facts: MachineFacts) -> list[SetupStep]:
 
 def project_steps(facts: ProjectFacts) -> list[SetupStep]:
     """The setup steps of the project, each after the steps whose result it needs, such as the
-    registration after `yesmerge init`, and the readiness trial after `[checks]`. A clone leaves out the scheduled jobs, as `jobs_left_out` says."""
+    registration after `yesmerge init`, and the readiness trial after `[checks]`. A clone leaves out the
+    scheduled jobs, as `jobs_left_out` says."""
     checkout = shlex.quote(str(facts.checkout))
     config_folder = facts.worker_claude_config
     claude = "claude" if config_folder is None else f"{CLAUDE_CONFIG_VARIABLE}={shlex.quote(config_folder)} claude"

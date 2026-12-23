@@ -139,7 +139,8 @@ def tried_commands(config: ProjectConfig) -> list[str]:
 def trial_passed(checkout: Path, config: ProjectConfig, timeout: float) -> bool:
     """Whether the stored result of the last trial of the primary checkout `checkout` passed, and tried
     the commands of `config`. False without `[checks]` and without a stored result. A stored file that
-    holds no result refuses, naming the file."""
+    holds no result refuses, naming the file. The head of the stored result does not count, so a later
+    commit of the default branch needs no new trial."""
     path = result_path(checkout, timeout)
     if config.checks is None or not path.is_file():
         return False
