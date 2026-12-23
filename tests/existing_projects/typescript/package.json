@@ -1,0 +1,9 @@
+{
+  "name": "cart",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "node scripts/lint.mjs",
+    "test": "node --experimental-strip-types --test test/*.test.ts"
+  }
+}
