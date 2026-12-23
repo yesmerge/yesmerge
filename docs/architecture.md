@@ -94,6 +94,11 @@ standard, a skill or a prompt gives to `--label`.
 - `scripts/scenario_driver.py`: the human's part in the four scenario issues of the Go sample on a
   test day. It files the issues, types the yes and the hold into interactive `claude` sessions when
   the gate waits for them, and prints one `pass` or `fail` line per check of the scenario.
+- `tests/existing_projects/`: small existing projects in TypeScript, Bash and Python, some with a
+  planted fault, such as tests that fail. `tests/test_existing_projects.py` runs `yesmerge init`,
+  `yesmerge doctor --project`, `yesmerge project trial` and `yesmerge evidence run` on each one,
+  without Claude, and checks that each fault gets the failure that names it. A project can start
+  from the files of another project, so that the repository holds one copy of each shared file.
 - `.github/workflows/release.yml`: the release to PyPI from a tag of the public repository, with the
   notes that `scripts/changelog.py` reads from `CHANGELOG.md`. Its last job pushes the release's plugin
   to the branch `plugin-directory`, which Anthropic's plugin directory follows.
