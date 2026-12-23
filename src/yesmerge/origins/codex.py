@@ -18,6 +18,9 @@ SESSIONS_ROOT = Path.home() / ".codex" / "sessions"
 _SESSION_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 #: The sandbox of every command of a Codex run, so that a reviewer or an inventor cannot edit,
 #: commit or push in the worktree. Codex itself writes the `codex exec -o` file, outside the sandbox.
+#: A test run of 2026-12-23 read the logs in `~/.local/state/yesmerge/logs/` in this sandbox. Its
+#: `yesmerge sql --readonly` failed with `unable to open database file`. The likely cause: SQLite
+#: opens the shared-memory file of the WAL for writing, also on a read-only connection.
 SANDBOX = "read-only"
 #: The `web_search` mode of every Codex run. Codex runs the search itself, outside the sandbox, so the
 #: run can read documentation on the web while its commands reach no network.

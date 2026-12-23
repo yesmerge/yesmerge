@@ -19,6 +19,7 @@ from test_challenge import FakeRuns, no_comments
 from test_codex import FIRST_COUNT, FIRST_TOTAL, META, SOL_TURN, write_rollout
 
 from yesmerge.cli import challenge_file, direction, headless_runs, main
+from yesmerge.cli.sql import HIDDEN_TABLES_VARIABLE
 from yesmerge.cli.standards import PACKAGE_SKILLS
 from yesmerge.config import MachineConfig
 from yesmerge.domain.backlog import ItemText, item_body, parse_body, where_paths
@@ -684,6 +685,7 @@ class RunsByModel:
         self.prompts: dict[str, list[str]] = {}
         self.time_limits: dict[str, list[float | None]] = {}
         self.seen: dict[str, dict[str, str]] = {}
+        self.hidden_tables: dict[str, str | None] = {}
         self.lock = threading.Lock()
 
     def __call__(  # noqa: PLR0913 -- the signature of `run_to_log`
@@ -708,6 +710,7 @@ class RunsByModel:
             self.prompts.setdefault(model, []).append(prompt)
             self.time_limits.setdefault(model, []).append(time_limit)
             self.seen[model] = {path.name: path.read_text(encoding="utf-8") for path in Path(found[1]).glob("*.md")}
+            self.hidden_tables[model] = environment.get(HIDDEN_TABLES_VARIABLE)
             run = self.runs[model].pop(0)
         if isinstance(run, command.RunTimedOutError):
             # `run_to_log` opens both logs before it starts the program.
@@ -854,6 +857,8 @@ def test_the_inventors_and_the_judge_of_a_file_store_three_rows_and_post_the_ran
     )
     monkeypatch.setattr(command, "run_to_log", runs)
     assert main(["challenge", "designs", "--challenge", str(challenger)]) == 0
+    hidden = ",".join(headless_runs.DESIGNS_HIDDEN_TABLES)
+    assert runs.hidden_tables == {FABLE: hidden, SOL: hidden, OPUS: hidden}
     for inventor in (FABLE, SOL):
         (prompt,) = runs.prompts[inventor]
         assert f"The path is `{FILE}`." in prompt and f"- The file `{FILE}` has 2 lines." in prompt

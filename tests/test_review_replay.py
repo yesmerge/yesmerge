@@ -14,6 +14,7 @@ import pytest
 from conftest import RegisteredCheckout, git, github_sample
 
 from yesmerge.cli import main, review, review_replay
+from yesmerge.cli.sql import HIDDEN_TABLES_VARIABLE
 from yesmerge.domain.review_launch import ReviewerFinding
 from yesmerge.domain.review_replay import (
     BlindFindings,
@@ -171,14 +172,15 @@ class FakeReviewerRun:
     its findings file, the file of `-o` for Codex and the file that the prompt names for Claude, and
     exits 0, unless `failed` names how the run of its vendor fails. An `agy` run prints its findings
     in its answer, and the fake keeps the text of its diff file. The fake records the vendor, the head
-    and the `origin/main` of the folder of each run, and whether the run inherits one descriptor, a
-    descriptor of its log."""
+    and the `origin/main` of the folder of each run, whether the run inherits one descriptor, a
+    descriptor of its log, and the tables that the run's environment hides from `yesmerge sql`."""
 
     def __init__(self, failed: Mapping[str, FailedEnd]) -> None:
         self.failed = failed
         self.runs: list[tuple[str, str, str]] = []
         self.diffs: list[str] = []
         self.inherits_its_log: list[bool] = []
+        self.hidden_tables: list[str | None] = []
 
     def __call__(  # noqa: PLR0913 -- the signature of `run_to_log`
         self,
@@ -199,6 +201,7 @@ class FakeReviewerRun:
         log.write_text("the review\n", encoding="utf-8")
         inodes = [os.fstat(descriptor).st_ino for descriptor in inherited_descriptors]
         self.inherits_its_log.append(inodes == [log.stat().st_ino])
+        self.hidden_tables.append(environment.get(HIDDEN_TABLES_VARIABLE))
         if error_log is not None:
             error_log.write_text(f"session id: {CODEX_SESSION}\n" if vendor == "codex" else "")
         failed = self.failed.get(vendor)
@@ -383,6 +386,7 @@ def test_a_replay_reviews_the_round_1_head_posts_nothing_and_writes_blind_findin
         ("codex", merged.commits["round 1"], merged.commits["base"]),
     ]
     assert fake.inherits_its_log == [True, True], "each reviewer inherits the lock on its log"
+    assert fake.hidden_tables == ["review_findings", "review_findings"]
     folder = out / f"pr-{PR}"
     blind = BlindFindings.model_validate_json((folder / "findings.json").read_text())
     assert blind.replayed == ReplayedHead(

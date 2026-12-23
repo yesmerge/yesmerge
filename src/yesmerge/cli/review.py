@@ -25,8 +25,9 @@ from yesmerge.cli import approvals
 from yesmerge.cli.challenge import SignalReadError, challenge_unanswered_events
 from yesmerge.cli.direction_events import REVIEW_RECORD_SIGNALS
 from yesmerge.cli.headless_runs import (
+    REVIEWER_HIDDEN_TABLES,
     arm_command,
-    arm_environment,
+    blind_arm_environment,
     checked_start,
     checkout_arm_environment,
     fallback_role,
@@ -419,7 +420,7 @@ def _launch_once(request: LaunchRequest, earlier: EarlierLaunches) -> LaunchEnd:
     with project_database() as (connection, project):
         refuse_a_forbidden_launch(connection, project, request)
         vendor, prior_run = _vendor_and_prior_run(connection, project, request)
-        environment = arm_environment(project)
+        environment = blind_arm_environment(project, REVIEWER_HIDDEN_TABLES)
         arm = _arm_on_its_week(
             connection,
             arm_of_round(vendor, request.review_number, spec_pr=request.spec_pr, new_session_id=str(uuid.uuid4())),
