@@ -2,10 +2,10 @@
 One inventor of each seat of `[direction] inventors` reviews one path alone and proposes designs of
 other kinds. The judge checks the facts of their reports and of the challenger's report, and ranks
 every option and design. The judge's report ends with its ranked list as data, which the command
-stores in the tables of the ranked list. With `--challenge`, until `SHADOW_CASES` shadow runs have
-answered, a shadow run does the jobs of the inventor and of the judge in one run, and the command
-stores its ranked list beside the judge's, shown to no one. The command acts on the project whose
-repository holds the current folder, and each run reads the current folder's checkout."""
+stores in the tables of the ranked list. With `--challenge`, until `shadow_rankings` holds
+`SHADOW_CASES` rows, a shadow run does the jobs of the inventor and of the judge in one run, and the
+command stores its ranked list beside the judge's, shown to no one. The command acts on the project
+whose repository holds the current folder, and each run reads the current folder's checkout."""
 
 import random
 import shutil
@@ -64,8 +64,9 @@ JUDGE_ROLE: ModelRole = "claude-strongest"
 REPORT_LETTERS = "ABCD"
 #: The folder of the run's logs that holds the judge's and each inventor's report of a run with `--path`.
 REPORTS_FOLDER = "reports"
-#: How many shadow runs answer before no case of `--challenge` starts one any more, counted by the rows
-#: of `shadow_rankings` over every project of the database. A failed shadow run stores no row. The
+#: How many rows of `shadow_rankings`, over every project of the database, stop the start of a shadow
+#: run in a case of `--challenge`. A failed shadow run, or one whose judge failed, stores no row, and a
+#: case that already runs still stores its row. The
 #: shadow run on `JUDGE_ROLE` reads the challenger's report and the material, and gives a ranked list.
 #: Its first entry waits beside the judge's, so that a later session can compare both with the human's
 #: choice, and decide whether one run can replace the inventors and the judge.

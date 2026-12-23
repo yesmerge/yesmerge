@@ -151,7 +151,8 @@ Each run below starts a headless session with its own prompt, from a folder of
 - inventor and the judge of the designs: each inventor proposes other designs for one path, such as
   a folder, and the judge ranks the designs. `yesmerge challenge designs` starts them.
 - shadow run of the designs: does the jobs of the inventor and of the judge in one run, in each
-  case of `yesmerge challenge designs --challenge` until six shadow runs have answered. Its ranked list waits unread beside
+  case of `yesmerge challenge designs --challenge` until `shadow_rankings` holds six rows. A case
+  that already runs then still stores its row. Its ranked list waits unread beside
   the judge's, for a comparison with the human's choice.
 - first turn of the human's step: reads an issue with the label `human-action`, and names the human's first
   step. It has no tools and no hooks, and it ends after one answer. A click on Your step of the dashboard
