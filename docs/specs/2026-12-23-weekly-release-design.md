@@ -25,8 +25,8 @@ plugin of the newest release.
 - A repair of a broken setup, a security problem or lost data releases at once.
 - The tag goes on the commit that the scenario tested. Before the tag, YesMerge installs on Linux,
   macOS and Windows, and a test checks each command of the guide.
-- The worker of a release moves the new branch `release` after the run of the release workflow
-  passes. The guide's sentence, the README, the plugin's links and the marketplace of
+- The worker of a release moves the new branch `release` once the release workflow has created
+  the GitHub release. The guide's sentence, the README, the plugin's links and the marketplace of
   `yesmerge project add` name it.
 - Your machine keeps the plugin of `main`, which matches its tool. A user who added the marketplace
   earlier moves it, as the release notes say.
@@ -42,7 +42,7 @@ flowchart LR
   W -->|after the merge: the tag vX.Y.Z on the PR head| R[release.yml]
   R --> P[PyPI]
   R --> D[branch plugin-directory]
-  W -->|after the run of release.yml: forward only| B[branch release]
+  W -->|after the GitHub release: forward only| B[branch release]
   B --> G[the guide and the manual of a user]
   B --> L[marketplace yesmerge/yesmerge#release]
 ```
@@ -101,7 +101,7 @@ The plugin README's lines for a user who installs only the plugin:
 | S7 | A failed check of stage D holds the week's release. The worker closes the release PR without a merge, and drops the release issue. It files each defect of a merged PR with the label `escape`, and each other failure with the label `cleanup`. A Docker daemon that does not answer gets no issue, and the completion note names it. |
 | S8 | The tag target is the head of the release PR that stage D tested, which `yesmerge deliver` keeps as the second parent of the merge commit. So the tagged tree is the tree that stage D checked. |
 | S9 | After the merge, the worker pushes the tag of the version on the target. Its production check reads the run of `release.yml`, the GitHub release, and the branch `release`. |
-| S10 | After the run of `release.yml` passes, the worker of the release moves the branch `release` to the commit of the tag, only forward. A release older than the branch's commit leaves the branch as it is. |
+| S10 | After `release.yml` creates the GitHub release of the tag, the worker of the release moves the branch `release` to the commit of the tag, only forward. A release older than the branch's commit leaves the branch as it is. |
 | S11 | The guide's sentence in `README.md` and `docs/setup.md`, the links to the guide and the manual in `README.md` and `plugin/README.md`, and `documentationUrl` and `privacyPolicyUrl` of `plugin/.claude-plugin/plugin.json` name the branch `release`. |
 | S12 | `yesmerge project add` adds the marketplace `<[supervisor] home_repository>#release`. It adds no marketplace when the machine has the marketplace `yesmerge` already. |
 | S13 | The phase `install` of `scripts/platform_check.py` adds the marketplace from the checkout of YesMerge before `yesmerge project add`, so that CI and the scenario test the plugin of that checkout. |
@@ -203,15 +203,18 @@ Step 7 alone names the tag target.
    - Read the newest tag again. When a tag took the version, follow the rule of a taken version in
      the paragraph **Two runs at once.** below.
    - Check that the target holds the section of the version.
-   - Push the tag on the target. Then check that the run of `release.yml` passed, and that
-     `gh release view v<the version>` answers.
+   - Push the tag on the target. Wait until the run of `release.yml` ends, and check that
+     `gh release view v<the version>` answers. The job `github-release` needs `publish`, so the
+     answer shows that both jobs passed.
    - Move the branch `release` to the target, as section 3.5 says. Then check that the commit of
      `git ls-remote origin release` is the target or descends from it.
+   - Check that the other jobs of the run, such as `plugin-directory`, passed.
 
 - **Failure path**: A failed job of `release.yml` before the upload publishes nothing, and its tag
-  gets no GitHub release, so the next release carries its lines. A failed move of the branch leaves
-  `release` one release behind PyPI. The guide then lacks the newest commands but names no missing
-  one. The worker files each such failure with the label `escape` when a merged PR caused it, and
+  gets no GitHub release, so the next release carries its lines. A failed job after the GitHub
+  release, such as `plugin-directory`, leaves the move of the branch as it is. A failed move of the
+  branch leaves `release` one release behind PyPI. The guide then lacks the newest commands but
+  names no missing one. The worker files each such failure with the label `escape` when a merged PR caused it, and
   with `cleanup` otherwise.
 - **Two runs at once**: An urgent release and the weekly release can take the same version. Step 7
   reads the tag again before the push. Two release PRs change the same lines of `CHANGELOG.md`, so the
@@ -291,8 +294,8 @@ version check on Linux.
 
 #### 3.5 The branch `release`
 
-The worker of a release moves the branch at step 7 of section 3.2, after the run of `release.yml`
-passed. The worker pushes with the credential that pushes its own branches. The token of
+The worker of a release moves the branch at step 7 of section 3.2, once
+`gh release view v<the version>` answers. The worker pushes with the credential that pushes its own branches. The token of
 `release.yml` cannot push the branch: GitHub refuses that token a push whose commits change a file
 under `.github/workflows/`, and the branch holds the whole repository. The job `plugin-directory`
 can push with that token, because its branch holds only the plugin. The worker compares the
