@@ -23,7 +23,7 @@ last column names it, and exits 1 when a required row fails.
 | `gh` 2.94.0 or newer, signed in to GitHub with `gh auth login` | every read and write of a PR, an issue or a label; `yesmerge backlog file --parent` runs `gh issue edit --parent`, which gh 2.94.0 added | `yesmerge doctor` checks the program, its version and `gh auth status` |
 | A GitHub repository for each project | the PRs, the issues and the merge gate live on GitHub | `yesmerge project add` |
 | uv 0.9.17 or newer | the install below; `uv self update` updates an older uv, and uv fetches Python 3.14 for the tool when the machine has none | `yesmerge doctor` checks the program, not its version |
-| 3 GB of free memory for a worker | `yesmerge runner launch` and the runner refuse a launch below it, as *The memory of a launch* says | nothing |
+| 3 GB of free memory, and up to 1.5 GB more for each worker that already runs | `yesmerge runner launch` and the runner refuse a launch below it, as *The memory of a launch* says | nothing |
 
 Two more CLIs are optional. Each one adds a reviewer of another model family:
 
@@ -605,11 +605,11 @@ evidence run` reads the changed-line coverage only from the line `Coverage: <n>%
 prints, or from its line "No lines with coverage information in this diff.". So keep diff-cover as
 the `coverage` command in every language. Let the `tests` command write a coverage report that
 diff-cover reads, such as a Cobertura, a Clover or a JaCoCo XML file. A Go project writes the
-Cobertura file with gocover-cobertura:
+Cobertura file with gocover-cobertura, as the Go sample does:
 
 ```toml
 [checks]
-precommit = "pre-commit run --all-files"
+precommit = 'test -z "$(gofmt -l .)" && go vet ./...'
 tests     = "go test -coverprofile=cover.out ./... && go run github.com/boumenot/gocover-cobertura@v1.6.0 < cover.out > coverage.xml"
 coverage  = "uvx diff-cover coverage.xml --compare-branch=origin/main"
 ```
@@ -699,8 +699,7 @@ file's own text:
   output style. A key that the file sets to its own value keeps that value, and `init` prints a
   warning with the template's value.
 - `AGENTS.md` gets the template above its own text, unless the file already names a `.md` file
-  below `~/.local/share/yesmerge/`, such as a standard of an older reading list. Remove each
-  rule of the project that the reading list now covers.
+  below `~/.local/share/yesmerge/`, such as a standard of an older reading list.
 - `CLAUDE.md` gets the line `@AGENTS.md` above its own text, unless the file holds the line or is a
   link to `AGENTS.md`.
 - `yesmerge.toml` stays as it is.
