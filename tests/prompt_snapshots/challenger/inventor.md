@@ -47,7 +47,8 @@ The current folder is a checkout of the repository. Read the code, the specs and
      - whether one pull request can carry the design or the design needs several pull requests
      - the evidence that supports the design
 6. The order.
-   - Order the designs of step 5 by your preference, from the one design that you would choose for the path to the design that you would choose last. The present design is the choice to keep the path as it is.
+   - Order the designs of step 5 by the rule of the next bullet. The goal of the rule is the goal that step 1 found. The present design is the choice to keep the path as it is.
+   - A choice is a design of an inventor, an option of a challenger or an entry of the judge. Put first the choices that reach the goal, from the least risk to the most. Put after them the choices that miss the goal, from the least risk to the most. The risk of a choice is what the project loses if the choice proves wrong. An example is the source lines to undo, or a written decision of the human that the choice drops. Of two choices that both reach or both miss the goal at the same risk, put first the one with the smaller estimated size in source lines.
    - Say why the first design beats the second.
    - When a new design is first, say why it beats the present design.
    - When the present design is first, say why no new design beats it.
