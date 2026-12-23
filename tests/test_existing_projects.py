@@ -249,7 +249,8 @@ def test_the_setup_commands_pass_a_project_or_name_its_fault(  # noqa: PLR0913 -
     lines = doctor_lines(checkout, capsys)
     assert step_state(lines, 3, TRIAL_STEP_PART) == trial_state
     left_out = [line for line in lines if line.startswith(LEFT_OUT_LINE.partition("{file}")[0])]
-    assert left_out == ([] if project.left_out_probe is None else [LEFT_OUT_LINE.format(file=project.left_out_probe)])
+    probe = project.left_out_probe
+    assert left_out == ([] if probe is None else [LEFT_OUT_LINE.format(file=probe, checkout=checkout)])
 
     open_pr(checkout, project, fake_github)
     monkeypatch.chdir(checkout)

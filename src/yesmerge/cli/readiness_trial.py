@@ -58,11 +58,13 @@ PROBE_TEXTS = {
 #: Every exit status, the negative status of a signal included. The probe reads the output of the
 #: coverage command also when the command fails, as diff-cover does under `--fail-under`.
 _EVERY_EXIT_STATUS = range(-256, 256)
-#: The warning of a coverage report that leaves out the probe file.
+#: The warning of a coverage report that leaves out the probe file, filled with the probe file and the
+#: primary checkout.
 LEFT_OUT_LINE = (
-    "warning: the coverage report left out {file}, a new source file that no test loads, so diff-cover skips such "
-    "a file, and a PR that adds a source file without a test passes [checks] min_changed_line_coverage; let the "
-    "report list each source file, such as with a test that loads each one, and run `yesmerge project trial` again"
+    "warning: the coverage report left out {file}, a new source file that no test loads. diff-cover skips such a "
+    "file, so a PR that adds a source file without a test passes [checks] min_changed_line_coverage. Let the report "
+    "list each source file, such as with a test that loads each one, and run `yesmerge project trial {checkout}` "
+    "again."
 )
 
 #: What the coverage probe found: the coverage report lists the probe file, the report leaves it out, or
@@ -175,7 +177,7 @@ def trial(folder: Path) -> int:
     partial = path.with_name(f"{path.name}.{os.getpid()}.partial")
     partial.write_text(result.model_dump_json(indent=2), encoding="utf-8")
     partial.replace(path)
-    for line in report_lines(result):
+    for line in report_lines(result, checkout):
         print(line)
     print(f"stored the result in {path}")
     return 0 if result.passed() else 1
@@ -187,12 +189,6 @@ def tried_commands(config: ProjectConfig) -> list[str]:
     steps = [("setup step", step) for step in config.setup.steps]
     steps += [("check", step) for step in _check_steps(config)]
     return [f"{kind} {step.name}: {step.run}" for kind, step in steps]
-
-
-def trial_passed(checkout: Path, config: ProjectConfig, timeout: float) -> bool:
-    """Whether the result of `current_result` exists and passed."""
-    result = current_result(checkout, config, timeout)
-    return result is not None and result.passed()
 
 
 def current_result(checkout: Path, config: ProjectConfig, timeout: float) -> TrialResult | None:
@@ -217,9 +213,10 @@ def result_path(checkout: Path, timeout: float) -> Path:
     return git.git_folder(checkout, timeout) / RESULT_FILE
 
 
-def report_lines(result: TrialResult) -> list[str]:
+def report_lines(result: TrialResult, checkout: Path) -> list[str]:
     """The time and the disk size of a new worktree, a line for each failed run, a line for each command
-    that passed in one round and failed in the other, and the outcome."""
+    that passed in one round and failed in the other, the line of `probe_line`, and the outcome, for a
+    trial of the primary checkout `checkout`."""
     lines = [
         f"a new worktree: git made it in {result.worktree_seconds:.0f}s, the [setup] steps of round 1 took "
         f"{result.setup_seconds:.0f}s, and then the worktree held {result.worktree_bytes / _BYTES_PER_MEGABYTE:.0f} MB"
@@ -231,16 +228,16 @@ def report_lines(result: TrialResult) -> list[str]:
         for kind, name in flaky_commands(result.runs)
     ]
     if result.coverage_probe is not None:
-        lines.append(probe_line(result.coverage_probe))
+        lines.append(probe_line(result.coverage_probe, checkout))
     if result.passed():
         return [*lines, "result: passed"]
     return [*lines, "result: failed; fix each failed command above, and run the trial again"]
 
 
-def probe_line(probe: CoverageProbe) -> str:
-    """The line of the report on what the coverage probe found."""
+def probe_line(probe: CoverageProbe, checkout: Path) -> str:
+    """The line on what the coverage probe of a trial of the primary checkout `checkout` found."""
     if probe.outcome == "left out":
-        return LEFT_OUT_LINE.format(file=probe.file)
+        return LEFT_OUT_LINE.format(file=probe.file, checkout=shlex.quote(str(checkout)))
     if probe.outcome == "listed":
         return f"coverage probe: the coverage report lists {probe.file}, a new source file that no test loads"
     return f"coverage probe: not run, because {probe.detail}"
@@ -261,10 +258,10 @@ def coverage_probe(config: ProjectConfig, place: _Place, runs: Sequence[TrialRun
     if file is None:
         detail = f"the default branch tracks no {', '.join(PROBE_TEXTS)} file outside [project] test_paths"
         return CoverageProbe(file=None, outcome="not run", detail=detail)
-    (place.worktree / file).write_text(PROBE_TEXTS[PurePosixPath(file).suffix], encoding="utf-8", newline="\n")
-    git.stage_files(place.worktree, [file], place.timeout)
     print(f"coverage probe: runs the tests and the coverage command with the new file {file}", flush=True)
     try:
+        (place.worktree / file).write_text(PROBE_TEXTS[PurePosixPath(file).suffix], encoding="utf-8", newline="\n")
+        git.stage_files(place.worktree, [file], place.timeout)
         with test_slot(READINESS_TRIAL, None, place.worktree) as slot:
             run_step(
                 steps[TESTS],
@@ -277,7 +274,7 @@ def coverage_probe(config: ProjectConfig, place: _Place, runs: Sequence[TrialRun
             steps[COVERAGE], place.worktree, _EVERY_EXIT_STATUS, environment=place.environment, low_priority=True
         )
     except YesMergeError as error:
-        return CoverageProbe(file=file, outcome="not run", detail=f"a command failed with the probe file: {error}")
+        return CoverageProbe(file=file, outcome="not run", detail=f"a step of the probe failed: {error}")
     return probe_outcome(file, printed)
 
 

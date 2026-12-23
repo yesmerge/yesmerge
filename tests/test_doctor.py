@@ -817,10 +817,18 @@ PROBE_FILE = "src/yesmerge_coverage_probe.py"
 
 
 def trial_result(commands: list[str], passed: bool, probe: CoverageProbe | None) -> TrialResult:
-    """A stored trial result of `commands`, with one run of each check of `commands`, the run of `tests`
-    passed or failed, and the coverage probe `probe`."""
-    names = [command.removeprefix("check ").partition(":")[0] for command in commands]
-    runs = [TrialRun(round=1, kind="check", name=name, passed=passed or name != "tests", seconds=1.0) for name in names]
+    """A stored trial result of `commands`, with one run of each command of `commands`, the run of the
+    check `tests` passed or failed, and the coverage probe `probe`."""
+    runs = [
+        TrialRun(
+            round=1,
+            kind="setup step" if command.startswith("setup step ") else "check",
+            name=command.removeprefix("setup step ").removeprefix("check ").partition(":")[0],
+            passed=passed or not command.startswith("check tests:"),
+            seconds=1.0,
+        )
+        for command in commands
+    ]
     return TrialResult(
         at=datetime(2026, 12, 23, tzinfo=UTC),
         head="0" * 40,
@@ -840,10 +848,11 @@ def trial_result(commands: list[str], passed: bool, probe: CoverageProbe | None)
         (trial_result(WITH_COVERAGE, False, None), None),
         (trial_result(WITH_COVERAGE, True, None), NO_COVERAGE_PROBE_LINE.format(checkout="/project")),
         (trial_result(WITHOUT_COVERAGE, True, None), None),
+        (trial_result(["setup step coverage: make cov", *WITHOUT_COVERAGE], True, None), None),
         (trial_result(WITH_COVERAGE, True, CoverageProbe(file=PROBE_FILE, outcome="listed")), None),
         (
             trial_result(WITH_COVERAGE, True, CoverageProbe(file=PROBE_FILE, outcome="left out")),
-            LEFT_OUT_LINE.format(file=PROBE_FILE),
+            LEFT_OUT_LINE.format(file=PROBE_FILE, checkout="/project"),
         ),
         (
             trial_result(WITH_COVERAGE, True, CoverageProbe(file=None, outcome="not run", detail="no source file")),
@@ -855,6 +864,7 @@ def trial_result(commands: list[str], passed: bool, probe: CoverageProbe | None)
         "failed trial",
         "trial before the probe",
         "trial before the probe, without coverage",
+        "trial before the probe, with a setup step named coverage",
         "listed",
         "left out",
         "not run",

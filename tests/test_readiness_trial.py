@@ -14,12 +14,12 @@ from yesmerge.cli.readiness_trial import (
     CoverageProbe,
     TrialResult,
     TrialRun,
+    current_result,
     flaky_commands,
     folder_bytes,
     probe_file,
     probe_line,
     probe_outcome,
-    trial_passed,
     tried_commands,
 )
 from yesmerge.domain.evidence import NO_MEASURED_LINE
@@ -174,7 +174,7 @@ def test_the_doctor_counts_a_passed_trial_only_while_the_commands_stay(
     assert main(["init", str(checkout)]) == 0
     text = (checkout / "yesmerge.toml").read_text(encoding="utf-8")
     (checkout / "yesmerge.toml").write_text(f"{text}\n{PASSING_CHECKS}", encoding="utf-8")
-    assert not trial_passed(checkout, load_project_config(checkout), 10.0)
+    assert current_result(checkout, load_project_config(checkout), 10.0) is None
     trial_lines(checkout, capsys, 0)
     assert main(["doctor", "--project", str(checkout)]) == 0
     assert f"3. done: {TRIAL_STEP_PART}" in capsys.readouterr().out
@@ -187,7 +187,7 @@ def test_a_stored_file_without_a_result_refuses(checkout: Path) -> None:
     write_config(checkout, PASSING_CHECKS)
     (checkout / ".git" / RESULT_FILE).write_text(json.dumps({"at": "today"}), encoding="utf-8")
     with pytest.raises(YesMergeError, match="holds no result of a readiness trial"):
-        trial_passed(checkout, load_project_config(checkout), 10.0)
+        current_result(checkout, load_project_config(checkout), 10.0)
 
 
 def test_the_tried_commands_leave_out_a_check_of_none(checkout: Path) -> None:
@@ -247,7 +247,7 @@ def test_the_disk_size_counts_each_file_once_and_follows_no_link_to_a_folder(tmp
             CoverageProbe(
                 file=PROBE_FILE,
                 outcome="not run",
-                detail=f"a command failed with the probe file: step tests (`test ! -e {PROBE_FILE}`) exited 1",
+                detail=f"a step of the probe failed: step tests (`test ! -e {PROBE_FILE}`) exited 1",
             ),
         ),
     ],
@@ -265,12 +265,28 @@ def test_the_coverage_probe_stages_a_new_source_file_and_reads_the_coverage_outp
     assert (stored.file, stored.outcome) == (probe.file, probe.outcome)
     assert (stored.detail or "").startswith(probe.detail or "")
     assert (stored.detail is None) == (probe.detail is None)
-    assert lines[-3:-1] == [probe_line(stored), "result: passed"]
+    assert lines[-3:-1] == [probe_line(stored, python_checkout), "result: passed"]
+
+
+def test_a_probe_file_that_git_ignores_ends_the_probe_and_not_the_trial(
+    tmp_path: Path, make_repository: MakeRepository, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = make_repository.cloned(
+        tmp_path, {"src/widget/core.py": "VALUE = 1\n", ".gitignore": "yesmerge_coverage_probe.py\n"}
+    )
+    write_config(project, checks("true", "true"))
+    trial_lines(project, capsys, 0)
+    probe = stored_result(project).coverage_probe
+    assert probe is not None
+    assert (probe.file, probe.outcome) == (PROBE_FILE, "not run")
+    assert (probe.detail or "").startswith("a step of the probe failed: ")
+    assert "ignored" in (probe.detail or "")
 
 
 def test_a_report_that_leaves_out_the_probe_file_gets_the_warning() -> None:
     probe = CoverageProbe(file=PROBE_FILE, outcome="left out")
-    assert probe_line(probe) == LEFT_OUT_LINE.format(file=PROBE_FILE)
+    line = probe_line(probe, Path("/my projects/widget"))
+    assert line == LEFT_OUT_LINE.format(file=PROBE_FILE, checkout="'/my projects/widget'")
 
 
 @pytest.mark.parametrize(

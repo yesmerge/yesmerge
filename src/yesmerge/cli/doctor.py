@@ -16,6 +16,7 @@ the setup steps of the project instead."""
 
 import json
 import os
+import shlex
 from pathlib import Path
 from typing import Literal, NamedTuple
 
@@ -24,7 +25,7 @@ from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE, session_global_config
 from yesmerge.cli import guard_install, plugin_check, project_instructions, standards
 from yesmerge.cli.addons import UsableAddons, usable_addons
 from yesmerge.cli.github_app import checked_reach
-from yesmerge.cli.readiness_trial import COVERAGE, LEFT_OUT_LINE, TrialResult, current_result
+from yesmerge.cli.readiness_trial import COVERAGE, TrialResult, current_result, probe_line
 from yesmerge.cli.service import jobs_installed
 from yesmerge.cli.setup_steps import (
     JOBS_LEFT_OUT_LINE,
@@ -539,16 +540,16 @@ def doctor_project(folder: Path) -> int:
 
 def coverage_probe_lines(trial: TrialResult | None, checkout: Path) -> list[str]:
     """The warning of the coverage probe of the passed `trial` of the primary checkout `checkout`:
-    `LEFT_OUT_LINE` while the coverage report left out the probe file, `NO_COVERAGE_PROBE_LINE` while the
+    the line of `readiness_trial.probe_line` while the coverage report left out the probe file, `NO_COVERAGE_PROBE_LINE` while the
     trial ran with a coverage command and without the probe, and no line otherwise. Without a passed
     trial, the setup step of the trial asks for one, so the probe gets no line."""
     if trial is None or not trial.passed():
         return []
     probe = trial.coverage_probe
     if probe is None:
-        tried_coverage = any(run.name == COVERAGE for run in trial.runs)
-        return [NO_COVERAGE_PROBE_LINE.format(checkout=checkout)] if tried_coverage else []
-    return [LEFT_OUT_LINE.format(file=probe.file)] if probe.outcome == "left out" else []
+        tried_coverage = any(run.kind == "check" and run.name == COVERAGE for run in trial.runs)
+        return [NO_COVERAGE_PROBE_LINE.format(checkout=shlex.quote(str(checkout)))] if tried_coverage else []
+    return [probe_line(probe, checkout)] if probe.outcome == "left out" else []
 
 
 def _is_clone(checkout: Path, timeout: float) -> bool:

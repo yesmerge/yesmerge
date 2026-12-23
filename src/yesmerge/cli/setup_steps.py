@@ -177,7 +177,7 @@ def project_steps(facts: ProjectFacts) -> list[SetupStep]:
         SetupStep(
             "the readiness trial of the [setup] steps and the [checks] commands",
             "the tool",
-            f"run `{TOOL_NAME} project trial {checkout}`; it runs the full tests twice. On a failure, fix the [setup] "
+            f"run `{TOOL_NAME} project trial {checkout}`; it runs the full tests up to three times. On a failure, fix the [setup] "
             "step or the [checks] command that it names, and run it again",
             facts.trial_passed,
         ),
