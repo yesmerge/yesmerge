@@ -90,9 +90,9 @@ project.
 4. Claude: ask questions 2, 3, 7 and 8 of *The interview*. After the human answers, write the
    answers into `yesmerge.toml`. When the project has no tests yet, write into `[checks]` the
    commands of the test setup that you plan. Write the steps that a new worktree needs, such as `uv sync`, into `[setup]`.
-   Replace the placeholder of the building blocks in `AGENTS.md` with the path of the project's
-   list of building blocks, such as `docs/architecture.md`. In a new project, write into the list
-   the parts that you plan.
+   In a new project, write the parts that you plan into a list of building blocks, such as
+   `docs/architecture.md`. Replace the placeholder of the building blocks in `AGENTS.md` with the
+   path of the list.
 5. Existing project, Claude: write the project map, the documents that every worker reads. Read
    the manifests, such as `package.json` or `go.mod`, and the CI workflows first. A component is a
    part of the project with its own language or its own toolchain, such as a web client beside a
@@ -103,8 +103,9 @@ project.
      row the path, the language, the command that runs the tests of the component alone, how the
      toolchain reaches the PATH of a headless worker, the paths of generated or vendored files, and
      what this machine cannot run. Name a command of `[setup]` or `[checks]` by its key, and write
-     no copy of the command. Run the test command of each row once before you write it. The
-     readiness trial of step 9 confirms each command of `[setup]` and `[checks]`.
+     no copy of the command. Run the test command of each row once, when this machine can run it.
+     Write "no tests yet" for a component without tests. The readiness trial of step 9 confirms
+     each command of `[setup]` and `[checks]`.
    - **The conventions file**: Write one file, such as `docs/conventions.md`, with one part per
      component and the rules of its language. For a Python component, copy the template that
      `yesmerge doctor --project .` names. Name the file in `[review] coding_standards` of
@@ -112,6 +113,8 @@ project.
    - **The instruction files**: Read the `README`, `CLAUDE.md`, `AGENTS.md` and each other
      instruction file, such as `.cursorrules`. Check each file against the code, and remove each
      contradiction and each stale text.
+
+   Then replace the placeholder of the building blocks in `AGENTS.md` with the path of the list.
 6. The tool: `yesmerge project add .`.
 7. The tool: `yesmerge service install .`, which installs the runner, the dashboard and the daily
    backup as scheduled jobs. *The launchd jobs* of the manual says where the command runs.
@@ -130,11 +133,12 @@ project.
 11. Claude: ask questions 4, 5 and 6 of *The interview*, and take the steps of each answer.
 12. Claude: when the project has no tests yet, file the test setup as the first issue, with
     `yesmerge backlog file`.
-13. Existing project, Claude: offer the checkup. Ask questions 9, 10 and 11 of *The interview*.
-    Then invoke the `project-checkup` skill, and file the checkup issue as its section *Filing the
-    checkup issue* says. Search the open issues for the title first, and file no second checkup
-    issue. When step 12 filed an issue, add `--after <the issue of the test setup>` to the command,
-    so that the checkup reads the project's tests.
+13. Existing project, Claude: file the checkup issue. Ask questions 9, 10 and 11 of *The
+    interview*. Search the open issues for the title `Checkup of the project`, and file no second
+    checkup issue. Then invoke the `project-checkup` skill, and file the issue as its section
+    *Filing the checkup issue* says. When step 12 filed an issue, add
+    `--after <the issue of the test setup>` to the command, so that the checkup reads the project's
+    tests.
 
 The project is ready when each step of this section ran, and `yesmerge doctor --project .` says
 that every setup step is done and prints no warning that a step of this guide repairs. A project
