@@ -104,15 +104,18 @@ proposal an id `C<n>`.
    their rank, each with its id and its parts, then the proposals of the tier calibration, each
    with its id. Ask the human for the ids that the human picks. End the turn with
    `GATE: decision`.
-4. After the human's answer, run
-   `yesmerge backlog picks <c> <the findings file> --picked <each picked id F<n>>`. When the human
-   picked no finding, give `--picked` no id. When the temporary folder no longer holds the file,
-   write the file again from the brief.
+4. After the human's answer, write the findings file again from the brief, into the temporary
+   folder that your system prompt names now. The session after the pick runs as a new job with a
+   new temporary folder, and Claude Code refuses a write into the folder of step 2.
+5. Run `yesmerge backlog picks <c> <the findings file> --picked <each picked id F<n>>`. When the
+   human picked no finding, give `--picked` no id.
 
 ### Filing the picks
 
 The tasks are the picked findings, plus one task for the accepted proposals of the tier
 calibration. Start the title of each task with its ids, such as `F2:` or `C1, C3:`.
+Write each temporary file of these steps, such as the text of the comment, into the temporary
+folder that your system prompt names now.
 
 1. When the human picked a finding or a proposal, post on issue c one comment with the whole text
    of each picked finding and each accepted proposal.
