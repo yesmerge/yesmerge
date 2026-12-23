@@ -39,6 +39,7 @@ SKILL_NAMES = (
     "messages-to-the-human",
     "needs-me",
     "production-check-issue",
+    "project-checkup",
     "writing-design-specs",
     "writing-instructions",
 )

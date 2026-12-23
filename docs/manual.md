@@ -2593,6 +2593,26 @@ means.
 `seen`, `drop`, `after`, `not-before`, `done` and `picks` refuse the number of a PR. `file` and `after` refuse, before any write, an After line that names the issue itself, a number
 that is no issue or PR of the repository, or an item whose own After lines lead back to the issue.
 
+### The checkup
+
+The checkup issue is the backlog issue titled `Checkup of the project`. The section *Filing the
+checkup issue* of the `project-checkup` skill gives the command that files it with your three
+answers: the stage of the project, what hurts most today, and the improvement work that you accept.
+The runner starts its worker as any other backlog issue. The title sends the worker to the
+`project-checkup` skill in place of stages B to G, so an issue that you rename loses the checkup.
+
+The worker measures the project, reads it along six dimensions, and ends with a decision brief:
+
+- at most five quick wins and three long-run investments, each with an id such as `F1`, its
+  evidence, its cost, its benefit and its one PR
+- the tier calibration, each proposal with an id such as `C1`: an own item at `human` for each
+  risky folder without tests or without measured coverage, and whether `approve_every_pr` stays on
+
+Answer with the ids that you pick. The worker runs `yesmerge backlog picks`, then files one task
+per picked finding, and one task for the picked proposals, as sub-issues of the checkup issue. The
+checkup issue closes when its last sub-issue closes. When you pick nothing, the worker closes the
+checkup issue.
+
 ## Work on the tool
 
 ```bash
