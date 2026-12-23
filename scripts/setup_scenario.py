@@ -270,8 +270,8 @@ def reply(scenario: Scenario, message: str, checkout: Path) -> str:
         if re.search(item.match, message, re.IGNORECASE) is None:
             continue
         if item.run:
-            done = run([word.replace("{checkout}", str(checkout)) for word in item.run], checkout)
-            print(f"ran {' '.join(item.run)}: exit {done.returncode}")
+            command = [word.replace("{checkout}", str(checkout)) for word in item.run]
+            print(f"ran {' '.join(command)}: exit {run(command, checkout).returncode}")
         texts.append(item.text)
     return " ".join(texts) or scenario.fallback
 
