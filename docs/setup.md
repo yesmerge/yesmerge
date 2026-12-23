@@ -87,6 +87,8 @@ interview*.
 4. Claude: ask questions 2, 3, 7 and 8 of *The interview*. After the human answers, write the
    answers into `yesmerge.toml`. When the project has no tests yet, write into `[checks]` the
    commands of the test setup that you plan. Write the steps that a new worktree needs, such as `uv sync`, into `[setup]`.
+   Write no `[setup]` step that deletes what a check left behind, because a worker runs the checks
+   many times between two runs of the `[setup]` steps.
    In a new project, write the parts that you plan into a list of building blocks, such as
    `docs/architecture.md`, and replace the placeholder of the building blocks in `AGENTS.md` with
    the path of the list.
@@ -132,8 +134,7 @@ interview*.
    - **A command that passed in one round and failed in the other**: The command fails on a rerun
      in one worktree, such as a test that counts the files that its first run left behind. Fix
      that command or its test yourself, without a question to the human, so that a rerun passes.
-     Add no `[setup]` step that deletes what a check left behind, because a worker runs the checks
-     many times between two runs of the `[setup]` steps.
+     Remove each `[setup]` step that deletes what a check left behind, as step 4 says.
    - **The check `clean worktree`**: Add each file that the check names to `.gitignore`, such as a
      coverage report of the tests.
    - **The warning of the coverage probe**: When the trial warns that the coverage report left out
