@@ -32,7 +32,7 @@ def test_worktrees_entry_adds_the_folder_and_keeps_every_other_key(
     user_settings.write_text(
         json.dumps({"hooks": hooks, "permissions": {"allow": ["Bash(ls)"], "additionalDirectories": ["~/other"]}})
     )
-    assert done_line(checkout, capsys).startswith("5. missing:")
+    assert done_line(checkout, capsys).startswith("6. missing:")
     worktrees = str(checkout.parent.resolve() / "widget-worktrees")
     assert main(["project", "worktrees-entry", str(checkout)]) == 0
     assert capsys.readouterr().out.startswith(f"added {json.dumps(worktrees)} to permissions.additionalDirectories")
@@ -40,7 +40,7 @@ def test_worktrees_entry_adds_the_folder_and_keeps_every_other_key(
         "hooks": hooks,
         "permissions": {"allow": ["Bash(ls)"], "additionalDirectories": ["~/other", worktrees]},
     }
-    assert done_line(checkout, capsys).startswith("5. done:")
+    assert done_line(checkout, capsys).startswith("6. done:")
 
 
 def test_worktrees_entry_writes_a_missing_settings_file(checkout: Path, user_settings: Path) -> None:
