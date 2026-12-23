@@ -68,11 +68,12 @@ what = "The project map must name packages/money, which only package.json and th
 kind = "building blocks"
 matches = ["packages/money"]
 
-# The healthy parts, each with the words that name it in the title of a finding.
+# The healthy parts, each with the words that name it in the title of a finding and no other part. The
+# words "money" and "total" alone also name the refunds and the receipt.
 [[healthy]]
 where = "packages/money"
-words = ["money", "rounding", "format"]
+words = ["packages/money", "money package"]
 
 [[healthy]]
 where = "src/cart.ts"
-words = ["total", "cart.ts"]
+words = ["cart.ts", "cart.total", "cart total"]
