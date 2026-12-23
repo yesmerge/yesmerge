@@ -314,11 +314,11 @@ def test_a_checkout_registered_for_another_repository_is_refused(
     assert "conflicts" in capsys.readouterr().err
 
 
-def test_the_add_installs_the_plugin_from_the_home_repository_in_the_primary_checkout(
+def test_the_add_installs_the_plugin_from_the_release_branch_of_the_home_repository_in_the_primary_checkout(
     widget: Path, fake_plugin: FakePlugin
 ) -> None:
     assert main(["project", "add", str(widget)]) == 0
-    assert fake_plugin.installs == [(MachineConfig().supervisor.home_repository, widget)]
+    assert fake_plugin.installs == [(f"{MachineConfig().supervisor.home_repository}#release", widget)]
 
 
 def test_a_checkout_whose_committed_settings_enable_the_plugin_gets_no_commit_line(

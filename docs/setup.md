@@ -3,7 +3,7 @@
 This guide sets up YesMerge on a machine and in one project. You are the Claude Code session that
 takes the steps. The human opens Claude Code in the project's folder and types one sentence:
 
-> Set up YesMerge for this project as https://github.com/yesmerge/yesmerge/blob/main/docs/setup.md says.
+> Set up YesMerge for this project as https://github.com/yesmerge/yesmerge/blob/release/docs/setup.md says.
 
 The sentence works on a machine without YesMerge, because the first steps install it. [The
 manual](manual.md) holds the facts of each step, such as the commands of each platform.
