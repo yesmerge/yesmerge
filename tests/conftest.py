@@ -30,6 +30,7 @@ from yesmerge import addons
 from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE
 from yesmerge.cli import main, own_terminal
 from yesmerge.cli.lease import SESSION_MARKER_VARIABLE
+from yesmerge.cli.sql import HIDDEN_TABLES_VARIABLE
 from yesmerge.cli.test_slots import SLOT_FILE_NAME, SLOTS_FOLDER_NAME
 from yesmerge.config import MachineConfig
 from yesmerge.config.files import load_toml_model
@@ -264,9 +265,12 @@ def installed_from_the_repository(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def outside_a_session(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every test runs a command as the human's terminal runs it, outside any Claude session. A test
-    of a command inside a session sets the variable itself."""
+    """Every test runs a command as the human's terminal runs it, outside any Claude session and with
+    no hidden tables. A reviewer run starts with hidden tables, and its `uv run pytest` would pass them
+    to each test. A test of a command inside a session, or of a run with hidden tables, sets its
+    variable itself."""
     monkeypatch.delenv(SESSION_MARKER_VARIABLE, raising=False)
+    monkeypatch.delenv(HIDDEN_TABLES_VARIABLE, raising=False)
 
 
 @pytest.fixture
