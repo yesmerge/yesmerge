@@ -176,13 +176,14 @@ removes its steps, from "To release" to "on the merge commit", and the paragraph
 Step 7 alone names the tag target.
 
 1. **The newest release**: the version of the newest GitHub release, which `release.yml` creates
-   after the upload to PyPI, as `gh release list --limit 1` prints it. The next version is the
+   after the upload to PyPI, as `gh release list --exclude-drafts --limit 1` prints it. A draft
+   release counts as no GitHub release in this design. The next version is the
    newest tag of any kind with its last number raised by one, as the manual says today.
    - Then check each version that has a section in `CHANGELOG.md` of `origin/main`, a tag and no
-     GitHub release, which are the versions whose lines S4 would move. Read the run of its tag with
-     `gh run list --workflow release.yml --branch v<the version> --limit 1`, and the result of
-     each job with `gh run view <the run> --json jobs`. While the run's status is not `completed`,
-     wait for it.
+     GitHub release, which are the versions whose lines S4 would move. Find the run of its tag with
+     `gh run list --workflow release.yml --branch v<the version> --limit 1`. Wait until the run's
+     status is `completed`, then read the result of each job with
+     `gh run view <the run> --json jobs`.
    - When the job `publish` of that run passed and the job `github-release` failed, create the
      GitHub release as the paragraph **A version without its GitHub release.** says. Then move the
      branch `release` to the tag, as section 3.5 says (S17), and read the newest release again.
@@ -249,26 +250,30 @@ version's lines into the next section. A worker cannot rerun the failed job, bec
 the agents' GitHub App reads Actions and does not write them. That token writes contents, so the
 worker does the job's step itself:
 
-1. Download the files of the run into a new temporary folder with
+1. When the tag has a draft release, delete the draft with `gh release delete v<the version> --yes`,
+   which keeps the tag. `gh release create` makes a draft before it uploads the files, so a job
+   that stopped midway can leave such a draft.
+2. Download the files of the run into a new temporary folder with
    `gh run download <the run> --name dist --name notes --dir <the folder>`.
-2. Create the release with the command of the job `github-release`:
+3. Create the release with the command of the job `github-release`:
    `gh release create v<the version> <the folder>/dist/* --repo <the repository> --verify-tag --title v<the version> --notes-file <the folder>/notes/notes.md`.
-3. Check that `gh release view v<the version> --json isDraft --jq .isDraft` prints `false`, also
-   after a failed command. Any other output fails the repair. `gh release create` makes a draft
-   before it uploads the files, so a command that stops midway can leave a draft.
-4. Name the run and the created release in the completion note. File the failed job
+4. Check that `gh release view v<the version> --json isDraft --jq .isDraft` prints `false`, also
+   after a failed command. Any other output fails the repair.
+5. Name the run and the created release in the completion note. File the failed job
    `github-release` also after a repair that passed, as the failure path above says.
 
 - **Failure path**: At step 7, a failed read of the run, a failed download or a failed release
   leaves the branch `release` as it is, and the worker files the failure with the label `cleanup`.
   Step 1 of the next release tries again. At step 1, the same failure drops the release issue and
   names the error, because S4 needs the GitHub release. In an urgent release, the same failure
-  leaves the section of that version as it is, and the worker files the failure. The download
-  fails also when GitHub removed the files of a run after the retention days of the repository, 90
-  by default. The drop reason then names that cause.
+  leaves the section of that version as it is. The worker files the failure and goes on with its
+  own release. The download fails also when GitHub removed the files of a run after the retention
+  days of the repository, 90 by default. The drop reason then names that cause.
 - **Two runs at once**: An urgent worker and a weekly worker can both create the release of one
-  version. GitHub refuses the second release of a tag, and the check of step 3 then finds the
-  first release.
+  version. GitHub refuses the second release of a tag, and the check of step 4 then finds the
+  first release. Step 1 of one worker can also delete the draft that the other worker's command
+  has just made. The check of step 4 then fails for the other worker, which treats the repair as
+  failed, and the next release tries again.
 - **Line frequency**: The repair adds one line to the completion note and files one issue, only
   after a failed job `github-release`.
 
