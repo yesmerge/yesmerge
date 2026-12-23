@@ -552,9 +552,7 @@ def test_the_driver_plays_scenario_b_and_passes_each_check_of_a_good_setup(
     monkeypatch.setattr(setup_scenario, "mark_onboarding_done", lambda: None)
     monkeypatch.setattr(setup_scenario, "trust", always_true)
     monkeypatch.setattr(setup_scenario, "answer", always_true)
-    work = tmp_path / "work"
-    work.mkdir()
-    monkeypatch.chdir(work)
+    monkeypatch.setattr(setup_scenario, "RUNS_FOLDER", tmp_path)
     status = setup_scenario.main([str(SCENARIOS_FOLDER / "b-typescript.toml"), "tester/cart"])
     assert (tmp_path / "cart" / "yesmerge.toml").is_file()
     printed = capsys.readouterr().out

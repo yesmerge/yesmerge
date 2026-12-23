@@ -8,8 +8,9 @@ YesMerge, on a machine where `yesmerge doctor` already exits 0, with `gh` signed
 
     uv run scripts/setup_scenario.py tests/setup_scenarios/<the scenario>.toml <owner>/<new repository> [--limit <minutes>]
 
-The driver writes the scenario's stored project into a new folder beside the current folder, pushes it to
-the new private repository, and types the sentence into an interactive `claude` session. After each turn
+The driver writes the scenario's stored project into a new folder beside the checkout of YesMerge that
+holds the script, pushes it to the new private repository, and types the sentence into an interactive
+`claude` session. After each turn
 of the session, it types the scenario's scripted answers. When the setup has filed the checkup issue, the
 driver starts the worker of that issue, and types the scenario's pick when the worker asks for it. Then
 it prints one `pass` or `fail` line per check: the setup steps, the checkup, each fact of each planted
@@ -87,6 +88,10 @@ GUIDE_SENTENCE = (
 )
 #: The folder of the stored projects, whose folders a scenario names in `parts`.
 PROJECTS_FOLDER = Path(__file__).resolve().parent.parent / "tests" / "existing_projects"
+#: The folder that takes the project of a run: the folder above the checkout of YesMerge that holds this
+#: script, so that the setup session loads none of YesMerge's instruction files, such as CLAUDE.md, which
+#: Claude Code also reads in each folder above the session's.
+RUNS_FOLDER = Path(__file__).resolve().parent.parent.parent
 #: The guide asks each question in a message and ends the turn, so the setup session gets no question
 #: dialog, which the driver cannot read.
 SETUP_OPTIONS = ("--disallowedTools", "AskUserQuestion")
@@ -638,9 +643,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         sys.stdout.reconfigure(line_buffering=True)  # pyright: ignore[reportUnknownMemberType] -- the wrapper's buffer type is private
     scenario = load_scenario(options.scenario)
     deadline = time.monotonic() + options.limit * 60
-    # Beside the current folder, a checkout of YesMerge, so that the session loads none of YesMerge's
-    # instruction files, such as CLAUDE.md, which Claude Code also reads in each folder above the session's.
-    checkout = Path.cwd().parent / str(options.repository).rpartition("/")[2]
+    checkout = RUNS_FOLDER / str(options.repository).rpartition("/")[2]
     create_project(scenario, checkout, options.repository)
     mark_onboarding_done()
     # A worker runs in a worktree beside the checkout, and a background session refuses an untrusted folder.
