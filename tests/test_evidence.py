@@ -838,6 +838,21 @@ def test_run_carries_the_tests_of_an_earlier_head_to_a_head_that_changes_only_co
     assert missing_stage_d_line(head) in printed
 
 
+def test_run_carries_the_tests_without_coverage_of_a_project_whose_coverage_is_none(
+    run_checkout: Path, tmp_path: Path, fake_github: FakeGithub
+) -> None:
+    runs = tmp_path / "runs.txt"
+    tests = f"echo ran >> {runs.as_posix()}; {PRINT_PASSED_TESTS}"
+    (run_checkout / "yesmerge.toml").write_text(run_checks_section(PRINT_CLEAN, tests, NO_COMMAND), encoding="utf-8")
+    commit_files(run_checkout, fake_github, {"app.py": APP})
+    assert main(["evidence", "run", "7"]) == 0
+    new_app = APP.replace('"""The sum."""', '"""The sum of both."""')
+    head = commit_files(run_checkout, fake_github, {"app.py": new_app})
+    assert main(["evidence", "run", "7"]) == 0
+    assert runs.read_text(encoding="utf-8") == "ran\n"
+    assert stored_results(head) == {"precommit": (True, None, None), "tests": (True, tests, None)}
+
+
 @pytest.mark.parametrize(
     "files",
     [{"app.py": APP.replace("a + b", "a - b")}, {"notes.txt": "a config"}, {"docs/guide.md": "# Guide\n"}],
