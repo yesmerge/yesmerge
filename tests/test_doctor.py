@@ -137,21 +137,32 @@ def test_doctor_names_no_next_step_once_every_setup_step_of_the_machine_is_done(
 
 
 @pytest.mark.usefixtures("programs_found")
-@pytest.mark.parametrize("committed", [True, False], ids=["clone", "first machine before the commit"])
+@pytest.mark.parametrize(
+    "case",
+    [(False, True, True), (False, False, False), (True, True, False)],
+    ids=["clone", "first machine before the commit", "first machine after the commit"],
+)
 def test_doctor_leaves_out_the_jobs_step_while_every_registered_project_is_a_clone(
-    registered_checkout: RegisteredCheckout, capsys: pytest.CaptureFixture[str], committed: bool
+    registered_checkout: RegisteredCheckout, capsys: pytest.CaptureFixture[str], case: tuple[bool, bool, bool]
 ) -> None:
-    """A clone's commit of HEAD holds yesmerge.toml, and another machine runs the project's runner."""
+    """A clone's commit of HEAD holds yesmerge.toml that this machine's `yesmerge init` did not write, and
+    another machine runs the project's runner. `case` is whether `yesmerge init` writes yesmerge.toml,
+    whether a commit adds it, and whether the doctor counts the project as a clone."""
+    by_init, committed, clone = case
     folder = registered_checkout.folder
-    (folder / "yesmerge.toml").write_text("")
+    if by_init:
+        assert main(["init", str(folder)]) == 0
+    else:
+        (folder / "yesmerge.toml").write_text("")
     if committed:
         git(folder, "add", "yesmerge.toml")
         git(folder, "commit", "--quiet", "--message", "Set up YesMerge")
+    capsys.readouterr()
     main(["doctor"])
     lines = capsys.readouterr().out.splitlines()
     steps = lines[lines.index("setup steps of the machine, in order:") + 1 : -1]
-    assert any("scheduled jobs" in step for step in steps) != committed
-    assert (JOBS_LEFT_OUT_LINE in lines) == committed
+    assert any("scheduled jobs" in step for step in steps) != clone
+    assert (JOBS_LEFT_OUT_LINE in lines) == clone
 
 
 @pytest.mark.usefixtures("programs_found")
