@@ -2546,11 +2546,16 @@ means.
   `kind`. `dimension` is one of `tests`, `structure`, `standards gap`, `instruction documents`,
   `toolchain` and `reliability`, and `kind` is `quick win` or `long run`. The command writes one
   line per finding to the log `checkup-picks`, with whether `--picked` names the finding. It then
-  posts the comment `The picks of the checkup: <the picked ids>. Not picked: <the other ids>.`. It
-  refuses, before any write, a findings file with another field, value or a repeated id, a picked
-  id that the file lacks, and an issue that is closed or has another title.
+  posts the comment `The picks of the checkup: <the picked ids>. Not picked: <the other ids>.`. Each
+  list follows the order of the findings file, and an empty list reads `none`. The command refuses
+  each of these before any write:
+  - a field other than `id`, `title`, `dimension` and `kind`
+  - a dimension or a kind outside its list
+  - an id that is not `F` and a number, and an id that two findings share
+  - a picked id that the file lacks
+  - an issue that is closed or has another title
 
-`seen`, `drop`, `after` and `picks` refuse the number of a PR. `file` and `after` refuse, before any write, an After line that names the issue itself, a number
+`seen`, `drop`, `after`, `not-before`, `done` and `picks` refuse the number of a PR. `file` and `after` refuse, before any write, an After line that names the issue itself, a number
 that is no issue or PR of the repository, or an item whose own After lines lead back to the issue.
 
 ## Work on the tool

@@ -97,7 +97,7 @@ def _changed(index: int, **fields: object) -> list[dict[str, object]]:
         "another title",
     ],
 )
-def test_picks_refuses_before_any_write(  # noqa: PLR0913 -- the parametrized cases and the fixtures
+def test_picks_refuses_before_any_write(  # noqa: PLR0913 -- one NamedTuple of the four values of a case would add a class that only this test reads
     checkup_issue: FakeGithub,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -112,4 +112,20 @@ def test_picks_refuses_before_any_write(  # noqa: PLR0913 -- the parametrized ca
         checkup_issue.closed[4] = "completed"
     assert main(["backlog", "picks", "4", str(findings_file(tmp_path, findings)), "--picked", *picked]) == 1
     assert refusal in capsys.readouterr().err
+    assert (checkup_issue.comments, logged_lines()) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [None, "findings: ["],
+    ids=["missing file", "no YAML"],
+)
+def test_picks_refuses_a_findings_file_that_it_cannot_read(
+    checkup_issue: FakeGithub, capsys: pytest.CaptureFixture[str], text: str | None
+) -> None:
+    path = Path.cwd() / "findings.yaml"
+    if text is not None:
+        path.write_text(text, encoding="utf-8")
+    assert main(["backlog", "picks", "4", str(path), "--picked", "F1"]) == 1
+    assert "cannot read the findings file" in capsys.readouterr().err
     assert (checkup_issue.comments, logged_lines()) == ([], [])

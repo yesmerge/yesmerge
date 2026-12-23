@@ -13,7 +13,7 @@ from pydantic import ConfigDict, Field, ValidationError, model_validator
 
 from yesmerge.cli.backlog import live_backlog_issue, repository_and_timeout
 from yesmerge.domain.backlog import CHECKUP_TITLE
-from yesmerge.models import FrozenModel, YesMergeError, validation_problems
+from yesmerge.models import FrozenModel, YesMergeError, refused_file
 from yesmerge.origins import github
 from yesmerge.store.logs import append_log_line
 
@@ -26,7 +26,7 @@ FindingKind = Literal["quick win", "long run"]
 class CheckupFinding(FrozenModel):
     """One finding of the findings file, which the decision brief of the checkup names by its id."""
 
-    model_config = ConfigDict(frozen=True, defer_build=True, extra="forbid")
+    model_config = ConfigDict(extra="forbid")
 
     id: str = Field(pattern=r"^F[0-9]+$")
     title: str = Field(min_length=1)
@@ -37,7 +37,7 @@ class CheckupFinding(FrozenModel):
 class CheckupFindings(FrozenModel):
     """The findings file of a checkup: its findings, each id once."""
 
-    model_config = ConfigDict(frozen=True, defer_build=True, extra="forbid")
+    model_config = ConfigDict(extra="forbid")
 
     findings: tuple[CheckupFinding, ...]
 
@@ -99,7 +99,7 @@ def _read_findings(findings_file: Path) -> CheckupFindings:
     except (OSError, yaml.YAMLError) as error:
         raise YesMergeError(f"cannot read the findings file {findings_file}: {error}") from error
     except ValidationError as error:
-        raise YesMergeError(f"the findings file {findings_file} is refused: {validation_problems(error)}") from error
+        raise refused_file(findings_file, error) from error
 
 
 def _picks_comment(ids: Sequence[str], picked: Sequence[str]) -> str:
