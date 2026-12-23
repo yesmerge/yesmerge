@@ -14,10 +14,11 @@
 #   words that the log recorded.
 # - Cases 1 to 5 and 8 quote the rules on full names, on magic values, on the existing answer and on
 #   `None` in the words that the coding standard took on 2026-11-13.
-# - Case 11 holds the Python rules of cases 1 to 5 and 10, which moved from the coding standard into
-#   the template `conventions/python.md` on 2026-12-23. It quotes the rule **No `Any`** in the words
-#   that the coding standard took in a later change of 2026-11-13. Case 1 quotes the two test rules in
-#   the words that the coding standard took then.
+# - Case 11 holds the Python rules of cases 1, 3 to 5 and 8, which moved from the coding standard into
+#   the template `conventions/python.md` on 2026-12-23. Case 11 runs them only on the task
+#   `task-coding-python.md`. It quotes the rule **No `Any`** in the words that the coding standard
+#   took in a later change of 2026-11-13. Case 1 quotes the two test rules in the words that the
+#   coding standard took on 2026-12-23.
 # - Phase 3 tested the rule "Post a finding only when its fix does not increase complexity." of
 #   `clean-code-review`, which d177140d removed, so no case names it.
 # - Cases 7 and 10 quote the rules of `clean-code-review` in the words that the skill took after the

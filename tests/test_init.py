@@ -384,7 +384,7 @@ def test_doctor_project_warns_on_python_code_without_a_conventions_file(
 
 def test_the_python_conventions_template_holds_the_python_rules_of_yesmerge() -> None:
     """The template is also YesMerge's own conventions file, so a session on YesMerge follows the rules
-    that the setup copies."""
+    that a project with Python code copies."""
     top = Path(__file__).parents[1]
     named = tomllib.loads((top / "yesmerge.toml").read_text(encoding="utf-8"))["review"]["coding_standards"]
     assert (top / named).resolve() == PYTHON_CONVENTIONS_TEMPLATE.resolve()

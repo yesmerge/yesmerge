@@ -18,9 +18,11 @@ as the notes of the GitHub release.
 ### Changed
 
 - The coding standard holds only rules for every language. Its test rules now stand under *Code in
-  every language*. The Python rules moved into a template. In a project with Python code, copy the
-  rules of the template that `yesmerge doctor --project .` names into a file of the project, and
-  name that file in `[review] coding_standards` of `yesmerge.toml`.
+  every language*. The Python rules moved into the template
+  `yesmerge/project/templates/conventions/python.md` of the installed package. In a project with Python code, copy the rules of the template into the
+  file that `[review] coding_standards` of `yesmerge.toml` names. When the key names no file, write
+  a new file, such as `docs/conventions.md`, and name it in the key. `yesmerge doctor --project .`
+  prints the template's full path while the key names no file.
 
 ### Fixed
 

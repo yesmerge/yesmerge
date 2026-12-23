@@ -27,8 +27,8 @@ AGENTS_TEMPLATE = PACKAGE_PROMPTS / "init" / "agents_instructions.md"
 #: The text that `AGENTS.md` holds in place of the project's list of building blocks, for Claude to
 #: replace. No key of `yesmerge.toml` names the list.
 BUILDING_BLOCKS_PLACEHOLDER = "<the path of the list>"
-#: The rules for the Python code of a project, which the setup copies into the file that
-#: `[review] coding_standards` of the project names.
+#: The rules for the Python code of a project. `yesmerge doctor --project` names the file while a
+#: project with Python code names no `[review] coding_standards`, for a copy into the project's own file.
 PYTHON_CONVENTIONS_TEMPLATE = _FOLDER / "conventions" / "python.md"
 #: Each template file, and the path in the project it becomes. The instruction files are prompts,
 #: so they live in `yesmerge.prompts`.

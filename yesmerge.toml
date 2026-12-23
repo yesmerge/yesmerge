@@ -57,7 +57,7 @@ primary_checkout_live_paths = ["yesmerge.toml"]
 
 [review]
 # YesMerge's own Python rules, which a session and a review follow beside the installed coding standard.
-# The file is also the template that the setup of a project with Python code copies.
+# The file is also the template whose rules a project with Python code copies.
 coding_standards = "src/yesmerge/project/templates/conventions/python.md"
 
 [tiers]
