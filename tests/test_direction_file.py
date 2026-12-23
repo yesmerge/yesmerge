@@ -668,9 +668,10 @@ JUDGE_PURPOSE = "the design run judge"
 
 
 class RunsByModel:
-    """The runs as `run_to_log` would start them, chosen by the model of the command line, for runs
-    that start at the same time. The judge's runs go under the key `JUDGE`. Each run records its prompt,
-    its time limit and the material files it could read. A run given as an error raises the error, such as a run killed at its time limit."""
+    """The runs as `run_to_log` would start them, for runs that start at the same time. The class picks
+    each run by the model of the command line, and a judge's run by its purpose, under the key `JUDGE`.
+    Each run records its prompt, its time limit and the material files it could read. A run given as an
+    error raises the error, such as a run killed at its time limit."""
 
     def __init__(
         self,
