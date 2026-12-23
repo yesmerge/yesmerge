@@ -24,7 +24,7 @@ from typing import Literal
 from pydantic import BaseModel, ValidationError
 
 from yesmerge.cli import headless_runs
-from yesmerge.cli.challenge_designs import JUDGE_ROLE, whole_report
+from yesmerge.cli.challenge_designs import whole_report
 from yesmerge.cli.headless_runs import (
     LOGS_FOLDER_NAME,
     Attempt,
@@ -66,6 +66,8 @@ from yesmerge.store.tool_runs import RunPurpose
 #: The role whose model and effort run each session of a pair and of the screen: the worker's role, so
 #: that a session reads a document at the model and the effort of a worker.
 SESSION_ROLE: ModelRole = WORKER_ROLE
+#: The role of the blind judge of the pairs and of the screen.
+JUDGE_ROLE: ModelRole = "claude-strong"
 #: The name of the output style that holds the document in a session's folder.
 STYLE_NAME = "rule-test"
 #: The number of pairs when the call names none. A third pair runs only when the judge answers SAME

@@ -47,7 +47,9 @@ from yesmerge.store.challenges import add_challenge, add_judge, challenge_of_id
 from yesmerge.store.tool_runs import RunPurpose
 from yesmerge.store.usage import attributions_of_sessions, newest_sample
 
-JUDGE_ROLE: ModelRole = "claude-strong"
+#: The role of the judge: the strongest Claude role, so that the judge checks the facts of each inventor on
+#: a model at least as strong as the inventor's. The judge also runs on another model than a Claude challenger.
+JUDGE_ROLE: ModelRole = "claude-strongest"
 #: The names of the reports that the judge reads, in the order of their files: one per inventor seat
 #: of the vendors of `Vendor`, and the challenger's.
 REPORT_LETTERS = "ABCD"

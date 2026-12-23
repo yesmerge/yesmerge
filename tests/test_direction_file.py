@@ -661,12 +661,16 @@ FABLE, SOL, OPUS, GEMINI = (
     MODEL_OF_ROLE[role] for role in ("claude-strongest", "codex-strong", "claude-strong", "gemini-strong")
 )
 CHALLENGER_REPORT = "The design of the file cannot reach its goal."
+#: The key of `RunsByModel` for the judge's runs, which share their model with the Claude inventor's runs.
+JUDGE = "judge"
+#: The purpose of the judge's runs, by which `RunsByModel` tells them from the Claude inventor's runs.
+JUDGE_PURPOSE = "the design run judge"
 
 
 class RunsByModel:
     """The runs as `run_to_log` would start them, chosen by the model of the command line, for runs
-    that start at the same time. Each run records its prompt, its time limit and the material files it
-    could read. A run given as an error raises the error, such as a run killed at its time limit."""
+    that start at the same time. The judge's runs go under the key `JUDGE`. Each run records its prompt,
+    its time limit and the material files it could read. A run given as an error raises the error, such as a run killed at its time limit."""
 
     def __init__(
         self,
@@ -704,11 +708,12 @@ class RunsByModel:
         prompt = started[2] if started[0] == "agy" else started[-1]
         found = re.search(r"The folder `([^`]+)`", prompt)
         assert found is not None
+        key = JUDGE if purpose.name == JUDGE_PURPOSE else model
         with self.lock:
-            self.prompts.setdefault(model, []).append(prompt)
-            self.time_limits.setdefault(model, []).append(time_limit)
-            self.seen[model] = {path.name: path.read_text(encoding="utf-8") for path in Path(found[1]).glob("*.md")}
-            run = self.runs[model].pop(0)
+            self.prompts.setdefault(key, []).append(prompt)
+            self.time_limits.setdefault(key, []).append(time_limit)
+            self.seen[key] = {path.name: path.read_text(encoding="utf-8") for path in Path(found[1]).glob("*.md")}
+            run = self.runs[key].pop(0)
         if isinstance(run, command.RunTimedOutError):
             # `run_to_log` opens both logs before it starts the program.
             log.write_text("", encoding="utf-8")
@@ -848,7 +853,7 @@ def test_the_inventors_and_the_judge_of_a_file_store_three_rows_and_post_the_ran
     monkeypatch.setattr(github, "pull_request_comments", no_comments)
     judge = judge_with_data("Ranked", "ABC")
     runs = RunsByModel(
-        {FABLE: [(0, "Fable designs\n")], SOL: [(0, "Sol designs")], OPUS: [(0, judge)]},
+        {FABLE: [(0, "Fable designs\n")], SOL: [(0, "Sol designs")], JUDGE: [(0, judge)]},
         usage=True,
         codex_sessions=codex_home,
     )
@@ -858,17 +863,17 @@ def test_the_inventors_and_the_judge_of_a_file_store_three_rows_and_post_the_ran
         (prompt,) = runs.prompts[inventor]
         assert f"The path is `{FILE}`." in prompt and f"- The file `{FILE}` has 2 lines." in prompt
         assert runs.seen[inventor]["earlier_reports.md"] == "", "neither the challenger nor the earlier judge shows"
-    judged = {name: text for name, text in runs.seen[OPUS].items() if name.startswith("report_")}
+    judged = {name: text for name, text in runs.seen[JUDGE].items() if name.startswith("report_")}
     assert sorted(judged.values()) == sorted(["Fable designs\n", "Sol designs", CHALLENGER_REPORT])
-    assert "The reports are `report_A.md`, `report_B.md` and `report_C.md`" in runs.prompts[OPUS][0]
-    assert "One report comes from a challenger" in runs.prompts[OPUS][0]
+    assert "The reports are `report_A.md`, `report_B.md` and `report_C.md`" in runs.prompts[JUDGE][0]
+    assert "One report comes from a challenger" in runs.prompts[JUDGE][0]
     rows = database.execute(
         "SELECT kind, model, path, issue, signal, usage FROM challenges WHERE id > ?", (challenger,)
     )
     assert rows.fetchall() == [
         ("inventor", FABLE, FILE, 40, "sequence", None),
         ("inventor", SOL, FILE, 40, "sequence", json.dumps({SOL: FIRST_TOTAL.model_dump()}, separators=(",", ":"))),
-        ("judge", OPUS, FILE, 40, "sequence", None),
+        ("judge", FABLE, FILE, 40, "sequence", None),
     ]
     assert database.execute("SELECT count(*) FROM failed_challenge_runs").fetchone() == (0,)
     judge_report = database.execute("SELECT report FROM challenges WHERE kind = 'judge' ORDER BY id DESC").fetchone()[0]
@@ -891,13 +896,13 @@ def test_the_inventors_and_the_judge_of_a_file_store_three_rows_and_post_the_ran
     assert database.execute("SELECT DISTINCT judge_id FROM judged_reports").fetchall() == [(5,)]
     assert [number for number, _ in fake_github.comments] == [40, 40, 40]
     (judge, *inventors) = [comment for _, comment in fake_github.comments]
-    assert judge.startswith(f"**Judge {OPUS}** · path `{FILE}` · 2 inventors\n\nRanked\n\n## The reports\n")
+    assert judge.startswith(f"**Judge {FABLE}** · path `{FILE}` · 2 inventors\n\nRanked\n\n## The reports\n")
     assert sorted(inventors) == sorted(
         f"**Inventor {model}** · report {letters[f'inventor {model}, answer {answer}']} · path `{FILE}`\n\n{report}"
         for model, answer, report in [(FABLE, 3, "Fable designs\n"), (SOL, 4, "Sol designs")]
     )
     out = capsys.readouterr().out
-    assert f"tokens: {FABLE} 1,234; {SOL} {FIRST_TOTAL.total:,}; {OPUS} 1,234\n" in out
+    assert f"tokens: {FABLE} 1,234; {SOL} {FIRST_TOTAL.total:,}; {FABLE} 1,234\n" in out
     assert "the judge's report is answer 5" in out
     assert list(headless_runs.MATERIAL_ROOT.glob("yesmerge-challenge-*")) == []
 
@@ -912,7 +917,7 @@ def test_the_designs_of_a_part_the_human_named_run_one_inventor_while_codex_is_o
     codex_is_out(database)
     monkeypatch.setattr(github, "pull_request_comments", no_comments)
     runs = RunsByModel(
-        {FABLE: [(1, ""), (0, "Fable designs\ntokens used\n99\n")], OPUS: [(0, judge_with_data("Ranked", "A"))]}
+        {FABLE: [(1, ""), (0, "Fable designs\ntokens used\n99\n")], JUDGE: [(0, judge_with_data("Ranked", "A"))]}
     )
     monkeypatch.setattr(command, "run_to_log", runs)
     assert main(["challenge", "designs", "--path", "src/widget"]) == 0
@@ -920,17 +925,17 @@ def test_the_designs_of_a_part_the_human_named_run_one_inventor_while_codex_is_o
     assert "- 6 issues created since " in runs.prompts[FABLE][1]
     assert (
         "The reports are `report_A.md` in the material folder. Every report comes from an inventor"
-        in (runs.prompts[OPUS][0])
+        in (runs.prompts[JUDGE][0])
     )
     rows = database.execute("SELECT kind, model, path, issue FROM challenges").fetchall()
-    assert rows == [("inventor", FABLE, "src/widget", None), ("judge", OPUS, "src/widget", None)]
+    assert rows == [("inventor", FABLE, "src/widget", None), ("judge", FABLE, "src/widget", None)]
     failed = database.execute(
         "SELECT kind, model, path, issue, failure, usage, started_at <= ended_at FROM failed_challenge_runs"
     ).fetchall()
     assert failed == [("inventor", FABLE, "src/widget", None, "the run exited 1", None, 1)]
     out = capsys.readouterr().out
     assert out.startswith("the Codex inventor is left out, because the Codex week is at 90%")
-    assert f"tokens: {FABLE} not counted; {FABLE} not counted; {OPUS} not counted\n" in out
+    assert f"tokens: {FABLE} not counted; {FABLE} not counted; {FABLE} not counted\n" in out
     assert f"Ranked\n\n## The reports\n\n- Report A: inventor {FABLE}, answer 1\n" in out
     assert fake_github.comments == []
     (folder,) = re.findall(r"^the reports are in (.+)$", out, re.MULTILINE)
@@ -938,7 +943,7 @@ def test_the_designs_of_a_part_the_human_named_run_one_inventor_while_codex_is_o
     written = (Path(folder) / "answer_1.md").read_text(encoding="utf-8")
     assert written == f"**Inventor {FABLE}** · report A · path `src/widget`\n\nFable designs\ntokens used\n99\n"
     judge = (Path(folder) / "answer_2.md").read_text(encoding="utf-8")
-    assert judge.startswith(f"**Judge {OPUS}** · path `src/widget` · 1 inventor\n\nRanked\n\n## The reports\n")
+    assert judge.startswith(f"**Judge {FABLE}** · path `src/widget` · 1 inventor\n\nRanked\n\n## The reports\n")
 
 
 def test_a_codex_seat_alone_while_codex_is_out_starts_no_inventor_also_from_a_worktree(  # noqa: PLR0913
@@ -972,11 +977,11 @@ def test_a_machine_without_codex_starts_no_codex_inventor_while_no_codex_sample_
 
     monkeypatch.setattr(agent_clis, "on_the_path", only_claude_on_the_path)
     monkeypatch.setattr(github, "pull_request_comments", no_comments)
-    runs = RunsByModel({FABLE: [(0, "Fable designs\n")], OPUS: [(0, judge_with_data("Ranked", "A"))]})
+    runs = RunsByModel({FABLE: [(0, "Fable designs\n")], JUDGE: [(0, judge_with_data("Ranked", "A"))]})
     monkeypatch.setattr(command, "run_to_log", runs)
     assert main(["challenge", "designs", "--path", "src/widget"]) == 0
     assert checked == ["claude", "codex"]
-    assert set(runs.prompts) == {FABLE, OPUS}
+    assert set(runs.prompts) == {FABLE, JUDGE}
     assert database.execute("SELECT COUNT(*) FROM failed_challenge_runs").fetchone() == (0,)
     out = capsys.readouterr().out
     assert out.startswith(
@@ -1003,13 +1008,13 @@ def test_the_gemini_seat_adds_a_third_inventor_whose_printed_report_the_judge_re
         FABLE: "Fable designs\n",
         SOL: "Sol designs",
         GEMINI: "Gemini designs",
-        OPUS: judge_with_data("R", "ABCD"),
+        JUDGE: judge_with_data("R", "ABCD"),
     }
     runs = RunsByModel({model: [(0, report)] for model, report in reports.items()})
     monkeypatch.setattr(command, "run_to_log", runs)
     assert main(["challenge", "designs", "--challenge", str(challenger)]) == 0
-    assert "The reports are `report_A.md`, `report_B.md`, `report_C.md` and `report_D.md`" in runs.prompts[OPUS][0]
-    judged = [text for name, text in runs.seen[OPUS].items() if name.startswith("report_")]
+    assert "The reports are `report_A.md`, `report_B.md`, `report_C.md` and `report_D.md`" in runs.prompts[JUDGE][0]
+    judged = [text for name, text in runs.seen[JUDGE].items() if name.startswith("report_")]
     assert sorted(judged) == sorted([reports[FABLE], reports[SOL], reports[GEMINI], CHALLENGER_REPORT])
     assert f"## {git(Path.cwd(), 'rev-parse', '--short', 'HEAD')} " in runs.seen[GEMINI]["commits.md"]
     (usage,) = database.execute("SELECT usage FROM challenges WHERE model = ?", (GEMINI,)).fetchone()
@@ -1062,7 +1067,7 @@ def test_the_gemini_inventor_runs_on_the_fast_role_when_the_week_cannot_hold_it(
             FABLE: [(0, "Fable designs\n")],
             GEMINI: list(neon_runs),
             GEMINI_FAST: [(0, "Fast Gemini designs")],
-            OPUS: [(0, judge_with_data("R", "ABC"))],
+            JUDGE: [(0, judge_with_data("R", "ABC"))],
         }
     )
     monkeypatch.setattr(command, "run_to_log", runs)
@@ -1085,7 +1090,7 @@ def test_a_failed_post_of_each_report_exits_1_and_names_each_stored_answer(  # n
     monkeypatch.setattr(
         command,
         "run_to_log",
-        RunsByModel({FABLE: [(0, "Fable")], SOL: [(0, "Sol")], OPUS: [(0, judge_with_data("R", "ABC"))]}),
+        RunsByModel({FABLE: [(0, "Fable")], SOL: [(0, "Sol")], JUDGE: [(0, judge_with_data("R", "ABC"))]}),
     )
     fake_github.writes_fail = True
     assert main(["challenge", "designs", "--challenge", str(challenger)]) == 1
@@ -1120,19 +1125,19 @@ def test_a_failed_judge_keeps_the_inventors_rows_and_posts_nothing(  # noqa: PLR
 ) -> None:
     challenger = challenger_answer(database)
     monkeypatch.setattr(github, "pull_request_comments", no_comments)
-    runs = RunsByModel({FABLE: [(0, "Fable designs")], SOL: [(1, ""), (1, "")], OPUS: [(0, " "), (1, "")]})
+    runs = RunsByModel({FABLE: [(0, "Fable designs")], SOL: [(1, ""), (1, "")], JUDGE: [(0, " "), (1, "")]})
     monkeypatch.setattr(command, "run_to_log", runs)
     assert main(["challenge", "designs", "--challenge", str(challenger)]) == 1
     expected = ["commits.md", "earlier_reports.md", "issues.md", "report_A.md", "report_B.md"]
-    assert sorted(runs.seen[OPUS]) == expected
+    assert sorted(runs.seen[JUDGE]) == expected
     rows = database.execute("SELECT kind, model, work_item_id FROM challenges WHERE id > ?", (challenger,))
     assert rows.fetchall() == [("inventor", FABLE, None)]
     failed = database.execute("SELECT kind, model, issue, failure, usage FROM failed_challenge_runs ORDER BY id")
     assert failed.fetchall() == [
         ("inventor", SOL, 40, "the run exited 1", "{}"),
         ("inventor", SOL, 40, "the run exited 1", "{}"),
-        ("judge", OPUS, 40, "the report is empty", None),
-        ("judge", OPUS, 40, "the run exited 1", None),
+        ("judge", FABLE, 40, "the report is empty", None),
+        ("judge", FABLE, 40, "the run exited 1", None),
     ]
     out = capsys.readouterr().out
     assert "one inventor failed, and the judge reads the other:\n- the run exited 1" in out
@@ -1155,7 +1160,7 @@ def test_a_judge_without_readable_data_runs_once_more_and_then_fails(  # noqa: P
         {
             FABLE: [(0, "Fable designs")],
             SOL: [(0, "Sol designs")],
-            OPUS: [(0, "Ranked"), (0, judge_with_data("Ranked", "ABCD"))],
+            JUDGE: [(0, "Ranked"), (0, judge_with_data("Ranked", "ABCD"))],
         }
     )
     monkeypatch.setattr(command, "run_to_log", runs)
@@ -1180,15 +1185,15 @@ def test_an_inventor_killed_at_its_time_limit_leaves_the_judge_the_other_report(
     challenger = challenger_answer(database)
     monkeypatch.setattr(github, "pull_request_comments", no_comments)
     hung = command.RunTimedOutError("`codex` did not finish within 1200.0 s", -9)
-    runs = RunsByModel({FABLE: [(0, "Fable designs\n")], SOL: [hung], OPUS: [(0, judge_with_data("Ranked", "AB"))]})
+    runs = RunsByModel({FABLE: [(0, "Fable designs\n")], SOL: [hung], JUDGE: [(0, judge_with_data("Ranked", "AB"))]})
     monkeypatch.setattr(command, "run_to_log", runs)
     assert main(["challenge", "designs", "--challenge", str(challenger)]) == 0
     design_limit = MachineConfig().design_run_timeout_seconds()
-    assert runs.time_limits == {FABLE: [design_limit], SOL: [design_limit], OPUS: [design_limit]}
-    judged = sorted(text for name, text in runs.seen[OPUS].items() if name.startswith("report_"))
+    assert runs.time_limits == {FABLE: [design_limit], SOL: [design_limit], JUDGE: [design_limit]}
+    judged = sorted(text for name, text in runs.seen[JUDGE].items() if name.startswith("report_"))
     assert judged == sorted(["Fable designs\n", CHALLENGER_REPORT])
     rows = database.execute("SELECT kind, model FROM challenges WHERE id > ?", (challenger,))
-    assert rows.fetchall() == [("inventor", FABLE), ("judge", OPUS)]
+    assert rows.fetchall() == [("inventor", FABLE), ("judge", FABLE)]
     out = capsys.readouterr().out
     assert "one inventor failed, and the judge reads the other:\n- the run did not finish within its time limit" in out
     assert len(fake_github.comments) == 2
