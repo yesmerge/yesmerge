@@ -42,7 +42,7 @@ Write only the facts and the reasons that decide the ranking. Keep the whole rep
   - why the first entry beats the second, by the goal and the risk, in at most three sentences
   - when the main claim of the first entry is wrong or not checkable, the measurement that settles the claim
   - when the first entry has the kind `symptom` and the list holds an entry of the kind `cause`, what the first entry leaves in place
-- Ranked list, with these parts for each of the first three entries:
+- Ranked list, with these parts for each of the first three entries and for each entry that a report put first:
   - its kind, `symptom` or `cause`
   - the mechanism in two sentences
   - the evidence for and against it
