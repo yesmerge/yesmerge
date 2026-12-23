@@ -1,0 +1,1 @@
+For each number or claim that an entry depends on, such as "the file grew from 200 to 600 lines", look in the checkout, the git history and the material. Mark each claim confirmed, wrong or not checkable.

@@ -2,10 +2,10 @@
 One inventor of each seat of `[direction] inventors` reviews one path alone and proposes designs of
 other kinds. The judge checks the facts of their reports and of the challenger's report, and ranks
 every option and design. The judge's report ends with its ranked list as data, which the command
-stores in the tables of the ranked list. With `--challenge`, for the first `SHADOW_CASES` cases, a
-shadow run does the jobs of the inventor and of the judge in one run, and the command stores its
-ranked list beside the judge's, shown to no one. The command acts on the project whose repository
-holds the current folder, and each run reads the current folder's checkout."""
+stores in the tables of the ranked list. With `--challenge`, until `SHADOW_CASES` shadow runs have
+answered, a shadow run does the jobs of the inventor and of the judge in one run, and the command
+stores its ranked list beside the judge's, shown to no one. The command acts on the project whose
+repository holds the current folder, and each run reads the current folder's checkout."""
 
 import random
 import shutil
@@ -51,7 +51,6 @@ from yesmerge.store.challenges import (
     add_judge,
     add_shadow_ranking,
     challenge_of_id,
-    newest_ranked_judge,
     shadow_ranking_count,
 )
 from yesmerge.store.tool_runs import RunPurpose
@@ -65,7 +64,8 @@ JUDGE_ROLE: ModelRole = "claude-strongest"
 REPORT_LETTERS = "ABCD"
 #: The folder of the run's logs that holds the judge's and each inventor's report of a run with `--path`.
 REPORTS_FOLDER = "reports"
-#: How many cases of `--challenge` get a shadow run, counted over every project of the database. The
+#: How many shadow runs answer before no case of `--challenge` starts one any more, counted by the rows
+#: of `shadow_rankings` over every project of the database. A failed shadow run stores no row. The
 #: shadow run on `JUDGE_ROLE` reads the challenger's report and the material, and gives a ranked list.
 #: Its first entry waits beside the judge's, so that a later session can compare both with the human's
 #: choice, and decide whether one run can replace the inventors and the judge.
@@ -155,18 +155,20 @@ def challenge_designs(request: DesignsRequest) -> int:
         checkout=checkout, environment=environment, logs=logs, time_limit_seconds=machine.design_run_timeout_seconds()
     )
     material = write_path_material(project, case.material, checkout, timeout)
+    pool = ThreadPoolExecutor(max_workers=1)
     try:
         shadow_run = _shadow_run(case, material, place)
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            shadow = None if shadow_run is None else pool.submit(shadow_run)
-            judged = _invent_and_judge(case, roles, material, place)
+        shadow = None if shadow_run is None else pool.submit(shadow_run)
+        judged = _invent_and_judge(case, roles, material, place)
     finally:
         shutil.rmtree(material)
+        # No wait here: the posts go out while the shadow run still runs, and `shadow.result()` waits.
+        pool.shutdown(wait=False)
     if judged is None:
         return 1
-    published = _publish(case, judged, logs / REPORTS_FOLDER, timeout)
+    judge, published = _publish(case, judged, logs / REPORTS_FOLDER, timeout)
     if shadow is not None:
-        _store_shadow(case, shadow.result())
+        _store_shadow(judge, shadow.result())
     return 0 if published else 1
 
 
@@ -195,31 +197,27 @@ def _shadow_run(case: DesignsCase, material: Path, place: RunPlace) -> Callable[
     return shadow
 
 
-def _store_shadow(case: DesignsCase, attempts: list[Attempt[ShadowEntry]]) -> None:
-    """Store the shadow run's answer beside the judge's row that the command stored for the case, and
-    print the judge's answer but nothing of the shadow run's report. Print why a failed shadow run
-    failed."""
+def _store_shadow(judge: int, attempts: list[Attempt[ShadowEntry]]) -> None:
+    """Store the shadow run's answer beside the judge's row `judge` of the same case, and print the
+    judge's answer but nothing of the shadow run's report. Print why a failed shadow run failed."""
     run, first = attempts[-1].run, attempts[-1].answer
     if first is None:
         print(f"the shadow run failed, and the command stores no shadow ranking:\n{failures_text(attempts)}")
         return
-    assert case.challenger is not None, "only a case with a challenger starts the shadow run"
-    with project_database() as (connection, project):
-        judge = newest_ranked_judge(connection, project.id, _direction_issue(case.challenger))
-        assert judge is not None, "the command stored the judge's row before the shadow run's"
-        shadow = NewShadowRanking(
-            judge_id=judge.id,
-            model=run.model,
-            session_id=run.session_id,
-            report=run.report,
-            first_title=first.title,
-            first_kind=first.kind,
-            usage=run.usage,
-            started_at=run.started_at,
-            ended_at=run.ended_at,
-        )
+    shadow = NewShadowRanking(
+        judge_id=judge,
+        model=run.model,
+        session_id=run.session_id,
+        report=run.report,
+        first_title=first.title,
+        first_kind=first.kind,
+        usage=run.usage,
+        started_at=run.started_at,
+        ended_at=run.ended_at,
+    )
+    with project_database() as (connection, _):
         add_shadow_ranking(connection, shadow)
-    print(f"the shadow run's ranked list waits, unread, beside the judge's answer {judge.id}")
+    print(f"the shadow run's ranked list waits, unread, beside the judge's answer {judge}")
 
 
 def _seats_on_the_path(seats: list[Vendor], environment: Mapping[str, str]) -> list[Vendor]:
@@ -281,13 +279,14 @@ def _invent_and_judge(case: DesignsCase, roles: list[ModelRole], material: Path,
 
 def _publish(  # noqa: PLR0913 -- one model of the folder and the timeout would serve only this call
     case: DesignsCase, judged: Judged, reports_folder: Path, timeout: float
-) -> bool:
+) -> tuple[int, bool]:
     """Store the judge's report with the key of the reports, and its ranked list, and print the
     tokens. Then give the human the judge's report and each inventor's report. Each inventor's report
     waits until the judge ended, so that no judge reads a model name. With `--challenge`, post each
     report as a comment of its own on the direction issue. With `--path`, print the judge's report,
-    and write the judge's report and each inventor's report into `reports_folder`. False when a post
-    failed, since the human then misses some or all of a report."""
+    and write the judge's report and each inventor's report into `reports_folder`. Return the id of
+    the judge's row, and False when a post failed, since the human then misses some or all of a
+    report."""
     key = "\n".join(f"- Report {report.letter}: {report.author}" for report in judged.named)
     report = f"{judged.judge_report.text}\n\n## The reports\n\n{key}\n"
     report_ids = {named.letter: named.row.id for named in judged.named}
@@ -307,11 +306,11 @@ def _publish(  # noqa: PLR0913 -- one model of the folder and the timeout would 
     if case.challenger is None:
         print(stored.report)
         _write_reports([judge, *inventors], reports_folder)
-        return True
+        return stored.id, True
     issue = _direction_issue(case.challenger)
     # A list, not a generator, so that every later report still posts after a failed post.
     posted = [_post(case.project.repo, issue, comment, timeout) for comment in [judge, *inventors]]
-    return all(posted)
+    return stored.id, all(posted)
 
 
 @dataclass(frozen=True)
