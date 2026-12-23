@@ -70,7 +70,7 @@ The machine is ready when `yesmerge doctor` exits 0.
 
 ## 3. Set up the project
 
-On a second machine, take only steps 5, 8 and 9, and the machine's part of questions 4 and 5 of *The
+On a second machine, take only steps 6, 9 and 10, and the machine's part of questions 4 and 5 of *The
 interview*. Install no scheduled job there, because only one machine may run the runner of a
 project.
 
@@ -90,32 +90,60 @@ project.
 4. Claude: ask questions 2, 3, 7 and 8 of *The interview*. After the human answers, write the
    answers into `yesmerge.toml`. When the project has no tests yet, write into `[checks]` the
    commands of the test setup that you plan. Write the steps that a new worktree needs, such as `uv sync`, into `[setup]`.
-   Replace the placeholder of the building blocks in `AGENTS.md` with the path of the project's
-   list of building blocks, such as `docs/architecture.md`. Write a short list when the project
-   has none.
-5. The tool: `yesmerge project add .`.
-6. The tool: `yesmerge service install .`, which installs the runner, the dashboard and the daily
+   In a new project, write the parts that you plan into a list of building blocks, such as
+   `docs/architecture.md`, and replace the placeholder of the building blocks in `AGENTS.md` with
+   the path of the list.
+5. Existing project, Claude: write the project map, the documents that every worker reads. Read
+   the manifests, such as `package.json` or `go.mod`, and the CI workflows first. A component is a
+   part of the project with its own language or its own toolchain, such as a web client beside a
+   Go server.
+   - **The list of building blocks**: Write one line per building block, with its path and its
+     job. Keep the project's own list when one exists, and add each part that it lacks.
+   - **The toolchain profile**: Add to the list one table with one row per component. Give each
+     row the path, the language and the command that runs the tests of the component alone. Add
+     how the toolchain reaches the PATH of a headless worker, the paths of generated or vendored
+     files, and what this machine cannot run. Name a command of `[setup]` or `[checks]` by its key, and write
+     no copy of the command. Run the test command of each row once, when this machine can run it.
+     Write "no tests yet" for a component without tests. The readiness trial of step 9 confirms
+     each command of `[setup]` and `[checks]`.
+   - **The conventions file**: Write one file, such as `docs/conventions.md`, with one part per
+     component and the rules of its language. For a Python component, copy the template that
+     `yesmerge doctor --project .` names. Name the file in `[review] coding_standards` of
+     `yesmerge.toml`.
+   - **The instruction files**: Read the `README`, `CLAUDE.md`, `AGENTS.md` and each other
+     instruction file, such as `.cursorrules`. Check each file against the code, and remove each
+     contradiction and each stale text.
+
+   Then replace the placeholder of the building blocks in `AGENTS.md` with the path of the list.
+6. The tool: `yesmerge project add .`.
+7. The tool: `yesmerge service install .`, which installs the runner, the dashboard and the daily
    backup as scheduled jobs. *The launchd jobs* of the manual says where the command runs.
-7. Claude: commit the new and the changed files, and push the commit to the default branch.
-8. The tool: `yesmerge project trial .`, the readiness trial of *Set up a project* of the manual.
+8. Claude: commit the new and the changed files, and push the commit to the default branch.
+9. The tool: `yesmerge project trial .`, the readiness trial of *Set up a project* of the manual.
    Give its Bash call the time of two whole rounds: the `[setup]` steps, the checks and a wait for
    the test slot. A failure of the trial is a missing setup step. Fix the `[setup]` step or the
    `[checks]` command that the trial names, such as a step that installs the toolchain, commit,
    push, and run the trial again. When the check `clean worktree` fails, add each file that it names
    to `.gitignore`, such as a coverage report of the tests. When the project has no tests yet, skip
    this step. Run the trial after the PR of the test setup merges.
-9. The human: accept the trust prompt of Claude Code in the project's folder. A session that the
-   human opened in that folder already holds the trust. The human also runs
-   `yesmerge project worktrees-entry <the project's folder>` in a terminal of their own. The command
-   adds the worktrees folder to the settings of Claude Code.
-10. Claude: ask questions 4, 5 and 6 of *The interview*, and take the steps of each answer.
+10. The human: accept the trust prompt of Claude Code in the project's folder. A session that the
+    human opened in that folder already holds the trust. The human also runs
+    `yesmerge project worktrees-entry <the project's folder>` in a terminal of their own. The
+    command adds the worktrees folder to the settings of Claude Code.
+11. Claude: ask questions 4, 5 and 6 of *The interview*, and take the steps of each answer.
+12. Claude: when the project has no tests yet, file the test setup as the first issue, with
+    `yesmerge backlog file`.
+13. Existing project, Claude: file the checkup issue. Ask questions 9, 10 and 11 of *The
+    interview*. Search the open issues for the title `Checkup of the project`, and file no second
+    checkup issue. Then invoke the `project-checkup` skill, and file the issue as its section
+    *Filing the checkup issue* says. When step 12 filed an issue, add
+    `--after <the issue of the test setup>` to the command, so that the checkup reads the project's
+    tests.
 
 The project is ready when each step of this section ran, and `yesmerge doctor --project .` says
-that every setup step is done and prints no warning that a step of this guide repairs. When the
-project has no tests yet, file the test setup as the first issue, with `yesmerge backlog file`.
-Such a project is ready while only the step of the readiness trial is missing.
-Then tell the human the first command, such as `yesmerge runner launch backlog/<n>` for the first
-issue.
+that every setup step is done and prints no warning that a step of this guide repairs. A project
+without tests is ready while only the step of the readiness trial is missing. Then tell the human
+the first command, such as `yesmerge runner launch backlog/<n>` for the first issue.
 
 ## The interview
 
@@ -246,3 +274,39 @@ mistake costs the most.
 Recommend that the human keep the line for the first week. The human learns how the tool sorts the
 PRs, at the price of one yes per PR. Remove the line once the sorting matches the human's own
 judgment.
+
+### Question 9: In which stage is the project?
+
+The checkup ranks its findings by the answers of questions 9, 10 and 11. The checkup issue holds
+the three answers.
+
+| Option | What it means |
+|---|---|
+| A prototype | The project tries an idea, and no one depends on it yet. |
+| A product with first users | A few people use the project, and a defect reaches them. |
+| A product in steady use | People depend on the project every day, and a defect costs money or data. |
+
+Recommend the option that the history of the repository and the answer of question 3 show.
+
+### Question 10: What hurts most today?
+
+| Option | What it means |
+|---|---|
+| Slow or flaky checks | The checks take long, or fail at random. |
+| Defects that reach production | A change breaks something that worked before. |
+| Code that is hard to change | A small change touches many files. |
+| Nothing hurts yet | The checkup ranks its findings by the stage of the project alone. |
+
+Recommend the option that the facts of this setup show, such as a command that failed in one
+round of the readiness trial. The human can also name a pain in their own words.
+
+### Question 11: How much improvement work do you accept?
+
+| Option | What it means |
+|---|---|
+| None | The checkup still lists its findings, and the human picks none of them now. |
+| Quick wins | The human picks small PRs that each skip the design spec. |
+| A steady share | The human also picks long-run investments, such as a major upgrade of a tool. |
+
+Recommend quick wins. A quick win costs one small PR, so the human sees what the checkup is worth
+before a larger investment.
