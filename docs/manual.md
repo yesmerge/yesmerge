@@ -2220,7 +2220,11 @@ a `throttled` launch note on each such issue.
   report's letter. With `--path` it prints the judge's report, and writes each inventor's report
   into a folder of the run's logs that it prints. The command leaves out the inventor of each seat
   whose agent CLI the PATH of the run does not find, such as `codex`. It also leaves out the Codex
-  inventor when Codex is out.
+  inventor when Codex is out. With `--challenge`, until the table `shadow_rankings` of the machine
+  holds six rows, the command starts a shadow run beside the inventors. The shadow run reads the
+  challenger's report and the material, and gives a ranked list of its own designs and of the
+  challenger's options. The command stores the list beside the judge's in the table
+  `shadow_rankings`, and prints and posts none of it. A failed shadow run changes no exit status.
 - `yesmerge challenge list` prints the list of keeps, newest first: each "keep" answer, and each
   "change" of a file whose cause is the code.
 

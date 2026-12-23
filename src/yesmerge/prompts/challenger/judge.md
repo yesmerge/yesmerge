@@ -19,7 +19,7 @@ $reports
    - Mark each entry with one of two kinds:
      - `symptom`: the entry changes only what the issues of the path name, and leaves their cause in place. An example is an entry that rewords the one sentence that an issue names, while the rule that keeps producing such sentences stays. The present design is also a `symptom` entry.
      - `cause`: the entry changes what caused the issues, such as a rule, a requirement or a design that other files also follow.
-2. The facts. For each number or claim that an entry depends on, such as "the file grew from 200 to 600 lines", look in the checkout, the git history and the material. Mark each claim confirmed, wrong or not checkable. For a confirmed claim, note whether a record of real use confirmed the claim, such as a log of `evidence/` or the git history.
+2. The facts. $fact_check For a confirmed claim, note whether a record of real use confirmed the claim, such as a log of `evidence/` or the git history.
 3. The ranking.
    - Find the goal of the path, what the human who owns the project needs from the path. Read the part "The goal" of each inventor's report, and check the goal in the checkout and the material.
    - Keep every entry on the list, and rank the entries by the rule of the next bullet.
