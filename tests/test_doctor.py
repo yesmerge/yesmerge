@@ -138,19 +138,17 @@ def test_doctor_names_no_next_step_once_every_setup_step_of_the_machine_is_done(
 
 @pytest.mark.usefixtures("programs_found")
 @pytest.mark.parametrize(
-    ("by_init", "committed", "clone"),
+    "case",
     [(False, True, True), (False, False, False), (True, True, False)],
     ids=["clone", "first machine before the commit", "first machine after the commit"],
 )
-def test_doctor_leaves_out_the_jobs_step_while_every_registered_project_is_a_clone(  # noqa: PLR0913 -- pytest hands each fixture and each parametrized value as its own argument
-    registered_checkout: RegisteredCheckout,
-    capsys: pytest.CaptureFixture[str],
-    by_init: bool,
-    committed: bool,
-    clone: bool,
+def test_doctor_leaves_out_the_jobs_step_while_every_registered_project_is_a_clone(
+    registered_checkout: RegisteredCheckout, capsys: pytest.CaptureFixture[str], case: tuple[bool, bool, bool]
 ) -> None:
     """A clone's commit of HEAD holds yesmerge.toml that this machine's `yesmerge init` did not write, and
-    another machine runs the project's runner."""
+    another machine runs the project's runner. `case` is whether `yesmerge init` writes yesmerge.toml,
+    whether a commit adds it, and whether the doctor counts the project as a clone."""
+    by_init, committed, clone = case
     folder = registered_checkout.folder
     if by_init:
         assert main(["init", str(folder)]) == 0

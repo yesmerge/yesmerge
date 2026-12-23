@@ -655,6 +655,16 @@ def test_init_records_the_setup_on_this_machine_only_when_it_writes_yesmerge_tom
     assert (checkout / ".git" / SET_UP_HERE_FILE).is_file() != own_config
 
 
+def test_init_merges_into_a_project_with_yesmerge_toml_beside_a_machine_config_that_it_cannot_read(
+    checkout: Path,
+) -> None:
+    """Only the record of a new `yesmerge.toml` reads the machine config."""
+    (checkout / "yesmerge.toml").write_text("")
+    config.MACHINE_CONFIG_PATH.write_text("call_timeout_seconds = -1\n")
+    assert main(["init", str(checkout)]) == 0
+    assert (checkout / "AGENTS.md").is_file()
+
+
 def test_init_records_the_setup_when_a_later_write_fails_after_the_write_of_yesmerge_toml(checkout: Path) -> None:
     """A second run of `yesmerge init` keeps the `yesmerge.toml` of the failed run, so only the failed run
     can record the setup."""

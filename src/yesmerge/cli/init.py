@@ -16,14 +16,15 @@ SET_UP_HERE_FILE = "yesmerge-set-up-here"
 
 def init(folder: Path) -> int:
     checkout = folder.expanduser().resolve()
-    timeout = config.load_machine_config().call_timeout_seconds
     config_file = checkout / PROJECT_CONFIG_FILE
     new_config = not config_file.exists()
+    # Only the record of a new `yesmerge.toml` reads the machine config, for the timeout of its git calls.
+    timeout = config.load_machine_config().call_timeout_seconds if new_config else None
     try:
         writes = write_template_files(checkout)
     finally:
         # A later write can fail after the write of `yesmerge.toml`, and a second run keeps that file.
-        if new_config and config_file.is_file():
+        if new_config and timeout is not None and config_file.is_file():
             set_up_here_path(checkout, timeout).touch()
     for write in writes:
         print(f"{write.outcome}: {write.path}")

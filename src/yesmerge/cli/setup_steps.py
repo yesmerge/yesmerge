@@ -30,9 +30,9 @@ PROJECT_FOLDER = "<the project folder>"
 #: The line that the doctor prints in place of the step of the scheduled jobs on a clone, as
 #: `jobs_left_out` says.
 JOBS_LEFT_OUT_LINE = (
-    "the scheduled jobs: no setup step, because each project here is a clone of a project that another "
-    f"machine set up. The commit of HEAD of each project holds yesmerge.toml, and `{TOOL_NAME} init` did not "
-    "write it on this machine. Only one machine runs the runner of "
+    "the scheduled jobs: no setup step, because the commit of HEAD of each project here holds yesmerge.toml, "
+    f"and this machine holds no record that `{TOOL_NAME} init` wrote it here. A clone of a project that another "
+    "machine set up is in this state. Only one machine runs the runner of "
     f"a project. On that machine, run `{TOOL_NAME} service install {PROJECT_FOLDER}` in a terminal of the desktop "
     "session."
 )

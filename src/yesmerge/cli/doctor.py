@@ -554,11 +554,11 @@ def coverage_probe_lines(trial: TrialResult | None, checkout: Path) -> list[str]
 
 
 def _is_clone(checkout: Path, timeout: float) -> bool:
-    """Whether the primary checkout `checkout` is a clone of a project that another machine set up: the
-    commit of HEAD holds `yesmerge.toml`, and the git folder holds no file `init.SET_UP_HERE_FILE`. That file
-    records that `yesmerge init` wrote `yesmerge.toml` on this machine. A checkout that git cannot read
-    prints a warning and is no clone, such as the folder of a registered project that the human moved, so
-    its setup steps keep the scheduled jobs."""
+    """Whether the commit of HEAD of the primary checkout `checkout` holds `yesmerge.toml`, and its git
+    folder holds no file `init.SET_UP_HERE_FILE`, which records that `yesmerge init` wrote `yesmerge.toml`
+    on this machine. A clone of a project that another machine set up is in this state. A checkout that git
+    cannot read prints a warning and is no clone, such as the folder of a registered project that the human
+    moved, so its setup steps keep the scheduled jobs."""
     try:
         return (
             git.head_holds_file(checkout, PROJECT_CONFIG_FILE, timeout)
