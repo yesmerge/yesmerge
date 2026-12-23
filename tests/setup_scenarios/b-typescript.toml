@@ -56,7 +56,7 @@ what = "No test calls refund, which pays money back."
 
 [[faults.facts]]
 kind = "finding"
-dimension = "tests"
+dimensions = ["tests", "reliability"]
 title = "refund"
 
 [[faults]]

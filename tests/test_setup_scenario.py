@@ -236,9 +236,11 @@ FINDINGS = [
 @pytest.mark.parametrize(
     ("fact", "passed"),
     [
-        pytest.param({"kind": "finding", "dimension": "tests", "title": "refund"}, True, id="dimension and title"),
-        pytest.param({"kind": "finding", "dimension": "tests", "title": "orders"}, False, id="another title"),
-        pytest.param({"kind": "finding", "dimension": "toolchain"}, False, id="another dimension"),
+        pytest.param({"kind": "finding", "dimensions": ["tests"], "title": "refund"}, True, id="dimension and title"),
+        pytest.param(
+            {"kind": "finding", "dimensions": ["tests", "reliability"], "title": "orders"}, False, id="another title"
+        ),
+        pytest.param({"kind": "finding", "dimensions": ["toolchain"]}, False, id="another dimension"),
     ],
 )
 def test_the_fact_of_a_finding_reads_the_logged_findings(tmp_path: Path, fact: dict[str, Any], passed: bool) -> None:

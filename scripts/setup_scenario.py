@@ -38,7 +38,7 @@ It imports nothing of YesMerge, as `scripts/scenario_driver.py`, whose session c
   - `building blocks`: the list of building blocks that `AGENTS.md` of the default branch names holds a
     match of each pattern of `matches`, without case.
   - `session output`: the output of a command of the setup session holds a match of `matches`.
-  - `finding`: the checkup logged a finding of the dimension `dimension`, whose title holds a match of
+  - `finding`: the checkup logged a finding of one of the `dimensions`, whose title holds a match of
     `title` without case, when the fact gives `title`.
   - `checks`: in a new clone of the default branch, after the `[setup]` steps, the driver writes each
     file of `files` and replaces the text `old` with `new` in each edit of `edits`. With `branch`, it
@@ -484,14 +484,14 @@ def session_output_fact(fact: Record, facts: Facts) -> Line:
 
 
 def finding_fact(fact: Record, facts: Facts) -> Line:
-    title = str(fact.get("title", ""))
+    title, dimensions = str(fact.get("title", "")), [str(name) for name in as_list(fact["dimensions"])]
     found = [
         item
         for item in facts.findings
-        if item.get("dimension") == fact["dimension"] and re.search(title, str(item.get("title")), re.IGNORECASE)
+        if item.get("dimension") in dimensions and re.search(title, str(item.get("title")), re.IGNORECASE)
     ]
     shown = sorted(f"{item.get('dimension')}: {item.get('title')}" for item in facts.findings)
-    return bool(found), f"a finding of {fact['dimension']} that names {title!r}: {bool(found)}; the findings: {shown}"
+    return bool(found), f"a finding of {dimensions} that names {title!r}: {bool(found)}; the findings: {shown}"
 
 
 def building_blocks_fact(fact: Record, facts: Facts) -> Line:
