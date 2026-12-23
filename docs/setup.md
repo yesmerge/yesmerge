@@ -91,8 +91,8 @@ project.
    answers into `yesmerge.toml`. When the project has no tests yet, write into `[checks]` the
    commands of the test setup that you plan. Write the steps that a new worktree needs, such as `uv sync`, into `[setup]`.
    In a new project, write the parts that you plan into a list of building blocks, such as
-   `docs/architecture.md`. Replace the placeholder of the building blocks in `AGENTS.md` with the
-   path of the list.
+   `docs/architecture.md`, and replace the placeholder of the building blocks in `AGENTS.md` with
+   the path of the list.
 5. Existing project, Claude: write the project map, the documents that every worker reads. Read
    the manifests, such as `package.json` or `go.mod`, and the CI workflows first. A component is a
    part of the project with its own language or its own toolchain, such as a web client beside a
@@ -100,9 +100,9 @@ project.
    - **The list of building blocks**: Write one line per building block, with its path and its
      job. Keep the project's own list when one exists, and add each part that it lacks.
    - **The toolchain profile**: Add to the list one table with one row per component. Give each
-     row the path, the language, the command that runs the tests of the component alone, how the
-     toolchain reaches the PATH of a headless worker, the paths of generated or vendored files, and
-     what this machine cannot run. Name a command of `[setup]` or `[checks]` by its key, and write
+     row the path, the language and the command that runs the tests of the component alone. Add
+     how the toolchain reaches the PATH of a headless worker, the paths of generated or vendored
+     files, and what this machine cannot run. Name a command of `[setup]` or `[checks]` by its key, and write
      no copy of the command. Run the test command of each row once, when this machine can run it.
      Write "no tests yet" for a component without tests. The readiness trial of step 9 confirms
      each command of `[setup]` and `[checks]`.
