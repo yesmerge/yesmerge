@@ -15,11 +15,10 @@ may not open the real database. So the phases `jobs` and `after-restart` run aga
 the installed tool, unless `YESMERGE_DB` names another database. The script needs no signed-in Claude
 account. The phase
 `install` needs `gh` signed in to an account that can edit the labels of the sample project and
-merge its PRs, because `yesmerge project add` sets up the project on GitHub. It adds the marketplace
-from this checkout before `yesmerge project add`, so that the phases check the plugin of this
-checkout. `--home-repository <owner>/<name>` writes `[supervisor] home_repository` into the new
-machine config. The job
-`platform-check` of `.github/workflows/tests.yml` passes `--ci` to `install`, which leaves out the
+merge its PRs, because `yesmerge project add` sets up the project on GitHub. The phase `install`
+adds the marketplace from this checkout before `yesmerge project add`, so that the phases check the
+plugin of this checkout. `--home-repository <owner>/<name>` writes `[supervisor] home_repository`
+into the new machine config. The job `platform-check` of `.github/workflows/tests.yml` passes `--ci` to `install`, which leaves out the
 scheduled jobs, because a hosted runner of GitHub ends with its job."""
 
 import argparse
@@ -38,7 +37,7 @@ from pathlib import Path
 from typing import Literal, NamedTuple, cast
 
 import psutil
-from release import TOOL_INSTALL
+from release import CLAUDE_PLUGIN, TOOL_INSTALL
 
 from yesmerge.claude_config import session_user_settings
 from yesmerge.cli import dashboard, job_check, service, standards, watchdog
@@ -57,7 +56,7 @@ from yesmerge.store.connection import STATE_FOLDER, database_path
 #: The checkout of YesMerge's repository that holds this script, from which `install` builds the wheel.
 REPOSITORY = Path(__file__).resolve().parents[1]
 #: Adds a marketplace to Claude Code from the source that follows, such as the folder of a checkout.
-MARKETPLACE_ADD = ("claude", "plugin", "marketplace", "add")
+MARKETPLACE_ADD = (*CLAUDE_PLUGIN, "marketplace", "add")
 #: The file into which `before` writes the snapshot of the user settings, outside every place of
 #: YesMerge, so that `uninstall` can compare the settings after the removal.
 SNAPSHOT = Path.home() / "platform-check-settings.json"

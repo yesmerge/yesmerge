@@ -50,6 +50,10 @@ as the notes of the GitHub release.
   claude plugin install yesmerge@yesmerge --scope project
   ```
 
+  When you also installed the plugin at user scope, such as with `/plugin install`, run
+  `claude plugin install yesmerge@yesmerge --scope user` once. Do the same with `--scope local` in
+  each folder where you installed the plugin at local scope.
+
 ## [0.1220.1] - 2026-12-23
 
 ### Added

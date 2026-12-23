@@ -36,10 +36,11 @@ class _EnabledPlugins(BaseModel):
 
 
 def install(checkout: Path) -> None:
-    """Add the marketplace of the branch `RELEASE_BRANCH` of `[supervisor] home_repository` of the
-    machine config, and install the plugin at project scope in the primary checkout `checkout`. Says
-    when the committed settings file does not enable the plugin yet, because a worker's worktree holds
-    only committed files."""
+    """Pass the branch `RELEASE_BRANCH` of the home repository, `[supervisor] home_repository` of the
+    machine config, to `claude.install_plugin`. That function adds the marketplace only when Claude
+    Code knows none yet, and installs the plugin at project scope in the primary checkout `checkout`.
+    Says when the committed settings file does not enable the plugin yet, because a worker's worktree
+    holds only committed files."""
     machine = load_machine_config()
     claude.install_plugin(f"{machine.supervisor.home_repository}#{RELEASE_BRANCH}", checkout)
     print(f"installed the plugin {PLUGIN_ID} in {checkout}")
