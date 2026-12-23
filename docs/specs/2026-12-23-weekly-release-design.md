@@ -1,0 +1,350 @@
+# Release YesMerge weekly, test each release by its kind, and let the guide and the plugin follow the release: design
+
+## Head
+
+### Problem
+
+A user's program comes from PyPI, but the setup guide and the plugin come from `main`.
+
+- PR #245 merged 63 minutes after the release 0.1209.1, on 2026-12-21. For 37 hours, the guide named
+  `yesmerge project worktrees-entry`, which no release held, so a new user's setup failed (#270).
+- The maintainer released by hand on 2026-12-20, 2026-12-21 and 2026-12-23, with 32 merge commits
+  between the last two.
+- The release workflow installs on Linux only, and no scenario runs before a release.
+- The README and the plugin link the guide on `main`, and the marketplace serves the plugin of `main`.
+
+### Proposal
+
+YesMerge releases weekly by itself, tests each release by its kind, and gives users the guide and the
+plugin of the newest release.
+
+- Your yes on this spec approves the weekly release once. Each Sunday, a worker releases without
+  asking you when `main` holds unreleased changes and its tests pass.
+- The weekly release runs scenario A in a new Linux container on your Mac, with the token files of the
+  test days. Scenario B joins after #273. A failed scenario holds the week's release.
+- A repair of a broken setup, a security problem or lost data releases at once.
+- Before the upload to PyPI, the release workflow installs the release on Linux, macOS and Windows,
+  and runs `--help` of each command of the guide.
+- The release workflow moves the new branch `release`. The guide's sentence, the README, the plugin's
+  links and the marketplace of `yesmerge project add` name it.
+- Your machine keeps the plugin of `main`, which matches its tool.
+- A user who added the marketplace earlier moves it, as the release notes say.
+
+### Architecture
+
+```mermaid
+flowchart LR
+  S[release step of the runner pass] -->|each Sunday: the release issue| W[worker]
+  W -->|scripts/linux_scenario.py| C[new Linux container: scenario A]
+  W -->|release PR: the section in CHANGELOG.md| M[main]
+  W -->|after the merge: the tag vX.Y.Z| R[release.yml]
+  R -->|install check on three platforms| P[PyPI]
+  R -->|forward only| B[branch release]
+  R --> D[branch plugin-directory]
+  B --> G[the guide and the manual of a user]
+  B --> L[marketplace yesmerge/yesmerge#release]
+```
+
+### New parts
+
+- The release step files the release issue: "Once a week, YesMerge releases automatically". It
+  reuses the weekly filing of the vendor step, which files only the vendor check.
+- `scripts/linux_scenario.py` starts the container: "a worker runs it on the maintainer's Mac, in a
+  container". `platform_check.py` and `scenario_driver.py` run inside a machine, and start none.
+- The branch `release`: "one new branch `release` for both". `plugin-directory` holds only the plugin.
+- The job `install-check` of `release.yml` installs on three platforms. The job `build` installs on
+  Linux only.
+- `scripts/guide_commands.py` checks the guide's commands. The check of #279 was a one-off loop.
+- `[release] steps` names the release document, and the label `release` marks the issue. `[vendors]`
+  and `vendor-check` serve only the vendor check.
+
+### Size
+
+Five tasks, about 320 net source lines, no new table and no new service.
+
+### Examples
+
+The first release issue: `Weekly release of yesmerge/yesmerge, 2026-12-27`. The setting of this
+repository:
+
+```toml
+[release]
+steps = "docs/releasing.md"
+```
+
+The plugin README's lines for a user who installs only the plugin:
+
+```text
+/plugin marketplace add yesmerge/yesmerge#release
+/plugin install yesmerge@yesmerge
+```
+
+### Questions
+
+1. Where does scenario A on Linux run? I recommend a new Docker container on your Mac, because the
+   scenario needs your Claude token and the test account's token, which GitHub's machines should not
+   hold. Confidence: very likely.
+2. What do the guide and the plugin follow? I recommend one new branch `release` for both.
+   `plugin-directory` stays for Anthropic's directory. Confidence: very likely.
+
+## Agent part
+
+### 1. Requirements
+
+| Id | Requirement |
+|---|---|
+| S1 | From Sunday 06:00, the runner pass files the week's release issue once for each project whose `yesmerge.toml` holds `[release]`. The issue has the label `release`. Its body tells the worker to follow the file that `[release] steps` names. |
+| S2 | The worker drops the release issue when no file under `src/` or `plugin/`, and neither `pyproject.toml`, `docs/setup.md` nor `docs/manual.md`, changed since the newest release. |
+| S3 | The worker drops the release issue when a job `tests` of `tests.yml` failed on the head of `main`, and names the job in the reason. |
+| S4 | Otherwise the worker opens the release PR at tier auto. The PR adds the section of the next version to `CHANGELOG.md`, with one line for each change since the newest release that a user sees. |
+| S5 | Stage D of the release PR runs scenario A in a new Linux container on the Mac, on the wheel built at the PR head. |
+| S6 | Once #273 has built scenario B, stage D also runs scenario B in such a container when the guide, the setup code or the checkup changed since the newest release. |
+| S7 | A failed scenario holds the week's release. The worker files each failed case as a backlog issue, closes the release PR without a merge, and drops the release issue. |
+| S8 | After the merge, the worker pushes the tag of the version on the merge commit. Its production check reads the run of `release.yml`, the version on PyPI and the commit of the branch `release`. |
+| S9 | Before the upload to PyPI, `release.yml` installs the built wheel on Linux, macOS and Windows. On each platform, it checks the version, and runs `--help` of each command that `docs/setup.md` names. The upload waits for all three platforms. |
+| S10 | After the upload, `release.yml` moves the branch `release` to the commit of the tag, only forward. A release older than the branch's commit leaves the branch as it is. |
+| S11 | The guide's sentence in `README.md` and `docs/setup.md`, the links to the guide and the manual in `README.md` and `plugin/README.md`, and the URLs of `plugin/.claude-plugin/plugin.json` name the branch `release`. |
+| S12 | `yesmerge project add` adds the marketplace `<[supervisor] home_repository>#release`. It adds no marketplace when the machine has the marketplace `yesmerge` already. |
+| S13 | The phase `install` of `scripts/platform_check.py` adds the marketplace from the checkout of YesMerge before `yesmerge project add`, so that CI and the scenario test the plugin of that checkout. |
+| S14 | A PR that repairs a broken setup, a security problem or lost data adds the section of its release, and pushes the tag after the merge. Its stage D checks the repaired step on the wheel built at the PR head. |
+| S15 | The maintainer's machine keeps the marketplace of `main`. |
+| S16 | A merge to `main` publishes nothing by itself. |
+
+### 2. Parts
+
+| Part | What the design does with the part | Why |
+|---|---|---|
+| `src/yesmerge/cli/weekly_issue.py` | reuses `file_weekly_issue` | it files the weekly issue of a step once, with a cursor row and a title check |
+| the vendor step, `src/yesmerge/cli/vendor_check.py` | keeps it, and copies its shape | the release step files a weekly issue in the same way |
+| the release step, `src/yesmerge/cli/release_step.py` | adds | S1 |
+| `[release] steps` of `yesmerge.toml`, the model `ReleaseSection` | adds | a project names its own release document, because the steps of a PyPI release belong to YesMerge only |
+| the label `release` | adds | `file_weekly_issue` lists the issues of the step's label |
+| the prompt `src/yesmerge/prompts/release/weekly_release.md` | adds | the body of the release issue, as `vendors/weekly_check.md` is the body of the vendor check |
+| `docs/releasing.md` | adds | the release steps of YesMerge, which the paragraph of the manual on a PyPI release holds today |
+| `AGENTS.md` | adds one sentence on the urgent release | every session in this repository reads the file |
+| `.github/workflows/release.yml` | adds the jobs `install-check` and `release-branch`; the job `build` drops its install step | S9, S10 |
+| `scripts/guide_commands.py` | adds | S9 |
+| `scripts/linux_scenario.py` and `scripts/linux_scenario/Dockerfile` | adds | S5, S6 |
+| `scripts/platform_check.py` and `scripts/scenario_driver.py` | reuses inside the container; `platform_check.py` gains S13 | the phases and the driver of the test days |
+| `~/.config/yesmerge/test-account.env` and the line `CLAUDE_CODE_OAUTH_TOKEN` of `~/.config/yesmerge/worker.env` | reuses | the identities of section 3.10 of `docs/specs/2026-12-14-linux-and-windows-design.md` |
+| the branch `release` | adds | S10 |
+| the branch `plugin-directory` and its job | keeps | Anthropic's plugin directory reads only that branch |
+| `install_plugin` and `has_marketplace` of `src/yesmerge/origins/claude.py` | changes `install_plugin`, reuses `has_marketplace` | S12 |
+| `_plugin_step` of `scripts/release.py` | keeps | S15 |
+| `src/yesmerge/names.py` | adds `RELEASE_BRANCH` | one place for the branch's name |
+| `CHANGELOG.md` and `scripts/changelog.py` | reuses | `release.yml` skips a tag without a section, and writes the section as the notes |
+
+### 3. Design
+
+#### 3.1 The release step
+
+`ReleaseSection` holds one required key, `steps`, the path of the release document relative to the
+checkout. `check_release` of `src/yesmerge/cli/release_step.py` works as `check_vendors`:
+
+- A project without `[release]` is left alone.
+- It files the week's issue with `file_weekly_issue`, with the cursor row `release` of
+  `health_cursors`, the label `release`, and the title `Weekly release of <the repository>, <the
+  report day>`.
+- The body is the prompt `release/weekly_release.md`, filled with the repository and the path of
+  `[release] steps`. The prompt tells the worker to follow that file. In a moved issue, the body adds
+  the sentences of the vendor step's moved issue.
+- The step gets its label as the vendor step gets `vendor-check`.
+
+The runner pass runs the step after the vendor step, as a `_LastStep`.
+
+- **Failure path**: A failed GitHub call prints a line, and the next pass tries again, as
+  `file_weekly_issue` does. A missing file of `[release] steps` stops the worker with a decision
+  brief that names the path.
+- **Two runs at once**: A pass holds the runner's lock, so two passes never run the step at once. The
+  title check of `file_weekly_issue` files no second issue of the week.
+- **Line frequency**: The step prints one `filed` line per project once a week. A failed filing prints
+  one line at each pass until a filing passes.
+
+#### 3.2 The release document
+
+`docs/releasing.md` holds the steps that the worker of the release issue follows. The paragraph of
+`docs/manual.md` that starts "A release on PyPI is a tag" keeps its facts and points to the file for
+the steps.
+
+1. **The newest release**: the newest tag `vX.Y.Z` whose version has a section in `CHANGELOG.md`. The
+   next version is the newest tag of any kind with its last number raised by one, as the manual says
+   today.
+2. **Nothing to release (S2)**: When
+   `git diff --quiet <the newest release> origin/main -- src plugin pyproject.toml docs/setup.md docs/manual.md`
+   exits 0, run `yesmerge backlog drop <n> --reason "no change since <the newest release>"`.
+3. **The tests of main (S3)**: Read the conclusions of the jobs `tests (` on the head of `origin/main`
+   with the command of step 1 of **The order of a test day.** of the platform spec. While a job runs,
+   wait for it. When a job has another conclusion than `success`, drop the issue and name the job.
+4. **The release PR (S4)**: Add the section, and write the tag push and the production check of step 7
+   under "After the merge".
+5. **Stage D (S5)**: Build the wheel at the PR head with the version of the section, such as with
+   `SETUPTOOLS_SCM_PRETEND_VERSION`. Run `uv run python scripts/linux_scenario.py <the wheel>` as a
+   long job. Record its lines in the stage-D record.
+6. **A failed scenario (S7)**: File each failed case with `--label escape`, close the release PR
+   without a merge, and drop the release issue. The drop reason names each filed issue. The next
+   week tries again.
+7. **After the merge (S8)**: Read the newest tag again. When a tag took the version, rename the
+   section in a new PR first. Push the tag on the merge commit. Then check that the run of
+   `release.yml` passed, that PyPI lists the version, and that `git ls-remote origin release` names the
+   tag's commit.
+
+- **Failure path**: A failed job of `release.yml` publishes nothing, or leaves `release` behind PyPI.
+  The worker reruns a failed `release-branch` job once with `gh run rerun --failed`. On any other
+  failure, the worker files an escape issue, and the next release takes the next version.
+- **Two runs at once**: An urgent release and the weekly release can take the same version. Step 7
+  reads the tag again before the push. Two release PRs change the same lines of `CHANGELOG.md`, so the
+  second one meets a merge conflict at `yesmerge deliver`, and stage G resolves the conflict.
+- **Line frequency**: The worker writes one release PR or one drop reason per week.
+
+#### 3.3 The Linux scenario
+
+`scripts/linux_scenario.py <the wheel>` runs scenario A in a new container, in these steps:
+
+1. Read `~/.config/yesmerge/test-account.env` and the line `CLAUDE_CODE_OAUTH_TOKEN` of
+   `~/.config/yesmerge/worker.env`, and print neither value. A missing file or line exits 1 with
+   the file's name.
+2. Build the image of `scripts/linux_scenario/Dockerfile`: Ubuntu 24.04 with systemd as its first
+   process, and the user `yesmerge-test`, without any prerequisite of YesMerge. Start a new container
+   `yesmerge-scenario-<six random letters>` from it.
+3. Copy into the container the wheel, a `git archive` of the checkout's `HEAD`, the token file, and a
+   `worker.env` with the one token line. Each copied token file is readable only by its owner.
+4. As `yesmerge-test`, run steps 2 to 5 and 7 of **The order of a test day.** of the platform spec,
+   without `after-restart`, with these points:
+   - Install each prerequisite by the manual's route for a new user, plus Go.
+   - Create the sample's repository under the test account, named `tasklist-go-linux-<the date>-<six
+     random letters>`.
+   - Run the phase `install` with the marketplace of the copied checkout (S13).
+5. Print each line of the phases and the driver, then one line `passed` or `failed: <the number of
+   failed cases>`. Exit 1 when a case fails. Stop at the first failed phase.
+6. Remove the container with `docker rm --force`, also after a failure. Keep the image, so that the
+   next week builds it from Docker's cache.
+
+The token values reach the container, as they reached the machine of each test day. The script makes
+no other copy.
+
+- **Failure path**: A Docker daemon that does not answer exits 1 before any container starts, with
+  the line `fail docker: <the error>`. The worker then holds the week's release as step 6 of section
+  3.2 says, and its completion note names the daemon. The driver's own time limit, 120 minutes by
+  default, ends a hung scenario.
+- **Two runs at once**: The random names keep two containers and two sample repositories apart. The
+  token of the test account cannot delete a repository, so each run leaves one private repository
+  under the test account.
+- **Line frequency**: One run prints its lines once a week.
+
+#### 3.4 The install check of the release workflow
+
+The job `install-check` of `release.yml` needs `build`, and runs on `ubuntu-latest`, `macos-latest`
+and `windows-latest`, with `fail-fast: false`. On each platform it:
+
+- checks out the tag without stored credentials, and installs uv with Python 3.14
+- on Windows, puts the tool folders into uv's default folders, as the job `platform-check` of
+  `tests.yml` does
+- installs the wheel of the artifact `dist` with `uv tool install --python 3.14`, and checks
+  `yesmerge version` against the tag
+- runs `python3 scripts/guide_commands.py docs/setup.md <the installed yesmerge>`
+
+The job `publish` needs `install-check`. The job `build` keeps its check of the source archive, and
+drops its own install.
+
+`scripts/guide_commands.py` needs only the standard library. It reads each code span and each code
+block of the guide, and finds each `yesmerge` followed by one or two words of lowercase letters and
+dashes, such as `project worktrees-entry`. It runs `<the program> <the words> --help` once per unique
+command. It prints `ok: <the words>` or `missing: <the words>: <the first line of the error>`. It
+exits 1 when a command is missing, and also when the guide names no command.
+
+- **Failure path**: A failed install or check fails its job, so `publish` never runs. The tag then
+  stands without a release on PyPI, and step 7 of section 3.2 files the escape issue.
+- **Line frequency**: One line per command and platform at each release.
+
+#### 3.5 The branch `release`
+
+The job `release-branch` of `release.yml` needs `publish`, and pushes with the token of the
+workflow, as the job `plugin-directory` does:
+
+- When the branch is missing, push the tag's commit as the new branch.
+- When the tag's commit descends from the branch's commit, push it to `refs/heads/release`.
+- When the branch's commit descends from the tag's commit, print a notice, and pass.
+- Otherwise, fail, and name both commits.
+
+Only this job moves the branch. The task that adds the job creates the branch at the newest release
+in its section "After the merge", so that the links of section 3.6 work at once.
+
+- **Failure path**: When GitHub refuses the push, the job fetches the branch again and repeats the
+  check, as long as the branch's commit changes between two fetches, as the job `plugin-directory`
+  does. A push that GitHub refuses while the commit stays the same fails the job.
+- **Two runs at once**: Two release runs push in turn. The second one fetches the new commit, and
+  either moves the branch forward or prints the notice.
+- **Line frequency**: One notice at most per release.
+
+#### 3.6 The guide and the plugin follow the release
+
+- `src/yesmerge/names.py` gains `RELEASE_BRANCH = "release"`.
+- `install` of `src/yesmerge/cli/plugin_check.py` passes `<home_repository>#release` to
+  `install_plugin`. `install_plugin` adds the marketplace only when `has_marketplace` answers no.
+  The maintainer's machine has the marketplace of `main` already, so S15 needs no other change.
+- The phase `install` of `scripts/platform_check.py` runs `claude plugin marketplace add <the
+  checkout of YesMerge>` before `yesmerge project add`.
+- The links of S11 name `blob/release/`. The plugin README gives the two lines of the head's
+  *Examples*. `docs/manual.md` says that the marketplace follows `release`.
+- The task tests, on a scratch home folder, how a machine with the marketplace of `main` moves to
+  `#release` and keeps each project's plugin key. It writes those steps under **Changed** of the
+  next section of `CHANGELOG.md`. `claude plugin marketplace remove` uninstalls the plugin from every
+  scope, so the steps must restore the key.
+
+Claude Code updates a marketplace that it added at a branch to the newest commit of that branch. The
+manifest on `release` holds no version, so each move of the branch updates the plugin.
+
+- **Failure path**: A failed `marketplace add`, such as for a fork without the branch `release`, stops
+  `project add`, which prints the error and registers no project, as today.
+- **Two runs at once**: Two `project add` runs at once can both find no marketplace and both add it.
+  The second add of the same source changes nothing, as `install_plugin` says today.
+
+#### 3.7 The urgent release
+
+`AGENTS.md` gains one sentence: a PR that repairs a broken setup, a security problem or lost data
+releases at once, as the section *An urgent release* of `docs/releasing.md` says. That section says:
+
+- Add the section of the next version to `CHANGELOG.md` in the repair PR.
+- At stage D, build the wheel at the PR head with that version, install it, and check the repaired
+  step, as #279 did.
+- Write the tag push and the production check of step 7 of section 3.2 under "After the merge".
+- Run no scenario. The job `install-check` runs the three installs.
+
+#### 3.8 Scenario B
+
+#273 builds scenario B and its driver. After #273, `scripts/linux_scenario.py --scenario B` runs B
+in the same kind of container. Step 5 of section 3.2 runs B too when
+`git diff --quiet <the newest release> HEAD -- <the paths of the guide, the setup code and the checkup>`
+exits 1. The task of B names those paths from the code of #273. Until that task merges, a release
+runs A only.
+
+#### 3.9 What stays
+
+- `_plugin_step` of `scripts/release.py` adds `home_repository` without a branch, so the
+  maintainer's machine follows `main` (S15).
+- `release.yml` skips each tag without a section in `CHANGELOG.md`, and `deploy` of
+  `scripts/release.py` never writes a section, so a merge publishes nothing (S16).
+- #122 writes the full test day before a milestone into `docs/releasing.md`.
+
+### 4. Size forecast
+
+| Task | Net source lines | Adds |
+|---|---|---|
+| T1 | 45 | `scripts/guide_commands.py`; the jobs `install-check` and `release-branch` of `release.yml` |
+| T2 | 15 | none |
+| T3 | 170 | `scripts/linux_scenario.py`, `scripts/linux_scenario/Dockerfile` |
+| T4 | 65 | `src/yesmerge/cli/release_step.py`, the prompt `release/weekly_release.md`, `docs/releasing.md` |
+| T5 | 25 | none |
+
+Each count holds the docstrings, the comments and the blank lines of the task. The sum is 320 net
+source lines. The design adds no table and no service.
+
+### 5. Terms
+
+- newest release: the newest tag `vX.Y.Z` whose version has a section in `CHANGELOG.md`.
+- release issue: the week's backlog issue with the label `release`, which the release step files.
+- release PR: the PR of the worker of a release issue, which adds the section of the next version
+  to `CHANGELOG.md`.
+- scenario A: the Go sample with its four issues and `scripts/scenario_driver.py`.
+- scenario B: the existing TypeScript project with planted faults that #273 builds.
+- urgent release: the release of a PR that repairs a broken setup, a security problem or lost data.
