@@ -139,7 +139,7 @@ Close the direction issue with `yesmerge challenge close <issue> --note "<what t
 
 A path is a file or a folder of the checkout. An inventor is an agent run that proposes other
 designs of a path, and names the one design that it would choose. One inventor runs for each
-vendor of `[direction] inventors`, such as `claude`, `codex` and `gemini`. Each inventor reads the
+vendor of `[direction] inventors`, which `yesmerge doctor --project .` prints. Each inventor reads the
 same path without the report of another.
 A judge then checks the facts of the inventors' reports, and ranks every design in one list. When a challenger of a file answered `change`, the
 judge also checks the challenger's report, and ranks each option of its verdict in the same list.

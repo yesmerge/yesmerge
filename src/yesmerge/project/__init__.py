@@ -292,7 +292,7 @@ class DirectionSection(ConfigTable):
     evidence: list[Text] = []
     #: The inventor seats of `yesmerge challenge designs`: the vendors whose inventor runs, each on the
     #: inventor role of its row in `yesmerge.domain.vendors.VENDORS`.
-    inventors: Annotated[list[Vendor], Field(min_length=1), AfterValidator(_no_repeated_vendor)] = ["claude", "codex"]
+    inventors: Annotated[list[Vendor], Field(min_length=1), AfterValidator(_no_repeated_vendor)] = ["claude"]
 
 
 class ComplexitySection(AlarmNumbers):
