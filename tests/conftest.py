@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -21,6 +22,7 @@ from string import Template
 from typing import TYPE_CHECKING, Any, Literal, NoReturn
 from uuid import uuid4
 
+import psutil
 import pytest
 from clean_environment import read_local_zone
 from pydantic import SecretBytes, SecretStr
@@ -148,6 +150,10 @@ LATEST_VERSION = latest_version()
 #: Answers of `gh` in the shape that GitHub gives, trimmed, with a made-up repository, acme/shop-app.
 GITHUB_SAMPLES = Path(__file__).parent / "github_samples"
 GIGABYTE = 1024**3
+#: How long `exited_pid` waits for the process list to drop the pid of an exited process.
+EXITED_PID_WAIT_SECONDS = 10
+#: How often `exited_pid` reads the process list while it waits.
+EXITED_PID_POLL_SECONDS = 0.05
 #: YesMerge's own checked-in `yesmerge.toml`.
 OWN_PROJECT_CONFIG = Path(__file__).parents[1] / "yesmerge.toml"
 #: The repository that the guard of every test sees as the source of the installed tool.
@@ -1064,7 +1070,24 @@ def usage_allows() -> None:
 
 
 def exited_pid() -> int:
-    """The pid of a process that has exited."""
+    """The pid of a process that has exited and that `psutil.pid_exists` no longer finds. On Windows
+    an exited process stays in the process list while another process holds a handle to it, such as
+    a virus scanner. So the helper waits until the list drops the pid. The helper raises an
+    `AssertionError` when the pid stays listed past `EXITED_PID_WAIT_SECONDS`, such as when a new
+    process reused the pid."""
+    pid = _run_to_exit()
+    deadline = time.monotonic() + EXITED_PID_WAIT_SECONDS
+    while psutil.pid_exists(pid):
+        if time.monotonic() > deadline:
+            raise AssertionError(f"the exited process {pid} still runs after {EXITED_PID_WAIT_SECONDS} seconds")
+        time.sleep(EXITED_PID_POLL_SECONDS)
+    return pid
+
+
+def _run_to_exit() -> int:
+    """Run a process that exits at once, wait for its exit, and return its pid. Python deletes the
+    `Popen` object at the return. On Windows the deletion closes this process's handle to the child.
+    `exited_pid` needs that handle closed before it polls, or the pid stays listed until the deadline."""
     child = subprocess.Popen([sys.executable, "-c", ""])
     child.wait()
     return child.pid
