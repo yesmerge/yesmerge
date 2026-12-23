@@ -1,8 +1,8 @@
 """What the tool carries for its workers: the settings file of every worker and of a Claude
 reviewer, and the prompts of a backlog issue, a resumed PR and a direction issue, filled from the
 templates of `yesmerge.prompts`. A backlog issue's prompt adds the paragraph of a production-check
-issue when the title marks one, the issue's parent issue, and the items that its `after` line
-names. A resume puts before the prompt the comments that arrived since the resumed session's last
+issue or of the checkup issue when the title marks one, the issue's parent issue, and the items that
+its `after` line names. A resume puts before the prompt the comments that arrived since the resumed session's last
 prompt. A launch without a prompt of its own, on the branch of a PR that holds the human's yes, puts
 the paragraph of the yes before the prompt. The three task prompts end with the rules that every
 worker follows. The templates name no path of a project."""
@@ -10,7 +10,7 @@ worker follows. The templates name no path of a project."""
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from yesmerge.domain.backlog import UNDONE_STATES
+from yesmerge.domain.backlog import CHECKUP_TITLE, UNDONE_STATES
 from yesmerge.domain.deliveries import is_production_check_title
 from yesmerge.domain.markdown import markdown_quote
 from yesmerge.models.github import (
@@ -38,12 +38,14 @@ CHALLENGER_SETTINGS_FILE = _FOLDER / "challenger_settings.json"
 
 def backlog_issue_prompt(number: int, issue: Issue, branch: str, named: Mapping[int, NamedItemState]) -> str:  # noqa: PLR0913
     """The prompt of backlog issue `number`, read as `issue`, with the issue's title and writer, the
-    paragraph of a production-check issue when its title marks one, the issue's parent issue when the
-    issue has one, and one line for each item that its `after` line names, which says how the item
+    paragraph of a production-check issue or of the checkup issue when its title marks one, the issue's
+    parent issue when the issue has one, and one line for each item that its `after` line names, which says how the item
     closed."""
     paragraphs = [_filled("backlog_issue", number=number, title=issue.title, writer=writer(issue), branch=branch)]
     if is_production_check_title(issue.title):
         paragraphs.append(_filled("production_check", number=number))
+    if issue.title == CHECKUP_TITLE:
+        paragraphs.append(_filled("checkup_issue", number=number))
     parent = _parent_name(issue)
     if parent is not None:
         paragraphs.append(_filled("parent_line", number=number, parent=parent))

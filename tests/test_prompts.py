@@ -183,6 +183,9 @@ COMPOSED: dict[str, Callable[[], str]] = {
     "composed/backlog_issue_of_a_production_check.md": lambda: backlog_issue_prompt(
         7, an_open_issue("Check the delivery of #5 in production"), "backlog/7", {}
     ),
+    "composed/backlog_issue_of_the_checkup.md": lambda: backlog_issue_prompt(
+        7, an_open_issue("Checkup of the project"), "backlog/7", {}
+    ),
     "composed/resumed_pull_request.md": lambda: resumed_pull_request_prompt(
         an_open_pull_request("<title>"), "<branch>"
     ),

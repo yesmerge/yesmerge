@@ -618,6 +618,40 @@ Add each report file that the `tests` command writes to `.gitignore`, such as `c
 `coverage.xml` of the Go commands. `evidence run`
 refuses a checkout that holds an untracked file that git does not ignore.
 
+diff-cover skips each changed file that the coverage report leaves out. So a PR that adds a source
+file without a test can pass `[checks] min_changed_line_coverage`, and merge at tier auto. Let the
+report list each source file, also a file that no test loads. pytest-cov lists such a file in each
+package that `--cov=<the package>` names. Node's test runner lists only the files that a test
+loads. So in a project that Node's test runner tests, add a test that loads each source file, such
+as this `test/sources.test.ts` of a TypeScript project:
+
+```ts
+import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
+import { test } from "node:test";
+
+const SOURCES = new URL("../src/", import.meta.url);
+
+test("each source file loads", async () => {
+  const names = readdirSync(SOURCES, { recursive: true, encoding: "utf8" })
+    .filter((name) => name.endsWith(".ts"));
+  assert.notEqual(names.length, 0);
+  for (const name of names) {
+    await import(new URL(name, SOURCES).href);
+  }
+});
+```
+
+The report then lists a source file without a test, with the lines of its functions uncovered.
+Node writes the report as an lcov file, which diff-cover reads:
+
+```toml
+[checks]
+precommit = "npm run lint"
+tests     = "node --experimental-strip-types --test --experimental-test-coverage --test-reporter=spec --test-reporter=lcov --test-reporter-destination=stdout --test-reporter-destination=lcov.info test/*.test.ts"
+coverage  = "uvx diff-cover lcov.info --compare-branch=origin/main"
+```
+
 `yesmerge project trial <the project>` is the readiness trial. It tests whether a worker can run the
 project's commands. The trial creates a new worktree at the default branch of `origin`, and runs
 each `[setup]` step and each `[checks]` command there in two rounds, in the environment of a worker.
@@ -2558,6 +2592,26 @@ means.
 
 `seen`, `drop`, `after`, `not-before`, `done` and `picks` refuse the number of a PR. `file` and `after` refuse, before any write, an After line that names the issue itself, a number
 that is no issue or PR of the repository, or an item whose own After lines lead back to the issue.
+
+### The checkup
+
+The checkup issue is the backlog issue titled `Checkup of the project`. The section *Filing the
+checkup issue* of the `project-checkup` skill gives the command that files it with your three
+answers: the stage of the project, what hurts most today, and the improvement work that you accept.
+The runner starts its worker as any other backlog issue. The title sends the worker to the
+`project-checkup` skill in place of stages B to G, so an issue that you rename loses the checkup.
+
+The worker measures the project, reads it along six dimensions, and ends with a decision brief:
+
+- at most five quick wins and three long-run investments, each with an id such as `F1`, its
+  evidence, its cost, its benefit and its one PR
+- the tier calibration, each proposal with an id such as `C1`: an own item at `human` for each
+  risky folder without tests or without measured coverage, and whether `approve_every_pr` stays on
+
+Answer with the ids that you pick. The worker runs `yesmerge backlog picks`, then files one task
+per picked finding, and one task for the picked proposals, as sub-issues of the checkup issue. The
+checkup issue closes when its last sub-issue closes. When you pick nothing, the worker closes the
+checkup issue.
 
 ## Work on the tool
 
