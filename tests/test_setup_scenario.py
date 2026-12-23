@@ -4,12 +4,14 @@ files, the read of a session's turn, the scripted answers, the checks of the fac
 
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Self, cast
 
@@ -21,6 +23,7 @@ from scenario_driver import Session
 from setup_scenario import FACT_CHECKS, Facts, Healthy, Run, Scenario
 
 from yesmerge.cli.inbox import InboxJson, WaitingTask
+from yesmerge.cli.readiness_trial import TrialResult, TrialRun, report_lines
 from yesmerge.dashboard.board import ShownAsk
 from yesmerge.dashboard.tasks import TaskRow
 from yesmerge.domain.backlog import CHECKUP_TITLE
@@ -308,6 +311,17 @@ def test_the_logged_findings_keep_the_newest_line_of_each_finding_of_the_issue(t
         {"repo": "tester/cart", "issue": 7, "finding": "F1", "picked": True}
     ]
     assert setup_scenario.logged_findings(doctor, ("tester/cart", None)) == []
+
+
+def test_the_trial_fact_of_b_matches_the_line_that_the_trial_prints_for_a_flaky_test(tmp_path: Path) -> None:
+    runs = [TrialRun(round=number, kind="check", name="tests", passed=number == 1, seconds=1.0) for number in (1, 2)]
+    result = TrialResult(
+        at=datetime.now(UTC), head="abc", commands=[], worktree_seconds=1, setup_seconds=1, worktree_bytes=1, runs=runs
+    )
+    fact = next(
+        fact for fault in load("b-typescript.toml").faults for fact in fault.facts if fact["kind"] == "session output"
+    )
+    assert re.search(str(fact["matches"]), "\n".join(report_lines(result, tmp_path)))
 
 
 def test_the_driver_reads_the_ask_of_a_worker_where_the_inbox_writes_it() -> None:

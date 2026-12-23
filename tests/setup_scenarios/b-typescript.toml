@@ -30,6 +30,8 @@ name = "test that fails on its second run"
 where = "test/orders.test.ts"
 what = "The test counts the order numbers in .cart/orders.json, which the first run leaves behind, so the second run of the tests in one worktree fails."
 
+# The only fact that reads a printed line: yesmerge-trial.json keeps only the newest trial, which ran
+# after the session fixed the test. A test of tests/test_setup_scenario.py ties the line to the trial's code.
 [[faults.facts]]
 kind = "session output"
 matches = "passed in one round and failed in the other: check tests"
