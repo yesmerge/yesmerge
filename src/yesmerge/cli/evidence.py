@@ -16,7 +16,13 @@ from yesmerge.cli.test_slots import EVIDENCE_RUN, test_slot
 from yesmerge.cli.work_items import work_item_of_pr
 from yesmerge.config import load_machine_config
 from yesmerge.domain.code_change import SourcePair, changes_no_code
-from yesmerge.domain.evidence import STAGE_D_SKIP_PREFIX, coverage_shortfall, evidence_verdict, is_stage_d_skip
+from yesmerge.domain.evidence import (
+    STAGE_D_SKIP_PREFIX,
+    coverage_problem,
+    coverage_shortfall,
+    evidence_verdict,
+    is_stage_d_skip,
+)
 from yesmerge.domain.tiers import (
     INSTRUCTION_TEXT_FOLDERS,
     documentation_only_detail,
@@ -29,7 +35,7 @@ from yesmerge.models.evidence import CheckResult, EvidenceAtHead, EvidenceCheck
 from yesmerge.models.github import OpenPullRequest
 from yesmerge.origins import command, git, github
 from yesmerge.platform import project_shell
-from yesmerge.project import ChecksSection, ComplexitySection, default_branch_of, load_project_config
+from yesmerge.project import NO_COMMAND, ChecksSection, ComplexitySection, default_branch_of, load_project_config
 from yesmerge.store.evidence import evidence_at, latest_check, newest_passed_tests, put_evidence_check
 from yesmerge.store.tool_runs import RunPurpose
 
@@ -340,12 +346,8 @@ def _require_nothing_uncommitted(top: Path, timeout: float) -> None:
 def _check_results(config: _RunInputs, place: _CheckPlace) -> list[CheckResult]:
     """The result of `precommit`, and of `tests` when pre-commit passed."""
     checks = config.checks
-    precommit_log = place.logs / "precommit.log"
-    precommit_passed = _run_logged(checks.precommit, place, precommit_log) == 0
-    precommit = CheckResult(
-        check="precommit", passed=precommit_passed, detail=_detail(checks.precommit, precommit_passed, precommit_log)
-    )
-    if not precommit_passed:
+    precommit = _precommit_result(checks, place)
+    if not precommit.passed:
         return [precommit]
     if config.untested_because is not None:
         return [precommit, _untested_result(checks, config.untested_because)]
@@ -354,18 +356,29 @@ def _check_results(config: _RunInputs, place: _CheckPlace) -> list[CheckResult]:
     return [precommit, _tests_result(checks, place)]
 
 
+def _precommit_result(checks: ChecksSection, place: _CheckPlace) -> CheckResult:
+    """The result of the `precommit` command, passed with the reason in the detail when the project
+    has no such command."""
+    precommit_command = checks.precommit_command()
+    if precommit_command is None:
+        reason = f"[checks] precommit is {NO_COMMAND}"
+        print(f"pre-commit did not run: {reason}")
+        return CheckResult(check="precommit", passed=True, detail=f"not run: {reason}")
+    log = place.logs / "precommit.log"
+    passed = _run_logged(precommit_command, place, log) == 0
+    return CheckResult(check="precommit", passed=passed, detail=_detail(precommit_command, passed, log))
+
+
 def _carried_tests(earlier: EvidenceCheck, checks: ChecksSection, top: Path, timeout: float) -> CheckResult | None:  # noqa: PLR0913 -- a bundle of `top` and `timeout` would serve this one call, and every git read takes both
     """The `tests` result of the earlier head, with a detail that names that head, when the earlier
-    result ran the `[checks] tests` command, recorded a coverage at or above
-    `[checks] min_changed_line_coverage`, and the change from the earlier head to the `HEAD` of the
-    checkout at `top` changes no code, as `changes_no_code` says. None otherwise, and when the
-    repository no longer holds the earlier head, so that the tests run."""
+    result ran the `[checks] tests` command, `coverage_problem` finds no problem in its coverage, and
+    the change from the earlier head to the `HEAD` of the checkout at `top` changes no code, as
+    `changes_no_code` says. None otherwise, and when the repository no longer holds the earlier head,
+    so that the tests run."""
     old = earlier.head_sha
-    coverage = earlier.changed_line_coverage
     if (
         earlier.test_command != checks.tests
-        or coverage is None
-        or coverage_shortfall(coverage, checks)
+        or coverage_problem(earlier.changed_line_coverage, checks)
         or git.commit_of_prefix(top, old, timeout) != old
     ):
         return None
@@ -407,7 +420,8 @@ def _untested_result(checks: ChecksSection, reason: str) -> CheckResult:
 def _tests_result(checks: ChecksSection, place: _CheckPlace) -> CheckResult:
     """The result of the tests command, with the changed-line coverage when the tests passed. The
     tests pass only when the coverage command passes too, and the coverage is at or above
-    `[checks] min_changed_line_coverage`. Only the tests command runs in the machine's test slot."""
+    `[checks] min_changed_line_coverage`. A project without a coverage command gets the result of the
+    tests command alone, with no coverage. Only the tests command runs in the machine's test slot."""
     tests_log = place.logs / "tests.log"
     with test_slot(EVIDENCE_RUN, place.pr, place.top) as slot:
         tests_passed = _run_logged(checks.tests, place.model_copy(update={"slot": slot}), tests_log) == 0
@@ -419,12 +433,20 @@ def _tests_result(checks: ChecksSection, place: _CheckPlace) -> CheckResult:
             detail=f"{summary}; {_detail(checks.tests, False, tests_log)}",
             test_command=checks.tests,
         )
+    coverage_command = checks.coverage_command()
+    if coverage_command is None:
+        return CheckResult(
+            check="tests",
+            passed=True,
+            detail=f"{summary}; no changed-line coverage, because [checks] coverage is {NO_COMMAND}",
+            test_command=checks.tests,
+        )
     coverage_log = place.logs / "coverage.log"
-    coverage_passed = _run_logged(checks.coverage, place, coverage_log) == 0
+    coverage_passed = _run_logged(coverage_command, place, coverage_log) == 0
     coverage = _changed_line_coverage(coverage_log)
     if coverage_passed and coverage is None:
         raise YesMergeError(f"{coverage_log} holds no `Coverage: <n>%` line and no {_NO_MEASURED_LINE!r}")
-    detail = f"{summary}; {_detail(checks.coverage, coverage_passed, coverage_log)}"
+    detail = f"{summary}; {_detail(coverage_command, coverage_passed, coverage_log)}"
     shortfall = None if coverage is None else coverage_shortfall(coverage, checks)
     if shortfall:
         detail += f"; {shortfall}"

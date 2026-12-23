@@ -26,6 +26,7 @@ steps = [
 
 # [checks]
 # The whole-suite commands whose results the gate demands for every PR. The table needs all three.
+# Write "none" for precommit or coverage when the project has no such command; `yesmerge doctor --project` warns on each "none".
 # Keep diff-cover as the coverage command in every language: YesMerge reads its line `Coverage: <n>%`.
 # In another language, let the tests command write a report that diff-cover reads, such as a
 # Cobertura coverage.xml. *Set up a project* of docs/manual.md in the YesMerge repository shows the

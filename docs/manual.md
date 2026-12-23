@@ -592,8 +592,14 @@ machine write into the folder, so the command refuses to run inside a Claude ses
 also accept an entry of `.claude/settings.json` or `.claude/settings.local.json` of the primary
 checkout, and an entry for a folder above the worktrees folder.
 
-A `[checks]` table needs all three commands `precommit`, `tests` and `coverage`. `project add`
-refuses a table without `coverage` with "checks.coverage: Field required". `yesmerge
+A `[checks]` table needs all three keys `precommit`, `tests` and `coverage`. `project add`
+refuses a table without `coverage` with "checks.coverage: Field required". `tests` needs a command.
+A project without a lint or a coverage command sets `precommit` or `coverage` to `"none"`, in lower
+case. With `precommit = "none"`, `yesmerge evidence run` records `precommit` as passed without a
+run, and `yesmerge deliver` runs only the tests on the merge result. With `coverage = "none"`, the
+gate demands no changed-line coverage, and `[checks] min_changed_line_coverage` has no effect. So a
+PR with untested lines can merge at tier auto. `yesmerge doctor --project` prints a warning for each
+`"none"`. `yesmerge
 evidence run` reads the changed-line coverage only from the line `Coverage: <n>%` that diff-cover
 prints, or from its line "No lines with coverage information in this diff.". So keep diff-cover as
 the `coverage` command in every language. Let the `tests` command write a coverage report that
@@ -2160,8 +2166,9 @@ finds the work item of the PR as `yesmerge review` does.
   checkout's git folder, and prints each log file's path. `tests` holds the last line the tests
   command printed, and the changed-line coverage that the coverage command printed. The tests
   pass only when the coverage command passes too, and the coverage is at or above
-  `[checks] min_changed_line_coverage`. A failed pre-commit stops the run before the
-  tests. On a documentation-only PR, whose every changed file is an added, modified or removed
+  `[checks] min_changed_line_coverage`. A `precommit` or a `coverage` of `"none"` runs nothing:
+  the command stores `precommit` as passed, or `tests` without a coverage. A failed pre-commit
+  stops the run before the tests. On a documentation-only PR, whose every changed file is an added, modified or removed
   `.md` under `docs/` outside the paths of `[checks] tested_documents`, the command runs neither
   the tests command nor the coverage command. The
   command then stores `tests` as passed, with a detail that says why, and with no test command and
@@ -2175,7 +2182,8 @@ finds the work item of the PR as `yesmerge review` does.
   verdict. The verdict passes when all three checks exist and passed, `tests` ran the
   `[checks] tests` command of `yesmerge.toml`, and `tests` recorded its changed-line coverage at or above
   `[checks] min_changed_line_coverage`, a percentage. A project that leaves the setting out gets 80%,
-  and a project that sets 0 accepts any coverage. The verdict of a project without `[checks]` fails.
+  and a project that sets 0 accepts any coverage. A project whose `[checks] coverage` is `"none"`
+  needs no coverage. The verdict of a project without `[checks]` fails.
 
 ## Tiers
 
@@ -2270,7 +2278,8 @@ blocks.
   delivery's owner lives or while another delivery blocks. Before the merge it runs the gate at the
   PR's head, which it read live, and prints the table on a refusal. It then runs `[checks]
   precommit` and `[checks] tests` on the default branch merged with the head, in a scratch worktree
-  made ready by the `[setup]` steps that `[deliver.merge_result]` names. This rerun is the check of
+  made ready by the `[setup]` steps that `[deliver.merge_result]` names. A `precommit` of `"none"`
+  runs nothing. This rerun is the check of
   the merged code before the merge, because YesMerge reads no CI result. When the head already
   contains the default branch, the merge result has the head's tree, which `yesmerge evidence run`
   tested at the head, so the command skips the rerun. The command also skips the rerun of a
