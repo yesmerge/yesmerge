@@ -76,7 +76,10 @@ PREREQUISITES = (
     f'git config --global user.email "{USER}@users.noreply.github.com"',
 )
 #: The phases of `scripts/platform_check.py`, run from the clone.
-CHECK = "cd ~/yesmerge && uv run python scripts/platform_check.py"
+CHECK = "cd ~/yesmerge && uv run --quiet python scripts/platform_check.py"
+#: Waits until the first runner pass writes its heartbeat, which the phase `jobs` checks. The wait ends
+#: at 20 minutes, the heartbeat's age at which the phase fails.
+FIRST_PASS = "timeout 1200 bash -c 'until [ -e ~/.local/state/yesmerge/runner-pass.stamp ]; do sleep 10; done'"
 
 
 class Step(NamedTuple):
@@ -112,8 +115,9 @@ def scenario_steps(sample: str) -> list[Step]:
         ),
         Step("install", [f"{CHECK} install --project ~/{sample}"], printed=True),
         Step("hooks", [f"{CHECK} hooks --project ~/{sample}"], printed=True),
+        Step("first runner pass", [FIRST_PASS], printed=False),
         Step("jobs", [f"{CHECK} jobs"], printed=True),
-        Step("driver", [f"uv run ~/yesmerge/scripts/scenario_driver.py ~/{sample}"], printed=True),
+        Step("driver", [f"uv run --quiet ~/yesmerge/scripts/scenario_driver.py ~/{sample}"], printed=True),
         Step("uninstall", [f"{CHECK} uninstall"], printed=True),
     ]
 
