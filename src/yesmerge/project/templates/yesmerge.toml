@@ -11,7 +11,12 @@
 # worktrees_root = "~/dev/worktrees/PROJECT"
 # plans_dir      = "docs/plans"               # the plan documents whose tasks yesmerge deliver files as sub-issues
 # specs_dir      = "docs/specs"               # the design specs
-# test_paths     = ["**/tests/**", "**/test_*.py", "**/conftest.py"]  # the files that count as tests
+# The files that count as tests. The default matches the test files of Python, Go, JavaScript,
+# TypeScript, Ruby, Rust, Java and Kotlin.
+# test_paths = [
+#     "**/tests/**", "**/test/**", "**/spec/**", "**/__tests__/**", "**/test_*.py", "**/conftest.py",
+#     "**/*_test.go", "**/*_spec.rb", "**/*.test.*", "**/*.spec.*",
+# ]
 
 [setup]
 # Run in each new worktree, in order. A retry runs every step again, so every step must

@@ -1946,7 +1946,10 @@ The `[complexity]` section of `yesmerge.toml` names the commands that start ruff
 Each command measures the worktree of the current folder, or reads the work item of a PR.
 
 `[project] test_paths` of `yesmerge.toml` holds the glob patterns of the test files, such as
-`**/tests/**`. The complexity commands leave a file that one pattern matches out of the source delta.
+`**/tests/**`. The default matches the test files of Python, Go, JavaScript, TypeScript, Ruby, Rust,
+Java and Kotlin, such as `store_test.go`, `cart.test.ts` and `src/test/java/CartTest.java`. The
+default leaves out the Python name `*_test.py`, because a source file can have that name too. The
+complexity commands leave a file that one pattern matches out of the source delta.
 `yesmerge review launch` counts such a file as test code when it picks the vendors of round 1 by
 `[review.round1]`. The key stands outside `[complexity]`, so a project without ruff and complexipy
 sets its test patterns too. A file that still sets the old key `[complexity] test_paths`
