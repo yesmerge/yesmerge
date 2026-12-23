@@ -114,9 +114,9 @@ interview*.
    Then replace the placeholder of the building blocks in `AGENTS.md` with the path of the list.
 6. The tool: `yesmerge project add .`.
 7. The tool: `yesmerge service install .`. *The launchd jobs* of the manual says where the command
-   runs. On Linux and WSL2, first run `loginctl show-user "$USER" --property=Linger --value`. When
-   the command prints no `yes`, the human runs `sudo loginctl enable-linger <the user>` in a
-   terminal of their own, before the install. Wait until the human says that the command ended.
+   runs. When the output names `sudo loginctl enable-linger`, the human runs that command in a
+   terminal of their own. Wait until the human says that the command ended. When the output also
+   holds no line that starts with `loaded`, run the install again.
 8. Claude: commit the new and the changed files, and push the commit to the default branch.
 9. The tool: `yesmerge project trial .`, the readiness trial of *Set up a project* of the manual.
    Give its Bash call the time of two whole rounds and a third run of the tests and the coverage
