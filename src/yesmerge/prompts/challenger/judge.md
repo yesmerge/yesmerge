@@ -22,11 +22,10 @@ $reports
 2. The facts. For each number or claim that an entry depends on, such as "the file grew from 200 to 600 lines", look in the checkout, the git history and the material. Mark each claim confirmed, wrong or not checkable. For a confirmed claim, note whether a record of real use confirmed the claim, such as a log of `evidence/` or the git history.
 3. The ranking.
    - Find the goal of the path, what the human who owns the project needs from the path. Read the part "The goal" of each inventor's report, and check the goal in the checkout and the material.
-   - Keep every entry on the list.
-   - Rank first the entries that reach the goal, from the least risk to the most. Rank after them the entries that miss the goal, from the least risk to the most. The risk of an entry is what the project loses if choosing the entry proves wrong. An example is the source lines to undo, or a written decision of the human that the entry drops.
+   - Keep every entry on the list, and rank the entries by the rule of the next bullet.
+   - $ranking_rule
    - Take as support of an entry only the claims that you marked confirmed in step 2, the facts.
    - The main claim of an entry is the claim without which the entry does not reach the goal. Rank first an entry whose main claim you marked wrong or not checkable only when you can name a measurement that settles the claim. An example is a count in a log that nobody took yet.
-   - Of two entries that both reach or both miss the goal at the same risk, rank first the one with the smaller estimated size in source lines.
    - Mark as "untested" each entry with no claim that real use confirmed.
 4. The first choices. For each report, find the entry that the report itself put first: the first design of an inventor's order, or the first option of a challenger's verdict. A report that gives no order of preference has no first choice.
 5. What only the human can decide. Collect the choices that only the human can make, such as whether to drop a decision that the human wrote in an issue.
