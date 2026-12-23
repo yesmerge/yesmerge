@@ -27,6 +27,10 @@ from typing import NamedTuple
 
 from platform_check import last_lines
 
+from yesmerge.cli.watchdog import HEARTBEAT_FILE_NAME
+from yesmerge.domain.runner import PASS_INTERVAL, PASS_LAUNCH_BUDGET, PASS_TAIL
+from yesmerge.store.connection import STATE_FOLDER
+
 #: The checkout of YesMerge's repository that holds this script, whose `HEAD` the scenario runs.
 REPOSITORY = Path(__file__).resolve().parents[1]
 #: The folder of the Dockerfile of the scenario's machine.
@@ -81,13 +85,15 @@ PREREQUISITES = (
 )
 #: The phases of `scripts/platform_check.py`, run from the clone.
 CHECK = "cd ~/yesmerge && uv run --quiet python scripts/platform_check.py"
-#: The longest wait for the first runner pass, 20 minutes, the heartbeat's age at which the phase `jobs`
-#: fails while no project's runner is on, and the pause between two looks.
-FIRST_PASS_SECONDS, FIRST_PASS_POLL_SECONDS = 1200, 10
-#: Waits until the first runner pass writes its heartbeat, which the phase `jobs` checks.
+#: The longest wait for the first runner pass: `stale_after()` of the watchdog while no project's runner is on.
+FIRST_PASS_SECONDS = int((PASS_INTERVAL + PASS_LAUNCH_BUDGET + PASS_TAIL).total_seconds())
+#: The pause between two looks for the runner's heartbeat.
+FIRST_PASS_POLL_SECONDS = 10
+#: The runner's heartbeat file, which the phase `jobs` reads, in the home folder of `USER`.
+HEARTBEAT = f"~/{(STATE_FOLDER / HEARTBEAT_FILE_NAME).relative_to(Path.home()).as_posix()}"
+#: Waits until the first runner pass writes its heartbeat.
 FIRST_PASS = (
-    f"timeout {FIRST_PASS_SECONDS} bash -c"
-    f" 'until [ -e ~/.local/state/yesmerge/runner-pass.stamp ]; do sleep {FIRST_PASS_POLL_SECONDS}; done'"
+    f"timeout {FIRST_PASS_SECONDS} bash -c 'until [ -e {HEARTBEAT} ]; do sleep {FIRST_PASS_POLL_SECONDS}; done'"
 )
 
 
