@@ -259,6 +259,11 @@ stored token. It then creates the GitHub release with the version's section of `
 notes. The workflow runs only in the public repository. When the next delivered PR changes no
 file of the package, its delivery installs the release on the maintainer's machine.
 
+After the upload to PyPI, the workflow also moves the branch `release` to the commit of the tag. It
+moves the branch only forward: when the branch holds a newer release, the workflow prints a notice
+and leaves the branch as it is. When the branch and the tag diverged, the workflow fails and names
+both commits. After the branch exists, no other job and no person moves it.
+
 The workflow also pushes the plugin of the release as one commit to the branch `plugin-directory`,
 unless the branch holds a newer release.
 Anthropic's plugin directory follows that branch, in the folder `plugin`. `scripts/directory_plugin.py`
