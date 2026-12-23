@@ -136,7 +136,7 @@ steps = [
 
 # [review]
 # models_by_round = [["first-round-model", "other-first-round-model"], ["second-round-model"]]
-# coding_standards = "docs/coding-standards.md"  # the project's own coding rules, read beside YesMerge's
+# coding_standards = "docs/conventions.md"  # the project's own coding rules, read beside YesMerge's
 #
 # [review.round1]
 # all = ["codex", "claude"]                   # the reviewer vendors of round 1 on every PR that `code` leaves, in launch order
