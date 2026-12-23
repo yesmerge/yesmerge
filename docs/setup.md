@@ -109,7 +109,8 @@ interview*.
      `yesmerge.toml`.
    - **The instruction files**: Read the `README`, `CLAUDE.md`, `AGENTS.md` and each other
      instruction file, such as `.cursorrules`. Check each file against the code, and remove each
-     contradiction and each stale text.
+     contradiction and each stale text. The code answers each contradiction: rewrite the line to
+     what the code does, such as `node:test` in place of a Jest rule in a project without Jest.
 
    Then replace the placeholder of the building blocks in `AGENTS.md` with the path of the list.
 6. The tool: `yesmerge project add .`.
