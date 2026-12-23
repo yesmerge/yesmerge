@@ -28,6 +28,17 @@ jobs:
       fail-fast: false
       matrix:
         os: &platforms ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
+        # The Windows tests end last in most runs, so two machines run them, each with one half of the
+        # test files, by the record of tests/file_durations.json. GitHub names their checks
+        # `tests (windows-latest, 1/2)` and `tests (windows-latest, 2/2)`. GitHub adds the entries of
+        # `include` after it applies `exclude`, so the two entries stay two machines.
+        exclude:
+          - os: windows-latest
+        include:
+          - os: windows-latest
+            group: 1/2
+          - os: windows-latest
+            group: 2/2
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -54,7 +65,7 @@ jobs:
       # than physical cores pay off. `-v` cancels the `-q` of pyproject.toml, so that the log shows the
       # number of workers.
       - name: Run the tests
-        run: uv run pytest -n logical -v --durations=50
+        run: uv run pytest -n logical -v --durations=50 ${{ matrix.group && format('--test-group={0}', matrix.group) || '' }}
 
   # A hosted runner ends with its job, so no scheduled job can run a second pass and no restart can
   # happen. The job therefore leaves out the phases jobs and after-restart, which the test days run.
