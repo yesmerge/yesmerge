@@ -704,9 +704,9 @@ the defect in chat.
   Name the problem only, and leave the fix to the worker of the issue.
 
 **A task that the human asks for.** When the human asks in chat for a task, such as "add batching
-as a task", file the task. File it also while a question is open. Write each open question in
-`--why` as a question without an answer, so that the worker of the issue answers it. File an
-architectural change as **An agreed direction.** says.
+as a task", file the task. File it also while a question is open. File an architectural change as
+**An agreed direction.** says. For every other task, write each open question in `--why` as a
+question without an answer, so that the worker of the issue answers it.
 
 **An agreed direction.** When you and the human agreed on the direction of an architectural change,
 file the change as a backlog issue in these steps:
@@ -720,8 +720,9 @@ file the change as a backlog issue in these steps:
      of its documentation. Write as a fact only a statement that the worker can check at its
      source.
    - **Questions**: each design choice that your facts leave open, as a question without an
-     answer. Write only the questions that your own findings raise. Leave out a question that a
-     rule of the `writing-design-specs` skill already asks, such as the rule **Failure path**.
+     answer. Write only the questions that your own findings raise. Leave out a question about
+     what a failure does, about two runs at once, or about how often the code writes a line. The
+     `writing-design-specs` skill already makes the worker answer these questions.
 2. Show the text to the human.
 3. After the human's yes on the text, file the issue. Pass in `--why` the heading
    `## The agreed direction` on a line of its own, then the human's yes as a quote, then the text.
