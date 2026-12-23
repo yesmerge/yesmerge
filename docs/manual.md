@@ -605,11 +605,11 @@ evidence run` reads the changed-line coverage only from the line `Coverage: <n>%
 prints, or from its line "No lines with coverage information in this diff.". So keep diff-cover as
 the `coverage` command in every language. Let the `tests` command write a coverage report that
 diff-cover reads, such as a Cobertura, a Clover or a JaCoCo XML file. A Go project writes the
-Cobertura file with gocover-cobertura:
+Cobertura file with gocover-cobertura, as the Go sample does:
 
 ```toml
 [checks]
-precommit = "pre-commit run --all-files"
+precommit = 'test -z "$(gofmt -l .)" && go vet ./...'
 tests     = "go test -coverprofile=cover.out ./... && go run github.com/boumenot/gocover-cobertura@v1.6.0 < cover.out > coverage.xml"
 coverage  = "uvx diff-cover coverage.xml --compare-branch=origin/main"
 ```
@@ -684,8 +684,7 @@ file's own text:
   output style. A key that the file sets to its own value keeps that value, and `init` prints a
   warning with the template's value.
 - `AGENTS.md` gets the template above its own text, unless the file already names a `.md` file
-  below `~/.local/share/yesmerge/`, such as a standard of an older reading list. Remove each
-  rule of the project that the reading list now covers.
+  below `~/.local/share/yesmerge/`, such as a standard of an older reading list.
 - `CLAUDE.md` gets the line `@AGENTS.md` above its own text, unless the file holds the line or is a
   link to `AGENTS.md`.
 - `yesmerge.toml` stays as it is.

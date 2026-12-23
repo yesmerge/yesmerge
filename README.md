@@ -138,28 +138,13 @@ the project:
 
 > Set up YesMerge for this project as https://github.com/yesmerge/yesmerge/blob/main/docs/setup.md says.
 
-To set up the machine by hand and try the sample project, take the steps below.
-
-Give git your name, sign in to GitHub, and install YesMerge:
-
-```bash
-git config --global user.name "<your name>"
-git config --global user.email "<your mail address>"
-gh auth login                          # opens your browser
-uv tool install --python 3.14 yesmerge  # without --python, Python 3.12 or 3.13 gets an empty release
-yesmerge standards install             # also adds hooks to ~/.claude/settings.json
-yesmerge config worker-token           # runs claude setup-token, which opens your browser
-```
-
-`yesmerge config worker-token` writes the token of `claude setup-token` into
-`~/.config/yesmerge/worker.env`, so the token passes through no chat. Then check the
-machine with `yesmerge doctor`, which exits 1 when a required part is missing. Run
-`yesmerge config worker-token` again when the doctor warns that the file holds no
-`CLAUDE_CODE_OAUTH_TOKEN`. The sample runs with the other warnings of the doctor.
+To set up the machine by hand, take the steps of *Install* of [the
+manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md#install).
 
 Try one pass of the cycle on the sample project, a small task list on SQLite. A small fix merges
 alone with its evidence, and a schema migration waits for your yes. The sample needs none of the
-scheduled jobs:
+scheduled jobs. It runs while `yesmerge doctor` warns, except when the doctor warns that
+`~/.config/yesmerge/worker.env` holds no `CLAUDE_CODE_OAUTH_TOKEN`:
 
 ```bash
 yesmerge sample create ~/tasklist
@@ -182,8 +167,8 @@ waiting PR, run `claude` in `~/tasklist`, and type your yes with the number of t
 When you are done, delete the repository with `gh auth refresh -s delete_repo` and then
 `gh repo delete tasklist`. Run `yesmerge uninstall` to see what
 YesMerge wrote on your machine, then `yesmerge uninstall --yes` and `uv tool uninstall yesmerge` to
-remove it. *Install* and *Try the sample
-project* of [the manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md#install) give each step in full.
+remove it. *Try the sample project* of [the
+manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md#try-the-sample-project) gives each step in full.
 
 ## The numbers
 
