@@ -6,7 +6,8 @@ project, so that the repository holds one copy of each shared file.
 
 The test runs `yesmerge init`, `yesmerge doctor --project`, `yesmerge project trial` and
 `yesmerge evidence run` on each project. A project with a fault gets the failure that names the fault,
-and a project whose coverage report leaves out a file that no test loads gets the doctor's warning."""
+and no project gets the warning of the coverage probe: a TypeScript project's test loads each source
+file, so its coverage report lists the probe file."""
 
 import json
 import shlex
@@ -62,6 +63,11 @@ DISCOUNT_CHANGE = {
     'import { discounted } from "../src/discount.ts";\n\n'
     'test("discounted takes the percent off the price", () => {\n  assert.equal(discounted(80, 25), 60);\n});\n',
 }
+#: The file of the PR that adds a function without a test. No test imports the file, so only the test
+#: that loads each source file brings the file into the coverage report.
+UNTESTED_CHANGE = {
+    "src/untested.ts": "export function doubled(price: number): number {\n  return price * 2;\n}\n",
+}
 #: The files of the PR of each other project: a changelog.
 CHANGELOG_CHANGE = {"CHANGELOG.md": "# Changes\n\n- The first release.\n"}
 
@@ -70,6 +76,7 @@ CHANGELOG_CHANGE = {"CHANGELOG.md": "# Changes\n\n- The first release.\n"}
 class ExistingProject:
     """One stored project and what its setup must show.
 
+    - `name`: the name of the project's test case.
     - `folder`: the project's folder under `PROJECTS_FOLDER`.
     - `base`: the folder of the project whose files come first, or None.
     - `checks`: the `[checks]` table that the setup session writes into `yesmerge.toml`.
@@ -79,21 +86,21 @@ class ExistingProject:
     - `trial_failure`: a text of the first failure of the readiness trial, or None when the trial passes.
     - `evidence_text`: a text of the output of `yesmerge evidence run` or of one of its log files, which
       names the project's fault, or which shows that the check measured the PR.
+    - `evidence_passes`: whether `yesmerge evidence run` passes the project's PR.
     - `optional_programs`: the programs of the project's commands that a test machine can lack, so that
       the test skips the project on a machine without them.
-    - `left_out_probe`: the probe file of the readiness trial that the project's coverage report leaves
-      out, so that the doctor warns on it after the trial, or None when the doctor gives no such warning.
     """
 
+    name: str
     folder: str
     checks: str
     change: dict[str, str]
     warnings: tuple[str, ...]
     trial_failure: str | None
     evidence_text: str
+    evidence_passes: bool
     base: str | None = None
     optional_programs: tuple[str, ...] = ()
-    left_out_probe: str | None = None
 
     def files(self) -> dict[str, str]:
         """The text of each file of the project, by its path in the project: the files of the base
@@ -111,16 +118,29 @@ class ExistingProject:
 NO_LINTER_WARNINGS = (NO_PRECOMMIT_LINE, NO_COVERAGE_LINE)
 PROJECTS = [
     ExistingProject(
+        name="typescript",
         folder="typescript",
         checks=TYPESCRIPT_CHECKS,
         change=DISCOUNT_CHANGE,
         warnings=(UNMEASURED_LINE,),
         trial_failure=None,
         evidence_text="src/discount.ts (100%)",
+        evidence_passes=True,
         optional_programs=("node",),
-        left_out_probe="src/yesmerge_coverage_probe.ts",
     ),
     ExistingProject(
+        name="typescript-untested-file",
+        folder="typescript",
+        checks=TYPESCRIPT_CHECKS,
+        change=UNTESTED_CHANGE,
+        warnings=(UNMEASURED_LINE,),
+        trial_failure=None,
+        evidence_text="src/untested.ts (33.3%): Missing lines 2-3",
+        evidence_passes=False,
+        optional_programs=("node",),
+    ),
+    ExistingProject(
+        name="typescript-failing-tests",
         folder="typescript-failing-tests",
         base="typescript",
         checks=TYPESCRIPT_CHECKS,
@@ -128,17 +148,21 @@ PROJECTS = [
         warnings=(UNMEASURED_LINE,),
         trial_failure="total rounds to whole cents",
         evidence_text="total rounds to whole cents",
+        evidence_passes=False,
         optional_programs=("node",),
     ),
     ExistingProject(
+        name="shell-no-linter",
         folder="shell-no-linter",
         checks='[checks]\nprecommit = "none"\ntests = "bash test/greet_test.sh"\ncoverage = "none"\n',
         change=CHANGELOG_CHANGE,
         warnings=(UNMEASURED_LINE, *NO_LINTER_WARNINGS),
         trial_failure=None,
         evidence_text="pre-commit did not run: [checks] precommit is none",
+        evidence_passes=True,
     ),
     ExistingProject(
+        name="python-no-tests",
         folder="python-no-tests",
         checks=(
             "[checks]\n"
@@ -150,6 +174,7 @@ PROJECTS = [
         warnings=(PYTHON_CONVENTIONS_LINE.format(template=PYTHON_CONVENTIONS_TEMPLATE),),
         trial_failure="no tests ran",
         evidence_text="no tests ran",
+        evidence_passes=False,
     ),
 ]
 #: Every warning that a `warnings` field of `PROJECTS` can hold, so that a test sees each one that the
@@ -210,7 +235,7 @@ def missing_programs(project: ExistingProject) -> list[str]:
     [
         pytest.param(
             project,
-            id=project.folder,
+            id=project.name,
             marks=pytest.mark.skipif(
                 bool(missing_programs(project)),
                 reason=f"the project's commands need {project.optional_programs} on the PATH",
@@ -248,14 +273,12 @@ def test_the_setup_commands_pass_a_project_or_name_its_fault(  # noqa: PLR0913 -
     trial_state = "done" if project.trial_failure is None else "missing"
     lines = doctor_lines(checkout, capsys)
     assert step_state(lines, 3, TRIAL_STEP_PART) == trial_state
-    left_out = [line for line in lines if line.startswith(LEFT_OUT_LINE.partition("{file}")[0])]
-    probe = project.left_out_probe
-    assert left_out == ([] if probe is None else [LEFT_OUT_LINE.format(file=probe, checkout=checkout)])
+    assert not [line for line in lines if line.startswith(LEFT_OUT_LINE.partition("{file}")[0])]
 
     open_pr(checkout, project, fake_github)
     monkeypatch.chdir(checkout)
     capsys.readouterr()
-    assert main(["evidence", "run", str(PR)]) == (0 if project.trial_failure is None else 1)
+    assert main(["evidence", "run", str(PR)]) == (0 if project.evidence_passes else 1)
     logs = sorted((checkout / ".git" / LOG_FOLDER).glob("*.log"))
     printed = capsys.readouterr().out + "".join(log.read_text(encoding="utf-8") for log in logs)
     assert project.evidence_text in printed

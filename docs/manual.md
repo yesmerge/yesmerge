@@ -618,6 +618,40 @@ Add each report file that the `tests` command writes to `.gitignore`, such as `c
 `coverage.xml` of the Go commands. `evidence run`
 refuses a checkout that holds an untracked file that git does not ignore.
 
+diff-cover skips each changed file that the coverage report leaves out. So a PR that adds a source
+file without a test can pass `[checks] min_changed_line_coverage`, and merge at tier auto. Let the
+report list each source file, also a file that no test loads. pytest-cov lists such a file in each
+package that `--cov=<the package>` names. Node's test runner lists only the files that a test
+loads. So in a project that Node's test runner tests, add a test that loads each source file, such
+as this `test/sources.test.ts` of a TypeScript project:
+
+```ts
+import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
+import { test } from "node:test";
+
+const SOURCES = new URL("../src/", import.meta.url);
+
+test("each source file loads", async () => {
+  const names = readdirSync(SOURCES, { recursive: true, encoding: "utf8" })
+    .filter((name) => name.endsWith(".ts"));
+  assert.notEqual(names.length, 0);
+  for (const name of names) {
+    await import(new URL(name, SOURCES).href);
+  }
+});
+```
+
+The report then lists a source file without a test, with the lines of its functions uncovered.
+Node writes the report as an lcov file, which diff-cover reads:
+
+```toml
+[checks]
+precommit = "npm run lint"
+tests     = "node --experimental-strip-types --test --experimental-test-coverage --test-reporter=spec --test-reporter=lcov --test-reporter-destination=stdout --test-reporter-destination=lcov.info test/*.test.ts"
+coverage  = "uvx diff-cover lcov.info --compare-branch=origin/main"
+```
+
 `yesmerge project trial <the project>` is the readiness trial. It tests whether a worker can run the
 project's commands. The trial creates a new worktree at the default branch of `origin`, and runs
 each `[setup]` step and each `[checks]` command there in two rounds, in the environment of a worker.
@@ -638,21 +672,19 @@ stored trial passed with the current commands of `[setup]` and `[checks]`. So a 
 command needs a new trial.
 
 After the two rounds, the trial runs the coverage probe. The probe tests whether the coverage report
-lists a new source file that no test loads, because diff-cover skips each changed file that the
-report leaves out. Then a PR that adds a source file without a test passes
-`[checks] min_changed_line_coverage`, and can merge at tier auto. The probe picks the suffix `.py`,
-`.ts` or `.js` that the most tracked files outside `[project] test_paths` have. It writes the file
-`yesmerge_coverage_probe` with that suffix into the folder that holds the most such files, and
-stages it. Then it runs the `tests` command and the `coverage` command, and reads the output of
-`coverage`. A `Coverage: <n>%` line shows that the report lists the file. diff-cover's line "No
-lines with coverage information in this diff." shows that the report leaves the file out, and the
-trial prints a warning. The probe changes no exit status of the trial. It does not run after a
-failed command of the rounds, with a `coverage` of `"none"`, or without a tracked file of the three
-suffixes. To clear the warning, let the report list each source file, such as with a test that
-loads each source file, and run the trial again. `yesmerge doctor --project` repeats the warning
-while the stored trial passed and found the file left out. The doctor also warns while the stored
-trial passed with a `coverage` command and without the probe, such as a trial that ran before the
-probe existed.
+lists a new source file that no test loads, as the paragraph "diff-cover skips each changed file"
+above asks. The probe picks the suffix `.py`, `.ts` or `.js` that the most tracked files outside
+`[project] test_paths` have. It writes the file `yesmerge_coverage_probe` with that suffix into the
+folder that holds the most such files, and stages it. Then it runs the `tests` command and the
+`coverage` command, and reads the output of `coverage`. A `Coverage: <n>%` line shows that the
+report lists the file. diff-cover's line "No lines with coverage information in this diff." shows
+that the report leaves the file out, and the trial prints a warning. The probe changes no exit
+status of the trial. It does not run after a failed command of the rounds, with a `coverage` of
+`"none"`, or without a tracked file of the three suffixes. To clear the warning, let the report list
+each source file, as that paragraph says, and run the trial again. `yesmerge doctor --project`
+repeats the warning while the stored trial passed and found the file left out. The doctor also warns
+while the stored trial passed with a `coverage` command and without the probe, such as a trial that
+ran before the probe existed.
 
 `[checks] ci_jobs` names the GitHub Actions jobs that must end green at a PR's head, such as
 `ci_jobs = ["tests"]`. The gate's check `ci_jobs` refuses the merge while such a job has no run at
@@ -2575,6 +2607,26 @@ means.
 
 `seen`, `drop`, `after`, `not-before`, `done` and `picks` refuse the number of a PR. `file` and `after` refuse, before any write, an After line that names the issue itself, a number
 that is no issue or PR of the repository, or an item whose own After lines lead back to the issue.
+
+### The checkup
+
+The checkup issue is the backlog issue titled `Checkup of the project`. The section *Filing the
+checkup issue* of the `project-checkup` skill gives the command that files it with your three
+answers: the stage of the project, what hurts most today, and the improvement work that you accept.
+The runner starts its worker as any other backlog issue. The title sends the worker to the
+`project-checkup` skill in place of stages B to G, so an issue that you rename loses the checkup.
+
+The worker measures the project, reads it along six dimensions, and ends with a decision brief:
+
+- at most five quick wins and three long-run investments, each with an id such as `F1`, its
+  evidence, its cost, its benefit and its one PR
+- the tier calibration, each proposal with an id such as `C1`: an own item at `human` for each
+  risky folder without tests or without measured coverage, and whether `approve_every_pr` stays on
+
+Answer with the ids that you pick. The worker runs `yesmerge backlog picks`, then files one task
+per picked finding, and one task for the picked proposals, as sub-issues of the checkup issue. The
+checkup issue closes when its last sub-issue closes. When you pick nothing, the worker closes the
+checkup issue.
 
 ## Work on the tool
 

@@ -201,6 +201,9 @@ Parent issues and plans:
 - `yesmerge backlog split` files the task block of a plan as sub-issues. `yesmerge deliver` does
   the same for each plan that a PR adds. The plan reader is `src/yesmerge/domain/plans.py`.
 - The After line of an issue holds back its worker until each named item closes.
+- The checkup issue, the backlog issue titled `Checkup of the project`, holds the human's picks of a
+  checkup as its sub-issues. Its title sends its worker to the skill `project-checkup`, through the
+  prompt `worker/checkup_issue.md`.
 - The Forecast line of a sub-issue, `**Forecast:** <count> net source lines`, holds the forecast
   size of the task, which the direction check reads.
 
