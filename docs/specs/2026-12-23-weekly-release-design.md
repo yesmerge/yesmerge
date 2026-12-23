@@ -25,11 +25,17 @@ plugin of the newest release.
 - A repair of a broken setup, a security problem or lost data releases at once.
 - The tag goes on the commit that the scenario tested. Before the tag, YesMerge installs on Linux,
   macOS and Windows, and a test checks each command of the guide.
-- The worker of a release moves the new branch `release` once the release workflow has created
-  the GitHub release. The guide's sentence, the README, the plugin's links and the marketplace of
-  `yesmerge project add` name it.
-- Your machine keeps the plugin of `main`, which matches its tool. A user who added the marketplace
-  earlier moves it, as the release notes say.
+- A new branch `release` always points at the commit of the newest release. After each release,
+  the worker pushes the branch forward to that commit. The guide's links, the README and the
+  plugin's links read the branch, so a user reads the guide of the program that PyPI serves, not
+  of `main`. `yesmerge project add` installs the plugin from the branch too.
+- The release workflow uploads to PyPI first and creates the GitHub release page last. When that
+  last step fails, the worker creates the page itself from the files that the workflow built. The
+  next release reads the pages to learn which versions are out, so a missing page would make it
+  treat the version as unreleased.
+- Your machine keeps the plugin of `main`, because your program also comes from `main`. A user who
+  installed the plugin before this change also follows `main`. The release notes tell that user to
+  switch once to `yesmerge/yesmerge#release`.
 
 ### Architecture
 
@@ -95,19 +101,20 @@ The plugin README's lines for a user who installs only the plugin:
 | S1 | From Sunday 06:00, the runner pass files the week's release issue once for each project whose runner switch is on and whose `yesmerge.toml` holds `[release]`. The issue has the label `release`. Its body tells the worker to follow the file that `[release] steps` names. |
 | S2 | The worker drops the release issue when no file under `src/` or `plugin/`, and neither `pyproject.toml`, `docs/setup.md` nor `docs/manual.md`, changed since the newest release. |
 | S3 | The worker drops the release issue when the push run of `tests.yml` on the head of `main` ends with a conclusion other than `success`, and names the run. |
-| S4 | Otherwise the worker opens the release PR at tier auto. The PR moves the lines of *Unreleased* and of each section whose version has no GitHub release into the section of the next version of `CHANGELOG.md`. It adds a line for each other change since the newest release that a user sees. |
+| S4 | Otherwise the worker opens the release PR at tier auto. The PR moves the lines of *Unreleased* and of each section whose version has no GitHub release into the section of the next version of `CHANGELOG.md`. It leaves the section of a version whose repair of S17 failed. It adds a line for each other change since the newest release that a user sees. |
 | S5 | Stage D of the release PR checks the PR head: scenario A in a new Linux container on the Mac, an install of its wheel in a scratch tool folder on the Mac, and the pull-request run of `tests.yml`. |
 | S6 | Once #273 has built scenario B, stage D also runs scenario B in such a container when the guide, the setup code or the checkup changed since the newest release. |
 | S7 | A failed check of stage D holds the week's release. The worker closes the release PR without a merge, and drops the release issue. It files each defect of a merged PR with the label `escape`, and each other failure with the label `cleanup`. A Docker daemon that does not answer gets no issue, and the completion note names it. |
 | S8 | The tag target is the head of the release PR that stage D tested, which `yesmerge deliver` keeps as the second parent of the merge commit. So the tagged tree is the tree that stage D checked. |
 | S9 | After the merge, the worker pushes the tag of the version on the target. Its production check reads the run of `release.yml`, the GitHub release, and the branch `release`. |
-| S10 | After `release.yml` creates the GitHub release of the tag, the worker of the release moves the branch `release` to the commit of the tag, only forward. A release older than the branch's commit leaves the branch as it is. |
+| S10 | Once the GitHub release of the tag exists, created by `release.yml` or by the repair of S17, the worker of the release moves the branch `release` to the commit of the tag, only forward. A release older than the branch's commit leaves the branch as it is. |
 | S11 | The guide's sentence in `README.md` and `docs/setup.md`, the links to the guide and the manual in `README.md` and `plugin/README.md`, and `documentationUrl` and `privacyPolicyUrl` of `plugin/.claude-plugin/plugin.json` name the branch `release`. |
 | S12 | `yesmerge project add` adds the marketplace `<[supervisor] home_repository>#release`. It adds no marketplace when the machine has the marketplace `yesmerge` already. |
 | S13 | The phase `install` of `scripts/platform_check.py` adds the marketplace from the checkout of YesMerge before `yesmerge project add`, so that CI and the scenario test the plugin of that checkout. |
 | S14 | A PR that repairs a broken setup, a security problem or lost data adds the section of its release, and pushes the tag after the merge, as S8 and S9 say. Its stage D checks the repaired step on the wheel of the PR head, and checks the head as S5 says, without the scenario. |
 | S15 | The maintainer's machine keeps the marketplace of `main`. |
 | S16 | A merge to `main` publishes nothing by itself. |
+| S17 | When the job `publish` of a tag's run of `release.yml` passed and its job `github-release` failed, the worker creates the GitHub release of the tag from the files of the run. The worker of that release does so at step 7. The worker of the next release, weekly or urgent, does so before S4 reads which versions have a GitHub release. |
 
 ### 2. Parts
 
@@ -125,7 +132,7 @@ The plugin README's lines for a user who installs only the plugin:
 | the paragraph of the platform spec that starts "After the launch of #2734", the end of its S20, and the bullet of its proposal that starts "The scenario runs once per platform" | changes: points to `docs/releasing.md` | the three ask for the scenario on each platform before each release, which item 4 of the agreed direction keeps for a milestone only |
 | the jobs `tests` and `platform-check` of `.github/workflows/tests.yml` | reuses | a pull-request run installs a wheel on Linux and Windows, and runs `tests/test_setup_guide.py`; a push to `main` adds macOS |
 | `tests/test_setup_guide.py` | reuses | it checks each command and each flag that `docs/setup.md` names against the parser of the same commit |
-| `.github/workflows/release.yml` | keeps | GitHub refuses its token a push whose commits change a file under `.github/workflows/`, so the worker moves the branch `release` (S10) |
+| `.github/workflows/release.yml` | keeps | GitHub refuses its token a push whose commits change a file under `.github/workflows/`, so the worker moves the branch `release` (S10). A worker cannot rerun a failed job of the workflow, so the worker does the step of the job `github-release` itself (S17). |
 | `scripts/linux_scenario.py` and `scripts/linux_scenario/Dockerfile` | adds | S5, S6 |
 | `scripts/platform_check.py` and `scripts/scenario_driver.py` | reuses inside the container; `platform_check.py` gains S13 | the phases and the driver of the test days |
 | `~/.config/yesmerge/test-account.env` and the line `CLAUDE_CODE_OAUTH_TOKEN` of `~/.config/yesmerge/worker.env` | reuses | the identities of section 3.10 of the platform spec |
@@ -173,8 +180,17 @@ removes its steps, from "To release" to "on the merge commit", and the paragraph
 Step 7 alone names the tag target.
 
 1. **The newest release**: the version of the newest GitHub release, which `release.yml` creates
-   after the upload to PyPI, as `gh release list --limit 1` prints it. The next version is the
+   after the upload to PyPI, as `gh release list --exclude-drafts --limit 1` prints it. A draft
+   release counts as no GitHub release in this design. The next version is the
    newest tag of any kind with its last number raised by one, as the manual says today.
+   - Then check each version that has a section in `CHANGELOG.md` of `origin/main`, a tag and no
+     GitHub release, which are the versions whose lines S4 would move. Find the run of its tag with
+     `gh run list --workflow release.yml --branch v<the version> --limit 1`. Wait until the run's
+     status is `completed`, then read the result of each job with
+     `gh run view <the run> --json jobs`.
+   - When the job `publish` of that run passed and the job `github-release` failed, create the
+     GitHub release as the paragraph **A version without its GitHub release.** says. Then move the
+     branch `release` to the tag, as section 3.5 says (S17), and read the newest release again.
 2. **The tests of main (S3)**: Read the newest attempt of the push run of `tests.yml` on the head
    of `origin/main`. While its status is not `completed`, wait for it. GitHub gives a run the
    conclusion `success` only when every job of the run succeeded. On any other conclusion, drop the
@@ -203,19 +219,24 @@ Step 7 alone names the tag target.
    - Read the newest tag again. When a tag took the version, follow the rule of a taken version in
      the paragraph **Two runs at once.** below.
    - Check that the target holds the section of the version.
-   - Push the tag on the target. Wait until the run of `release.yml` ends, and check that
-     `gh release view v<the version>` answers. The job `github-release` needs `publish`, so the
-     answer shows that both jobs passed.
+   - Push the tag on the target. Wait until the run of `release.yml` ends, and read the result of
+     each job with `gh run view <the run> --json jobs`.
+   - When the job `publish` passed and the job `github-release` failed, create the GitHub release
+     as the paragraph **A version without its GitHub release.** says (S17).
+   - Check that `gh release view v<the version> --json isDraft --jq .isDraft` prints `false`. The
+     job `github-release` and the step of S17 both run only after `publish` passed, so the answer
+     shows that PyPI holds the version.
    - Move the branch `release` to the target, as section 3.5 says. Then check that the commit of
      `git ls-remote origin release` is the target or descends from it.
    - Check that the other jobs of the run, such as `plugin-directory`, passed.
 
 - **Failure path**: A failed job of `release.yml` before the upload publishes nothing, and its tag
-  gets no GitHub release, so the next release carries its lines. A failed job after the GitHub
-  release, such as `plugin-directory`, leaves the move of the branch as it is. A failed move of the
-  branch leaves `release` one release behind PyPI. The guide then lacks the newest commands but
-  names no missing one. The worker files each such failure with the label `escape` when a merged PR caused it, and
-  with `cleanup` otherwise.
+  gets no GitHub release, so the next release carries its lines. A failed job `github-release`
+  after the upload gets the repair of the paragraph **A version without its GitHub release.** below.
+  A failed job after the GitHub release, such as `plugin-directory`, leaves the move of the branch
+  as it is. A failed move of the branch leaves `release` one release behind PyPI. The guide then
+  lacks the newest commands but names no missing one. The worker files each such failure with the
+  label `escape` when a merged PR caused it, and with `cleanup` otherwise.
 - **Two runs at once**: An urgent release and the weekly release can take the same version. Step 7
   reads the tag again before the push. Two release PRs change the same lines of `CHANGELOG.md`, so the
   second one meets a merge conflict at `yesmerge deliver` or at `yesmerge evidence run`. The rule of a
@@ -225,6 +246,40 @@ Step 7 alone names the tag target.
   opens the PR of section 3.7 at once. The scenario runs at stage D, before the merge, so no open
   delivery holds the next merge for its 120 minutes.
 - **Line frequency**: The worker writes one release PR or one drop reason per week.
+
+**A version without its GitHub release.** When the job `publish` of a run ended with `success` and
+the job `github-release` ended with any other conclusion, such as `failure` or `cancelled`, PyPI
+holds the version, but GitHub holds no release of it. In this design, "the job `github-release`
+failed" means such a conclusion. When `gh run list` finds no run for the tag, the upload stays
+unknown, and the worker treats the version as a failed repair. Without a repair, step 1 of the next
+release would find an older newest release, and S4 would move the version's lines into the next
+section. A worker cannot rerun the failed job, because the token of
+the agents' GitHub App reads Actions and does not write them. That token writes contents, so the
+worker does the job's step itself:
+
+1. Download the files of the run into a new temporary folder with
+   `gh run download <the run> --name dist --name notes --dir <the folder>`.
+2. Create the release with the command of the job `github-release`:
+   `gh release create v<the version> <the folder>/dist/* --repo <the repository> --verify-tag --title v<the version> --notes-file <the folder>/notes/notes.md`.
+   A draft of the tag that a stopped job left stays as it is, because GitHub lets a published
+   release share its tag with a draft.
+3. Check that `gh release view v<the version> --json isDraft --jq .isDraft` prints `false`, also
+   after a failed command. Any other output fails the repair.
+4. Name the run and the created release in the completion note. File the failed job
+   `github-release` also after a repair that passed, as the failure path above says.
+
+- **Failure path**: At step 7, a failed read of the run, a failed download or a failed release
+  leaves the branch `release` as it is, and the worker files the failure with the label `cleanup`.
+  Step 1 of the next release tries again. Before S4 of a weekly or an urgent release, the same
+  failure leaves the section of that version as it is, outside S4. The worker files the failure
+  and goes on with its own release, and the next release tries again. The download fails also when
+  GitHub removed the files of a run after the retention days of the repository, 90 by default. The
+  issue of the failure then names that cause.
+- **Two runs at once**: An urgent worker and a weekly worker can both create the release of one
+  version. GitHub refuses the second release of a tag, and the check of step 3 then finds the
+  first release.
+- **Line frequency**: The repair adds one line to the completion note and files one issue, only
+  after a failed job `github-release`.
 
 #### 3.3 The Linux scenario
 
@@ -294,9 +349,10 @@ version check on Linux.
 
 #### 3.5 The branch `release`
 
-The worker of a release moves the branch at step 7 of section 3.2, once
-`gh release view v<the version>` answers. The worker pushes with the credential that pushes its own branches. The token of
-`release.yml` cannot push the branch: GitHub refuses that token a push whose commits change a file
+The worker of a release moves the branch at step 7 of section 3.2, once the check of a published
+release in that step passes. Step 1 of section 3.2 also moves the branch after the
+repair of a version without its GitHub release. The worker pushes with the credential that pushes
+its own branches. The token of `release.yml` cannot push the branch: GitHub refuses that token a push whose commits change a file
 under `.github/workflows/`, and the branch holds the whole repository. The job `plugin-directory`
 can push with that token, because its branch holds only the plugin. The worker compares the
 branch's commit with the target:
@@ -308,8 +364,9 @@ branch's commit with the target:
 - Otherwise, stop with a decision brief that names both commits.
 
 Only the worker of a release moves the branch. A tag that someone pushes outside the steps of
-`docs/releasing.md` leaves the branch as it is. Task T1 creates the branch at the newest release in
-its section "After the merge", so that the links of section 3.6 work at once.
+`docs/releasing.md` leaves the branch as it is, unless step 1 of section 3.2 repairs its release.
+Task T1 creates the branch at the newest release in its section "After the merge", so that the
+links of section 3.6 work at once.
 
 - **Failure path**: When GitHub refuses the push, the worker fetches the branch again and compares
   again. A push that GitHub refuses while the branch's commit stays the same stops the worker with
@@ -352,7 +409,8 @@ still adds the marketplace of `main`. The README on `main` already sends a reade
 `AGENTS.md` gains one sentence: a PR that repairs a broken setup, a security problem or lost data
 releases at once, as the section *An urgent release* of `docs/releasing.md` says. That section says:
 
-- Add the section of the next version to `CHANGELOG.md` in the repair PR, as S4 says.
+- First check and repair each version as step 1 of section 3.2 says. Then add the section of the
+  next version to `CHANGELOG.md` in the repair PR, as S4 says.
 - At stage D, build a wheel at the PR head with that version, such as with
   `SETUPTOOLS_SCM_PRETEND_VERSION`, install it, and check the repaired step, as #279 did. Check the
   head also as step 5 of section 3.2 says, without the scenario.
