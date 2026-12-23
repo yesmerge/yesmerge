@@ -30,8 +30,7 @@ each one future PR.
   stays on.
 - The human picks findings and proposals by their ids. Only the picks become backlog issues, as the
   sub-issues of the checkup issue.
-- The new command `yesmerge backlog picks` refuses a list of findings over the cap, and logs each
-  finding with whether the human picked it.
+- The new command `yesmerge backlog picks` logs each finding with whether the human picked it.
 
 ### Architecture
 
@@ -56,14 +55,15 @@ flowchart LR
 - The log `checkup-picks`: one line per finding, with whether the human picked it. Quote: "The
   checkup logs which findings the human picks". The closest part is the table `ranked_choices`. Its
   rows need a judge's ranked list in `ranked_entries`, and a checkup has no judge.
-- The command `yesmerge backlog picks`: checks the cap, writes the log and posts one comment. Quote:
-  "at most eight findings: five quick wins and three long-run investments". The closest part is
+- The command `yesmerge backlog picks`: writes the log and posts one comment. The closest part is
   `yesmerge challenge choice`, which records one entry of a judge's list.
-- The cap of five quick wins and three long-run investments, quoted above.
+- The cap of five quick wins and three long-run investments in one brief. Quote: "at most eight
+  findings: five quick wins and three long-run investments". No existing threshold caps the length
+  of a brief.
 
 ### Size
 
-Two tasks, about 120 net source lines, one new module, no new table and no new service.
+Two tasks, about 115 net source lines, one new module, no new table and no new service.
 
 ### Questions
 
@@ -80,14 +80,14 @@ None.
 | S3 | The worker measures the coverage of each folder, the complexity, the changes per file, the run time of each command and the flaky commands, as section 3.2 says. A fact without a measure says "not measured" and why. |
 | S4 | The worker reads the project along six dimensions: tests, structure, the gap to the standards, instruction documents, toolchain and reliability. |
 | S5 | Each finding has an id, a title, a dimension, a kind, its evidence, its cost, its benefit and its one PR. The kind is `quick win` or `long run`. |
-| S6 | The brief holds at most five quick wins and three long-run investments. The interview answers rank them. |
-| S7 | The brief proposes an own item at `human` for each risky folder without tests, and for each folder whose files no coverage report measures. It recommends, with the reason, whether `[tiers] approve_every_pr` stays on. A `none` in `[checks] precommit` or `[checks] coverage` counts toward keeping it on. |
+| S6 | The brief holds at most five quick wins and three long-run investments. The worker checks the cap before it sends the brief. The interview answers rank the findings. |
+| S7 | The brief proposes an own item at `human` for each risky folder without tests, and for each risky folder whose files no coverage report measures. It recommends, with the reason, whether `[tiers] approve_every_pr` stays on. A `none` in `[checks] precommit` or `[checks] coverage` counts toward keeping it on. |
 | S8 | No finding proposes a rewrite of old code to the coding standard. The worker ranks hot spots: files with many changes, high complexity and low coverage. |
 | S9 | A finding that proposes a new linter starts the linter with a baseline file, or on the changed lines only. |
 | S10 | The worker looks up the current version of each tool online. An update is a finding, and a major upgrade is a long-run investment. |
 | S11 | The worker ends with a decision brief of the findings and the proposals, and the turn-end line `GATE: decision`. |
 | S12 | After the human's answer, the worker runs `yesmerge backlog picks` with the findings file and the picked ids. |
-| S13 | `yesmerge backlog picks` refuses an issue that is not open or not titled `Checkup of the project`, a findings file that breaks section 3.6, a list over the cap, a picked id that the file lacks, and a second run on the same issue. |
+| S13 | `yesmerge backlog picks` refuses an issue that is not open or not titled `Checkup of the project`, a findings file that breaks section 3.6, and a picked id that the file lacks. |
 | S14 | `yesmerge backlog picks` writes one INFO line per finding to the log `checkup-picks`, then posts one comment that names the picked and the other findings. |
 | S15 | The worker files one task per picked finding, and one task for the accepted proposals of the tier calibration, as sub-issues of the checkup issue. With no task, the worker closes the checkup issue as completed. |
 
@@ -107,7 +107,7 @@ None.
 | `[project] test_paths` | reuses it to tell test files from other files | the key holds the project's test patterns |
 | `[tiers.human] own` | reuses it for each proposed own item | the key already holds the project's own items |
 | `append_log_line` of `src/yesmerge/store/logs.py` | reuses it for the log `checkup-picks` | it writes one locked JSON line |
-| `comments_by_marker` and `add_comment` of `src/yesmerge/origins/github.py` | reuse them for the comment of the picks, and as the mark of a done run | `yesmerge backlog split` marks its comment the same way |
+| `add_comment` of `src/yesmerge/origins/github.py` | reuses it for the comment of the picks | it posts one comment on an issue |
 | `yesmerge backlog picks` and the log `checkup-picks` | add them | see *New parts* |
 | the title constant `CHECKUP_TITLE` in `src/yesmerge/domain/backlog.py` | adds it | the prompt and the command both recognize the checkup issue by its title, as the production check recognizes its issue |
 
@@ -133,8 +133,9 @@ to G."
   production-check issue. A label would be a new part with the same job. The trade-off: an issue
   that the human renames loses its paragraph, and its worker works it as a plain backlog issue.
 - **Failure path**: When the filing fails, `yesmerge backlog file` prints the error of `gh`, and the
-  setup session files again. The runner starts the issue as any backlog issue, so the backlog switch
-  of the project must be on.
+  setup session files again. The runner starts the issue as any backlog issue while the backlog
+  switch of the project is on. Otherwise `yesmerge runner launch backlog/<the checkup issue>` starts
+  it. Task T6 of #255, issue #261, adds the setup step that asks the interview and runs this command.
 - **Two runs at once**: Before the filing, the setup session searches the open issues for the title,
   as *Filing a backlog issue* of the cycle standard says. Two setup sessions at the same moment can
   still file two issues, and the human drops one with `yesmerge backlog drop`.
@@ -157,8 +158,10 @@ runs the project's own tools.
 - **Changes per file**: the count of commits that change each file, over the whole history of the
   default branch, from `git log --name-only`. The whole history needs no window to choose.
 - **Run time and flaky commands**: from the trial result, `$(git rev-parse --git-common-dir)/yesmerge-trial.json`.
-  A flaky command passed in one round and failed in the other. Without the file, both are not
-  measured, and the brief says to run `yesmerge project trial`.
+  A flaky command passed in one round and failed in the other. The failed run's error names the
+  failed test. A run with `passed` null did not run, because an earlier command of its round failed.
+  Such a run has no measured time, and the flakiness of its command is not measured. Without the
+  file, both facts are not measured, and the brief says to run `yesmerge project trial`.
 - **Tool versions**: the current version of each tool, from the tool's release page online. A failed
   lookup leaves the version not checked.
 
@@ -177,7 +180,8 @@ The skill gives each dimension what the worker reads:
 
 A risky folder is a folder whose failure in production costs money or data, such as payments, the
 writes to a database, sign-in, or deletion. A quick win is a finding whose one PR skips stage B and
-matches no item at `human` of the tier-human list. Every other finding is a long run. The test reuses
+matches no item at `human` of the tier-human list, except a major upgrade of a tool. Every other
+finding is a long run. The test reuses
 the rules of the cycle standard, so the skill sets no size of its own.
 
 The ranking: first the findings on what hurts most, then by the stage of the project. Quick wins come
@@ -187,8 +191,8 @@ before long-run investments, unless the human accepts a steady share.
 
 The proposals are separate from the findings, and need no place under the cap.
 
-- **Own item**: one proposal per risky folder without tests, and one per folder without measured
-  coverage, such as a folder of SQL or Terraform files. The proposal gives the words and the paths of
+- **Own item**: one proposal per risky folder without tests, and one per risky folder without
+  measured coverage, such as a folder of SQL migrations or of Terraform files. The proposal gives the words and the paths of
   the own item in `[tiers.human] own`.
 - **`approve_every_pr`**: one recommendation, keep on or turn off, with the reason. A `none` in
   `[checks] precommit` or `[checks] coverage`, and each risky folder without tests, count toward
@@ -198,14 +202,16 @@ The proposals are separate from the findings, and need no place under the cap.
 
 #### 3.5 The brief and the pick
 
-1. The worker writes the findings file, as section 3.6 says, into its temporary folder.
+1. The worker writes the findings file, as section 3.6 says, into its temporary folder. It checks
+   that the file holds at most five quick wins and three long runs.
 2. The worker writes the decision brief with the `messages-to-the-human` skill: the findings in
    their rank, each with its id `F<n>`, and the proposals, each with its id `C<n>`. It ends the turn
    with `GATE: decision`.
 3. The human answers with the ids that they pick. `yesmerge answer` gives the worker the answer.
-4. The worker runs `yesmerge backlog picks <the checkup issue> <the findings file> --picked <ids>`.
-   When the temporary folder no longer holds the file, the worker writes the file again from its
-   brief.
+4. The worker runs `yesmerge backlog picks <the checkup issue> <the findings file> --picked <ids>`,
+   with only the picked ids `F<n>`. When the human picked no finding, `--picked` takes no id. The
+   worker keeps the picked ids `C<n>` for the task of the tier calibration. When the temporary folder
+   no longer holds the file, the worker writes the file again from its brief.
 5. The worker files the tasks, as section 3.7 says.
 
 #### 3.6 `yesmerge backlog picks`
@@ -232,9 +238,8 @@ findings:
 The command takes these steps:
 
 1. Read the findings file into the model `CheckupFindings`, which refuses every other field.
-2. Refuse more than five quick wins, more than three long runs, and a picked id that the file lacks.
-3. Read the issue live. Refuse a closed issue, a title other than `CHECKUP_TITLE`, and an issue that
-   holds a comment that starts with `The picks of the checkup:`.
+2. Refuse a picked id that the file lacks.
+3. Read the issue live. Refuse a closed issue and a title other than `CHECKUP_TITLE`.
 4. Write one INFO line per finding to the log `checkup-picks`, with the fields `repo`, `issue`,
    `finding`, `title`, `dimension`, `kind` and `picked`.
 5. Post the comment `The picks of the checkup: F2, F5. Not picked: F1, F3, F4.` on the issue.
@@ -244,13 +249,17 @@ The command takes these steps:
   comment leaves the lines written, and a rerun writes them a second time. A reader of the log keeps
   the newest line of each `repo`, `issue` and `finding`.
 - **Two runs at once**: One worker holds the branch of the checkup issue, so a second run comes only
-  from a session by hand. Both runs can pass step 3, and each writes its lines and its comment. The
-  lock of `append_log_line` keeps each line whole, and the reader's rule above drops the copies.
+  from a session by hand. Each run writes its lines and its comment. The lock of `append_log_line`
+  keeps each line whole, and the reader's rule above drops the copies. A rerun after the human
+  changed a pick also follows that rule.
 - **Line frequency**: at most eight log lines and one comment, once per project.
 
 #### 3.7 Filing the picks
 
 The tasks are the picked findings, plus one task for the accepted proposals of the tier calibration.
+Each task's title starts with its ids, such as `F2:` or `C1, C3:`. Before the filing, the worker posts
+on the checkup issue one comment with the whole text of each picked finding and each accepted
+proposal, so that the worker of each task reads its scope and its evidence on the parent issue.
 
 - **Two or more tasks**: The worker writes a task block of the tasks, and runs
   `yesmerge backlog split <the file> --parent <the checkup issue> --done-when "<each picked finding merged>"`.
@@ -261,11 +270,13 @@ The tasks are the picked findings, plus one task for the accepted proposals of t
   `yesmerge work close backlog/<the checkup issue> --outcome resolved`.
 
 The checkup issue closes when its last sub-issue closes, as every parent does. A failed filing prints
-its error, and the worker files again: `yesmerge backlog split` files no task twice.
+its error, and the worker files again: `yesmerge backlog split` files no task twice. When
+`yesmerge backlog file` prints that it filed the issue but did not make it a sub-issue, the worker
+runs `gh issue edit <the filed issue> --parent <the checkup issue>` in place of a second filing.
 
 ### 4. Size forecast
 
-- T1: 115 net source lines. The new module `src/yesmerge/cli/checkup_picks.py`: 90 lines with its
+- T1: 110 net source lines. The new module `src/yesmerge/cli/checkup_picks.py`: 85 lines with its
   docstrings. The action in `src/yesmerge/cli/parser.py`: 18 lines. `CHECKUP_TITLE` and its comment
   in `src/yesmerge/domain/backlog.py`: 2 lines. The log name and its comment: 5 lines.
 - T2: 5 net source lines in `src/yesmerge/workers/__init__.py`. The skill and the prompt are
