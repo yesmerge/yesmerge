@@ -70,7 +70,7 @@ The machine is ready when `yesmerge doctor` exits 0.
 
 ## 3. Set up the project
 
-On a second machine, take only steps 5 and 8, and the machine's part of questions 4 and 5 of *The
+On a second machine, take only steps 5, 8 and 9, and the machine's part of questions 4 and 5 of *The
 interview*. Install no scheduled job there, because only one machine may run the runner of a
 project.
 
@@ -97,15 +97,23 @@ project.
 6. The tool: `yesmerge service install .`, which installs the runner, the dashboard and the daily
    backup as scheduled jobs. *The launchd jobs* of the manual says where the command runs.
 7. Claude: commit the new and the changed files, and push the commit to the default branch.
-8. The human: accept the trust prompt of Claude Code in the project's folder. A session that the
+8. The tool: `yesmerge project trial .`, the readiness trial of *Set up a project* of the manual.
+   Give its Bash call the time of two whole rounds: the `[setup]` steps, the checks and a wait for
+   the test slot. A failure of the trial is a missing setup step. Fix the `[setup]` step or the
+   `[checks]` command that the trial names, such as a step that installs the toolchain, commit,
+   push, and run the trial again. When the check `clean worktree` fails, add each file that it names
+   to `.gitignore`, such as a coverage report of the tests. When the project has no tests yet, skip
+   this step. Run the trial after the PR of the test setup merges.
+9. The human: accept the trust prompt of Claude Code in the project's folder. A session that the
    human opened in that folder already holds the trust. The human also runs
    `yesmerge project worktrees-entry <the project's folder>` in a terminal of their own. The command
    adds the worktrees folder to the settings of Claude Code.
-9. Claude: ask questions 4, 5 and 6 of *The interview*, and take the steps of each answer.
+10. Claude: ask questions 4, 5 and 6 of *The interview*, and take the steps of each answer.
 
 The project is ready when each step of this section ran, and `yesmerge doctor --project .` says
 that every setup step is done and prints no warning that a step of this guide repairs. When the
 project has no tests yet, file the test setup as the first issue, with `yesmerge backlog file`.
+Such a project is ready while only the step of the readiness trial is missing.
 Then tell the human the first command, such as `yesmerge runner launch backlog/<n>` for the first
 issue.
 

@@ -94,6 +94,11 @@ standard, a skill or a prompt gives to `--label`.
 - `scripts/scenario_driver.py`: the human's part in the four scenario issues of the Go sample on a
   test day. It files the issues, types the yes and the hold into interactive `claude` sessions when
   the gate waits for them, and prints one `pass` or `fail` line per check of the scenario.
+- `tests/existing_projects/`: small existing projects in TypeScript, Bash and Python, some with a
+  planted fault, such as tests that fail. `tests/test_existing_projects.py` runs `yesmerge init`,
+  `yesmerge doctor --project`, `yesmerge project trial` and `yesmerge evidence run` on each one,
+  without Claude, and checks that each fault gets the failure that names it. A project can start
+  from the files of another project, so that the repository holds one copy of each shared file.
 - `.github/workflows/release.yml`: the release to PyPI from a tag of the public repository, with the
   notes that `scripts/changelog.py` reads from `CHANGELOG.md`. Its last job pushes the release's plugin
   to the branch `plugin-directory`, which Anthropic's plugin directory follows.
@@ -449,7 +454,10 @@ Commands that read, print or set up:
   and registers the repository. `list` lists the registered repositories with their values on this
   machine, and `set` changes the runner switch, the backlog switch or the daily cap of one of them.
   `worktrees-entry` adds the project's worktrees folder to the additional directories of the Claude
-  Code user settings, and runs only in the human's own terminal.
+  Code user settings, and runs only in the human's own terminal. `trial` is the readiness trial of
+  `src/yesmerge/cli/readiness_trial.py`: it runs each `[setup]` step and each `[checks]` command twice in
+  a new worktree, as a worker runs them, and stores the result that `yesmerge doctor --project` reads
+  as a setup step.
 - `yesmerge sample`: `create` writes the sample project of `src/yesmerge/project/templates/sample/`,
   a small task list, into a new git repository, and `issues` files its two backlog issues: a small
   fix and a schema migration. `create --language go` writes the Go sample of

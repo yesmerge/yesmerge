@@ -1,5 +1,6 @@
 """The category of a file by its path, under a `yesmerge.toml` with protected paths, a coding
-standards file and a plans folder, and the default specs folder and test patterns."""
+standards file and a plans folder, and the default specs folder and test patterns, which match the
+test files of common languages."""
 
 import pytest
 
@@ -27,6 +28,20 @@ CONFIG = ProjectConfig.model_validate(
         ("docs/plans/2026-11-14-reviews.md", "design document"),
         ("tests/test_health_numbers.py", "test code"),
         ("tests/conftest.py", "test code"),
+        ("tests/fixtures/cart.json", "test code"),
+        ("app/test_cart.py", "test code"),
+        ("app/conftest.py", "test code"),
+        ("store_test.go", "test code"),
+        ("store.go", "code"),
+        ("web/src/cart.test.ts", "test code"),
+        ("web/src/cart.spec.js", "test code"),
+        ("web/src/__tests__/cart.tsx", "test code"),
+        ("web/src/cart.ts", "code"),
+        ("spec/spec_helper.rb", "test code"),
+        ("lib/models/user_spec.rb", "test code"),
+        ("app/src/test/java/shop/CartTest.java", "test code"),
+        ("app/src/main/java/shop/Cart.java", "code"),
+        ("src/yesmerge/domain/rule_test.py", "code"),
         ("docs/history/investigations/2026-11-14-review-improvement.md", "other prose"),
         ("notes.txt", "other prose"),
         ("src/yesmerge/cli/health_process.py", "code"),

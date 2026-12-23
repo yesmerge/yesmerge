@@ -60,6 +60,11 @@ jobs:
           python-version: "3.14"
           # setup-uv caches the packages by default, and the Python download only with this input.
           cache-python: true
+      # The TypeScript projects of tests/existing_projects run their tests with the test runner of Node,
+      # which runs a TypeScript file without a build step from Node 22.6 on.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
       # psutil is installed, so `-n auto` starts one worker per physical core, and `-n logical` one per
       # logical core. The tests spend most of their time on child processes, such as git, so more workers
       # than physical cores pay off. `-v` cancels the `-q` of pyproject.toml, so that the log shows the

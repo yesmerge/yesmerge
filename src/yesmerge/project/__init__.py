@@ -95,8 +95,22 @@ class ProjectSection(ConfigTable):
     #: The folder of the design specs, relative to the repository's top folder, which the skills of
     #: stage B read.
     specs_dir: Path = Path("docs/specs")
-    #: Glob patterns of the test files, relative to the repository's top folder.
-    test_paths: list[Text] = ["**/tests/**", "**/test_*.py", "**/conftest.py"]
+    #: Glob patterns of the test files, relative to the repository's top folder. The default
+    #: matches the test files of Python, Go, JavaScript, TypeScript, Ruby, Rust, Java and Kotlin.
+    #: It leaves out the Python name `*_test.py`, because a source file can have it too, such as
+    #: `src/yesmerge/domain/rule_test.py` of YesMerge.
+    test_paths: list[Text] = [
+        "**/tests/**",
+        "**/test/**",
+        "**/spec/**",
+        "**/__tests__/**",
+        "**/test_*.py",
+        "**/conftest.py",
+        "**/*_test.go",
+        "**/*_spec.rb",
+        "**/*.test.*",
+        "**/*.spec.*",
+    ]
 
     def worktrees_folder(self, primary_checkout: Path) -> Path:
         """The folder of the project's worktrees. Without a configured root, the worktrees sit beside
@@ -171,7 +185,8 @@ class MergeResultSection(ConfigTable):
     setup: list[Text] = []
     #: The variables added to the environment of the two checks.
     environment: dict[str, str] = {}
-    #: How long each of the two checks may run.
+    #: How long each of the two checks may run. `yesmerge project trial` gives each `[checks]` command
+    #: the same time.
     timeout: Duration = timedelta(minutes=30)
 
 

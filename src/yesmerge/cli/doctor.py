@@ -23,6 +23,7 @@ from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE, session_global_config
 from yesmerge.cli import guard_install, plugin_check, project_instructions, standards
 from yesmerge.cli.addons import UsableAddons, usable_addons
 from yesmerge.cli.github_app import checked_reach
+from yesmerge.cli.readiness_trial import trial_passed
 from yesmerge.cli.service import jobs_installed
 from yesmerge.cli.setup_steps import (
     JOBS_LEFT_OUT_LINE,
@@ -490,8 +491,9 @@ def doctor_project(folder: Path) -> int:
     """Check the project of the primary checkout of the repository that holds `folder`, as
     `_project_checks` says, print the warning of `worktrees_entry_warnings`, read the trust of the
     checkout, as `_checkout_trust` says, then print the setup steps of the project, as
-    `setup_steps.project_steps` gives them. Exit 1 while the checkout holds no `yesmerge.toml`: then
-    print only its line, the warning of `_checkout_trust` and the setup steps."""
+    `setup_steps.project_steps` gives them, with the stored readiness trial of
+    `readiness_trial.trial_passed`. Exit 1 while the checkout holds no `yesmerge.toml`: then print only
+    its line, the warning of `_checkout_trust` and the setup steps."""
     machine_config = config.load_machine_config()
     checkout = git.primary_checkout(folder.expanduser().resolve(), machine_config.call_timeout_seconds)
     config_found = (checkout / PROJECT_CONFIG_FILE).is_file()
@@ -510,6 +512,7 @@ def doctor_project(folder: Path) -> int:
         checkout=checkout,
         init_files_found=all((checkout / target).is_file() for target in TEMPLATE_TARGETS.values()),
         checks_set=project_config.checks is not None,
+        trial_passed=trial_passed(checkout, project_config, machine_config.call_timeout_seconds),
         building_blocks_named=project_instructions.building_blocks_named(checkout),
         registered=checkout in {project.primary_checkout for project in _registered_projects()},
         worktrees_entry_found=not worktrees_warnings,

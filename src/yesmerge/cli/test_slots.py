@@ -57,12 +57,15 @@ class SlotKind(NamedTuple):
 DELIVERY_RERUN = SlotKind(rank=0, program="yesmerge deliver")
 #: The checks of `yesmerge evidence run`.
 EVIDENCE_RUN = SlotKind(rank=1, program="yesmerge evidence run")
+#: The tests of `yesmerge project trial`, which serve no PR.
+READINESS_TRIAL = SlotKind(rank=1, program="yesmerge project trial")
 
 
 @contextmanager
-def test_slot(kind: SlotKind, pr: int, checkout: Path) -> Generator[int]:
-    """Wait in the queue for the machine's test slot, hold the slot for the tests of PR `pr` in
-    `checkout` while the `with` block runs, and yield the descriptor of the slot's lock. A command
+def test_slot(kind: SlotKind, pr: int | None, checkout: Path) -> Generator[int]:
+    """Wait in the queue for the machine's test slot, hold the slot for the tests of PR `pr`, or of no
+    PR when `pr` is None, in `checkout` while the `with` block runs, and yield the descriptor of the
+    slot's lock. A command
     that inherits the descriptor keeps the slot held until the command exits, even when this process
     is killed first. A run that waited `LEAST_LOGGED_WAIT_SECONDS` or longer writes the wait to the
     log of tool runs, which the strips draw."""
@@ -74,7 +77,8 @@ def test_slot(kind: SlotKind, pr: int, checkout: Path) -> Generator[int]:
         with _ticket(queue, kind.rank) as ticket:
             _wait_in_queue(ticket, slot)
         took = datetime.now(UTC)
-        write_holder(slot, f"{kind.program}, PR #{pr}, {checkout}, pid {os.getpid()}, since {took:%H:%M:%S} UTC")
+        served = "no PR" if pr is None else f"PR #{pr}"
+        write_holder(slot, f"{kind.program}, {served}, {checkout}, pid {os.getpid()}, since {took:%H:%M:%S} UTC")
         waited = (took - asked).total_seconds()
         print(f"took the test slot after {waited:.0f} seconds of waiting", flush=True)
         if waited >= LEAST_LOGGED_WAIT_SECONDS:
