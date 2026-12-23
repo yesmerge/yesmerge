@@ -7,7 +7,10 @@ project, so that the repository holds one copy of each shared file.
 The test runs `yesmerge init`, `yesmerge doctor --project`, `yesmerge project trial` and
 `yesmerge evidence run` on each project. A project with a fault gets the failure that names the fault."""
 
+import json
+import shlex
 import shutil
+import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -35,6 +38,10 @@ PR, BRANCH = 7, "feature"
 CHECKS_STEP_PART = "the commands of [checks] in yesmerge.toml"
 #: The intake of the work item of the PR.
 INTAKE = Intake(tier="auto", criterion="criterion 1: a task of an approved plan")
+#: The Python of the test run, which holds pytest, as the bash command of a step names it. A login shell
+#: can put another Python first on the PATH, such as the Python of macOS. Git Bash reads a backslash as
+#: an escape, so the path takes the form with slashes.
+PYTHON = shlex.quote(Path(sys.executable).as_posix())
 #: The time at which the work item of the PR opened.
 AT = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
 
@@ -70,6 +77,8 @@ class ExistingProject:
     - `trial_failure`: a text of the first failure of the readiness trial, or None when the trial passes.
     - `evidence_text`: a text of the output of `yesmerge evidence run` or of one of its log files, which
       names the project's fault, or which shows that the check measured the PR.
+    - `optional_programs`: the programs of the project's commands that a test machine can lack, so that
+      the test skips the project on a machine without them.
     """
 
     folder: str
@@ -79,8 +88,7 @@ class ExistingProject:
     trial_failure: str | None
     evidence_text: str
     base: str | None = None
-    #: The programs that the project's commands need on the PATH.
-    programs: tuple[str, ...] = ()
+    optional_programs: tuple[str, ...] = ()
 
     def files(self) -> dict[str, str]:
         """The text of each file of the project, by its path in the project: the files of the base
@@ -104,7 +112,7 @@ PROJECTS = [
         warnings=(UNMEASURED_LINE,),
         trial_failure=None,
         evidence_text="src/discount.ts (100%)",
-        programs=("node",),
+        optional_programs=("node",),
     ),
     ExistingProject(
         folder="typescript-failing-tests",
@@ -114,7 +122,7 @@ PROJECTS = [
         warnings=(UNMEASURED_LINE,),
         trial_failure="total rounds to whole cents",
         evidence_text="total rounds to whole cents",
-        programs=("node",),
+        optional_programs=("node",),
     ),
     ExistingProject(
         folder="shell-no-linter",
@@ -126,9 +134,12 @@ PROJECTS = [
     ),
     ExistingProject(
         folder="python-no-tests",
-        checks='[checks]\nprecommit = "python -m compileall -q inventory.py"\n'
-        'tests = "python -m pytest --cov=inventory --cov-report=xml:coverage.xml"\n'
-        'coverage = "diff-cover coverage.xml --compare-branch=origin/main"\n',
+        checks=(
+            "[checks]\n"
+            f"precommit = {json.dumps(f'{PYTHON} -m compileall -q inventory.py')}\n"
+            f"tests = {json.dumps(f'{PYTHON} -m pytest --cov=inventory --cov-report=xml:coverage.xml')}\n"
+            'coverage = "diff-cover coverage.xml --compare-branch=origin/main"\n'
+        ),
         change=CHANGELOG_CHANGE,
         warnings=(PYTHON_CONVENTIONS_LINE.format(template=PYTHON_CONVENTIONS_TEMPLATE),),
         trial_failure="no tests ran",
@@ -138,15 +149,6 @@ PROJECTS = [
 #: Every warning that a `warnings` field of `PROJECTS` can hold, so that a test sees each one that the
 #: doctor prints and the project does not expect.
 KNOWN_WARNINGS = {warning for project in PROJECTS for warning in project.warnings}
-
-
-@pytest.fixture(params=PROJECTS, ids=[project.folder for project in PROJECTS])
-def project(request: pytest.FixtureRequest) -> ExistingProject:
-    """Each stored project, after a check that its programs are on the PATH."""
-    stored: ExistingProject = request.param
-    if missing := [program for program in stored.programs if shutil.which(program) is None]:
-        pytest.skip(f"the project's commands need {', '.join(missing)} on the PATH")
-    return stored
 
 
 def doctor_lines(checkout: Path, capsys: pytest.CaptureFixture[str]) -> list[str]:
@@ -192,6 +194,25 @@ def open_pr(checkout: Path, project: ExistingProject, fake_github: FakeGithub) -
     fake_github.changed_files[PR] = list(project.change)
 
 
+def missing_programs(project: ExistingProject) -> list[str]:
+    """The programs of `project.optional_programs` that are not on the PATH."""
+    return [program for program in project.optional_programs if shutil.which(program) is None]
+
+
+@pytest.mark.parametrize(
+    "project",
+    [
+        pytest.param(
+            project,
+            id=project.folder,
+            marks=pytest.mark.skipif(
+                bool(missing_programs(project)),
+                reason=f"the project's commands need {project.optional_programs} on the PATH",
+            ),
+        )
+        for project in PROJECTS
+    ],
+)
 def test_the_setup_commands_pass_a_project_or_name_its_fault(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
     project: ExistingProject,
     tmp_path: Path,

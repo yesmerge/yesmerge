@@ -1,2 +1,2 @@
-# Check out every text file with LF line ends, also on Windows, where Bash and the style check fail on CRLF.
+# Check out every text file with LF line ends, also on Windows, where Bash fails on CRLF.
 * text=auto eol=lf
