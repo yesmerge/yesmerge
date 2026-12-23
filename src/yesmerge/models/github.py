@@ -444,8 +444,6 @@ class NewIssue(FrozenModel):
     title: str
     body: str
     labels: tuple[str, ...]
-    #: The number of the issue that the new issue becomes a sub-issue of. None for no parent.
-    parent: int | None = None
 
 
 class Comment(_GithubAnswer):

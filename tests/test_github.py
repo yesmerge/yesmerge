@@ -1220,22 +1220,19 @@ def test_one_issue_reads_its_title_and_its_body_only_from_a_trusted_author(role:
     assert ((found.title, found.body), found.labels) == (shown, ("tier:human",))
 
 
-def test_a_new_issue_with_a_parent_becomes_its_sub_issue(fake_gh: Callable[[str], FakeGh]) -> None:
-    fake = fake_gh(FILED_ISSUE)
-    github.create_issue("acme/widget", NewIssue(title="a title", body="a body", labels=(), parent=7), CALL_TIMEOUT)
-    assert fake.commands[1] == ["gh", "issue", "edit", "12", "--repo", "acme/widget", "--parent", "7"]
+def test_a_sub_issue_link_edits_the_parent_of_the_issue(fake_gh: Callable[[str], FakeGh]) -> None:
+    fake = fake_gh("")
+    github.make_sub_issue("acme/widget", 12, 7, CALL_TIMEOUT)
+    assert fake.commands[-1] == ["gh", "issue", "edit", "12", "--repo", "acme/widget", "--parent", "7"]
 
 
-def test_a_failed_sub_issue_link_names_the_issue_that_was_filed(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_failed_sub_issue_link_names_the_issue_and_the_parent(monkeypatch: pytest.MonkeyPatch) -> None:
     def answer(command: Sequence[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
-        if command[1] == "issue":
-            raise YesMergeError("`gh issue edit` exited 1: not found")
-        return FILED_ISSUE
+        raise YesMergeError("`gh issue edit` exited 1: not found")
 
     monkeypatch.setattr(github, "run", answer)
-    new = NewIssue(title="a title", body="a body", labels=(), parent=7)
-    with pytest.raises(YesMergeError, match="filed #12, but did not make it a sub-issue of #7"):
-        github.create_issue("acme/widget", new, CALL_TIMEOUT)
+    with pytest.raises(YesMergeError, match="could not make #12 a sub-issue of #7: `gh issue edit` exited 1"):
+        github.make_sub_issue("acme/widget", 12, 7, CALL_TIMEOUT)
 
 
 def test_the_branches_are_asked_once_each_in_one_call(fake_gh: Callable[[str], FakeGh]) -> None:
