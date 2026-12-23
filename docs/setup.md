@@ -87,6 +87,8 @@ interview*.
 4. Claude: ask questions 2, 3, 7 and 8 of *The interview*. After the human answers, write the
    answers into `yesmerge.toml`. When the project has no tests yet, write into `[checks]` the
    commands of the test setup that you plan. Write the steps that a new worktree needs, such as `uv sync`, into `[setup]`.
+   Write no `[setup]` step that deletes what a check left behind, because a worker runs the checks
+   many times between two runs of the `[setup]` steps.
    In a new project, write the parts that you plan into a list of building blocks, such as
    `docs/architecture.md`, and replace the placeholder of the building blocks in `AGENTS.md` with
    the path of the list.
@@ -124,14 +126,24 @@ interview*.
 9. The tool: `yesmerge project trial .`, the readiness trial of *Set up a project* of the manual.
    Give its Bash call the time of two whole rounds and a third run of the tests and the coverage
    command, each with a wait for the test slot. Round 1 runs the `[setup]` steps and then the
-   checks. Round 2 runs the checks and then the `[setup]` steps. A failure of the trial is a missing
-   setup step. Fix the `[setup]` step or the `[checks]` command that the trial names, such as a
-   step that installs the toolchain, commit,
-   push, and run the trial again. When the check `clean worktree` fails, add each file that it names
-   to `.gitignore`, such as a coverage report of the tests. When the trial warns that the coverage
-   report left out its probe file, let the report list each source file, such as with a test that
-   loads each source file. Then commit, push, and run the trial again. When the project has no tests
-   yet, skip this step. Run the trial after the PR of the test setup merges.
+   checks. Round 2 runs the checks and then the `[setup]` steps. Before each run of the trial,
+   remove each `[setup]` step that deletes what a check left behind, as step 4 says. Act on each
+   failure and warning of the trial as the list below says. Then commit, push, and run the trial
+   again.
+   - **A command that failed in both rounds**: The project lacks a setup step. Fix the `[setup]`
+     step or the `[checks]` command that the trial names, such as with a step that installs the
+     toolchain.
+   - **A command that passed in one round and failed in the other**: The command fails on a rerun
+     in one worktree, such as a test that counts the files that its first run left behind. Fix
+     that command or its test yourself, without a question to the human, so that a rerun passes.
+   - **The check `clean worktree` or `clean worktree after setup`**: Add each file that the check
+     names to `.gitignore`, such as a coverage report of the tests.
+   - **The warning of the coverage probe**: When the trial warns that the coverage report left out
+     its probe file, let the report list each source file, such as with a test that loads each
+     source file.
+
+   When the project has no tests yet, skip this step. Run the trial after the PR of the test setup
+   merges.
 10. The human: accept the trust prompt of Claude Code in the project's folder. A session that the
     human opened in that folder already holds the trust. The human also runs
     `yesmerge project worktrees-entry <the project's folder>` in a terminal of their own.
@@ -186,7 +198,9 @@ change the `tests` command or add a test. The paragraph "diff-cover skips each c
 | The project has no tests yet | You plan a small test setup, and a worker builds it as the first PR. |
 
 Recommend that the human accept the commands when all three pass now. A command that fails on the
-default branch blocks every PR. Keep the coverage limit at its default.
+default branch blocks every PR. Keep the coverage limit at its default. When a command passes once
+and fails on a second run, keep the command, and fix its test at step 9 of *3. Set up the project*,
+after the trial shows the failure.
 
 ### Question 3: How does the project deploy, and which command proves that production works?
 
