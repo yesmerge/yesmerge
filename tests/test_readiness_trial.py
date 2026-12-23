@@ -103,8 +103,11 @@ def test_a_passing_trial_runs_each_command_twice_and_stores_its_result(
     checks = ("check precommit", "check tests", "check coverage")
     assert runs == [
         f"round {number}, {kind}"
-        for number, kinds in ((1, ("setup step fill", *checks)), (2, (*checks, "setup step fill")))
-        for kind in (*kinds, "check clean worktree")
+        for number, kinds in (
+            (1, ("setup step fill", *checks, "check clean worktree")),
+            (2, (*checks, "check clean worktree", "setup step fill")),
+        )
+        for kind in kinds
     ]
     assert lines[-2:] == ["result: passed", f"stored the result in {checkout / '.git' / RESULT_FILE}"]
     result = stored_result(checkout)
@@ -193,9 +196,9 @@ def test_a_failed_setup_step_stops_the_round(checkout: Path, capsys: pytest.Capt
             f"round 2, {kind}: not run, because a command before it failed"
             for kind in ("check precommit", "check tests", "check coverage")
         ),
+        "round 2, check clean worktree: passed",
         "round 2, setup step broken: failed",
         "round 2, setup step next: not run, because a command before it failed",
-        "round 2, check clean worktree: passed",
     ]
 
 

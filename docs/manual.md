@@ -667,7 +667,7 @@ them in the worktree of its branch. The checks of a round run only after each `[
 round 1 passed. A `[checks]` command of `"none"` does not run. The tests hold the machine's test
 slot. After a failed command, no later command of the round runs, as in `yesmerge evidence run`.
 The `[setup]` steps of round 2 run also after a failed check, as a new launch does. After the
-commands of each round, the trial fails while the worktree holds a file that git does not ignore,
+checks of each round, the trial fails while the worktree holds a file that git does not ignore,
 such as a `coverage.xml` of the tests, because `yesmerge evidence run` refuses such a checkout. Each
 `[checks]` command gets the time of `[deliver.merge_result] timeout`, 30 minutes by default. The
 trial prints the run time of each command, each failure with the end of its output, and each command

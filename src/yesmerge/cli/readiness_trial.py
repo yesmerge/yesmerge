@@ -345,15 +345,15 @@ def _commands(number: int, kind: CommandKind, steps: Sequence[Step]) -> list[_Co
 def _checks_after_setup(setup: Sequence[TrialRun], config: ProjectConfig, place: _Place) -> list[TrialRun]:
     """The runs of the rounds after the `setup` runs of round 1, as `ROUNDS` says. The checks of each
     round run only after every step of `setup` passed. The `[setup]` steps of round 2 run also after a
-    failed check, as a new launch of a worker runs them. Each round ends with the check of
-    `_clean_worktree_run`."""
+    failed check, as a new launch of a worker runs them. The check of `_clean_worktree_run` follows the
+    checks of each round."""
     checks = _check_steps(config)
     first, second = ROUNDS
     runs = _runs_after(setup, _commands(first, "check", checks), place)
     runs.append(_clean_worktree_run(first, place))
     runs += _runs_after(setup, _commands(second, "check", checks), place)
-    runs += _runs_after([], _commands(second, "setup step", config.setup.steps), place)
     runs.append(_clean_worktree_run(second, place))
+    runs += _runs_after([], _commands(second, "setup step", config.setup.steps), place)
     return runs
 
 
