@@ -618,6 +618,40 @@ Add each report file that the `tests` command writes to `.gitignore`, such as `c
 `coverage.xml` of the Go commands. `evidence run`
 refuses a checkout that holds an untracked file that git does not ignore.
 
+diff-cover skips each changed file that the coverage report leaves out. So a PR that adds a source
+file without a test can pass `[checks] min_changed_line_coverage`, and merge at tier auto. Let the
+report list each source file, also a file that no test loads. pytest-cov lists such a file in each
+package that `--cov=<the package>` names. Node's test runner lists only the files that a test
+loads. So in a project that Node's test runner tests, add a test that loads each source file, such
+as this `test/sources.test.ts` of a TypeScript project:
+
+```ts
+import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
+import { test } from "node:test";
+
+const SOURCES = new URL("../src/", import.meta.url);
+
+test("each source file loads", async () => {
+  const names = readdirSync(SOURCES, { recursive: true, encoding: "utf8" })
+    .filter((name) => name.endsWith(".ts"));
+  assert.notEqual(names.length, 0);
+  for (const name of names) {
+    await import(new URL(name, SOURCES).href);
+  }
+});
+```
+
+The report then lists a source file without a test, with the lines of its functions uncovered.
+Node writes the report as an lcov file, which diff-cover reads:
+
+```toml
+[checks]
+precommit = "npm run lint"
+tests     = "node --experimental-strip-types --test --experimental-test-coverage --test-reporter=spec --test-reporter=lcov --test-reporter-destination=stdout --test-reporter-destination=lcov.info test/*.test.ts"
+coverage  = "uvx diff-cover lcov.info --compare-branch=origin/main"
+```
+
 `yesmerge project trial <the project>` is the readiness trial. It tests whether a worker can run the
 project's commands. The trial creates a new worktree at the default branch of `origin`, and runs
 each `[setup]` step and each `[checks]` command there in two rounds, in the environment of a worker.
