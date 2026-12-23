@@ -20,10 +20,11 @@ as the notes of the GitHub release.
 ### Added
 
 - `yesmerge project worktrees-entry <the project's folder>` adds the worktrees folder of the project
-  to `permissions.additionalDirectories` of the Claude Code user settings. Step 8 of *3. Set up the
-  project* of the setup guide and the doctor name the command in place of a hand edit of the file.
-- `yesmerge project trial <the project>`, the readiness trial, runs each `[setup]` step and each
-  `[checks]` command twice in a new worktree, and reports each failure. `yesmerge doctor --project`
+  to `permissions.additionalDirectories` of the Claude Code user settings. The setup guide and the
+  doctor name the command in place of a hand edit of the file.
+- `yesmerge project trial <the project>`, the readiness trial, runs the `[setup]` steps and the
+  `[checks]` commands in a new worktree, in two rounds. A round stops at its first failed command.
+  The trial reports each failure and each command that did not run. `yesmerge doctor --project`
   names the trial as a setup step of the project.
 - `precommit` and `coverage` of `[checks]` accept `"none"` for a project without such a command.
   `yesmerge doctor --project` warns on each `"none"`.
