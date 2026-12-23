@@ -17,7 +17,7 @@
 name: project-checkup
 tasks:
   - id: T1
-    title: Add yesmerge backlog picks, which logs the findings of a checkup that the human picked
+    title: Add yesmerge backlog picks, which logs each finding of a checkup and whether the human picked it
     start_after: []
     forecast: 110
     where: [src/yesmerge/cli/checkup_picks.py, src/yesmerge/cli/parser.py, src/yesmerge/domain/backlog.py, tests/test_checkup_picks.py, docs/architecture.md, docs/manual.md]

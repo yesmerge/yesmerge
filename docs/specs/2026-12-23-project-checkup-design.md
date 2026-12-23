@@ -19,7 +19,8 @@ each one future PR.
 
 - The setup files the checkup issue, titled `Checkup of the project`, with the three answers of the
   interview. A worker of the runner takes the issue in the background.
-- The worker measures coverage, complexity, the changes per file, the run time and the flaky tests.
+- The worker measures coverage, complexity, the changes per file, the run time and the flaky
+  commands.
   It then reads the project along six dimensions: tests, structure, the gap to the standards,
   instruction documents, toolchain and reliability.
 - The worker ends with a decision brief. The brief holds at most five quick wins and three long-run
@@ -81,7 +82,7 @@ None.
 | S4 | The worker reads the project along six dimensions: tests, structure, the gap to the standards, instruction documents, toolchain and reliability. |
 | S5 | Each finding has an id, a title, a dimension, a kind, its evidence, its cost, its benefit and its one PR. The kind is `quick win` or `long run`. |
 | S6 | The brief holds at most five quick wins and three long-run investments. The worker checks the cap before it sends the brief. The interview answers rank the findings. |
-| S7 | The brief proposes an own item at `human` for each risky folder without tests, and for each risky folder whose files no coverage report measures. It recommends, with the reason, whether `[tiers] approve_every_pr` stays on. A `none` in `[checks] precommit` or `[checks] coverage` counts toward keeping it on. |
+| S7 | The brief proposes an own item at `human` for each risky folder without tests or whose files no coverage report measures, one proposal per folder. It recommends, with the reason, whether `[tiers] approve_every_pr` stays on. A `none` in `[checks] precommit` or `[checks] coverage` counts toward keeping it on. |
 | S8 | No finding proposes a rewrite of old code to the coding standard. The worker ranks hot spots: files with many changes, high complexity and low coverage. |
 | S9 | A finding that proposes a new linter starts the linter with a baseline file, or on the changed lines only. |
 | S10 | The worker looks up the current version of each tool online. An update is a finding, and a major upgrade is a long-run investment. |
@@ -133,9 +134,11 @@ to G."
   production-check issue. A label would be a new part with the same job. The trade-off: an issue
   that the human renames loses its paragraph, and its worker works it as a plain backlog issue.
 - **Failure path**: When the filing fails, `yesmerge backlog file` prints the error of `gh`, and the
-  setup session files again. The runner starts the issue as any backlog issue while the backlog
-  switch of the project is on. Otherwise `yesmerge runner launch backlog/<the checkup issue>` starts
-  it. Task T6 of #255, issue #261, adds the setup step that asks the interview and runs this command.
+  setup session files again. The runner starts the issue as any backlog issue while the runner
+  switch and the backlog switch of the project are on. Otherwise
+  `yesmerge runner launch backlog/<the checkup issue>` starts it. Task T6 of #255, issue #261, adds
+  the setup step that asks the interview and runs this command, after the readiness trial passed and
+  after the issue of a missing test setup, when the project has one.
 - **Two runs at once**: Before the filing, the setup session searches the open issues for the title,
   as *Filing a backlog issue* of the cycle standard says. Two setup sessions at the same moment can
   still file two issues, and the human drops one with `yesmerge backlog drop`.
@@ -158,10 +161,11 @@ runs the project's own tools.
 - **Changes per file**: the count of commits that change each file, over the whole history of the
   default branch, from `git log --name-only`. The whole history needs no window to choose.
 - **Run time and flaky commands**: from the trial result, `$(git rev-parse --git-common-dir)/yesmerge-trial.json`.
-  A flaky command passed in one round and failed in the other. The failed run's error names the
-  failed test. A run with `passed` null did not run, because an earlier command of its round failed.
-  Such a run has no measured time, and the flakiness of its command is not measured. Without the
-  file, both facts are not measured, and the brief says to run `yesmerge project trial`.
+  A flaky command passed in one round and failed in the other. The worker reports the command with
+  its recorded error, and names a flaky test only when that error names one. A run with `passed`
+  null did not run, because an earlier command of its round failed. Such a run has no measured
+  time, and the flakiness of its command is not measured. Without the file, both facts are not
+  measured, and the brief says to run `yesmerge project trial .` in the project's checkout.
 - **Tool versions**: the current version of each tool, from the tool's release page online. A failed
   lookup leaves the version not checked.
 
@@ -191,8 +195,9 @@ before long-run investments, unless the human accepts a steady share.
 
 The proposals are separate from the findings, and need no place under the cap.
 
-- **Own item**: one proposal per risky folder without tests, and one per risky folder without
-  measured coverage, such as a folder of SQL migrations or of Terraform files. The proposal gives the words and the paths of
+- **Own item**: one proposal per risky folder without tests or without measured coverage, such as a
+  folder of SQL migrations or of Terraform files. A folder that meets both conditions gets one
+  proposal with both reasons. The proposal gives the words and the paths of
   the own item in `[tiers.human] own`.
 - **`approve_every_pr`**: one recommendation, keep on or turn off, with the reason. A `none` in
   `[checks] precommit` or `[checks] coverage`, and each risky folder without tests, count toward
@@ -250,8 +255,9 @@ The command takes these steps:
   the newest line of each `repo`, `issue` and `finding`.
 - **Two runs at once**: One worker holds the branch of the checkup issue, so a second run comes only
   from a session by hand. Each run writes its lines and its comment. The lock of `append_log_line`
-  keeps each line whole, and the reader's rule above drops the copies. A rerun after the human
-  changed a pick also follows that rule.
+  keeps each line whole, and the reader's rule above drops the copies. Before the filing of section
+  3.7 starts, the human can change a pick, and a rerun with the new picks follows that rule. After
+  the filing started, a rerun repeats the same picks.
 - **Line frequency**: at most eight log lines and one comment, once per project.
 
 #### 3.7 Filing the picks
