@@ -2559,6 +2559,10 @@ A test run gets an empty home folder of its own, except a run whose mark express
 `contract`. That run keeps the real home folder, because the contract tests read the `gh` sign-in,
 `~/.claude` and `~/.codex`.
 
+The job `tests` of `.github/workflows/tests.yml` also runs the contract tests of the process readers,
+`tests/test_processes.py` and `tests/test_file_holders.py`, on Linux and on Windows. These tests
+need no sign-in.
+
 The tests of the Go sample need Go, and the tests of the strip geometry in the add-on insights need
 Node. On a machine without the program on the PATH, these tests skip, and the rest of the suite
 still runs.
