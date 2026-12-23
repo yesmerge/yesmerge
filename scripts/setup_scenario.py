@@ -318,7 +318,8 @@ def checkup_issue(checkout: Path) -> int | None:
 def decision_waits(checkout: Path, issue: int) -> bool:
     """Whether the worker of the issue waits for the human's decision, as `yesmerge inbox --json` shows."""
     tasks = as_list(as_record(read_json(["yesmerge", "inbox", "--json"], checkout)).get("tasks"))
-    asks = [as_record(ask).get("item") for task in tasks for ask in as_list(as_record(task).get("asks"))]
+    rows = [as_record(as_record(task).get("row")) for task in tasks]
+    asks = [as_record(ask).get("item") for row in rows for ask in as_list(row.get("asks"))]
     return any(
         as_record(item).get("kind") == "decision" and as_record(item).get("branch") == f"backlog/{issue}"
         for item in asks

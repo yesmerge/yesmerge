@@ -19,7 +19,11 @@ from conftest import git
 from platform_marks import only_on_posix
 from setup_scenario import FACT_CHECKS, Facts, Healthy, Run, Scenario
 
+from yesmerge.cli.inbox import InboxJson, WaitingTask
+from yesmerge.dashboard.board import ShownAsk
+from yesmerge.dashboard.tasks import TaskRow
 from yesmerge.domain.backlog import CHECKUP_TITLE
+from yesmerge.models.board import NeedsYouRow
 from yesmerge.project.templates import agents_instructions
 
 SCENARIOS_FOLDER = Path(__file__).parent / "setup_scenarios"
@@ -270,8 +274,16 @@ def test_the_logged_findings_keep_the_newest_line_of_each_finding_of_the_issue(t
     assert setup_scenario.logged_findings(doctor, None) == []
 
 
+def test_the_driver_reads_the_ask_of_a_worker_where_the_inbox_writes_it() -> None:
+    assert "row" in WaitingTask.model_fields
+    assert "asks" in TaskRow.model_fields
+    assert "item" in ShownAsk.model_fields
+    assert {"kind", "branch"} <= set(NeedsYouRow.model_fields)
+    assert InboxJson.model_fields["tasks"].annotation == tuple[WaitingTask, ...]
+
+
 def test_the_checkup_types_the_pick_once_the_worker_asks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    asks = {"tasks": [{"asks": [{"item": {"kind": "decision", "branch": "backlog/7"}}]}]}
+    asks = {"tasks": [{"row": {"asks": [{"item": {"kind": "decision", "branch": "backlog/7"}}]}}]}
     answers: list[object] = [{"tasks": []}, asks, [], [{"title": "F1: Test the refunds"}]]
     reads = iter(answers)
     typed: list[str] = []
@@ -354,7 +366,7 @@ case "$1 $2" in
   "doctor --project") echo "next step: none; every setup step of the project is done" ;;
   "doctor ") echo "database $FAKE/yesmerge.db, schema version 45, newest migration of this YesMerge 45"
     echo "8. done: the scheduled jobs of the runner, the dashboard and the backup; the tool: run it" ;;
-  "inbox --json") echo '{"tasks": [{"asks": [{"item": {"kind": "decision", "branch": "backlog/7"}}]}]}' ;;
+  "inbox --json") echo '{"tasks": [{"row": {"asks": [{"item": {"kind": "decision", "branch": "backlog/7"}}]}}]}' ;;
   "runner launch") ;;
   *) echo "unknown yesmerge call: $*" >&2; exit 1 ;;
 esac
