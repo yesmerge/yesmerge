@@ -15,6 +15,16 @@ as the notes of the GitHub release.
 
 ## [Unreleased]
 
+### Changed
+
+- The coding standard holds only rules for every language. Its test rules now stand under *Code in
+  every language*. The Python rules moved into the template
+  `yesmerge/project/templates/conventions/python.md` of the installed package. In a project with
+  Python code, copy the rules of the template into the file that `[review] coding_standards` of
+  `yesmerge.toml` names. While the key is not set, write a new file, such as `docs/conventions.md`,
+  and name it in the key. `yesmerge doctor --project .` prints the template's full path while the
+  checkout holds a Python file and the key is not set.
+
 ### Fixed
 
 - The install command of the README, the manual, the setup guide and the plugin names

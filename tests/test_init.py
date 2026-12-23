@@ -1,6 +1,7 @@
 import json
 import re
 import shlex
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,8 @@ from yesmerge.cli.doctor import (
     MISSING_WORKTREES_ENTRY_LINE,
     NO_DEFAULT_BRANCH_LINE,
     NOTICES_COMMAND_LINE,
+    PYTHON_CONVENTIONS_LINE,
+    UNMEASURED_LINE,
 )
 from yesmerge.cli.project_instructions import NO_CHECKS_LINE
 from yesmerge.cli.setup_steps import JOBS_LEFT_OUT_LINE
@@ -24,6 +27,7 @@ from yesmerge.models import YesMergeError
 from yesmerge.project import ProjectConfig, load_project_config
 from yesmerge.project.templates import (
     BUILDING_BLOCKS_PLACEHOLDER,
+    PYTHON_CONVENTIONS_TEMPLATE,
     TEMPLATE_TARGETS,
     _Merge,  # pyright: ignore[reportPrivateUsage]
     _refuse_shared_files,  # pyright: ignore[reportPrivateUsage]
@@ -353,6 +357,39 @@ def test_doctor_project_warns_when_the_guard_must_ask_origin_for_the_default_bra
         git(checkout, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
     assert main(["doctor", "--project", str(checkout)]) == 0
     assert (NO_DEFAULT_BRANCH_LINE.format(checkout=checkout) in capsys.readouterr().out.splitlines()) == warned
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        (None, "", UNMEASURED_LINE),
+        ("app.py", "", PYTHON_CONVENTIONS_LINE.format(template=PYTHON_CONVENTIONS_TEMPLATE)),
+        ("app.py", '[review]\ncoding_standards = "docs/conventions.md"\n', None),
+    ],
+    ids=["no-python-file", "python-without-conventions", "python-with-conventions"],
+)
+def test_doctor_project_warns_on_python_code_without_a_conventions_file(
+    checkout: Path, capsys: pytest.CaptureFixture[str], case: tuple[str | None, str, str | None]
+) -> None:
+    """`case` is the Python file of the checkout, the text of `yesmerge.toml`, and the one warning of the
+    doctor on the Python code."""
+    python_file, config_text, warning = case
+    if python_file is not None:
+        (checkout / python_file).write_text("print('hello')\n")
+    (checkout / "yesmerge.toml").write_text(config_text)
+    assert main(["doctor", "--project", str(checkout)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    python_lines = {UNMEASURED_LINE, PYTHON_CONVENTIONS_LINE.format(template=PYTHON_CONVENTIONS_TEMPLATE)}
+    assert [line for line in lines if line in python_lines] == ([] if warning is None else [warning])
+
+
+def test_the_python_conventions_template_holds_the_python_rules_of_yesmerge() -> None:
+    """The template is also YesMerge's own conventions file, so a session on YesMerge follows the rules
+    that a project with Python code copies."""
+    top = Path(__file__).parents[1]
+    named = tomllib.loads((top / "yesmerge.toml").read_text(encoding="utf-8"))["review"]["coding_standards"]
+    assert (top / named).resolve() == PYTHON_CONVENTIONS_TEMPLATE.resolve()
+    assert PYTHON_CONVENTIONS_TEMPLATE.read_text(encoding="utf-8").startswith("## Python code\n")
 
 
 def worktrees_entry_lines(checkout: Path, capsys: pytest.CaptureFixture[str]) -> list[str]:

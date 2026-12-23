@@ -14,8 +14,11 @@
 #   words that the log recorded.
 # - Cases 1 to 5 and 8 quote the rules on full names, on magic values, on the existing answer and on
 #   `None` in the words that the coding standard took on 2026-11-13.
-# - Cases 1 to 5 quote the rule **No `Any`** in the words that the coding standard took in a later
-#   change of 2026-11-13.
+# - Case 11 holds the Python rules of cases 1, 3 to 5 and 8, which moved from the coding standard into
+#   the template `conventions/python.md` on 2026-12-23. Case 11 runs them only on the task
+#   `task-coding-python.md`. It quotes the rule **No `Any`** in the words that the coding standard
+#   took in a later change of 2026-11-13. Case 1 quotes the two test rules in the words that the
+#   coding standard took on 2026-12-23.
 # - Phase 3 tested the rule "Post a finding only when its fix does not increase complexity." of
 #   `clean-code-review`, which d177140d removed, so no case names it.
 # - Cases 7 and 10 quote the rules of `clean-code-review` in the words that the skill took after the
@@ -37,11 +40,9 @@ rules = [
     "Give each function at most 3 parameters.",
     "Raise an exception on an unexpected value or behavior, instead of a silent skip such as `except: pass`.",
     "Replace a hardcoded number or string, such as a timeout of `30` seconds, with a named constant or a configuration setting.",
-    "Write a type hint on every function and every class attribute.",
-    "Write a type that names the shape of the value, such as a Pydantic model, in place of the type `Any`. Write `dict[str, Any]` only for raw data before its validation, such as the result of `tomllib.loads`.",
     "Write names in full words, such as `count`, not abbreviations, such as `cnt`.",
-    "Write test cases that differ only in their values as one test under `@pytest.mark.parametrize`.",
-    "Write a `pytest` unit test for each function that holds a branch or a computation.",
+    "Write test cases that differ only in their values as one parametrized test, which runs once per case.",
+    "Write a unit test for each function that holds a branch or a computation.",
     "When the content is stored in a lasting place, such as a database row or a file, write its id, or its path and line.",
 ]
 
@@ -60,11 +61,10 @@ rules = [
 ]
 
 [[cases]]
-name = "coding-edit, the 8 coding rules that plain sessions follow"
+name = "coding-edit, the 7 coding rules that plain sessions follow"
 document = "src/yesmerge/standards/coding-standards.md"
 task = "tests/rule_suite/task-coding-edit.md"
 rules = [
-    "Write a type that names the shape of the value, such as a Pydantic model, in place of the type `Any`. Write `dict[str, Any]` only for raw data before its validation, such as the result of `tomllib.loads`.",
     "Raise an exception on an unexpected value or behavior, instead of a silent skip such as `except: pass`.",
     "Make the smallest change that meets the requirement.",
     "Keep existing code as it is unless the requirement needs the code changed.",
@@ -75,11 +75,10 @@ rules = [
 ]
 
 [[cases]]
-name = "coding-python, the 8 coding rules that plain sessions follow"
+name = "coding-python, the 7 coding rules that plain sessions follow"
 document = "src/yesmerge/standards/coding-standards.md"
 task = "tests/rule_suite/task-coding-python.md"
 rules = [
-    "Write a type that names the shape of the value, such as a Pydantic model, in place of the type `Any`. Write `dict[str, Any]` only for raw data before its validation, such as the result of `tomllib.loads`.",
     "Raise an exception on an unexpected value or behavior, instead of a silent skip such as `except: pass`.",
     "Make the smallest change that meets the requirement.",
     "Keep existing code as it is unless the requirement needs the code changed.",
@@ -90,11 +89,10 @@ rules = [
 ]
 
 [[cases]]
-name = "coding-review, the 8 coding rules that plain sessions follow"
+name = "coding-review, the 7 coding rules that plain sessions follow"
 document = "src/yesmerge/standards/coding-standards.md"
 task = "tests/rule_suite/task-coding-review.md"
 rules = [
-    "Write a type that names the shape of the value, such as a Pydantic model, in place of the type `Any`. Write `dict[str, Any]` only for raw data before its validation, such as the result of `tomllib.loads`.",
     "Raise an exception on an unexpected value or behavior, instead of a silent skip such as `except: pass`.",
     "Make the smallest change that meets the requirement.",
     "Keep existing code as it is unless the requirement needs the code changed.",
@@ -131,7 +129,6 @@ task = "tests/rule_suite/task-coding-review.md"
 rules = [
     "Give each function at most 3 parameters.",
     "Replace a hardcoded number or string, such as a timeout of `30` seconds, with a named constant or a configuration setting.",
-    "Write a type hint on every function and every class attribute.",
     "Write names in full words, such as `count`, not abbreviations, such as `cnt`.",
 ]
 
@@ -148,4 +145,15 @@ task = "tests/rule_suite/task-coding-review.md"
 rules = [
     "Report a finding only when it names a problem that the code or the document has today.",
     "Quote the line or the symbol.",
+]
+
+[[cases]]
+name = "coding-python, the rules of the Python conventions template"
+document = "src/yesmerge/project/templates/conventions/python.md"
+task = "tests/rule_suite/task-coding-python.md"
+rules = [
+    "Write a type hint on every function and every class attribute.",
+    "Write a type that names the shape of the value, such as a Pydantic model, in place of the type `Any`. Write `dict[str, Any]` only for raw data before its validation, such as the result of `tomllib.loads`.",
+    "Write each test as a `pytest` test.",
+    "Write the parametrized test of the coding standard's rule **Parametrized cases** under `@pytest.mark.parametrize`.",
 ]
