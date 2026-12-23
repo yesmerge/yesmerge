@@ -526,6 +526,7 @@ of each step.
 ```bash
 yesmerge init ~/dev/newproject             # writes yesmerge.toml, .claude/settings.json, CLAUDE.md, AGENTS.md
 yesmerge doctor --project ~/dev/newproject # validates yesmerge.toml and prints every section
+yesmerge project trial ~/dev/newproject  # runs the [setup] steps and the [checks] commands twice, as a worker does
 yesmerge project add ~/dev/newproject
 ```
 
@@ -616,6 +617,25 @@ coverage  = "uvx diff-cover coverage.xml --compare-branch=origin/main"
 Add each report file that the `tests` command writes to `.gitignore`, such as `cover.out` and
 `coverage.xml` of the Go commands. `evidence run`
 refuses a checkout that holds an untracked file that git does not ignore.
+
+`yesmerge project trial <the project>` is the readiness trial. It tests whether a worker can run the
+project's commands. The trial creates a new worktree at the default branch of `origin`, and runs
+each `[setup]` step and each `[checks]` command there in two rounds, in the environment of a worker.
+The second round runs every command again in the same worktree, as a worker's retry does. A
+`[checks]` command of `"none"` does not run. The tests hold the machine's test slot. After a failed
+command, no later command of the round runs, as in `yesmerge evidence run`. After the commands of
+each round, the trial fails while the worktree holds a file that git does not ignore, such as a
+`coverage.xml` of the tests, because `yesmerge evidence run` refuses such a checkout. Each
+`[checks]` command gets the time of `[deliver.merge_result] timeout`, 30 minutes by default. The
+trial prints the run time of each command, each failure with the end of its output, and each command
+that passed in one round and failed in the other, such as a command with a flaky test. It also
+prints the time and the disk size of a new worktree: the seconds of git, the seconds of the
+`[setup]` steps of round 1, and the size of the worktree after them. The trial judges each command
+by its exit status alone, because YesMerge reads no test runner of any language. It stores its
+result in `yesmerge-trial.json` of the primary checkout's git folder, and exits 1 when a command
+failed or did not run. `yesmerge doctor --project` names the trial as a missing setup step until a
+stored trial passed with the current commands of `[setup]` and `[checks]`. So a change of such a
+command needs a new trial.
 
 `[checks] ci_jobs` names the GitHub Actions jobs that must end green at a PR's head, such as
 `ci_jobs = ["tests"]`. The gate's check `ci_jobs` refuses the merge while such a job has no run at

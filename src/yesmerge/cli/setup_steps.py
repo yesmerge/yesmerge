@@ -72,6 +72,9 @@ class ProjectFacts(NamedTuple):
     init_files_found: bool
     #: Whether `yesmerge.toml` sets `[checks]`.
     checks_set: bool
+    #: Whether the stored result of the last readiness trial passed, and tried the current commands of
+    #: `[setup]` and `[checks]`.
+    trial_passed: bool
     #: Whether `AGENTS.md` exists and no line of it holds the placeholder of the building blocks.
     building_blocks_named: bool
     registered: bool
@@ -152,7 +155,8 @@ def machine_steps(facts: MachineFacts) -> list[SetupStep]:
 
 def project_steps(facts: ProjectFacts) -> list[SetupStep]:
     """The setup steps of the project, each after the steps whose result it needs, such as the
-    registration after `yesmerge init`. A clone leaves out the scheduled jobs, as `jobs_left_out` says."""
+    registration after `yesmerge init`, and the readiness trial after `[checks]`. A clone leaves out the
+    scheduled jobs, as `jobs_left_out` says."""
     checkout = shlex.quote(str(facts.checkout))
     config_folder = facts.worker_claude_config
     claude = "claude" if config_folder is None else f"{CLAUDE_CONFIG_VARIABLE}={shlex.quote(config_folder)} claude"
@@ -169,6 +173,13 @@ def project_steps(facts: ProjectFacts) -> list[SetupStep]:
             "find the project's lint, test and coverage commands, check that each one passes on the default "
             "branch, and write them as precommit, tests and coverage in [checks] of yesmerge.toml",
             facts.checks_set,
+        ),
+        SetupStep(
+            "the readiness trial of the [setup] steps and the [checks] commands",
+            "the tool",
+            f"run `{TOOL_NAME} project trial {checkout}`; it runs the full tests twice. On a failure, fix the [setup] "
+            "step or the [checks] command that it names, and run it again",
+            facts.trial_passed,
         ),
         SetupStep(
             "the path of the project's list of building blocks in AGENTS.md",

@@ -43,6 +43,8 @@ CHECKS_ACTION = (
     "find the project's lint, test and coverage commands, check that each one passes on the default branch, and "
     "write them as precommit, tests and coverage in [checks] of yesmerge.toml"
 )
+#: The part of the setup step of the project that the readiness trial sets up.
+TRIAL_STEP_PART = "the readiness trial of the [setup] steps and the [checks] commands"
 
 
 def filled_challenger_prompt(name: str) -> str:
@@ -556,14 +558,16 @@ def test_doctor_project_without_a_config_prints_every_setup_step_and_init_as_the
         "setup steps of the project, in order:",
         f"1. missing: yesmerge.toml and the instruction files of the project; the tool: run `yesmerge init {quoted}`",
         f"2. missing: the commands of [checks] in yesmerge.toml; Claude: {CHECKS_ACTION}",
-        "3. missing: the path of the project's list of building blocks in AGENTS.md; Claude: write the path of the "
+        f"3. missing: {TRIAL_STEP_PART}; the tool: run `yesmerge project trial {quoted}`; it runs the full tests "
+        "twice. On a failure, fix the [setup] step or the [checks] command that it names, and run it again",
+        "4. missing: the path of the project's list of building blocks in AGENTS.md; Claude: write the path of the "
         f"project's list of building blocks in place of {BUILDING_BLOCKS_PLACEHOLDER} in AGENTS.md",
-        f"4. missing: the registration of the project; the tool: run `yesmerge project add {quoted}`",
-        "5. missing: the worktrees folder in the Claude Code settings; the human: run "
+        f"5. missing: the registration of the project; the tool: run `yesmerge project add {quoted}`",
+        "6. missing: the worktrees folder in the Claude Code settings; the human: run "
         f"`yesmerge project worktrees-entry {quoted}` in a terminal of your own",
-        "6. missing: the trust of Claude Code in the primary checkout; the human: run "
+        "7. missing: the trust of Claude Code in the primary checkout; the human: run "
         f"`cd {quoted} && claude` in a terminal, accept the trust prompt, then quit",
-        "7. missing: the scheduled jobs of the runner, the dashboard and the backup; the tool: run "
+        "8. missing: the scheduled jobs of the runner, the dashboard and the backup; the tool: run "
         f"`yesmerge service install {quoted}` in a terminal of the desktop session",
         f"next step: 1, the tool: run `yesmerge init {quoted}`",
     ]
@@ -584,7 +588,7 @@ def test_doctor_project_on_a_clone_leaves_out_the_jobs_step_until_the_machine_in
     assert main(["doctor", "--project", str(checkout)]) == 0
     lines = capsys.readouterr().out.splitlines()
     steps = lines[lines.index("setup steps of the project, in order:") + 1 : -1]
-    assert [step.partition(":")[0] for step in steps if "scheduled jobs" in step] == (["7. done"] if installed else [])
+    assert [step.partition(":")[0] for step in steps if "scheduled jobs" in step] == (["8. done"] if installed else [])
     assert (JOBS_LEFT_OUT_LINE in lines) != installed
 
 
@@ -634,7 +638,7 @@ def test_doctor_project_reads_the_trust_of_the_checkout_and_of_each_folder_above
     if trusted_folder is not None:
         write_trust(claude_global_config, {(checkout.resolve() / trusted_folder).resolve(): value})
     (line,) = trust_step_lines(checkout, capsys)
-    assert line.startswith(f"6. {state}: {TRUST_STEP_PART}; the human: ")
+    assert line.startswith(f"7. {state}: {TRUST_STEP_PART}; the human: ")
 
 
 def test_doctor_project_reads_the_trust_from_the_folder_of_claude_config_dir(  # noqa: PLR0913 -- pytest hands each fixture and each parametrized value as its own argument
@@ -645,10 +649,10 @@ def test_doctor_project_reads_the_trust_from_the_folder_of_claude_config_dir(  #
     config_folder = claude_global_config.parent / "worker-claude"
     monkeypatch.setenv(CLAUDE_CONFIG_VARIABLE, str(config_folder))
     (line,) = trust_step_lines(checkout, capsys)
-    assert line.startswith(f"6. missing: {TRUST_STEP_PART}")
+    assert line.startswith(f"7. missing: {TRUST_STEP_PART}")
     write_trust(config_folder / ".claude.json", {checkout.resolve(): True})
     (line,) = trust_step_lines(checkout, capsys)
-    assert line.startswith(f"6. done: {TRUST_STEP_PART}")
+    assert line.startswith(f"7. done: {TRUST_STEP_PART}")
 
 
 @pytest.mark.parametrize("variable_file", ["worker.env", "widget/project.env"], ids=["machine", "project"])
@@ -665,15 +669,15 @@ def test_doctor_project_reads_the_trust_from_the_config_folder_of_a_worker(  # n
     (line,) = trust_step_lines(checkout, capsys)
     command = f"cd {shlex.quote(str(checkout))} && {CLAUDE_CONFIG_VARIABLE}={shlex.quote(str(config_folder))} claude"
     assert line == (
-        f"6. missing: {TRUST_STEP_PART}; the human: run `{command}` in a terminal, accept the trust prompt, then quit"
+        f"7. missing: {TRUST_STEP_PART}; the human: run `{command}` in a terminal, accept the trust prompt, then quit"
     )
     write_trust(config_folder / ".claude.json", {checkout.resolve(): True})
     (line,) = trust_step_lines(checkout, capsys)
-    assert line.startswith(f"6. done: {TRUST_STEP_PART}")
+    assert line.startswith(f"7. done: {TRUST_STEP_PART}")
     (config_folder / ".claude.json").write_text("not json")
     warning, line = trust_step_lines(checkout, capsys)
     assert warning.startswith(f"warning: the check of the trust of {checkout.resolve()} failed: ")
-    assert line.startswith(f"6. missing: {TRUST_STEP_PART}; the human: run `{command}`")
+    assert line.startswith(f"7. missing: {TRUST_STEP_PART}; the human: run `{command}`")
 
 
 def test_doctor_project_names_a_project_environment_file_that_it_cannot_read(
@@ -684,7 +688,7 @@ def test_doctor_project_names_a_project_environment_file_that_it_cannot_read(
     assert warning.startswith(
         f"warning: the check of the trust of {checkout.resolve()} failed: [runner] environment_file "
     )
-    assert step.startswith(f"6. missing: {TRUST_STEP_PART}")
+    assert step.startswith(f"7. missing: {TRUST_STEP_PART}")
 
 
 @pytest.mark.parametrize("text", ["not json", '{"projects": []}'], ids=["not json", "projects not an object"])
@@ -698,7 +702,7 @@ def test_doctor_project_names_a_global_config_that_it_cannot_read(  # noqa: PLR0
         f"warning: the check of the trust of {checkout.resolve()} failed: {claude_global_config} is not a config "
         "file of Claude Code: "
     )
-    assert step.startswith(f"6. missing: {TRUST_STEP_PART}")
+    assert step.startswith(f"7. missing: {TRUST_STEP_PART}")
 
 
 def test_doctor_project_after_init_warns_of_the_missing_checks_and_names_them_as_the_next_step(

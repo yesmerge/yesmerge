@@ -51,7 +51,7 @@ steps = [
 # before a merge whose head does not contain the default branch.
 # setup       = ["sync"]                      # names of [setup] steps, run in the scratch worktree
 # environment = { SKIP = "lychee" }           # added to the environment of the two checks
-# timeout     = "30m"                         # of each check
+# timeout     = "30m"                         # of each check, here and in yesmerge project trial
 
 # [guard]
 # The project's own guard rules. The tool's general rules apply whatever this section says.
