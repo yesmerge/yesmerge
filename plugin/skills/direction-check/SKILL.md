@@ -241,6 +241,10 @@ Follow these rules in every part:
 - **Example of a case**: Show each case on which the runs disagree as one example. Give the input,
   such as a command, the right result, and the result before and after the change. Run the
   example yourself when the run takes less than ten minutes.
+- **The judge's measurement**: When the part "Verdict" of the judge's report names a measurement
+  that settles a claim, take the measurement yourself when it takes less than ten minutes. An
+  example is a count of rows with `yesmerge sql --readonly`. Write the measurement and its result
+  in the judge's bullet of part 3, and weigh the result in part 5.
 - **Named by its effect**: Name a pull request, an issue and a design by what it does, such as
   "the 73 lines that the pull request added". Give its number only as the link.
 - **Words of the human**: Write the brief in the words of the code and of the human's requests.
