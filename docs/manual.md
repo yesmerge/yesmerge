@@ -1920,9 +1920,10 @@ The `[complexity]` section of `yesmerge.toml` names the commands that start ruff
 Each command measures the worktree of the current folder, or reads the work item of a PR.
 
 `[project] test_paths` of `yesmerge.toml` holds the glob patterns of the test files, such as
-`**/tests/**`. The complexity commands count a file that one pattern matches as test code, and leave
-it out of the source delta. The key stands outside `[complexity]`, so a project without ruff and
-complexipy sets its test patterns too. A file that still sets the old key `[complexity] test_paths`
+`**/tests/**`. The complexity commands leave a file that one pattern matches out of the source delta.
+`yesmerge review launch` counts such a file as test code when it picks the vendors of round 1 by
+`[review.round1]`. The key stands outside `[complexity]`, so a project without ruff and complexipy
+sets its test patterns too. A file that still sets the old key `[complexity] test_paths`
 keeps its patterns, and `yesmerge doctor --project .` warns until the key moves.
 
 ```bash
