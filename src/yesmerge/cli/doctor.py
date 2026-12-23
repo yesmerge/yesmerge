@@ -8,8 +8,9 @@ while that file lacks the auto mode rule for the archive of a finished session, 
 setup steps of the machine. With `--project`, the project's `yesmerge.toml`, the read of its default
 branch, its effective tier-human list, a warning while its checkout holds no Python file, a warning
 while the Claude Code settings miss its worktrees folder, its instruction files, a warning while its
-`[checks]`, its output style or the import of its `CLAUDE.md` is missing, whether Claude Code trusts its
-primary checkout, and the setup steps of the project instead."""
+`[checks]`, its output style or the import of its `CLAUDE.md` is missing, a warning on each
+`[checks]` command of none, whether Claude Code trusts its primary checkout, and the setup steps of
+the project instead."""
 
 import json
 import os

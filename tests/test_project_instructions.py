@@ -492,8 +492,27 @@ def test_a_project_as_init_writes_it_with_checks_gets_no_setup_warning(checkout:
 def test_a_project_without_checks_gets_a_setup_warning(checkout: Path) -> None:
     assert setup_check(checkout, "") == [
         f"warning: {checkout / 'yesmerge.toml'} sets no [checks], so `yesmerge evidence run` refuses every PR of the "
-        "project; write the commands precommit, tests and coverage in [checks]"
+        "project; write the commands precommit, tests and coverage in [checks], or none for a project without a "
+        "precommit or a coverage command"
     ]
+
+
+@pytest.mark.parametrize(
+    ("precommit", "coverage", "lines"),
+    [
+        ("none", "cover", [project_instructions.NO_PRECOMMIT_LINE]),
+        ("lint", "none", [project_instructions.NO_COVERAGE_LINE]),
+        ("none", "none", [project_instructions.NO_PRECOMMIT_LINE, project_instructions.NO_COVERAGE_LINE]),
+        ("None", "cover", []),
+    ],
+    ids=["precommit", "coverage", "both", "only-the-lowercase-word"],
+)
+def test_a_command_of_none_gets_a_setup_warning(  # noqa: PLR0913 -- pytest gives each fixture and parameter by its name
+    checkout: Path, precommit: str, coverage: str, lines: list[str]
+) -> None:
+    config_text = f'[checks]\nprecommit = "{precommit}"\ntests = "test"\ncoverage = "{coverage}"\n'
+    path = checkout / "yesmerge.toml"
+    assert setup_check(checkout, config_text) == [line.format(path=path) for line in lines]
 
 
 @pytest.mark.parametrize(

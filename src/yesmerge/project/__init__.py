@@ -114,13 +114,18 @@ class StepsSection(ConfigTable):
 
 #: The `[checks] min_changed_line_coverage` of a project that leaves the key out, in percent.
 DEFAULT_MIN_CHANGED_LINE_COVERAGE = 80.0
+#: The value of `[checks] precommit` or `[checks] coverage` that says the project has no such command.
+NO_COMMAND = "none"
 
 
 class ChecksSection(ConfigTable):
     """The whole-suite commands whose results the gate demands for every PR."""
 
+    #: The command that runs the hooks over every file, or `NO_COMMAND`.
     precommit: Text
     tests: Text
+    #: The command that prints the changed-line coverage, or `NO_COMMAND`. With `NO_COMMAND`, the
+    #: gate demands no changed-line coverage, and `min_changed_line_coverage` has no effect.
     coverage: Text
     #: The lowest changed-line coverage, in percent, that the gate accepts from a `tests` record. A
     #: project that leaves the key out gets `DEFAULT_MIN_CHANGED_LINE_COVERAGE`, and a project that
@@ -134,6 +139,18 @@ class ChecksSection(ConfigTable):
     #: The names of the GitHub Actions jobs that must end green at a PR's head before the gate lets
     #: the PR merge, such as `tests`. Each run of a matrix job counts, such as `tests (ubuntu-latest)`.
     ci_jobs: list[Text] = []
+
+    def precommit_command(self) -> str | None:
+        """The `precommit` command, or None when the project set `NO_COMMAND`."""
+        return _command_or_none(self.precommit)
+
+    def coverage_command(self) -> str | None:
+        """The `coverage` command, or None when the project set `NO_COMMAND`."""
+        return _command_or_none(self.coverage)
+
+
+def _command_or_none(value: str) -> str | None:
+    return None if value == NO_COMMAND else value
 
 
 class DeliverCommand(ConfigTable):

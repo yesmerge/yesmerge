@@ -287,9 +287,10 @@ class _Sequence:
 
     def _rerun_merge_result(self, facts: gate.PullRequestFacts) -> None:
         """Run `[checks] precommit` and `[checks] tests` on the default branch merged with the head,
-        in a scratch worktree that never touches the primary checkout's files. The two checks run at
-        low OS priority. The `tests` step runs in the machine's test slot of `yesmerge.cli.test_slots`,
-        ahead of each waiting evidence run. A failure closes the row.
+        in a scratch worktree that never touches the primary checkout's files. A `precommit` of
+        `NO_COMMAND` runs nothing. The two checks run at low OS priority. The `tests` step runs in
+        the machine's test slot of `yesmerge.cli.test_slots`, ahead of each waiting evidence run. A
+        failure closes the row.
         `_merge_result` says when the checks run."""
         try:
             _say(self._merge_result(facts))
@@ -324,8 +325,9 @@ class _Sequence:
             git.merge_without_commit(scratch, head, self.timeout)
             for step in self.config.merge_result_steps():
                 run_step(step, scratch, pr=self.pr)
-            precommit = Step(name="precommit", run=checks.precommit, timeout=section.timeout)
-            run_step(precommit, scratch, environment=environment, pr=self.pr, low_priority=True)
+            if (precommit_command := checks.precommit_command()) is not None:
+                precommit = Step(name="precommit", run=precommit_command, timeout=section.timeout)
+                run_step(precommit, scratch, environment=environment, pr=self.pr, low_priority=True)
             with test_slot(DELIVERY_RERUN, self.pr, scratch) as slot:
                 tests = Step(name="tests", run=checks.tests, timeout=section.timeout)
                 run_step(
@@ -336,7 +338,8 @@ class _Sequence:
                     low_priority=True,
                     inherited_descriptors=(slot,),
                 )
-        return f"the merge result of {head[:8]} and {default_branch} {current[:8]} passed precommit and tests"
+        passed = "tests" if checks.precommit_command() is None else "precommit and tests"
+        return f"the merge result of {head[:8]} and {default_branch} {current[:8]} passed {passed}"
 
     def _read_the_approval_again(self, facts: gate.PullRequestFacts) -> None:
         """The gate's approval check, with the approval rows and the tier read again
