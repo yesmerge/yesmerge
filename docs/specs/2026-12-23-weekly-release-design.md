@@ -391,8 +391,10 @@ links of section 3.6 work at once.
   *Unreleased* in `CHANGELOG.md`. `claude plugin marketplace remove` uninstalls the plugin from every
   scope, so the steps must restore the key.
 
-Claude Code updates a marketplace that it added at a branch to the newest commit of that branch. The
-manifest on `release` holds no version, so each move of the branch updates the plugin.
+Claude Code turns auto-update off by default for a third-party marketplace, such as one added at
+the branch `release`. So a move of the branch updates the plugin only on a machine that turned
+auto-update on. Section 3.5 of `docs/specs/2026-12-23-plugin-program-versions-in-step-design.md`
+turns it on in `yesmerge project add`.
 
 Until the first release after this task, the branch `release` holds the guide and the `project add`
 of the release before. That guide's sentence still names the guide on `main`, and its `project add`
