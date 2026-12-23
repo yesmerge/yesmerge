@@ -11,6 +11,7 @@
 # worktrees_root = "~/dev/worktrees/PROJECT"
 # plans_dir      = "docs/plans"               # the plan documents whose tasks yesmerge deliver files as sub-issues
 # specs_dir      = "docs/specs"               # the design specs
+# test_paths     = ["**/tests/**", "**/test_*.py", "**/conftest.py"]  # the files that count as tests
 
 [setup]
 # Run in each new worktree, in order. A retry runs every step again, so every step must
@@ -165,7 +166,6 @@ approve_every_pr = true  # every PR waits for your yes; remove this line after t
 # arguments itself. `yesmerge complexity checkpoint` needs this section.
 # ruff       = "uv run ruff"
 # complexipy = "uv run complexipy"
-# test_paths = ["**/tests/**", "**/test_*.py", "**/conftest.py"]  # the files that count as tests
 # timeout    = "5m"                           # for each measuring command
 # review_fix_floor = 8                        # the alarm numbers
 # review_fix_ratio = 0.20

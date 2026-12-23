@@ -94,6 +94,9 @@ class ProjectSection(ConfigTable):
     #: The folder of the design specs, relative to the repository's top folder, which the skills of
     #: stage B read.
     specs_dir: Path = Path("docs/specs")
+    #: Glob patterns of the test files, relative to the repository's top folder. A file that one
+    #: pattern matches is test code, and every other file is source code or prose.
+    test_paths: list[Text] = ["**/tests/**", "**/test_*.py", "**/conftest.py"]
 
     def worktrees_folder(self, primary_checkout: Path) -> Path:
         """The folder of the project's worktrees. Without a configured root, the worktrees sit beside
@@ -267,8 +270,9 @@ class ComplexitySection(AlarmNumbers):
     ruff: Text
     #: The command that starts complexipy in the project's environment, such as `uv run complexipy`.
     complexipy: Text
-    #: Glob patterns of the test files, relative to the repository's top folder.
-    test_paths: list[Text] = ["**/tests/**", "**/test_*.py", "**/conftest.py"]
+    #: The old place of `[project] test_paths`. `ProjectConfig.test_paths` reads the patterns of a
+    #: file that still sets this key, and `yesmerge doctor` warns on it and leaves it out.
+    test_paths: list[Text] | None = Field(default=None, exclude=True)
     #: How long each measuring command may run.
     timeout: Duration = timedelta(minutes=5)
 
@@ -358,13 +362,22 @@ class ProjectConfig(ConfigTable):
             raise ValueError(f"deliver.merge_result.setup names no [setup] step: {', '.join(unknown)}")
         return self
 
+    @model_validator(mode="after")
+    def _test_paths_in_one_place(self) -> ProjectConfig:
+        if "test_paths" in self.project.model_fields_set and self.old_test_paths is not None:
+            raise ValueError("[project] test_paths and [complexity] test_paths are both set; keep only [project]")
+        return self
+
+    @property
+    def old_test_paths(self) -> list[str] | None:
+        """The patterns of the old key `[complexity] test_paths`, or None when the file leaves it out."""
+        return None if self.complexity is None else self.complexity.test_paths
+
     @property
     def test_paths(self) -> list[str]:
-        """The glob patterns of `[complexity] test_paths`, or their default when the file leaves out
-        `[complexity]`."""
-        if self.complexity is None:
-            return ComplexitySection.model_fields["test_paths"].get_default()
-        return self.complexity.test_paths
+        """The glob patterns of the test files: those of `[project] test_paths`, or those of the old
+        key `[complexity] test_paths` when the file still sets the old key."""
+        return self.project.test_paths if self.old_test_paths is None else self.old_test_paths
 
     def merge_result_steps(self) -> list[Step]:
         """The `[setup]` steps that `[deliver.merge_result]` names, in the order it names them."""
