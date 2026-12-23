@@ -21,10 +21,13 @@ from yesmerge.project.commands import run_step
 
 
 class Meters(FrozenModel):
-    """The project's measuring commands, and the worktree whose environment runs them. A command
-    such as `uv run ruff` finds the tool in the environment of the folder it runs in."""
+    """The project's measuring commands, its test patterns, and the worktree whose environment runs
+    the commands. A command such as `uv run ruff` finds the tool in the environment of the folder it
+    runs in."""
 
     section: ComplexitySection
+    #: The patterns of `[project] test_paths`, which tell a test file from a source file.
+    test_paths: list[str]
     folder: Path
 
 
@@ -46,9 +49,9 @@ def measure(tree: Path, files: Sequence[str], meters: Meters) -> Measurement:
         if not output.is_file():
             raise YesMergeError(f"`{section.complexipy}` wrote no output in {meters.folder}")
         complexipy = output.read_text(encoding="utf-8")
-    sources = {path: (top / path).read_bytes() for path in files if not is_test_path(path, section.test_paths)}
+    sources = {path: (top / path).read_bytes() for path in files if not is_test_path(path, meters.test_paths)}
     outputs = ToolOutputs(folder=meters.folder.resolve(), tree=top, ruff=ruff, complexipy=complexipy, sources=sources)
-    return parse_measurement(outputs, section.test_paths)
+    return parse_measurement(outputs, meters.test_paths)
 
 
 def _command(program: str, arguments: Sequence[str]) -> str:

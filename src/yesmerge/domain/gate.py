@@ -78,7 +78,7 @@ _BINARY_MARKER = re.compile(
 class CheckpointFacts:
     """What `checkpoint` reads of a PR at the checked tier auto: its changed files, its diff, the
     complexity checkpoints of its work item in the order they were recorded, the project's
-    `[complexity] test_paths`, its head, the read of its merge base with the default branch, which runs
+    `[project] test_paths`, its head, the read of its merge base with the default branch, which runs
     only when a checkpoint at the head needs it, and whether the item of a binary file is at `human`."""
 
     files: Sequence[ChangedFile]

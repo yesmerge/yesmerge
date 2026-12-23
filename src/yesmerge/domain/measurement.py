@@ -80,7 +80,7 @@ EMPTY_MEASUREMENT = Measurement(
 
 def is_test_path(path: str, test_paths: Iterable[str]) -> bool:
     """Whether a path relative to the tree's top folder matches one of the glob patterns of
-    `[complexity] test_paths`."""
+    `[project] test_paths`."""
     return any(PurePosixPath(path).full_match(pattern) for pattern in test_paths)
 
 
