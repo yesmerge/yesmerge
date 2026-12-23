@@ -1185,9 +1185,7 @@ def test_the_settings_file_of_a_run_lets_the_challenger_read_the_state_of_an_iss
     assert {"Bash(gh issue create:*)", "Bash(gh issue close:*)", "Bash(gh issue comment:*)"} <= set(
         denied_issue_commands
     )
-    assert "gh issue view <number> --json state" in (PACKAGE_PROMPTS / "challenger" / "file.md").read_text(
-        encoding="utf-8"
-    )
+    assert "gh issue view 251 --json state" in (PACKAGE_PROMPTS / "challenger" / "file.md").read_text(encoding="utf-8")
 
 
 def prompt_case(event: SignalEvent | None, config: ProjectConfig) -> challenge.ChallengeCase:
