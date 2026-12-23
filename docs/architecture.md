@@ -251,7 +251,7 @@ removed from a program file of the CLI, and for each such file that failed its s
 each heartbeat of a long job whose log stayed unchanged for two heartbeats while the job still ran.
 `src/yesmerge/cli/heartbeat.py` writes it. The log `checkup-picks` holds one line at INFO for each
 finding of a checkup, with the keys `repo`, `issue`, `finding`, `title`, `dimension`, `kind` and
-`picked`. `src/yesmerge/cli/checkup_picks.py` writes it. A rerun writes each line again, so a reader
+`picked` beside `at` and `level`. `src/yesmerge/cli/checkup_picks.py` writes it. A rerun writes each line again, so a reader
 keeps the newest line of each `repo`, `issue` and `finding`. The log `claude-files` holds one line for each file
 that `yesmerge claude-file write` wrote, at WARNING, so the health step counts the writes. The log
 `github-apps` holds one line at WARNING for each renewal of a GitHub App's token that kept the live
