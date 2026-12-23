@@ -15,7 +15,13 @@ from yesmerge.domain.direction import SignalEvent, escalation_events
 from yesmerge.domain.escapes import FORMS, EscapeFacts, escape_line_check
 from yesmerge.domain.human_list import EffectiveList, effective_list
 from yesmerge.domain.intake import intake_of_line
-from yesmerge.domain.protected_paths import FileTexts, OwnPaths, ProtectedPathFacts, protected_changes
+from yesmerge.domain.protected_paths import (
+    FileTexts,
+    OwnPaths,
+    ProtectedPathFacts,
+    protected_changes,
+    small_change_covered_paths,
+)
 from yesmerge.domain.tiers import is_documentation_only
 from yesmerge.models import YesMergeError
 from yesmerge.models.approvals import Approval, Decision, IssueApproval
@@ -714,6 +720,16 @@ def test_yesmerge_s_own_config_decides_the_tier_of_its_protected_paths(
     config = load_project_config(tmp_path)
     facts = ProtectedPathFacts([changed(path)], config, _no_texts, NO_OWN)
     assert gate.protected_paths("auto", facts) == outcome
+
+
+def test_yesmerge_s_own_python_rules_are_a_process_document_that_a_small_change_may_cover(tmp_path: Path) -> None:
+    """YesMerge's `[review] coding_standards` names its Python rules, outside every prefix of its
+    `[guard] protected_paths`. The test reads a copy of the file, as the test above says."""
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "yesmerge.toml").write_text(OWN_PROJECT_CONFIG.read_text())
+    config = load_project_config(tmp_path)
+    rules = "src/yesmerge/project/templates/conventions/python.md"
+    assert (rules in config.process_document_paths, rules in small_change_covered_paths(config)) == (True, True)
 
 
 def test_an_unresolved_must_fix_thread_fails_the_review() -> None:

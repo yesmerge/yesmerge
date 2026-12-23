@@ -24,7 +24,7 @@ pytestmark = pytest.mark.usefixtures("claude_home", "codex_home")
 #: The top folder of this repository.
 REPOSITORY = Path(__file__).resolve().parent.parent
 #: The number of cases of the suite.
-SUITE_CASES = 10
+SUITE_CASES = 11
 
 
 @pytest.fixture

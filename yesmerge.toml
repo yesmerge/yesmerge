@@ -56,6 +56,11 @@ primary_checkout_live_paths = ["yesmerge.toml"]
 [runner]
 # A worker starts on the model of the `claude-strong` role, which `yesmerge model claude-strong` prints.
 
+[review]
+# YesMerge's own Python rules, which a session and a review follow beside the installed coding standard.
+# The file is also the template whose rules a project with Python code copies.
+coding_standards = "src/yesmerge/project/templates/conventions/python.md"
+
 [tiers]
 # The multiple of a task's forecast at which the complexity checkpoint fires the signal `forecast`.
 forecast_overrun_multiple = 2

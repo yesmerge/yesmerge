@@ -967,27 +967,11 @@ place, such as a database row or a file, write its id, or its path and line. Whe
 keeps the content, write the part that shows the cause, in a field of its own. Never write the
 value of a secret. In a log that leaves the machine, write no personal data.
 
-## Python code
-
-### Type safety
-
-- **Type hints**: Write a type hint on every function and every class attribute.
-- **No `Any`**: Write a type that names the shape of the value, such as a Pydantic model, in place
-  of the type `Any`. Write `dict[str, Any]` only for raw data before its validation, such as the
-  result of `tomllib.loads`.
-
-### Pydantic models
-
-- **Outside data**: Use Pydantic models for the data that a function reads from outside the process
-  or writes outside it. Such data is a CLI argument, the content of a file, a network response or a
-  database row.
-
 ### Testing
 
-- **Unit tests**: Write a `pytest` unit test for each function that holds a branch or a
-  computation.
-- **Parametrized cases**: Write test cases that differ only in their values as one test under
-  `@pytest.mark.parametrize`.
+- **Unit tests**: Write a unit test for each function that holds a branch or a computation.
+- **Parametrized cases**: Write test cases that differ only in their values as one parametrized
+  test, which runs once per case.
 - **System tests**: Write one system test for each end-to-end flow that the change adds or changes,
   such as a command that imports a file into the database. Start the test at the process's outer
   entry point, such as a CLI command or an HTTP route.
