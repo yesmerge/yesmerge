@@ -325,6 +325,11 @@ def test_the_trial_fact_of_b_matches_the_line_that_the_trial_prints_for_a_flaky_
     assert re.search(str(fact["matches"]), "\n".join(report_lines(result, tmp_path)))
 
 
+def test_the_driver_types_the_sentence_of_the_setup_guide() -> None:
+    guide = (Path(__file__).parent.parent / "docs" / "setup.md").read_text(encoding="utf-8")
+    assert f"> {setup_scenario.GUIDE_SENTENCE}\n" in guide
+
+
 def test_the_driver_reads_the_ask_of_a_worker_where_the_inbox_writes_it() -> None:
     assert "row" in WaitingTask.model_fields
     assert "asks" in TaskRow.model_fields

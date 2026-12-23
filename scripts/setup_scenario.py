@@ -84,7 +84,7 @@ from scenario_driver import (
 DEFAULT_LIMIT_MINUTES = 240
 #: The sentence of `docs/setup.md` that the human types.
 GUIDE_SENTENCE = (
-    "Set up YesMerge for this project as https://github.com/yesmerge/yesmerge/blob/main/docs/setup.md says."
+    "Set up YesMerge for this project as https://github.com/yesmerge/yesmerge/blob/release/docs/setup.md says."
 )
 #: The folder of the stored projects, whose folders a scenario names in `parts`.
 PROJECTS_FOLDER = Path(__file__).resolve().parent.parent / "tests" / "existing_projects"
