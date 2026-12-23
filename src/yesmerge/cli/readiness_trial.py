@@ -62,9 +62,9 @@ _EVERY_EXIT_STATUS = range(-256, 256)
 #: primary checkout.
 LEFT_OUT_LINE = (
     "warning: the coverage report left out {file}, a new source file that no test loads. diff-cover skips such a "
-    "file, so a PR that adds a source file without a test passes [checks] min_changed_line_coverage. Let the report "
-    "list each source file, such as with a test that loads each one, and run `yesmerge project trial {checkout}` "
-    "again."
+    "file, so a PR that adds a source file without a test can pass [checks] min_changed_line_coverage. Let the "
+    "report list each source file, such as with a test that loads each one, and run "
+    "`yesmerge project trial {checkout}` again."
 )
 
 #: What the coverage probe found: the coverage report lists the probe file, the report leaves it out, or
