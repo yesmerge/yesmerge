@@ -286,7 +286,7 @@ def test_sql_refuses_a_statement_that_opens_another_file_and_creates_no_file(
     ids=["count", "other-case", "subquery"],
 )
 @pytest.mark.usefixtures("connection")
-def test_sql_refuses_a_read_of_a_hidden_table_and_reads_every_other_table(  # noqa: PLR0913
+def test_sql_refuses_a_read_of_a_hidden_table_and_reads_every_other_table(  # noqa: PLR0913 -- two fixtures and the two values of a case, which a model of the case would only rename
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], query: str, error: str
 ) -> None:
     monkeypatch.setenv(HIDDEN_TABLES_VARIABLE, "challenges,review_runs")
