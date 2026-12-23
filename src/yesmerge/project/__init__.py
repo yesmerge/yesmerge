@@ -94,8 +94,7 @@ class ProjectSection(ConfigTable):
     #: The folder of the design specs, relative to the repository's top folder, which the skills of
     #: stage B read.
     specs_dir: Path = Path("docs/specs")
-    #: Glob patterns of the test files, relative to the repository's top folder. A file that one
-    #: pattern matches is test code, and every other file is source code or prose.
+    #: Glob patterns of the test files, relative to the repository's top folder.
     test_paths: list[Text] = ["**/tests/**", "**/test_*.py", "**/conftest.py"]
 
     def worktrees_folder(self, primary_checkout: Path) -> Path:
