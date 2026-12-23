@@ -269,8 +269,9 @@ class ComplexitySection(AlarmNumbers):
     ruff: Text
     #: The command that starts complexipy in the project's environment, such as `uv run complexipy`.
     complexipy: Text
-    #: The old place of `[project] test_paths`. `ProjectConfig.test_paths` reads the patterns of a
-    #: file that still sets this key, and `yesmerge doctor` warns on it and leaves it out.
+    #: The old place of `[project] test_paths`. The read of `ProjectConfig` copies the patterns of a
+    #: file that still sets this key into `[project] test_paths`. `yesmerge doctor` warns while the
+    #: file sets this key, and leaves the key out of its print of `[complexity]`.
     test_paths: list[Text] | None = Field(default=None, exclude=True)
     #: How long each measuring command may run.
     timeout: Duration = timedelta(minutes=5)
