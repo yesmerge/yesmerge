@@ -93,7 +93,7 @@ The plugin README's lines for a user who installs only the plugin:
 |---|---|
 | S1 | From Sunday 06:00, the runner pass files the week's release issue once for each project whose runner switch is on and whose `yesmerge.toml` holds `[release]`. The issue has the label `release`. Its body tells the worker to follow the file that `[release] steps` names. |
 | S2 | The worker drops the release issue when no file under `src/` or `plugin/`, and neither `pyproject.toml`, `docs/setup.md` nor `docs/manual.md`, changed since the newest release. |
-| S3 | The release starts from the newest commit of `main` whose push run of `tests.yml` ended with `success`. The worker drops the release issue when no such commit came after the newest release. |
+| S3 | The worker drops the release issue when the push run of `tests.yml` on the head of `main` ends with a conclusion other than `success`, and names the run. |
 | S4 | Otherwise the worker opens the release PR at tier auto. The PR moves the lines of *Unreleased* and of each section whose version has no GitHub release into the section of the next version of `CHANGELOG.md`. It adds a line for each other change since the newest release that a user sees. |
 | S5 | Stage D of the release PR checks the PR head: scenario A in a new Linux container on the Mac, an install of its wheel in a scratch tool folder on the Mac, and the pull-request run of `tests.yml`. |
 | S6 | Once #273 has built scenario B, stage D also runs scenario B in such a container when the guide, the setup code or the checkup changed since the newest release. |
@@ -168,29 +168,29 @@ project whose runner switch is on, and the manual says so in the paragraph of `[
 
 `docs/releasing.md` holds the steps that the worker of the release issue follows. The paragraph of
 `docs/manual.md` that starts "A release on PyPI is a tag" keeps its facts about the workflow. T4
-moves its steps, from "To release" to "on the merge commit", into the file, and the paragraph points
-to the file.
+removes its steps, from "To release" to "on the merge commit", and the paragraph points to the file.
+Step 7 alone names the tag target.
 
 1. **The newest release**: the version of the newest GitHub release, which `release.yml` creates
    after the upload to PyPI, as `gh release list --limit 1` prints it. The next version is the
    newest tag of any kind with its last number raised by one, as the manual says today.
-2. **The tests of main (S3)**: Take the newest commit of `origin/main` whose push run of
-   `tests.yml` has the status `completed` and the conclusion `success` in its newest attempt. GitHub
-   gives a run that conclusion only when every job of the run succeeded. While the run of the head
-   has another status, wait for it. When no commit after the newest release has such a run, drop the
-   issue. When `gh` fails twice in a row, drop the issue and name the error.
+2. **The tests of main (S3)**: Read the newest attempt of the push run of `tests.yml` on the head
+   of `origin/main`. While its status is not `completed`, wait for it. GitHub gives a run the
+   conclusion `success` only when every job of the run succeeded. On any other conclusion, drop the
+   issue and name the run. When `gh` fails twice in a row, drop the issue and name the error.
 3. **Nothing to release (S2)**: When
-   `git diff --quiet v<the newest release> <the commit of step 2> -- src plugin pyproject.toml docs/setup.md docs/manual.md`
+   `git diff --quiet v<the newest release> <the head of step 2> -- src plugin pyproject.toml docs/setup.md docs/manual.md`
    exits 0, run `yesmerge backlog drop <n> --reason "no change since <the newest release>"`.
-4. **The release PR (S4)**: Start the branch at the commit of step 2. Write the section as S4 says,
-   and remove each section whose lines moved. Write the commands of step 7 under "After the merge".
+4. **The release PR (S4)**: Write the section as S4 says, and remove each section whose lines moved.
+   Write the commands of step 7 under "After the merge".
 5. **Stage D (S5)**: Check the PR head in three ways, and record the lines of each in the
    stage-D record:
    - Read the newest attempt of the pull-request run of `tests.yml` whose head is the PR head. Wait
      while its status is not `completed`. Its conclusion must be `success`.
    - Build the wheel with `uv build`, and install it with `uv tool install --python 3.14` while
-     `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` name a new temporary folder. Check that `yesmerge version`
-     prints the version of the wheel's file name, such as `0.1220.2.dev1+g1a2b3c4`.
+     `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` name a new temporary folder. Check that
+     `"$UV_TOOL_BIN_DIR/yesmerge" version` prints the version of the wheel's file name, such as
+     `0.1220.2.dev1+g1a2b3c4`. A missing program in that folder fails the check.
    - Run `uv run python scripts/linux_scenario.py` as a long job.
 
    Each new head of the release PR, such as after a review fix, runs the three checks again.
@@ -199,9 +199,8 @@ to the file.
    week tries again.
 7. **After the merge (S8, S9)**: The tag target is the head of the release PR that stage D
    tested, the second parent of the merge commit.
-   - Read the newest tag again. When a tag took the version of a weekly release, push no tag. The
-     next week's release then moves the lines of the section, as S4 says. Section 3.7 gives the rule
-     of an urgent release.
+   - Read the newest tag again. When a tag took the version, follow the rule of a taken version in
+     the paragraph **Two runs at once.** below.
    - Check that the target holds the section of the version.
    - Push the tag on the target. Then check that the run of `release.yml` passed, that
      `gh release view v<the version>` answers, and that the commit of `git ls-remote origin release`
@@ -214,9 +213,12 @@ to the file.
   with `cleanup` otherwise.
 - **Two runs at once**: An urgent release and the weekly release can take the same version. Step 7
   reads the tag again before the push. Two release PRs change the same lines of `CHANGELOG.md`, so the
-  second one meets a merge conflict at `yesmerge deliver`, and stage G resolves the conflict. The
-  scenario runs at stage D, before the merge, so no open delivery holds the next merge for its 120
-  minutes.
+  second one meets a merge conflict at `yesmerge deliver` or at `yesmerge evidence run`. The rule of a
+  taken version settles each such case: the section of a version with a GitHub release never changes.
+  A worker whose version was taken moves only its own lines into the section of the next free
+  version. A weekly worker pushes no tag and leaves those lines to the next week. An urgent worker
+  opens the PR of section 3.7 at once. The scenario runs at stage D, before the merge, so no open
+  delivery holds the next merge for its 120 minutes.
 - **Line frequency**: The worker writes one release PR or one drop reason per week.
 
 #### 3.3 The Linux scenario
@@ -236,8 +238,8 @@ steps:
    of the platform spec, without `after-restart`, with these points:
    - Install each prerequisite by the manual's route for a new user, plus Go.
    - At step 3 of that order, build the wheel from the clone with `uv build`, whose tags give
-     hatch-vcs the version, and install it. The phase `install` later builds the same commit again,
-     and its second install changes nothing.
+     hatch-vcs the version, and install it. The phase `install` later builds and installs the
+     same commit again, before its setup checks.
    - Create the sample's repository under the test account, named `tasklist-go-linux-<the date>-<six
      random letters>`.
    - Run the phase `install` with the marketplace of the clone (S13).
@@ -261,16 +263,19 @@ no other copy.
 #### 3.4 The checks of a release
 
 A release adds no install job and no workflow run. Step 5 of section 3.2 checks the head that step
-7 tags, on each platform by a route that already exists:
+7 tags on Linux and macOS, and the merge of that head with the newest `main` on Windows, each by a
+route that already exists:
 
 - **Linux**: The container of section 3.3 builds and installs the wheel of the head, and runs the
   scenario on it.
 - **macOS**: The worker runs on the maintainer's Mac, and installs the wheel of the head in a new
   temporary tool folder, beside the machine's own tool. The push run of step 2 also installed on
-  macOS, but on the commit of step 2, not on the head.
+  macOS, but on the head of `main` at step 2, which lacks the PRs that merged later.
 - **Windows**: The pull-request run of `tests.yml` runs the job `platform-check` on Windows. GitHub
-  runs it on the merge of the head with the newest `main`. That merge holds each PR that merged
-  after the head, so the Windows install checks the head only as far as those PRs leave it.
+  runs it on the merge of the head with the newest `main`. `yesmerge evidence run` merges `main`
+  into the branch before each push, so that merge differs from the head only by the PRs that merged
+  in the minutes after the push. A wheel that fails only on Windows can reach PyPI when its repair
+  merges in those minutes.
 - **The guide**: The job `tests` runs `tests/test_setup_guide.py`, which checks each command and
   each flag of the guide against the parser of the same commit. After S11, a user reads the guide of
   the tag's commit, so that test covers the defect of #270.
@@ -344,9 +349,9 @@ releases at once, as the section *An urgent release* of `docs/releasing.md` says
   `SETUPTOOLS_SCM_PRETEND_VERSION`, install it, and check the repaired step, as #279 did. Check the
   head also as step 5 of section 3.2 says, without the scenario.
 - Write the commands of step 7 of section 3.2 under "After the merge".
-- When another tag took the version, open a new PR that renames the section to the next free
-  version, and take it through the cycle with these steps. An urgent repair waits for no weekly
-  release.
+- When another tag took the version, open a new PR that moves the repair's lines as the rule of a
+  taken version in section 3.2 says, and take it through the cycle with these steps. An urgent
+  repair waits for no weekly release.
 
 #### 3.8 Scenario B
 
