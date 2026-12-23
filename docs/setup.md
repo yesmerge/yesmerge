@@ -125,16 +125,16 @@ interview*.
 8. Claude: commit the new and the changed files, and push the commit to the default branch.
 9. The tool: `yesmerge project trial .`, the readiness trial of *Set up a project* of the manual.
    Give its Bash call the time of two whole rounds and a third run of the tests and the coverage
-   command, each with a wait for the test slot. A round runs the `[setup]` steps and the checks. Act
-   on each failure and warning of the trial as the list below says. Then commit, push, and run the
-   trial again.
+   command, each with a wait for the test slot. A round runs the `[setup]` steps and the checks.
+   Before each run of the trial, remove each `[setup]` step that deletes what a check left behind,
+   as step 4 says. Act on each failure and warning of the trial as the list below says. Then
+   commit, push, and run the trial again.
    - **A command that failed in both rounds**: The project lacks a setup step. Fix the `[setup]`
      step or the `[checks]` command that the trial names, such as with a step that installs the
      toolchain.
    - **A command that passed in one round and failed in the other**: The command fails on a rerun
      in one worktree, such as a test that counts the files that its first run left behind. Fix
      that command or its test yourself, without a question to the human, so that a rerun passes.
-     Remove each `[setup]` step that deletes what a check left behind, as step 4 says.
    - **The check `clean worktree`**: Add each file that the check names to `.gitignore`, such as a
      coverage report of the tests.
    - **The warning of the coverage probe**: When the trial warns that the coverage report left out
