@@ -110,7 +110,7 @@ The plugin README's lines for a user who installs only the plugin:
 | S14 | A PR that repairs a broken setup, a security problem or lost data adds the section of its release, and pushes the tag after the merge, as S8 and S9 say. Its stage D checks the repaired step on the wheel of the PR head, and checks the head as S5 says, without the scenario. |
 | S15 | The maintainer's machine keeps the marketplace of `main`. |
 | S16 | A merge to `main` publishes nothing by itself. |
-| S17 | When the job `publish` of a tag's run of `release.yml` passed and its job `github-release` failed, the worker creates the GitHub release of the tag from the files of the run. The worker of that release does so at step 7, and the worker of the next release at step 1, before S4 reads which versions have a GitHub release. |
+| S17 | When the job `publish` of a tag's run of `release.yml` passed and its job `github-release` failed, the worker creates the GitHub release of the tag from the files of the run. The worker of that release does so at step 7. The worker of the next release, weekly or urgent, does so before S4 reads which versions have a GitHub release. |
 
 ### 2. Parts
 
@@ -262,9 +262,10 @@ worker does the job's step itself:
 - **Failure path**: At step 7, a failed read of the run, a failed download or a failed release
   leaves the branch `release` as it is, and the worker files the failure with the label `cleanup`.
   Step 1 of the next release tries again. At step 1, the same failure drops the release issue and
-  names the error, because S4 needs the GitHub release. The download fails also when GitHub removed
-  the files of a run after the retention days of the repository, 90 by default. The drop reason
-  then names that cause.
+  names the error, because S4 needs the GitHub release. In an urgent release, the same failure
+  leaves the section of that version as it is, and the worker files the failure. The download
+  fails also when GitHub removed the files of a run after the retention days of the repository, 90
+  by default. The drop reason then names that cause.
 - **Two runs at once**: An urgent worker and a weekly worker can both create the release of one
   version. GitHub refuses the second release of a tag, and the check of step 3 then finds the
   first release.
@@ -339,8 +340,8 @@ version check on Linux.
 
 #### 3.5 The branch `release`
 
-The worker of a release moves the branch at step 7 of section 3.2, once
-`gh release view v<the version>` answers. Step 1 of section 3.2 also moves the branch after the
+The worker of a release moves the branch at step 7 of section 3.2, once the check of a published
+release in that step passes. Step 1 of section 3.2 also moves the branch after the
 repair of a version without its GitHub release. The worker pushes with the credential that pushes
 its own branches. The token of `release.yml` cannot push the branch: GitHub refuses that token a push whose commits change a file
 under `.github/workflows/`, and the branch holds the whole repository. The job `plugin-directory`
@@ -399,7 +400,8 @@ still adds the marketplace of `main`. The README on `main` already sends a reade
 `AGENTS.md` gains one sentence: a PR that repairs a broken setup, a security problem or lost data
 releases at once, as the section *An urgent release* of `docs/releasing.md` says. That section says:
 
-- Add the section of the next version to `CHANGELOG.md` in the repair PR, as S4 says.
+- First check and repair each version as step 1 of section 3.2 says. Then add the section of the
+  next version to `CHANGELOG.md` in the repair PR, as S4 says.
 - At stage D, build a wheel at the PR head with that version, such as with
   `SETUPTOOLS_SCM_PRETEND_VERSION`, install it, and check the repaired step, as #279 did. Check the
   head also as step 5 of section 3.2 says, without the scenario.
