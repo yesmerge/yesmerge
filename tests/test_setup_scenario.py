@@ -375,6 +375,7 @@ def mixed_project(tmp_path: Path, checks: str) -> Path:
     return checkout
 
 
+@only_on_posix
 @pytest.mark.skipif(
     shutil.which("node") is None or shutil.which("bash") is None, reason="the checks need node and bash"
 )
