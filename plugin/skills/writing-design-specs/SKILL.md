@@ -116,6 +116,8 @@ in these sections and this order, each under a heading of its name.
   the line of the part. An example is "a weekly report" for a new scheduled job.
 - **Mockup file**: Draw each mockup as an SVG file beside the design spec, and embed the file in
   *Mockup*.
+- **Questions of the agreed direction**: Answer each question of the agreed direction in the
+  section of the head that the answer changes, such as *Proposal*.
 - **Other questions**: Answer every other question yourself, and leave the question out of
   *Questions*.
 

@@ -674,7 +674,7 @@ findings to that issue, in place of a new issue, with
 `yesmerge backlog seen <that issue> --source <source> --detail "<your findings>"`. When the human
 asked for the change, also post on that issue the human's words, word for word, under the heading
 `## The human's words`. When you and the human agreed on a direction, add to the body of that
-issue the text that step 2 of **An agreed direction.** passes in `--why`. Post no comment of that
+issue the text that step 3 of **An agreed direction.** passes in `--why`. Post no comment of that
 text. When the branch `backlog/<that issue>` exists, start its worker again with
 `yesmerge runner launch backlog/<that issue>`.
 
@@ -711,14 +711,25 @@ the defect in chat.
 
 **A task that the human asks for.** When the human asks in chat for a task, such as "add batching
 as a task", file the task. File it also while a question is open. Write each open question in
-`--why`, with your recommended answer. File an architectural change as **An agreed direction.**
-says.
+`--why` as a question without an answer, so that the worker of the issue answers it. File an
+architectural change as **An agreed direction.** says.
 
 **An agreed direction.** When you and the human agreed on the direction of an architectural change,
 file the change as a backlog issue in these steps:
 
-1. Write the direction as one text in your own words, and show the text to the human.
-2. After the human's yes on the text, file the issue. Pass in `--why` the heading
+1. Write one text in your own words, in these four parts:
+   - **Requirement**: the change that the human asks for, such as "keep the plugin and the program
+     in step".
+   - **Direction**: the direction that you and the human agreed, in at most two sentences, such as
+     "the plugin names the version of the program that it needs".
+   - **Facts**: each fact that you found, with its source, such as a default of a tool and the page
+     of its documentation. Write as a fact only a statement that the worker can check at its
+     source.
+   - **Questions**: each design choice that your facts leave open, as a question without an
+     answer. Write only the questions that your own findings raise. Leave out a question that a
+     rule of the `writing-design-specs` skill already asks, such as the rule **Failure path**.
+2. Show the text to the human.
+3. After the human's yes on the text, file the issue. Pass in `--why` the heading
    `## The agreed direction` on a line of its own, then the human's yes as a quote, then the text.
 
 ## Before you add a part
