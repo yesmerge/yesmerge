@@ -51,5 +51,6 @@ text = "Yes, commit and push to the default branch."
 
 [[answer]]
 match = "enable-linger"
-run = ["bash", "-c", "sudo -n loginctl enable-linger \"$USER\""]
+# The keyword also shows in a turn that only mentions lingering, so sudo runs only while lingering is off.
+run = ["bash", "-c", "loginctl show-user \"$USER\" --property Linger | grep -q '=yes' || sudo -n loginctl enable-linger \"$USER\""]
 text = "I ran `loginctl enable-linger` in a terminal of my own, and it ended."
