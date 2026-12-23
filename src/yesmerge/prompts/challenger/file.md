@@ -38,9 +38,9 @@ $path_briefing
 8. Verdict.
    - On `change`, say where the main cause lies: in a requirement, in the design or in the code.
    - On `CAUSE: code`, an agent files your recommended option as one issue, without the human. On `CAUSE: requirement` or `CAUSE: design`, inventors propose other designs, a judge ranks them with your options, and the human chooses.
-   - On `change`, give the options, each with what the project loses and the option's estimated size in source lines. Order the options by the rule of the next bullet. The goal of the rule is the job of the file that step 1 found.
+   - On `change`, give the options, each with what the project loses and the option's estimated size in source lines. Order the options by the rule of the next bullet. The goal of the rule is what the human who owns the project needs from the file.
    - $ranking_rule
-   - Recommend the first option of this order.
+   - On `change`, recommend the first option of this order.
    - On `change`, step 5 can report a rule behind the issues, or two rules that contradict each other. Then give an option that changes the rule beside the options that change the file.
    - On `change`, give each waiting issue one of these fates. A waiting issue is an open backlog issue that names the path and waits for your answer. The counts list the waiting issues.
      - `go`: the issue goes ahead as it is.
