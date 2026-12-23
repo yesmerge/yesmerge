@@ -105,7 +105,7 @@ def test_a_passing_trial_runs_each_command_twice_and_stores_its_result(
         f"round {number}, {kind}"
         for number, kinds in (
             (1, ("setup step fill", *checks, "check clean worktree")),
-            (2, (*checks, "check clean worktree", "setup step fill")),
+            (2, (*checks, "check clean worktree", "setup step fill", "check clean worktree after setup")),
         )
         for kind in kinds
     ]
@@ -143,6 +143,7 @@ def test_a_command_that_passes_only_once_shows_as_flaky(checkout: Path, capsys: 
         "round 1, check clean worktree: passed",
         "round 2, check tests: failed",
         "round 2, check clean worktree: passed",
+        "round 2, check clean worktree after setup: passed",
     ]
     assert flaky_line("check tests") in lines
 
@@ -180,6 +181,23 @@ def test_a_setup_step_that_does_not_survive_a_rerun_fails_in_round_2(
     assert flaky_line("setup step once") in lines
 
 
+def test_a_setup_step_that_leaves_a_file_on_its_second_run_fails_the_trial(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """After a new launch of a worker runs the `[setup]` steps again, `yesmerge evidence run` refuses a
+    worktree that holds such a file."""
+    step = "if [ -e .ran ]; then touch backup.txt; fi; touch .ran"
+    write_config(
+        checkout, f'[setup]\nsteps = [{{ name = "backup", run = "{step}", timeout = "1m" }}]\n\n{PASSING_CHECKS}'
+    )
+    lines = trial_lines(checkout, capsys, 1)
+    assert "round 2, check clean worktree: passed" in run_lines(lines)
+    assert [line for line in lines if line.startswith("failed: ")] == [
+        "failed: round 2, check clean worktree after setup: the worktree holds files that differ from HEAD: backup.txt"
+    ]
+    assert not [line for line in lines if line.startswith("passed in one round and failed in the other: ")]
+
+
 def test_a_failed_setup_step_stops_the_round(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
     steps = '[{ name = "broken", run = "exit 3", timeout = "1m" }, { name = "next", run = "true", timeout = "1m" }]'
     write_config(checkout, f"[setup]\nsteps = {steps}\n\n{PASSING_CHECKS}")
@@ -200,6 +218,7 @@ def test_a_failed_setup_step_stops_the_round(checkout: Path, capsys: pytest.Capt
         "round 2, check clean worktree: passed",
         "round 2, setup step broken: failed",
         "round 2, setup step next: not run, because a command before it failed",
+        "round 2, check clean worktree after setup: passed",
     ]
 
 
@@ -209,8 +228,8 @@ def test_a_file_that_git_does_not_ignore_fails_the_trial(checkout: Path, capsys:
     lines = trial_lines(checkout, capsys, 1)
     assert "round 1, check tests: passed" in run_lines(lines)
     assert [line for line in lines if line.startswith("failed: ")] == [
-        f"failed: round {number}, check clean worktree: the worktree holds files that differ from HEAD: coverage.xml"
-        for number in (1, 2)
+        f"failed: round {number}, check {name}: the worktree holds files that differ from HEAD: coverage.xml"
+        for number, name in ((1, "clean worktree"), (2, "clean worktree"), (2, "clean worktree after setup"))
     ]
 
 

@@ -44,8 +44,11 @@ ROUNDS = (1, 2)
 PRECOMMIT = "precommit"
 TESTS = "tests"
 COVERAGE = "coverage"
-#: The name of the check that the worktree holds no file that differs from `HEAD` after a round.
+#: The name of the check that the worktree holds no file that differs from `HEAD` after the checks of a
+#: round.
 CLEAN_WORKTREE = "clean worktree"
+#: The name of the same check after the `[setup]` steps of round 2.
+CLEAN_WORKTREE_AFTER_SETUP = "clean worktree after setup"
 _BYTES_PER_MEGABYTE = 1_000_000
 #: The name of the source file that the coverage probe adds, without its suffix.
 PROBE_STEM = "yesmerge_coverage_probe"
@@ -346,14 +349,15 @@ def _runs_after_first_setup(setup: Sequence[TrialRun], config: ProjectConfig, pl
     """The runs of the rounds after the `setup` runs of round 1, as `ROUNDS` says. The checks of each
     round run only after every step of `setup` passed. The `[setup]` steps of round 2 run also after a
     failed check, as a new launch of a worker runs them. The check of `_clean_worktree_run` follows the
-    checks of each round."""
+    checks of each round and the `[setup]` steps of round 2."""
     checks = _check_steps(config)
     first, second = ROUNDS
     runs = _runs_after(setup, _commands(first, "check", checks), place)
-    runs.append(_clean_worktree_run(first, place))
+    runs.append(_clean_worktree_run(first, CLEAN_WORKTREE, place))
     runs += _runs_after(setup, _commands(second, "check", checks), place)
-    runs.append(_clean_worktree_run(second, place))
+    runs.append(_clean_worktree_run(second, CLEAN_WORKTREE, place))
     runs += _runs_after([], _commands(second, "setup step", config.setup.steps), place)
+    runs.append(_clean_worktree_run(second, CLEAN_WORKTREE_AFTER_SETUP, place))
     return runs
 
 
@@ -408,14 +412,14 @@ def _timed_run(command: _Command, place: _Place) -> TrialRun:
     )
 
 
-def _clean_worktree_run(number: int, place: _Place) -> TrialRun:
-    """The check that the worktree holds no file that differs from `HEAD` and that git does not ignore,
-    such as a `coverage.xml` that the tests write, after the commands of the round. `yesmerge evidence run`
+def _clean_worktree_run(number: int, name: str, place: _Place) -> TrialRun:
+    """The check of `name` in round `number` that the worktree holds no file that differs from `HEAD`
+    and that git does not ignore, such as a `coverage.xml` that the tests write. `yesmerge evidence run`
     refuses such a checkout, so the trial fails on it."""
     files = git.changed_files_matching(place.worktree, "**", place.timeout)
     failure = f"the worktree holds files that differ from HEAD: {', '.join(files)}" if files else None
-    print(f"round {number}, check {CLEAN_WORKTREE}: {'failed' if files else 'passed'}")
-    return TrialRun(round=number, kind="check", name=CLEAN_WORKTREE, passed=not files, seconds=0.0, failure=failure)
+    print(f"round {number}, check {name}: {'failed' if files else 'passed'}")
+    return TrialRun(round=number, kind="check", name=name, passed=not files, seconds=0.0, failure=failure)
 
 
 def _not_run(command: _Command) -> TrialRun:
