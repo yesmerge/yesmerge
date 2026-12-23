@@ -399,19 +399,15 @@ class ProjectConfig(ConfigTable):
     def process_document_paths(self) -> list[str]:
         """The path prefixes of the process documents of item 8: `[guard] protected_paths`, and the
         file that `[review] coding_standards` names."""
-        return [*self.guard.protected_paths, *self._coding_standards_path()]
+        standards = self.coding_standards_file
+        return [*self.guard.protected_paths, *([] if standards is None else [standards])]
 
     @property
-    def small_change_paths(self) -> list[str]:
-        """The path prefixes of the process documents that a small change may cover:
-        `[tiers] small_change_paths`, and the file that `[review] coding_standards` names."""
-        return [*self.tiers.small_change_paths, *self._coding_standards_path()]
-
-    def _coding_standards_path(self) -> list[str]:
-        """The POSIX path of the file that `[review] coding_standards` names, or an empty list when the
-        key is not set."""
+    def coding_standards_file(self) -> str | None:
+        """The POSIX path of the file that `[review] coding_standards` names, or None when the key is
+        not set."""
         standards = self.review.coding_standards
-        return [] if standards is None else [standards.as_posix()]
+        return None if standards is None else standards.as_posix()
 
     def merge_result_steps(self) -> list[Step]:
         """The `[setup]` steps that `[deliver.merge_result]` names, in the order it names them."""

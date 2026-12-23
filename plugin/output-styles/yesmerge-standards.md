@@ -624,8 +624,8 @@ The words of the built-in items mean:
   `[tiers] small_change_paths`, `[tiers] small_change_max_growth_bytes`,
   `[tiers] approve_every_pr` and `[review] coding_standards` of `yesmerge.toml`.
 - **A small change** (item 8) changes an existing `.md` file under a path of
-  `[tiers] small_change_paths`, or the `.md` file that `[review] coding_standards` names, at any
-  size. It leaves three things as they were: when an agent
+  `[tiers] small_change_paths`, at any size. It can also change the `.md` file that
+  `[review] coding_standards` names, when no path of `[guard] protected_paths` holds the file. It leaves three things as they were: when an agent
   asks the human, what the human approves, and which commands the guard lets an agent run. A new
   stop with `GATE: decision` changes the first of the three. Write the tier line by these
   conditions. The answer of the small-change check then keeps the tier or demotes the PR.

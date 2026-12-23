@@ -257,11 +257,22 @@ def is_protected_path(path: str, prefixes: Sequence[str]) -> bool:
     return PurePosixPath(path).name not in UNPROTECTED_NAMES and has_path_prefix(path, prefixes)
 
 
+def small_change_covered_paths(config: ProjectConfig) -> list[str]:
+    """The path prefixes of the process documents that a small change may cover:
+    `[tiers] small_change_paths`, and the file that `[review] coding_standards` names. A prefix of
+    `[guard] protected_paths` that holds that file keeps the file out, so that the key never makes a
+    protected file easier to change."""
+    standards = config.coding_standards_file
+    if standards is None or has_path_prefix(standards, config.guard.protected_paths):
+        return list(config.tiers.small_change_paths)
+    return [*config.tiers.small_change_paths, standards]
+
+
 def _measured_change(file: ChangedFile, facts: ProtectedPathFacts) -> _MeasuredChange | None:
     """The texts and the size of the change to a markdown file in place under
-    `ProjectConfig.small_change_paths`, or None for any other file, which no small change covers."""
+    `small_change_covered_paths`, or None for any other file, which no small change covers."""
     covered = file.status == MODIFIED_STATUS and file.path.endswith(".md")
-    if not (covered and has_path_prefix(file.path, facts.config.small_change_paths)):
+    if not (covered and has_path_prefix(file.path, small_change_covered_paths(facts.config))):
         return None
     texts = facts.texts_of(file.path)
     size = ChangeSize(growth_bytes=len(texts.after.encode()) - len(texts.before.encode()))

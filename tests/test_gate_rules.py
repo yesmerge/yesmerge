@@ -658,21 +658,23 @@ def test_only_a_change_to_a_protecting_key_makes_yesmerge_toml_a_protected_path(
 
 
 @pytest.mark.parametrize(
-    ("status", "uncovered", "small"),
+    ("prefixes", "status", "uncovered_and_small"),
     [
-        ("added", ("docs/python.md",), ()),
-        ("modified", (), ("docs/python.md (+0 bytes)",)),
+        (["CLAUDE.md"], "added", (("docs/python.md",), ())),
+        (["CLAUDE.md"], "modified", ((), ("docs/python.md (+0 bytes)",))),
+        (["docs/"], "modified", (("docs/python.md",), ())),
     ],
+    ids=["added", "modified", "under-a-protected-prefix"],
 )
 def test_the_file_that_coding_standards_names_is_a_process_document(
-    status: str, uncovered: tuple[str, ...], small: tuple[str, ...]
+    prefixes: list[str], status: str, uncovered_and_small: tuple[tuple[str, ...], tuple[str, ...]]
 ) -> None:
     """The file that `[review] coding_standards` names is a protected path, and a small change may
-    cover a change to it in place, though no prefix of `[guard] protected_paths` or of
-    `[tiers] small_change_paths` matches it."""
-    config = _config(["CLAUDE.md"], SMALL_CHANGE_TIERS, coding_standards="docs/python.md")
+    cover a change to it in place, though no prefix of `[tiers] small_change_paths` matches it. Under a
+    prefix of `[guard] protected_paths`, the file stays as protected as that prefix makes it."""
+    config = _config(prefixes, SMALL_CHANGE_TIERS, coding_standards="docs/python.md")
     changes = protected_changes(ProtectedPathFacts([changed("docs/python.md", status)], config, _edited(1, 0), NO_OWN))
-    assert (changes.uncovered, changes.small) == (uncovered, small)
+    assert (changes.uncovered, changes.small) == uncovered_and_small
 
 
 def test_the_check_reads_the_texts_of_yesmerge_toml_once() -> None:

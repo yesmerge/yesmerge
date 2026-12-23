@@ -252,7 +252,8 @@ then stops the merge.
   `yesmerge.toml`, or the file that `[review] coding_standards` names, except a file named
   `README.md` or `__init__.py`.
 - small change: a change to a protected path that changes an existing `.md` file under a path of
-  `[tiers] small_change_paths`, and on which the small-change check answers `small`. A change is
+  `[tiers] small_change_paths`, or the `.md` file that `[review] coding_standards` names outside
+  `[guard] protected_paths`, and on which the small-change check answers `small`. A change is
   never small when it alters one of three things: when an agent asks the human, what the human
   approves, and which commands the guard lets an agent run.
 - simple command: one command of a shell line, between the operators that join commands, such as

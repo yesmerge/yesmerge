@@ -2204,8 +2204,9 @@ that says why. A failed GitHub write leaves the row in place and is printed.
 
 The gate's check `protected_paths` fails a tier-auto PR that changes a path of
 `[guard] protected_paths` or the file that `[review] coding_standards` names. A change in place to
-a markdown file under `[tiers] small_change_paths`, or to the markdown file that
-`[review] coding_standards` names, is the exception, which the small-change check judges. The check also fails a tier-auto PR that adds, removes or renames
+a markdown file under `[tiers] small_change_paths` is the exception, which the small-change check
+judges. A change in place to the markdown file that `[review] coding_standards` names is such an
+exception too, when no path of `[guard] protected_paths` holds the file. The check also fails a tier-auto PR that adds, removes or renames
 `yesmerge.toml`, or that changes the table `[guard]` or `[tiers.human]`,
 `[tiers] small_change_paths`, `[tiers] small_change_max_growth_bytes`,
 `[tiers] approve_every_pr` or `[review] coding_standards`. The check prints the growth of each measured file. The
@@ -2213,13 +2214,12 @@ check reads no file named `README.md` or `__init__.py` as a protected path, in a
 any size of change. *Task tiers* of the cycle standard says which of the changes that the check
 passes are small.
 
-When each protected change of a tier-auto PR is a markdown change in place under
-`small_change_paths` or to the file that `[review] coding_standards` names, the PR holds an event of the signal `protected-change`, at any size of
+When each protected change of a tier-auto PR is such an exception, the PR holds an event of the signal `protected-change`, at any size of
 change. The check passes the PR only after the small-change check's `small` at that signal. The
 event names each file as over or within `small_change_max_growth_bytes` bytes of growth. A feature or review_round checkpoint of a tier-auto PR runs the same measure on the PR's
 files at the worktree's head, and prints an unanswered event. The checkpoint demotes the PR with
-the trigger `list-item` when one protected change is no markdown change in place under
-`small_change_paths`, such as an added file or a change to `yesmerge.toml`.
+the trigger `list-item` when one protected change is no such exception, such as an added file or a
+change to `yesmerge.toml`.
 
 `yesmerge lease sweep` adopts each open PR that has no work item. It creates the work item with the
 intake copied from the PR's one tier label, and prints a PR with no tier label or with two. It
