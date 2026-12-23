@@ -659,11 +659,16 @@ coverage  = "uvx diff-cover lcov.info --compare-branch=origin/main"
 `yesmerge project trial <the project>` is the readiness trial. It tests whether a worker can run the
 project's commands. The trial creates a new worktree at the default branch of `origin`, and runs
 each `[setup]` step and each `[checks]` command there in two rounds, in the environment of a worker.
-The second round runs every command again in the same worktree, as a worker's retry does. A
-`[checks]` command of `"none"` does not run. The tests hold the machine's test slot. After a failed
-command, no later command of the round runs, as in `yesmerge evidence run`. After the commands of
-each round, the trial fails while the worktree holds a file that git does not ignore, such as a
-`coverage.xml` of the tests, because `yesmerge evidence run` refuses such a checkout. Each
+Round 1 runs the `[setup]` steps, then the `[checks]` commands. Round 2 runs the `[checks]` commands
+again in the same worktree, as a worker's rerun of the checks does, without the `[setup]` steps
+before them. So a `[setup]` step that removes what the tests left behind hides no test that fails
+on its second run. Round 2 then runs the `[setup]` steps again, as a new launch of a worker runs
+them in the worktree of its branch. The checks of a round run only after each `[setup]` step of
+round 1 passed. A `[checks]` command of `"none"` does not run. The tests hold the machine's test
+slot. After a failed command, no later command of the round runs, as in `yesmerge evidence run`.
+The `[setup]` steps of round 2 run also after a failed check, as a new launch does. After the
+commands of each round, the trial fails while the worktree holds a file that git does not ignore,
+such as a `coverage.xml` of the tests, because `yesmerge evidence run` refuses such a checkout. Each
 `[checks]` command gets the time of `[deliver.merge_result] timeout`, 30 minutes by default. The
 trial prints the run time of each command, each failure with the end of its output, and each command
 that passed in one round and failed in the other, such as a command with a flaky test. It also

@@ -35,8 +35,10 @@ from yesmerge.project.commands import run_step
 
 #: The file, inside the git folder of the primary checkout, that holds the result of the last trial.
 RESULT_FILE = "yesmerge-trial.json"
-#: The rounds of the trial. The second round runs every command again in the same worktree, as a
-#: worker's retry does, so that a flaky test or a step that does not survive a rerun shows.
+#: The rounds of the trial. Round 1 runs the `[setup]` steps and then the checks. Round 2 runs the
+#: checks again in the same worktree, as a worker's rerun of the checks does, and then the `[setup]`
+#: steps again, as a new launch of a worker on the branch does. So a flaky test, a test that fails on
+#: its second run and a step that does not survive a rerun each show.
 ROUNDS = (1, 2)
 #: The names of the `[checks]` commands, in the order of `yesmerge evidence run`.
 PRECOMMIT = "precommit"
@@ -142,7 +144,7 @@ def trial(folder: Path) -> int:
     timeout = load_machine_config().call_timeout_seconds
     checkout = git.primary_checkout(folder.expanduser().resolve(), timeout)
     config = load_project_config(checkout)
-    checks = _check_steps(config)
+    commands = tried_commands(config)
     default_branch = default_branch_of(config.project, checkout, timeout)
     git.fetch(checkout, default_branch, timeout)
     head = git.commit_of(checkout, f"origin/{default_branch}", timeout)
@@ -152,19 +154,14 @@ def trial(folder: Path) -> int:
     with git.detached_worktree(checkout, head, timeout) as worktree:
         worktree_seconds = monotonic() - started
         place = _Place(worktree, environment, timeout)
-        runs: list[TrialRun] = []
-        worktree_bytes = 0
-        for number in ROUNDS:
-            setup = _runs_after([], [_Command(number, "setup step", step) for step in config.setup.steps], place)
-            if number == ROUNDS[0]:
-                worktree_bytes = folder_bytes(worktree)
-            runs += setup + _runs_after(setup, [_Command(number, "check", step) for step in checks], place)
-            runs.append(_clean_worktree_run(number, place))
+        setup = _runs_after([], _commands(ROUNDS[0], "setup step", config.setup.steps), place)
+        worktree_bytes = folder_bytes(worktree)
+        runs = [*setup, *_checks_after_setup(setup, config, place)]
         probe = coverage_probe(config, place, runs)
     result = TrialResult(
         at=datetime.now(UTC),
         head=head,
-        commands=tried_commands(config),
+        commands=commands,
         worktree_seconds=worktree_seconds,
         setup_seconds=sum(run.seconds for run in runs if run.round == ROUNDS[0] and run.kind == "setup step"),
         worktree_bytes=worktree_bytes,
@@ -223,7 +220,7 @@ def report_lines(result: TrialResult, checkout: Path) -> list[str]:
     ]
     lines += [f"failed: round {run.round}, {run.kind} {run.name}: {run.failure}" for run in result.runs if run.failure]
     lines += [
-        f"passed in one round and failed in the other: {kind} {name}, by a flaky test or by a step that does not "
+        f"passed in one round and failed in the other: {kind} {name}, by a flaky test or by a command that does not "
         "survive a rerun"
         for kind, name in flaky_commands(result.runs)
     ]
@@ -338,6 +335,26 @@ def _check_steps(config: ProjectConfig) -> list[Step]:
     limit = config.deliver.merge_result.timeout
     commands = {PRECOMMIT: checks.precommit_command(), TESTS: checks.tests, COVERAGE: checks.coverage_command()}
     return [Step(name=name, run=command, timeout=limit) for name, command in commands.items() if command is not None]
+
+
+def _commands(number: int, kind: CommandKind, steps: Sequence[Step]) -> list[_Command]:
+    """The command of each step in round `number`, as a command of `kind`."""
+    return [_Command(number, kind, step) for step in steps]
+
+
+def _checks_after_setup(setup: Sequence[TrialRun], config: ProjectConfig, place: _Place) -> list[TrialRun]:
+    """The runs of the rounds after the `setup` runs of round 1, as `ROUNDS` says. The checks of each
+    round run only after every step of `setup` passed. The `[setup]` steps of round 2 run also after a
+    failed check, as a new launch of a worker runs them. Each round ends with the check of
+    `_clean_worktree_run`."""
+    checks = _check_steps(config)
+    first, second = ROUNDS
+    runs = _runs_after(setup, _commands(first, "check", checks), place)
+    runs.append(_clean_worktree_run(first, place))
+    runs += _runs_after(setup, _commands(second, "check", checks), place)
+    runs += _runs_after([], _commands(second, "setup step", config.setup.steps), place)
+    runs.append(_clean_worktree_run(second, place))
+    return runs
 
 
 def _runs_after(earlier: Sequence[TrialRun], commands: Sequence[_Command], place: _Place) -> list[TrialRun]:
