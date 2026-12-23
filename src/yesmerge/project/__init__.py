@@ -13,7 +13,7 @@ import re
 import tomllib
 from datetime import timedelta
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any, cast
 
 from pydantic import (
     AfterValidator,
@@ -335,6 +335,11 @@ class VendorsSection(ConfigTable):
     pin_files: list[Path] = []
 
 
+def _table(value: object) -> dict[str, Any] | None:
+    """The raw table of a TOML file, or None when the value is no table."""
+    return cast("dict[str, Any]", value) if isinstance(value, dict) else None
+
+
 class ProjectConfig(ConfigTable):
     """The whole of `yesmerge.toml`. A table the file leaves out takes its defaults. `[checks]`,
     `[complexity]`, `[health]` and `[vendors]` have no defaults, so each is None when the file leaves
@@ -362,11 +367,21 @@ class ProjectConfig(ConfigTable):
             raise ValueError(f"deliver.merge_result.setup names no [setup] step: {', '.join(unknown)}")
         return self
 
-    @model_validator(mode="after")
-    def _test_paths_in_one_place(self) -> ProjectConfig:
-        if "test_paths" in self.project.model_fields_set and self.old_test_paths is not None:
+    @model_validator(mode="before")
+    @classmethod
+    def _carry_old_test_paths(cls, data: object) -> object:
+        """Copy the patterns of the old key `[complexity] test_paths` into `[project] test_paths` of the
+        raw file, so that `[project] test_paths` holds the patterns in use. A file that sets both keys
+        is refused."""
+        raw = _table(data)
+        if raw is None:
+            return data
+        complexity, project = _table(raw.get("complexity", {})), _table(raw.get("project", {}))
+        if complexity is None or project is None or "test_paths" not in complexity:
+            return data
+        if "test_paths" in project:
             raise ValueError("[project] test_paths and [complexity] test_paths are both set; keep only [project]")
-        return self
+        return {**raw, "project": {**project, "test_paths": complexity["test_paths"]}}
 
     @property
     def old_test_paths(self) -> list[str] | None:
@@ -375,9 +390,9 @@ class ProjectConfig(ConfigTable):
 
     @property
     def test_paths(self) -> list[str]:
-        """The glob patterns of the test files: those of `[project] test_paths`, or those of the old
-        key `[complexity] test_paths` when the file still sets the old key."""
-        return self.project.test_paths if self.old_test_paths is None else self.old_test_paths
+        """The glob patterns of `[project] test_paths`, which hold the patterns of the old key
+        `[complexity] test_paths` when the file still sets the old key."""
+        return self.project.test_paths
 
     def merge_result_steps(self) -> list[Step]:
         """The `[setup]` steps that `[deliver.merge_result]` names, in the order it names them."""

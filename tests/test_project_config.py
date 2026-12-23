@@ -438,7 +438,7 @@ def test_doctor_warns_while_the_checkout_holds_no_python_file(  # noqa: PLR0913 
     ("text", "warned", "printed_project"),
     [
         ('[project]\ntest_paths = ["spec/**"]\n', False, ["spec/**"]),
-        (COMPLEXITY_TEXT + 'test_paths = ["spec/**"]\n', True, ["**/tests/**", "**/test_*.py", "**/conftest.py"]),
+        (COMPLEXITY_TEXT + 'test_paths = ["spec/**"]\n', True, ["spec/**"]),
     ],
     ids=["new-key", "old-key"],
 )
