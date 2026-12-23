@@ -1129,6 +1129,14 @@ output to `<job>.out.log` and `<job>.err.log` in the `logs` folder. The install 
 that is not registered, and a program the PATH does not find. Before it loads a job, the install
 unloads the job of the same label and waits until launchd drops the label.
 
+On Linux and WSL2, systemd runs the jobs of your user after a restart, before any login, only while
+the lingering of your user is on. `service install` reads the lingering with `loginctl show-user`
+before it loads a job, and turns it on with `loginctl enable-linger` when your user may. Otherwise
+the command loads the jobs and prints `sudo loginctl enable-linger <your user>`. Run that command in
+a terminal of your own. When your user has no login session and the lingering is off, systemd runs
+no user manager for your user. The install then stops before it loads a job, and prints the same
+command. Run it, then run `service install` again.
+
 `yesmerge service uninstall` unloads every job and removes their files. With `--folder <folder>`,
 either command writes or removes the files in that folder and loads or unloads nothing.
 
