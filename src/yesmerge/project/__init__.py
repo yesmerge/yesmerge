@@ -1,8 +1,8 @@
 """The project config file `yesmerge.toml`, the plan reader and the runner of configured project
 commands.
 
-Phases 1 and 2 use `[project]` and `[setup]`. The complexity commands use `[complexity]` and
-`[tiers]`, and the guard's rules read `[guard]`. The notices use `[attention]`, and the Stop hook
+Phases 1 and 2 use `[project]` and `[setup]`. The complexity commands use `[complexity]`,
+`[project] test_paths` and `[tiers]`, and the guard's rules read `[guard]`. The notices use `[attention]`, and the Stop hook
 uses `[runner]`. The gate reads `[project]`, `[checks]`,
 `[deliver]`, `[guard]` and `[tiers]`, `yesmerge deliver` runs `[deliver]`, the cleanup after the
 close of a merged delivery or of an abandoned work item runs `[teardown]`, and `yesmerge runner launch` reads `[project]`,
@@ -262,8 +262,8 @@ class DirectionSection(ConfigTable):
 
 
 class ComplexitySection(AlarmNumbers):
-    """The commands that measure a tree, the rule that tells a test file from a source file, and the
-    numbers of the alarms. YesMerge adds the arguments of each measuring command itself."""
+    """The commands that measure a tree and the numbers of the alarms. YesMerge adds the arguments of
+    each measuring command itself."""
 
     #: The command that starts ruff in the project's environment, such as `uv run ruff`.
     ruff: Text
