@@ -655,6 +655,16 @@ def test_init_records_the_setup_on_this_machine_only_when_it_writes_yesmerge_tom
     assert (checkout / ".git" / SET_UP_HERE_FILE).is_file() != own_config
 
 
+def test_init_records_the_setup_when_a_later_write_fails_after_the_write_of_yesmerge_toml(checkout: Path) -> None:
+    """A second run of `yesmerge init` keeps the `yesmerge.toml` of the failed run, so only the failed run
+    can record the setup."""
+    (checkout / ".claude").write_text("")
+    with pytest.raises(OSError):  # noqa: PT011 -- the error of the operating system depends on the platform
+        main(["init", str(checkout)])
+    assert (checkout / "yesmerge.toml").is_file()
+    assert (checkout / ".git" / SET_UP_HERE_FILE).is_file()
+
+
 #: The part of the setup step of the project that the trust of Claude Code in the primary checkout sets up.
 TRUST_STEP_PART = "the trust of Claude Code in the primary checkout"
 

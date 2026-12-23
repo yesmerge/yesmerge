@@ -137,21 +137,34 @@ def test_doctor_names_no_next_step_once_every_setup_step_of_the_machine_is_done(
 
 
 @pytest.mark.usefixtures("programs_found")
-@pytest.mark.parametrize("committed", [True, False], ids=["clone", "first machine before the commit"])
-def test_doctor_leaves_out_the_jobs_step_while_every_registered_project_is_a_clone(
-    registered_checkout: RegisteredCheckout, capsys: pytest.CaptureFixture[str], committed: bool
+@pytest.mark.parametrize(
+    ("by_init", "committed", "clone"),
+    [(False, True, True), (False, False, False), (True, True, False)],
+    ids=["clone", "first machine before the commit", "first machine after the commit"],
+)
+def test_doctor_leaves_out_the_jobs_step_while_every_registered_project_is_a_clone(  # noqa: PLR0913 -- pytest hands each fixture and each parametrized value as its own argument
+    registered_checkout: RegisteredCheckout,
+    capsys: pytest.CaptureFixture[str],
+    by_init: bool,
+    committed: bool,
+    clone: bool,
 ) -> None:
-    """A clone's commit of HEAD holds yesmerge.toml, and another machine runs the project's runner."""
+    """A clone's commit of HEAD holds yesmerge.toml that this machine's `yesmerge init` did not write, and
+    another machine runs the project's runner."""
     folder = registered_checkout.folder
-    (folder / "yesmerge.toml").write_text("")
+    if by_init:
+        assert main(["init", str(folder)]) == 0
+    else:
+        (folder / "yesmerge.toml").write_text("")
     if committed:
         git(folder, "add", "yesmerge.toml")
         git(folder, "commit", "--quiet", "--message", "Set up YesMerge")
+    capsys.readouterr()
     main(["doctor"])
     lines = capsys.readouterr().out.splitlines()
     steps = lines[lines.index("setup steps of the machine, in order:") + 1 : -1]
-    assert any("scheduled jobs" in step for step in steps) != committed
-    assert (JOBS_LEFT_OUT_LINE in lines) == committed
+    assert any("scheduled jobs" in step for step in steps) != clone
+    assert (JOBS_LEFT_OUT_LINE in lines) == clone
 
 
 @pytest.mark.usefixtures("programs_found")
