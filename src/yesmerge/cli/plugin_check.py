@@ -17,7 +17,7 @@ from yesmerge.config.claude_settings import read_settings, write_settings
 from yesmerge.config.paths import USER_SETTINGS
 from yesmerge.domain.guard.entry import entry_is_gone
 from yesmerge.models import Project, YesMergeError, validation_problems
-from yesmerge.names import PLUGIN_ID
+from yesmerge.names import PLUGIN_ID, RELEASE_BRANCH
 from yesmerge.origins import claude, git
 
 #: The settings file of a project, below its checkout, that enables the plugin.
@@ -36,11 +36,12 @@ class _EnabledPlugins(BaseModel):
 
 
 def install(checkout: Path) -> None:
-    """Add the marketplace of `[supervisor] home_repository` of the machine config, and install the
-    plugin at project scope in the primary checkout `checkout`. Says when the committed settings file
-    does not enable the plugin yet, because a worker's worktree holds only committed files."""
+    """Add the marketplace of the branch `RELEASE_BRANCH` of `[supervisor] home_repository` of the
+    machine config, and install the plugin at project scope in the primary checkout `checkout`. Says
+    when the committed settings file does not enable the plugin yet, because a worker's worktree holds
+    only committed files."""
     machine = load_machine_config()
-    claude.install_plugin(machine.supervisor.home_repository, checkout)
+    claude.install_plugin(f"{machine.supervisor.home_repository}#{RELEASE_BRANCH}", checkout)
     print(f"installed the plugin {PLUGIN_ID} in {checkout}")
     if not committed_settings_enable(checkout, machine.call_timeout_seconds):
         print(f"commit {PROJECT_SETTINGS}, so that each worktree of the project enables the plugin")

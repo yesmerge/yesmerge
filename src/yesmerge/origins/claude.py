@@ -202,11 +202,18 @@ def remove_marketplace() -> None:
 
 
 def install_plugin(marketplace_source: str, folder: Path) -> None:
-    """Add the marketplace from `marketplace_source`, such as `owner/repo` on GitHub, and install the
-    plugin at project scope in `folder`, which writes the plugin's key into the folder's
-    `.claude/settings.json`. A second run of each command changes nothing and exits 0. A non-zero
-    exit raises `YesMergeError` with what the command printed on standard error."""
-    run((*_PLUGIN_COMMAND, "marketplace", "add", marketplace_source), _PLUGIN_INSTALL_TIMEOUT_SECONDS, folder=folder)
+    """Add the marketplace from `marketplace_source`, such as `owner/repo#release` on GitHub, when
+    Claude Code knows no marketplace `MARKETPLACE` yet. Then install the plugin at project scope in
+    `folder`, which writes the plugin's key into the folder's `.claude/settings.json`. A known
+    marketplace keeps its source, such as the marketplace of `main` on the maintainer's machine. A
+    second run of each command changes nothing and exits 0. A non-zero exit raises `YesMergeError`
+    with what the command printed on standard error."""
+    if not has_marketplace(_PLUGIN_INSTALL_TIMEOUT_SECONDS):
+        run(
+            (*_PLUGIN_COMMAND, "marketplace", "add", marketplace_source),
+            _PLUGIN_INSTALL_TIMEOUT_SECONDS,
+            folder=folder,
+        )
     run((*_PLUGIN_COMMAND, "install", PLUGIN_ID, "--scope", "project"), _PLUGIN_INSTALL_TIMEOUT_SECONDS, folder=folder)
 
 

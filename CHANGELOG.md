@@ -30,6 +30,25 @@ as the notes of the GitHub release.
   Without that test, the coverage report leaves out a file that no test loads, and diff-cover skips
   that file. So a PR that adds a file without a test passed `[checks] min_changed_line_coverage`.
   *Set up a project* of the manual shows the test, and the setup guide checks for it.
+- `yesmerge project add` adds the marketplace of the branch `release`, `yesmerge/yesmerge#release`,
+  which holds the newest release, so the plugin matches the program from PyPI. The README, the setup
+  guide's sentence, the doctor and the plugin's links name the guide and the manual on `release`
+  too. `project add` keeps a marketplace `yesmerge` that a machine added earlier, which follows
+  `main`. To move such a machine to `release`, run these two commands in a folder outside every
+  project, such as your home folder:
+
+  ```bash
+  claude plugin marketplace remove yesmerge
+  claude plugin marketplace add yesmerge/yesmerge#release
+  ```
+
+  The removal uninstalls the plugin from every scope, and keeps the key `yesmerge@yesmerge` in the
+  `.claude/settings.json` of each project. Then run this command in the primary checkout of each
+  project, which installs the plugin of `release` again:
+
+  ```bash
+  claude plugin install yesmerge@yesmerge --scope project
+  ```
 
 ## [0.1220.1] - 2026-12-23
 
