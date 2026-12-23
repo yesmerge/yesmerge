@@ -1176,6 +1176,20 @@ def test_the_settings_file_of_a_run_allows_no_filing_and_no_edit() -> None:
     assert {"Edit", "Write", "Bash(yesmerge backlog file:*)"} <= set(permissions["deny"])
 
 
+def test_the_settings_file_of_a_run_lets_the_challenger_read_the_state_of_an_issue_and_of_a_pr() -> None:
+    """The challenger of a file reads the present state of each pull request and issue that an option names."""
+    permissions = json.loads(workers.CHALLENGER_SETTINGS_FILE.read_text(encoding="utf-8"))["permissions"]
+    assert {"Bash(gh pr view:*)", "Bash(gh issue view:*)"} <= set(permissions["allow"])
+    denied_issue_commands = [rule for rule in permissions["deny"] if rule.startswith("Bash(gh issue")]
+    assert "Bash(gh issue:*)" not in denied_issue_commands
+    assert {"Bash(gh issue create:*)", "Bash(gh issue close:*)", "Bash(gh issue comment:*)"} <= set(
+        denied_issue_commands
+    )
+    assert "gh issue view <number> --json state" in (PACKAGE_PROMPTS / "challenger" / "file.md").read_text(
+        encoding="utf-8"
+    )
+
+
 def prompt_case(event: SignalEvent | None, config: ProjectConfig) -> challenge.ChallengeCase:
     """The case of a sample pull request whose prompt reads `event` and `config`."""
     return challenge.ChallengeCase(

@@ -39,6 +39,7 @@ $path_briefing
    - On `change`, say where the main cause lies: in a requirement, in the design or in the code.
    - On `CAUSE: code`, an agent files your recommended option as one issue, without the human. On `CAUSE: requirement` or `CAUSE: design`, inventors propose other designs, a judge ranks them with your options, and the human chooses.
    - On `change`, give the options, each with what the project loses and the option's estimated size in source lines. Order the options by the rule of the next bullet. The goal of the rule is what the human who owns the project needs from the file.
+   - On `change`, read the present state of each pull request and issue that an option names, with `gh pr view <number> --json state` or `gh issue view <number> --json state`. Write that state in the option, and drop each action that the state rules out, such as the close of a merged pull request.
    - $ranking_rule
    - On `change`, recommend the first option of this order.
    - On `change`, step 5 can report a rule behind the issues, or two rules that contradict each other. Then give an option that changes the rule beside the options that change the file.
