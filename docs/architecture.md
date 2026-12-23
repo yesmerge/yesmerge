@@ -104,6 +104,13 @@ standard, a skill or a prompt gives to `--label`.
   `yesmerge doctor --project`, `yesmerge project trial` and `yesmerge evidence run` on each one,
   without Claude, and checks that each fault gets the failure that names it. A project can start
   from the files of another project, so that the repository holds one copy of each shared file.
+- `scripts/setup_scenario.py`: the human's part in the setup scenarios of a test day, B for a
+  TypeScript project with planted faults and C for a project with a TypeScript part and a Python
+  part. It pushes a project of `tests/existing_projects/` to a new repository, types the sentence of
+  `docs/setup.md` and the scripted answers into an interactive `claude` session, types the pick of the
+  checkup, and prints one `pass` or `fail` line per fact of the scenario. `tests/setup_scenarios/`
+  holds each scenario's parts, its planted faults with their facts, its healthy parts, and the
+  answers that the scenarios share. The driver reuses the session code of `scripts/scenario_driver.py`.
 - `.github/workflows/release.yml`: the release to PyPI from a tag of the public repository, with the
   notes that `scripts/changelog.py` reads from `CHANGELOG.md`. Its last job pushes the release's plugin
   to the branch `plugin-directory`, which Anthropic's plugin directory follows.

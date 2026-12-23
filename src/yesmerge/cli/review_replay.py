@@ -15,10 +15,11 @@ from pathlib import Path
 
 from yesmerge import workers
 from yesmerge.cli.headless_runs import (
+    REVIEWER_HIDDEN_TABLES,
     HeadlessCommand,
     RunReport,
     arm_command,
-    arm_environment,
+    blind_arm_environment,
     last_message_file,
     new_arm,
     run_headless,
@@ -127,7 +128,7 @@ def replay(prs: list[int], reviewer_specs: list[str], out: Path) -> int:
     reviewers = replay_reviewers(reviewer_specs)
     with project_database() as (connection, project):
         round_1_heads = {pr: _round_1_head(connection, project, pr) for pr in prs}
-        environment = arm_environment(project)
+        environment = blind_arm_environment(project, REVIEWER_HIDDEN_TABLES)
     with tempfile.TemporaryDirectory(prefix=f"{TOOL_NAME}-replay-", dir=FINDINGS_ROOT) as scratch:
         folders = ReplayFolders(Path(scratch), out)
         targets = [_ready(project, pr, round_1_heads[pr], folders) for pr in prs]

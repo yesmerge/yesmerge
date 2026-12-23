@@ -19,7 +19,7 @@ $path_briefing
    - Write "none" in place of a position that no fact and no outside system supports.
 4. Outside systems. Name at least three outside systems or practices that reach the same goal another way, such as a message queue in place of a polling loop.
 5. Designs.
-   - Write the present design and a design that removes the path. Write also one new design for each mechanism that a fact or an outside system supports, such as the message queue of step 4. Give each design a different mechanism.
+   - Write the present design and a design that removes the path. Write also one new design for each mechanism that a fact or an outside system supports, such as the message queue of step 4, up to three new designs. Give each design a different mechanism.
    - Describe the present design as fairly as the new designs, because the present design may be the best one.
    - Say so in the report when you find fewer than two such mechanisms.
    - For each design, give:
@@ -30,7 +30,8 @@ $path_briefing
      - whether one pull request can carry the design or the design needs several pull requests
      - the evidence that supports the design
 6. The order.
-   - Order the designs of step 5 by your preference, from the one design that you would choose for the path to the design that you would choose last. The present design is the choice to keep the path as it is.
+   - Order the designs of step 5 by the rule of the next bullet. The goal of the rule is the goal that step 1 found. The present design is the choice to keep the path as it is.
+   - $ranking_rule
    - Say why the first design beats the second.
    - When a new design is first, say why it beats the present design.
    - When the present design is first, say why no new design beats it.

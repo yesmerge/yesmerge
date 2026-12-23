@@ -18,11 +18,12 @@ from typing import Literal
 
 from yesmerge.cli.challenge_file import PathMaterial, file_case, path_history, write_path_material
 from yesmerge.cli.headless_runs import (
+    DESIGNS_HIDDEN_TABLES,
     LOGS_FOLDER_NAME,
     Attempt,
     ChallengeRun,
     RunReport,
-    arm_environment,
+    blind_arm_environment,
     failures_text,
     post_comment,
     print_missed_report,
@@ -121,7 +122,7 @@ def challenge_designs(request: DesignsRequest) -> int:
     timeout = machine.call_timeout_seconds
     checkout = git.top_folder(Path.cwd(), timeout)
     with project_database() as (connection, project):
-        environment = arm_environment(project)
+        environment = blind_arm_environment(project, DESIGNS_HIDDEN_TABLES)
         challenger = None if request.challenge is None else challenge_of_id(connection, project.id, request.challenge)
         codex = later_reviewer(newest_sample(connection, "codex"), datetime.now(UTC), machine.usage)
     seats = _seats_on_the_path(load_project_config(project.primary_checkout).direction.inventors, environment)

@@ -1103,6 +1103,15 @@ line per row with the values separated by tabs. SQLite refuses every write throu
 connection. The values print as the database stores them, so a time prints in UTC. A backslash,
 a tab and a newline inside a value print as `\\`, `\t` and `\n`.
 
+A Claude reviewer run and a Claude run of the direction check may read the logs, run
+`yesmerge sql --readonly`, read the git history and search the web. A Codex run reads the logs,
+but its sandbox refuses the database. A blind run starts with the
+environment variable `YESMERGE_HIDDEN_TABLES`, and `yesmerge sql` then refuses each read of the
+tables that the variable names. A reviewer run hides `review_findings`. An inventor and the judge
+of the designs hide `challenges`, `failed_challenge_runs`, `judged_reports`, `ranked_entries`,
+`ranked_entry_reports` and `ranked_choices`, so that the judge reads no model name of a report in
+the database.
+
 ## The launchd jobs
 
 `yesmerge service install <project>` writes three launchd jobs into `~/Library/LaunchAgents` and
@@ -1128,6 +1137,14 @@ checkout, with a PATH that finds `yesmerge`, `git`, `gh`, `claude` and `uv`. Eac
 output to `<job>.out.log` and `<job>.err.log` in the `logs` folder. The install refuses a project
 that is not registered, and a program the PATH does not find. Before it loads a job, the install
 unloads the job of the same label and waits until launchd drops the label.
+
+On Linux and WSL2, systemd runs the jobs of your user after a restart, before any login, only while
+the lingering of your user is on. `service install` reads the lingering with `loginctl show-user`
+before it loads a job, and turns it on with `loginctl enable-linger` when your user may. Otherwise
+the command loads the jobs and prints `sudo loginctl enable-linger <your user>`. Run that command in
+a terminal of your own. When your user has no login session and the lingering is off, systemd runs
+no user manager for your user. The install then stops before it loads a job, and prints the same
+command. Run it, then run `service install` again.
 
 `yesmerge service uninstall` unloads every job and removes their files. With `--folder <folder>`,
 either command writes or removes the files in that folder and loads or unloads nothing.

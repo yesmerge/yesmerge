@@ -37,6 +37,7 @@ from yesmerge.cli.review_round import (
     launch_arguments,
     runs_of_round,
 )
+from yesmerge.cli.sql import HIDDEN_TABLES_VARIABLE
 from yesmerge.cli.standards import skill_files
 from yesmerge.config import CLAUDE_TOKEN_VARIABLE, MachineConfig
 from yesmerge.domain.approvals import Quote
@@ -814,6 +815,7 @@ def test_a_claude_arm_s_findings_are_posted_and_its_run_is_written_down(
     assert request_part(started[-1]).startswith("Review PR #248.")
     assert arm.environments[0]["REVIEW_TOKEN"] == "from the file"
     assert arm.environments[0]["YESMERGE_STOP_HOOK_MODE"] == "off"
+    assert arm.environments[0][HIDDEN_TABLES_VARIABLE] == "review_findings"
     commit = local_head(checkout)
     assert comments.lines == [LineComment(path="src/a.py", line=12, commit=commit, body="[Claude] **must-fix** x")]
     assert comments.conversation == ["[Claude] `src/a.py:40` **nit** y", "[Claude] **nit** z"]

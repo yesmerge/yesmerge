@@ -115,6 +115,10 @@ typeCheckingMode = "strict"
 exclude = ["**/.*", "**/__pycache__", "build", "dist"]
 # The sample project of `yesmerge sample create` holds its own package `tasklist`, which its tests import.
 extraPaths = ["tests", "scripts", "src/yesmerge/project/templates/sample/src"]
+# The tests of scenario C's Python part import its module, which the stored project python-no-tests holds.
+executionEnvironments = [
+    { root = "tests/existing_projects/mixed-scenario/api", extraPaths = ["tests/existing_projects/python-no-tests"] },
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
