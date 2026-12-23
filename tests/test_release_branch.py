@@ -5,11 +5,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import yaml
 from conftest import git
 from platform_marks import only_on_posix
+from release_workflow import STEP_TIMEOUT_SECONDS, last_step_of, refuse_each_push, run_before_the_first_push
 
-REPOSITORY = Path(__file__).parents[1]
 BRANCH = "release"
 #: The tags of the history: three releases in a line on `main`, and one release whose commit
 #: descends from v0.1.0 but not from v0.1.2.
@@ -32,9 +31,8 @@ class ReleaseBranchJob:
         git(self.checkout, "checkout", "--quiet", "--detach", LINE_OF_RELEASES[0])
         self._tag_a_new_commit(DIVERGED_RELEASE)
         git(self.checkout, "push", "--quiet", "origin", "--tags")
-        workflow = yaml.safe_load((REPOSITORY / ".github/workflows/release.yml").read_text(encoding="utf-8"))
         self.step = folder / "step.sh"
-        self.step.write_text(workflow["jobs"]["release-branch"]["steps"][-1]["run"], encoding="utf-8")
+        self.step.write_text(last_step_of("release-branch"), encoding="utf-8")
 
     def commit_of(self, tag: str) -> str:
         return git(self.checkout, "rev-parse", f"{tag}^{{commit}}")
@@ -48,18 +46,9 @@ class ReleaseBranchJob:
     def run(self, tag: str, before_the_first_push: str = "") -> subprocess.CompletedProcess[str]:
         """Run the step for `tag`, and run a command between the step's first fetch and its first push."""
         if before_the_first_push:
-            hook = self.checkout / ".git" / "hooks" / "pre-push"
-            lines = [
-                "#!/bin/bash",
-                "set -e",
-                'rm "$0"',
-                "unset $(git rev-parse --local-env-vars)",
-                before_the_first_push,
-            ]
-            hook.write_text("\n".join(lines) + "\n", encoding="utf-8")
-            hook.chmod(0o755)
+            run_before_the_first_push(self.checkout, before_the_first_push)
         command = ["bash", "-c", self.command(tag)]
-        return subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
+        return subprocess.run(command, capture_output=True, text=True, check=False, timeout=STEP_TIMEOUT_SECONDS)
 
     def put_branch_at(self, tag: str) -> None:
         git(self.checkout, "push", "--quiet", "origin", f"{self.commit_of(tag)}:refs/heads/{BRANCH}")
@@ -136,9 +125,7 @@ def test_a_push_of_another_run_between_fetch_and_push_leaves_the_newer_release(
 @only_on_posix
 def test_a_refused_push_of_an_unmoved_branch_fails_the_job(job: ReleaseBranchJob) -> None:
     job.put_branch_at("v0.1.0")
-    refusal = job.remote / "hooks" / "pre-receive"
-    refusal.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-    refusal.chmod(0o755)
+    refuse_each_push(job.remote)
     ran = job.run("v0.1.1")
     assert ran.returncode == 1
     assert ran.stderr.count("[remote rejected]") == 1
