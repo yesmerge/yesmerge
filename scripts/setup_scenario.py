@@ -259,8 +259,10 @@ def type_turn(session: Session, session_id: str, typed: str) -> Callable[[], str
     ended: list[str] = []
 
     def read() -> str | None:
+        if ended:
+            return ended[0]
         records, quiet = transcript_records(session_id)
-        if not ended and quiet >= QUIET_SECONDS and (text := ended_turn(records, typed, earlier)) is not None:
+        if quiet >= QUIET_SECONDS and (text := ended_turn(records, typed, earlier)) is not None:
             ended.append(text)
         return ended[0] if ended else None
 

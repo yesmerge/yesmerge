@@ -147,11 +147,12 @@ class TypedOnly:
         return None
 
 
-def test_the_read_of_a_turn_keeps_its_text_after_a_later_record(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_read_of_a_turn_keeps_its_text_without_a_later_read_of_the_transcript(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     ended: list[dict[str, Any]] = [user("Set up YesMerge."), assistant("Where do notices go?", "end_turn")]
     nothing: list[dict[str, Any]] = []
-    later: list[dict[str, Any]] = [*ended, {"type": "system"}]
-    states: Iterator[tuple[list[dict[str, Any]], float]] = iter([(nothing, 0.0), (ended, 20.0), (later, 0.0)])
+    states: Iterator[tuple[list[dict[str, Any]], float]] = iter([(nothing, 0.0), (ended, 20.0)])
 
     def records(session_id: str) -> tuple[list[dict[str, Any]], float]:
         return next(states)
