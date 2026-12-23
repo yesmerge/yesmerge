@@ -197,24 +197,15 @@ def _post_the_folds(filed: ListedIssue, waited: Sequence[int], timeout: float) -
 
 def file_issue(repo: str, timeout: float, item: BacklogItem) -> ListedIssue:
     """Open the issue of the item in the repository, with the label `backlog` first among its labels,
-    as a sub-issue of the item's parent, and return it as filed. A parent that carries the label
-    `backlog` loses that label, because a split issue is no task for a worker."""
+    as a sub-issue of the item's parent as `_attach_to_the_parent` makes it, and return it as filed."""
     read = _read_the_named_items(repo, timeout, item.after)
     parent = None if item.parent is None else _refuse_a_parent_that_is_no_open_issue(read, item.parent)
     labels = tuple(dict.fromkeys((BACKLOG_LABEL, *item.labels)))
     body = item_body(item)
-    new = NewIssue(title=item.title, body=body, labels=labels, parent=item.parent)
-    filed = github.create_issue(repo, new, timeout)
+    filed = github.create_issue(repo, NewIssue(title=item.title, body=body, labels=labels), timeout)
     number = filed.number
-    if item.parent is not None and parent is not None and BACKLOG_LABEL in parent.labels:
-        try:
-            github.remove_label(repo, item.parent, BACKLOG_LABEL, timeout)
-        except YesMergeError as error:
-            raise YesMergeError(
-                f"filed {repo}#{number} under #{item.parent}, but could not remove the label {BACKLOG_LABEL} "
-                f"from #{item.parent}: {error}; file no second sub-issue, and run "
-                f"`gh issue edit {item.parent} --repo {repo} --remove-label {BACKLOG_LABEL}`"
-            ) from error
+    if item.parent is not None and parent is not None:
+        _attach_to_the_parent(repo, timeout, number, item.parent, parent.labels)
     now = datetime.now(UTC)
     return ListedIssue(
         number=number,
@@ -230,6 +221,33 @@ def file_issue(repo: str, timeout: float, item: BacklogItem) -> ListedIssue:
         author=filed.author,
         author_role=filed.author_role,
     )
+
+
+def _attach_to_the_parent(  # noqa: PLR0913 -- one model of the five values would serve only this call
+    repo: str, timeout: float, number: int, parent: int, parent_labels: Sequence[str]
+) -> None:
+    """Make the filed issue `number` a sub-issue of issue `parent`. A parent that carries the label
+    `backlog` loses that label, because a split issue is no task for a worker. A failed step raises
+    with the command of each step that is left, so that the filer finishes the filing by hand."""
+    unlabel = f"`gh issue edit {parent} --repo {repo} --remove-label {BACKLOG_LABEL}`"
+    has_the_label = BACKLOG_LABEL in parent_labels
+    try:
+        github.make_sub_issue(repo, number, parent, timeout)
+    except YesMergeError as error:
+        link = f"`gh issue edit {number} --repo {repo} --parent {parent}`"
+        commands = f"{link}, then {unlabel}" if has_the_label else link
+        raise YesMergeError(
+            f"filed {repo}#{number}, but {error}; file no second sub-issue, and run {commands}"
+        ) from error
+    if not has_the_label:
+        return
+    try:
+        github.remove_label(repo, parent, BACKLOG_LABEL, timeout)
+    except YesMergeError as error:
+        raise YesMergeError(
+            f"filed {repo}#{number} under #{parent}, but could not remove the label {BACKLOG_LABEL} "
+            f"from #{parent}: {error}; file no second sub-issue, and run {unlabel}"
+        ) from error
 
 
 def file_the_plans(filing: PlanFiling) -> list[str]:

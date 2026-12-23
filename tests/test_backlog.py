@@ -453,6 +453,33 @@ def test_a_failed_removal_of_the_parent_s_label_names_the_filed_sub_issue(
     assert "file no second sub-issue" in errors
 
 
+@pytest.mark.parametrize(
+    ("parent_labels", "commands"),
+    [
+        (
+            ["backlog"],
+            "`gh issue edit 5 --repo acme/widget --parent 4`, "
+            "then `gh issue edit 4 --repo acme/widget --remove-label backlog`",
+        ),
+        (["cleanup"], "`gh issue edit 5 --repo acme/widget --parent 4`\n"),
+    ],
+)
+@pytest.mark.usefixtures("repository")
+def test_a_failed_sub_issue_link_names_the_commands_that_finish_the_filing(  # noqa: PLR0913 -- two fixtures and the two values of a case, which a model of the case would only rename
+    fake_github: FakeGithub, capsys: pytest.CaptureFixture[str], parent_labels: list[str], commands: str
+) -> None:
+    fake_github.issues[4] = ("The plan", "")
+    fake_github.labels[4] = parent_labels
+    fake_github.failing.add("make_sub_issue")
+    assert main([*file_command(), "--parent", "4"]) == 1
+    assert (list(fake_github.issues), fake_github.parents, fake_github.labels[4]) == ([4, 5], {}, parent_labels)
+    errors = capsys.readouterr().err
+    assert (
+        f"filed acme/widget#5, but `gh make_sub_issue` exited 1: HTTP 502; file no second sub-issue, and run {commands}"
+        in errors
+    )
+
+
 @pytest.mark.usefixtures("repository")
 def test_after_replaces_and_clears_the_line(fake_github: FakeGithub, capsys: pytest.CaptureFixture[str]) -> None:
     fake_github.issues[4] = ("Raise the gap", FILED_BODY)

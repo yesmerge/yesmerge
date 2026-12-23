@@ -591,10 +591,7 @@ def create_issue(repo: str, new: NewIssue, timeout: float) -> FiledIssue:
     )
     fields = [("title", title), ("body", body), *(("labels[]", label) for label in new.labels)]
     command = [*_rest_write("POST", f"repos/{repo}/issues", fields), *_FILED_ISSUE]
-    filed = _write(repo, command, FiledIssue.model_validate_json, timeout)
-    if new.parent is not None:
-        make_sub_issue(repo, filed.number, new.parent, timeout)
-    return filed
+    return _write(repo, command, FiledIssue.model_validate_json, timeout)
 
 
 def make_sub_issue(repo: str, number: int, parent: int, timeout: float) -> None:  # noqa: PLR0913
@@ -604,7 +601,7 @@ def make_sub_issue(repo: str, number: int, parent: int, timeout: float) -> None:
     try:
         _run_write(repo, ["gh", "issue", "edit", str(number), "--repo", repo, "--parent", str(parent)], timeout)
     except YesMergeError as error:
-        raise YesMergeError(f"filed #{number}, but did not make it a sub-issue of #{parent}: {error}") from error
+        raise YesMergeError(f"could not make #{number} a sub-issue of #{parent}: {error}") from error
 
 
 def edit_issue_body(repo: str, number: int, body: str, timeout: float) -> None:  # noqa: PLR0913
