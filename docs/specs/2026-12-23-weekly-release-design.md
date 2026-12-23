@@ -246,23 +246,22 @@ Step 7 alone names the tag target.
 **A version without its GitHub release.** When the job `publish` of a run ended with `success` and
 the job `github-release` ended with any other conclusion, such as `failure` or `cancelled`, PyPI
 holds the version, but GitHub holds no release of it. In this design, "the job `github-release`
-failed" means such a conclusion. A tag without a run of `release.yml` counts as a version without an
-upload, as a failed job before the upload does. Without a
-repair, step 1 of the next release would find an older newest release, and S4 would move the
-version's lines into the next section. A worker cannot rerun the failed job, because the token of
+failed" means such a conclusion. When `gh run list` finds no run for the tag, the upload stays
+unknown, and the worker treats the version as a failed repair. Without a repair, step 1 of the next
+release would find an older newest release, and S4 would move the version's lines into the next
+section. A worker cannot rerun the failed job, because the token of
 the agents' GitHub App reads Actions and does not write them. That token writes contents, so the
 worker does the job's step itself:
 
-1. When the tag has a draft release, delete the draft with `gh release delete v<the version> --yes`,
-   which keeps the tag. `gh release create` makes a draft before it uploads the files, so a job
-   that stopped midway can leave such a draft.
-2. Download the files of the run into a new temporary folder with
+1. Download the files of the run into a new temporary folder with
    `gh run download <the run> --name dist --name notes --dir <the folder>`.
-3. Create the release with the command of the job `github-release`:
+2. Create the release with the command of the job `github-release`:
    `gh release create v<the version> <the folder>/dist/* --repo <the repository> --verify-tag --title v<the version> --notes-file <the folder>/notes/notes.md`.
-4. Check that `gh release view v<the version> --json isDraft --jq .isDraft` prints `false`, also
+   A draft of the tag that a stopped job left stays as it is, because GitHub lets a published
+   release share its tag with a draft.
+3. Check that `gh release view v<the version> --json isDraft --jq .isDraft` prints `false`, also
    after a failed command. Any other output fails the repair.
-5. Name the run and the created release in the completion note. File the failed job
+4. Name the run and the created release in the completion note. File the failed job
    `github-release` also after a repair that passed, as the failure path above says.
 
 - **Failure path**: At step 7, a failed read of the run, a failed download or a failed release
@@ -273,10 +272,8 @@ worker does the job's step itself:
   GitHub removed the files of a run after the retention days of the repository, 90 by default. The
   issue of the failure then names that cause.
 - **Two runs at once**: An urgent worker and a weekly worker can both create the release of one
-  version. GitHub refuses the second release of a tag, and the check of step 4 then finds the
-  first release. Step 1 of one worker can also delete the draft that the other worker's command
-  has just made. The check of step 4 then can fail for the other worker, which treats the repair
-  as failed, and the next release tries again.
+  version. GitHub refuses the second release of a tag, and the check of step 3 then finds the
+  first release.
 - **Line frequency**: The repair adds one line to the completion note and files one issue, only
   after a failed job `github-release`.
 
