@@ -25,12 +25,22 @@ def coverage_shortfall(coverage: float, section: ChecksSection) -> str | None:
     return f"tests recorded {coverage:g}% changed-line coverage, below the [checks] min_changed_line_coverage of {minimum:g}%"
 
 
+def coverage_problem(coverage: float | None, section: ChecksSection) -> str | None:
+    """Why the changed-line coverage of a `tests` result keeps the PR from merging, or None when it
+    does not. A project whose `[checks] coverage` is `NO_COMMAND` demands no coverage."""
+    if section.coverage_command() is None:
+        return None
+    if coverage is None:
+        return "tests recorded no changed-line coverage"
+    return coverage_shortfall(coverage, section)
+
+
 def evidence_verdict(checks: Sequence[EvidenceCheck], section: ChecksSection | None) -> Verdict:
     """Whether the check results of one head let the PR merge: all three checks exist and passed,
-    `tests` ran the `[checks] tests` command of the project, and recorded a changed-line coverage
-    at or above `[checks] min_changed_line_coverage`. `section` is None when the project has no
-    `[checks]`. The table already refuses a `stage_d` row that names nothing it exercised, and a
-    coverage outside 0 to 100."""
+    `tests` ran the `[checks] tests` command of the project, and `coverage_problem` finds no problem
+    in its changed-line coverage. `section` is None when the project has no `[checks]`. The table
+    already refuses a `stage_d` row that names nothing it exercised, and a coverage outside 0 to
+    100."""
     by_name = {check.check: check for check in checks}
     if missing := [name for name in REQUIRED_CHECKS if name not in by_name]:
         return Verdict(passed=False, reason=f"missing: {', '.join(missing)}")
@@ -42,8 +52,6 @@ def evidence_verdict(checks: Sequence[EvidenceCheck], section: ChecksSection | N
     if tests.test_command != section.tests:
         ran = repr(tests.test_command) if tests.test_command else "no command"
         return Verdict(passed=False, reason=f"tests ran {ran}, not the [checks] tests command {section.tests!r}")
-    if tests.changed_line_coverage is None:
-        return Verdict(passed=False, reason="tests recorded no changed-line coverage")
-    if shortfall := coverage_shortfall(tests.changed_line_coverage, section):
-        return Verdict(passed=False, reason=shortfall)
+    if problem := coverage_problem(tests.changed_line_coverage, section):
+        return Verdict(passed=False, reason=problem)
     return Verdict(passed=True, reason=", ".join(f"{name} passed" for name in REQUIRED_CHECKS))
