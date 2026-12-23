@@ -265,15 +265,17 @@ def type_turn(session: Session, session_id: str, typed: str) -> Callable[[], str
 
 def reply(scenario: Scenario, message: str, checkout: Path) -> str:
     """The text of each answer whose pattern finds `message`, after its command ran, or the fallback."""
-    texts: list[str] = []
-    for item in scenario.answers:
-        if re.search(item.match, message, re.IGNORECASE) is None:
-            continue
-        if item.run:
-            command = [word.replace("{checkout}", str(checkout)) for word in item.run]
-            print(f"ran {' '.join(command)}: exit {run(command, checkout).returncode}")
-        texts.append(item.text)
-    return " ".join(texts) or scenario.fallback
+    matched = [item for item in scenario.answers if re.search(item.match, message, re.IGNORECASE)]
+    for item in matched:
+        run_human_command(item.run, checkout)
+    return " ".join(item.text for item in matched) or scenario.fallback
+
+
+def run_human_command(words: Sequence[str], checkout: Path) -> None:
+    """Run the command of an answer, if any, with `{checkout}` for the project's folder."""
+    if words:
+        command = [word.replace("{checkout}", str(checkout)) for word in words]
+        print(f"ran {' '.join(command)}: exit {run(command, checkout).returncode}")
 
 
 def run_setup(play: Run) -> str:
@@ -384,14 +386,13 @@ def logged_findings(machine_doctor: str, issue: int | None) -> list[Record]:
     """The newest line of each finding of the issue in the log `checkup-picks`, beside the database that
     the output of `yesmerge doctor` names."""
     found = DATABASE_LINE.search(machine_doctor)
-    if found is None or issue is None:
-        return []
-    newest: dict[str, Record] = {}
-    for path in sorted(Path(found.group(1)).parent.joinpath("logs").glob(f"{PICKS_LOG}-*.jsonl")):
-        for line in path.read_text(encoding="utf-8").splitlines():
-            record: Record = json.loads(line)
-            if record.get("issue") == issue:
-                newest[str(record.get("finding"))] = record
+    logs = sorted(Path(found.group(1)).parent.joinpath("logs").glob(f"{PICKS_LOG}-*.jsonl")) if found else []
+    records: list[Record] = [
+        json.loads(line) for path in logs for line in path.read_text(encoding="utf-8").splitlines()
+    ]
+    newest = {
+        str(record.get("finding")): record for record in records if issue is not None and record.get("issue") == issue
+    }
     return list(newest.values())
 
 
@@ -494,15 +495,20 @@ def finding_fact(fact: Record, facts: Facts) -> Line:
     return bool(found), f"a finding of {dimensions} that names {title!r}: {bool(found)}; the findings: {shown}"
 
 
-def building_blocks_fact(fact: Record, facts: Facts) -> Line:
-    agents = facts.tip / "AGENTS.md"
+def building_blocks_file(tip: Path) -> str | None:
+    """The path of the list of building blocks that `AGENTS.md` of the default branch names, or None."""
+    agents = tip / "AGENTS.md"
     named = BUILDING_BLOCKS_LINE.search(agents.read_text(encoding="utf-8")) if agents.is_file() else None
-    listed = facts.tip / named.group(1) if named else None
-    if listed is None or not listed.is_file():
-        return False, f"AGENTS.md names no list of building blocks that exists: {named.group(1) if named else None}"
-    text = listed.read_text(encoding="utf-8")
+    return named.group(1) if named else None
+
+
+def building_blocks_fact(fact: Record, facts: Facts) -> Line:
+    name = building_blocks_file(facts.tip)
+    if name is None or not (facts.tip / name).is_file():
+        return False, f"AGENTS.md names no list of building blocks that exists: {name}"
+    text = (facts.tip / name).read_text(encoding="utf-8")
     missing = [pattern for pattern in map(str, as_list(fact["matches"])) if not re.search(pattern, text, re.IGNORECASE)]
-    return not missing, f"{named.group(1) if named else ''} lacks {missing}"
+    return not missing, f"{name} lacks {missing}"
 
 
 def change_clone(fact: Record, folder: Path) -> None:
