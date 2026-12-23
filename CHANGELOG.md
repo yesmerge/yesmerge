@@ -48,17 +48,31 @@ as the notes of the GitHub release.
   claude plugin marketplace add yesmerge/yesmerge#release
   ```
 
-  The removal uninstalls the plugin from every scope, and keeps the key `yesmerge@yesmerge` in the
-  `.claude/settings.json` of each project. Then run this command in the primary checkout of each
-  project, which installs the plugin of `release` again:
+  The removal uninstalls the plugin from every scope. Install the plugin of `release` again at each
+  scope where you had installed it. Take each of the three steps below that matches an install of
+  yours, also when it is your only install:
 
-  ```bash
-  claude plugin install yesmerge@yesmerge --scope project
-  ```
+  - **Project scope**: The removal keeps the key `yesmerge@yesmerge` in the `.claude/settings.json`
+    of each project, such as a project of `yesmerge project add`. Run this command in the primary
+    checkout of each project whose `.claude/settings.json` holds the key:
 
-  When you also installed the plugin at user scope, such as with `/plugin install`, run
-  `claude plugin install yesmerge@yesmerge --scope user` once. Do the same with `--scope local` in
-  each folder where you installed the plugin at local scope.
+    ```bash
+    claude plugin install yesmerge@yesmerge --scope project
+    ```
+
+  - **User scope**: When you installed the plugin at user scope, such as with
+    `/plugin install yesmerge --marketplace yesmerge/yesmerge`, run this command once, in any
+    folder:
+
+    ```bash
+    claude plugin install yesmerge@yesmerge --scope user
+    ```
+
+  - **Local scope**: Run this command in each folder where you installed the plugin at local scope:
+
+    ```bash
+    claude plugin install yesmerge@yesmerge --scope local
+    ```
 
 ## [0.1220.1] - 2026-12-23
 
