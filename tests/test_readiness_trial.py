@@ -159,6 +159,7 @@ def test_a_check_that_fails_on_its_second_run_shows_also_after_a_setup_step_that
     )
     lines = trial_lines(checkout, capsys, 1)
     assert "round 2, check tests: failed" in run_lines(lines)
+    assert "round 2, setup step clean: passed" in run_lines(lines)
     assert flaky_line("check tests") in lines
 
 
