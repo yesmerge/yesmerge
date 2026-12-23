@@ -322,9 +322,23 @@ def test_a_plan_with_a_refused_manifest_fails_the_manifest_check_at_the_head(
 
 
 @pytest.mark.usefixtures("database")
-def test_a_small_change_to_a_protected_markdown_file_is_measured_between_the_merge_base_and_the_head(
-    fake: FakeGithub, checkout: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("addition", "detail"),
+    [
+        (
+            '\n[tiers]\nsmall_change_paths = [".agent/"]\n',
+            "markdown changes to protected paths at tier auto, within the limits: .agent/rules.md (+12 bytes); "
+            "run `yesmerge challenge pr 7 --signal protected-change`",
+        ),
+        ('\n[review]\ncoding_standards = ".agent/rules.md"\n', "protected paths need tier human: .agent/rules.md"),
+    ],
+    ids=["small-change-paths", "coding-standards-under-a-protected-prefix"],
+)
+def test_a_small_change_to_a_protected_markdown_file_is_measured_between_the_merge_base_and_the_head(  # noqa: PLR0913 -- pytest gives each fixture and the case as one parameter
+    addition: str, detail: str, fake: FakeGithub, checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """A file under `[tiers] small_change_paths` waits for the small-change check. The file that
+    `[review] coding_standards` names stays as protected as a prefix of `[guard] protected_paths` makes it."""
     rules = checkout / ".agent" / "rules.md"
     rules.parent.mkdir()
     rules.write_text("".join(f"rule {number}\n" for number in range(50)))
@@ -337,14 +351,10 @@ def test_a_small_change_to_a_protected_markdown_file_is_measured_between_the_mer
     git(checkout, "push", "--quiet", "origin", "feature")
     fake.head_sha = git(checkout, "rev-parse", "HEAD")
     fake.changed_files[7] = [".agent/rules.md"]
-    (checkout / "yesmerge.toml").write_text(YESMERGE_TOML + '\n[tiers]\nsmall_change_paths = [".agent/"]\n')
+    (checkout / "yesmerge.toml").write_text(YESMERGE_TOML + addition)
     (result,) = printed_json(capsys, "7")
     (protected,) = [check for check in result["checks"] if check["name"] == "protected_paths"]
-    assert (protected["passed"], protected["detail"]) == (
-        False,
-        "markdown changes to protected paths at tier auto, within the limits: .agent/rules.md (+12 bytes); "
-        "run `yesmerge challenge pr 7 --signal protected-change`",
-    )
+    assert (protected["passed"], protected["detail"]) == (False, detail)
 
 
 @pytest.mark.parametrize(
@@ -352,8 +362,9 @@ def test_a_small_change_to_a_protected_markdown_file_is_measured_between_the_mer
     [
         ("\n[tiers]\nauto_daily_cap = 120\n", (True, "changes no protected path")),
         ('\n[tiers]\nsmall_change_paths = [".agent/"]\n', (False, "protected paths need tier human: yesmerge.toml")),
+        ('\n[review]\ncoding_standards = "docs/rules.md"\n', (False, "protected paths need tier human: yesmerge.toml")),
     ],
-    ids=["another-key", "a-protecting-key"],
+    ids=["another-key", "a-protecting-key", "coding-standards"],
 )
 @pytest.mark.usefixtures("database")
 def test_a_change_to_yesmerge_toml_is_protected_only_at_a_protecting_key(  # noqa: PLR0913

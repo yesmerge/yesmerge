@@ -71,6 +71,13 @@ jobs:
       # number of workers.
       - name: Run the tests
         run: uv run pytest -n logical -v --durations=50 ${{ matrix.group && format('--test-group={0}', matrix.group) || '' }}
+      # `pyproject.toml` leaves the contract tests out of the run above, and the daily run of
+      # `yesmerge health contract-tests` checks them only on the maintainer's Mac. So this step runs the
+      # contract tests of the process readers on Linux and on Windows. These contract tests need no
+      # sign-in. The first of the two Windows machines runs them.
+      - name: Run the contract tests of the process readers
+        if: runner.os != 'macOS' && matrix.group != '2/2'
+        run: uv run pytest -m contract -v tests/test_processes.py tests/test_file_holders.py
 
   # A hosted runner ends with its job, so no scheduled job can run a second pass and no restart can
   # happen. The job therefore leaves out the phases jobs and after-restart, which the test days run.

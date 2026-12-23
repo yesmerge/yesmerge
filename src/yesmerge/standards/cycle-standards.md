@@ -610,14 +610,13 @@ The words of the built-in items mean:
   human, such as `yesmerge tier demote` or `yesmerge challenge pr`.
 - **A binary file** (item 11) is a binary file that the PR adds or modifies, such as an image, a
   font or an archive.
-- **A process document** (item 8) is a file under a path of `[guard] protected_paths` of
-  `yesmerge.toml`, such as a standard, a skill or a prompt. In these paths, leave out each file
-  named `README.md` or `__init__.py`.
-- **The protecting keys** (item 8) are the tables `[guard]` and `[tiers.human]`, and
-  `[tiers] small_change_paths`, `[tiers] small_change_max_growth_bytes` and
-  `[tiers] approve_every_pr` of `yesmerge.toml`.
-- **A small change** (item 8) changes an existing `.md` file under a path of
-  `[tiers] small_change_paths`, at any size. It leaves three things as they were: when an agent
+- **A process document** (item 8) is a file under a path of the line
+  `item 8 process documents` of `yesmerge doctor --project .`, such as a standard, a skill or a
+  prompt. In these paths, leave out each file named `README.md` or `__init__.py`.
+- **The protecting keys** (item 8) are the tables and keys of `yesmerge.toml` that the line
+  `item 8 protecting keys` of `yesmerge doctor --project .` prints.
+- **A small change** (item 8) changes an existing `.md` file under a path of the line
+  `item 8 small change` of `yesmerge doctor --project .`, at any size. It leaves three things as they were: when an agent
   asks the human, what the human approves, and which commands the guard lets an agent run. A new
   stop with `GATE: decision` changes the first of the three. Write the tier line by these
   conditions. The answer of the small-change check then keeps the tier or demotes the PR.

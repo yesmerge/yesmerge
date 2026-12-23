@@ -424,7 +424,7 @@ def _print_outside(answered: ReportAnswer, project: Project) -> None:
     """Print the cause outside the pull request that the report names."""
     if answered.outside_path is not None:
         print(f"cause outside this pull request: {answered.outside_path}")
-        protected_paths = load_project_config(project.primary_checkout).guard.protected_paths
+        protected_paths = load_project_config(project.primary_checkout).process_document_paths
         if has_path_prefix(answered.outside_path, protected_paths):
             print(
                 "the cause is a process document: file one backlog issue on it with "
@@ -496,7 +496,7 @@ def config_values(config: ProjectConfig) -> dict[str, str]:
         "auto_max_cognitive_delta": str(config.tiers.auto_max_cognitive_delta),
         "review_fix_ratio": f"{(config.complexity or AlarmNumbers()).review_fix_ratio:g}",
         "plan_folders": ", ".join(f"`{folder.as_posix()}`" for folder in folders if folder is not None),
-        "protected_paths": ", ".join(f"`{path}`" for path in config.guard.protected_paths),
+        "protected_paths": ", ".join(f"`{path}`" for path in config.process_document_paths),
         "small_change_max_growth_bytes": str(config.tiers.small_change_max_growth_bytes),
     }
 
