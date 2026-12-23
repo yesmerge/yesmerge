@@ -2,8 +2,7 @@
 # The workflow builds the wheel and the source archive, installs the wheel and checks its version
 # against the tag, uploads both files to PyPI by trusted publishing, and creates the GitHub release
 # with the tag's section of CHANGELOG.md. It also pushes the plugin of the release to the branch
-# `plugin-directory`, and moves the branch `release` forward to the tag's commit. PyPI trusts this
-# workflow file and the environment `pypi`
+# `plugin-directory`. PyPI trusts this workflow file and the environment `pypi`
 # of the public repository, so no token is stored. Each job runs only in the public repository, so a
 # tag of another repository, such as a fork, publishes nothing. A tag without its section in
 # CHANGELOG.md, such as a deploy tag of scripts/release.py, skips every job after the job section.
@@ -144,44 +143,4 @@ jobs:
             fi
             if git push origin "$BRANCH"; then break; fi
             git worktree remove --force "$folder"
-          done
-
-  # The guide and the plugin of the user follow the branch `release`, so they match the newest release
-  # on PyPI. Only this job moves the branch, and only forward. A release older than the branch's
-  # commit leaves the branch as it is.
-  release-branch:
-    needs: publish
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      # The checkout keeps its token in the git settings, because the last step pushes with it. The
-      # check of the branch against the tag needs the whole history.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - name: Move the branch release forward to the commit of the tag
-        env:
-          BRANCH: release
-        run: |
-          tag_commit="$(git rev-parse "$GITHUB_REF_NAME^{commit}")"
-          tip=unread
-          while true; do
-            earlier_tip="$tip"
-            if git fetch origin "refs/heads/$BRANCH"; then tip="$(git rev-parse FETCH_HEAD)"; else tip=missing; fi
-            # The job of another release can push after this job's fetch. GitHub then refuses the push
-            # of this job, and the job starts again from the new tip. A push that GitHub refuses while
-            # the tip stays the same has another cause, so the job fails.
-            if [ "$tip" = "$earlier_tip" ]; then exit 1; fi
-            # Without the branch, the push starts it at the tag's commit. A push after a failed fetch
-            # of an existing branch that holds a newer release is no fast-forward, so GitHub refuses it.
-            if [ "$tip" != missing ] && ! git merge-base --is-ancestor "$tip" "$tag_commit"; then
-              if git merge-base --is-ancestor "$tag_commit" "$tip"; then
-                echo "::notice::The branch $BRANCH at $tip holds a newer release than $GITHUB_REF_NAME, so it stays."
-                exit 0
-              fi
-              echo "::error::The branch $BRANCH at $tip and the tag $GITHUB_REF_NAME at $tag_commit diverged."
-              exit 1
-            fi
-            if git push origin "$tag_commit:refs/heads/$BRANCH"; then break; fi
           done

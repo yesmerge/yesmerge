@@ -8,9 +8,9 @@ from pathlib import Path
 
 import directory_plugin
 import pytest
+import yaml
 from conftest import git
 from platform_marks import only_on_posix
-from release_workflow import STEP_TIMEOUT_SECONDS, last_step_of, refuse_each_push, run_before_the_first_push
 
 REPOSITORY = Path(__file__).parents[1]
 PLUGIN = REPOSITORY / "plugin"
@@ -74,8 +74,9 @@ class ReleaseJobs:
         self.folder = folder
         self.remote = folder / "remote.git"
         git(folder, "init", "--quiet", "--bare", str(self.remote))
+        workflow = yaml.safe_load((REPOSITORY / ".github/workflows/release.yml").read_text(encoding="utf-8"))
         self.step = folder / "step.sh"
-        self.step.write_text(last_step_of(BRANCH), encoding="utf-8")
+        self.step.write_text(workflow["jobs"][BRANCH]["steps"][-1]["run"], encoding="utf-8")
 
     def command(self, tag: str) -> str:
         """The shell command that runs the step for `tag` in a checkout of its own."""
@@ -89,9 +90,18 @@ class ReleaseJobs:
         """Run the step for `tag`, and run a command between the step's first fetch and its first push."""
         command = self.command(tag)
         if before_the_first_push:
-            run_before_the_first_push(self._checkout(tag), before_the_first_push)
-        command_line = ["bash", "-c", command]
-        return subprocess.run(command_line, capture_output=True, text=True, check=False, timeout=STEP_TIMEOUT_SECONDS)
+            hook = self._checkout(tag) / ".git" / "hooks" / "pre-push"
+            hook.parent.mkdir(exist_ok=True)
+            lines = [
+                "#!/bin/bash",
+                "set -e",
+                'rm "$0"',
+                "unset $(git rev-parse --local-env-vars)",
+                before_the_first_push,
+            ]
+            hook.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            hook.chmod(0o755)
+        return subprocess.run(["bash", "-c", command], capture_output=True, text=True, check=False, timeout=60)
 
     def commits(self) -> list[str]:
         return git(self.remote, "log", "--format=%s", BRANCH).splitlines()
@@ -143,7 +153,10 @@ def test_two_releases_at_the_same_moment_leave_the_newer_plugin(
 @only_on_posix
 def test_a_refused_push_of_an_unmoved_branch_fails_the_job(release_jobs: ReleaseJobs) -> None:
     assert release_jobs.run("v0.2.1").returncode == 0
-    refuse_each_push(release_jobs.remote)
+    refusal = release_jobs.remote / "hooks" / "pre-receive"
+    refusal.parent.mkdir(exist_ok=True)
+    refusal.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    refusal.chmod(0o755)
     ran = release_jobs.run("v0.2.2")
     assert ran.returncode == 1
     assert ran.stderr.count("[remote rejected]") == 1

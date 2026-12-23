@@ -100,11 +100,10 @@ standard, a skill or a prompt gives to `--label`.
   without Claude, and checks that each fault gets the failure that names it. A project can start
   from the files of another project, so that the repository holds one copy of each shared file.
 - `.github/workflows/release.yml`: the release to PyPI from a tag of the public repository, with the
-  notes that `scripts/changelog.py` reads from `CHANGELOG.md`. Its job `release-branch` moves the
-  branch `release` forward to the release's commit. Its job `plugin-directory` pushes the release's
-  plugin to the branch `plugin-directory`, which Anthropic's plugin directory follows.
+  notes that `scripts/changelog.py` reads from `CHANGELOG.md`. Its last job pushes the release's plugin
+  to the branch `plugin-directory`, which Anthropic's plugin directory follows.
 - `scripts/directory_plugin.py`: writes the plugin of one release, with the version of its tag, for
-  the branch `plugin-directory`.
+  that branch.
 - `website/`: the pages of `yesmerge.dev`, as plain HTML files with one stylesheet. A post is the file
   `website/posts/<the post's name>/index.html`, with a link on the home page `website/index.html`.
   Links between the pages are relative, so that the site also works below `yesmerge.github.io/yesmerge/`.
@@ -463,8 +462,9 @@ Commands that read, print or set up:
   `worktrees-entry` adds the project's worktrees folder to the additional directories of the Claude
   Code user settings, and runs only in the human's own terminal. `trial` is the readiness trial of
   `src/yesmerge/cli/readiness_trial.py`: it runs each `[setup]` step and each `[checks]` command twice in
-  a new worktree, as a worker runs them, and stores the result that `yesmerge doctor --project` reads
-  as a setup step.
+  a new worktree, as a worker runs them, then runs the coverage probe, which tests whether the
+  coverage report lists a new source file that no test loads. It stores the result that
+  `yesmerge doctor --project` reads as a setup step and for the warning of the probe.
 - `yesmerge sample`: `create` writes the sample project of `src/yesmerge/project/templates/sample/`,
   a small task list, into a new git repository, and `issues` files its two backlog issues: a small
   fix and a schema migration. `create --language go` writes the Go sample of

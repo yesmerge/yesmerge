@@ -25,8 +25,8 @@ plugin of the newest release.
 - A repair of a broken setup, a security problem or lost data releases at once.
 - The tag goes on the commit that the scenario tested. Before the tag, YesMerge installs on Linux,
   macOS and Windows, and a test checks each command of the guide.
-- The release workflow moves the new branch `release`. The guide's sentence, the README, the plugin's
-  links and the marketplace of `yesmerge project add` name it.
+- The worker of a release moves the new branch `release` after the run of the release workflow
+  passes. The guide's sentence, the README, the plugin's links and the marketplace of `yesmerge project add` name it.
 - Your machine keeps the plugin of `main`, which matches its tool. A user who added the marketplace
   earlier moves it, as the release notes say.
 
@@ -100,7 +100,7 @@ The plugin README's lines for a user who installs only the plugin:
 | S7 | A failed check of stage D holds the week's release. The worker closes the release PR without a merge, and drops the release issue. It files each defect of a merged PR with the label `escape`, and each other failure with the label `cleanup`. A Docker daemon that does not answer gets no issue, and the completion note names it. |
 | S8 | The tag target is the head of the release PR that stage D tested, which `yesmerge deliver` keeps as the second parent of the merge commit. So the tagged tree is the tree that stage D checked. |
 | S9 | After the merge, the worker pushes the tag of the version on the target. Its production check reads the run of `release.yml`, the GitHub release, and the branch `release`. |
-| S10 | After the upload to PyPI, `release.yml` moves the branch `release` to the commit of the tag, only forward. A release older than the branch's commit leaves the branch as it is. |
+| S10 | After the run of `release.yml` passes, the worker of the release moves the branch `release` to the commit of the tag, only forward. A release older than the branch's commit leaves the branch as it is. |
 | S11 | The guide's sentence in `README.md` and `docs/setup.md`, the links to the guide and the manual in `README.md` and `plugin/README.md`, and `documentationUrl` and `privacyPolicyUrl` of `plugin/.claude-plugin/plugin.json` name the branch `release`. |
 | S12 | `yesmerge project add` adds the marketplace `<[supervisor] home_repository>#release`. It adds no marketplace when the machine has the marketplace `yesmerge` already. |
 | S13 | The phase `install` of `scripts/platform_check.py` adds the marketplace from the checkout of YesMerge before `yesmerge project add`, so that CI and the scenario test the plugin of that checkout. |
@@ -124,7 +124,7 @@ The plugin README's lines for a user who installs only the plugin:
 | the paragraph of the platform spec that starts "After the launch of #2734", the end of its S20, and the bullet of its proposal that starts "The scenario runs once per platform" | changes: points to `docs/releasing.md` | the three ask for the scenario on each platform before each release, which item 4 of the agreed direction keeps for a milestone only |
 | the jobs `tests` and `platform-check` of `.github/workflows/tests.yml` | reuses | a pull-request run installs a wheel on Linux and Windows, and runs `tests/test_setup_guide.py`; a push to `main` adds macOS |
 | `tests/test_setup_guide.py` | reuses | it checks each command and each flag that `docs/setup.md` names against the parser of the same commit |
-| `.github/workflows/release.yml` | adds the job `release-branch` | S10 |
+| `.github/workflows/release.yml` | keeps | GitHub refuses its token a push whose commits change a file under `.github/workflows/`, so the worker moves the branch `release` (S10) |
 | `scripts/linux_scenario.py` and `scripts/linux_scenario/Dockerfile` | adds | S5, S6 |
 | `scripts/platform_check.py` and `scripts/scenario_driver.py` | reuses inside the container; `platform_check.py` gains S13 | the phases and the driver of the test days |
 | `~/.config/yesmerge/test-account.env` and the line `CLAUDE_CODE_OAUTH_TOKEN` of `~/.config/yesmerge/worker.env` | reuses | the identities of section 3.10 of the platform spec |
@@ -202,12 +202,12 @@ Step 7 alone names the tag target.
    - Read the newest tag again. When a tag took the version, follow the rule of a taken version in
      the paragraph **Two runs at once.** below.
    - Check that the target holds the section of the version.
-   - Push the tag on the target. Then check that the run of `release.yml` passed, that
-     `gh release view v<the version>` answers, and that the commit of `git ls-remote origin release`
-     is the target or descends from it.
+   - Push the tag on the target. Then check that the run of `release.yml` passed, and that
+     `gh release view v<the version>` answers.
+   - Move the branch `release` to the target, as section 3.5 says.
 
 - **Failure path**: A failed job of `release.yml` before the upload publishes nothing, and its tag
-  gets no GitHub release, so the next release carries its lines. A failed `release-branch` job leaves
+  gets no GitHub release, so the next release carries its lines. A failed move of the branch leaves
   `release` one release behind PyPI. The guide then lacks the newest commands but names no missing
   one. The worker files each such failure with the label `escape` when a merged PR caused it, and
   with `cleanup` otherwise.
@@ -289,23 +289,29 @@ version check on Linux.
 
 #### 3.5 The branch `release`
 
-The job `release-branch` of `release.yml` needs `publish`, and pushes with the token of the
-workflow, as the job `plugin-directory` does:
+The worker of a release moves the branch at step 7 of section 3.2, after the run of `release.yml`
+passed. The worker pushes with the credential that pushes its own branches. The token of
+`release.yml` cannot push the branch: GitHub refuses that token a push whose commits change a file
+under `.github/workflows/`, and the branch holds the whole repository. The job `plugin-directory`
+can push with that token, because its branch holds only the plugin. The worker compares the
+branch's commit with the target:
 
-- When the branch is missing, push the tag's commit as the new branch.
-- When the tag's commit descends from the branch's commit, push it to `refs/heads/release`.
-- When the branch's commit descends from the tag's commit, print a notice, and pass.
-- Otherwise, fail, and name both commits.
+- When the branch is missing, push the target as the new branch.
+- When the target descends from the branch's commit, push the target to `refs/heads/release`.
+- When the branch's commit descends from the target, leave the branch, and say so in the
+  completion note.
+- Otherwise, stop with a decision brief that names both commits.
 
-Only this job moves the branch. The task that adds the job creates the branch at the newest release
-in its section "After the merge", so that the links of section 3.6 work at once.
+Only the worker of a release moves the branch. A tag that someone pushes outside the steps of
+`docs/releasing.md` leaves the branch as it is. Task T1 creates the branch at the newest release in
+its section "After the merge", so that the links of section 3.6 work at once.
 
-- **Failure path**: When GitHub refuses the push, the job fetches the branch again and repeats the
-  check, as long as the branch's commit changes between two fetches, as the job `plugin-directory`
-  does. A push that GitHub refuses while the commit stays the same fails the job.
-- **Two runs at once**: Two release runs push in turn. The second one fetches the new commit, and
-  either moves the branch forward or prints the notice.
-- **Line frequency**: One notice at most per release.
+- **Failure path**: When GitHub refuses the push, the worker fetches the branch again and compares
+  again. A push that GitHub refuses while the branch's commit stays the same stops the worker with
+  a decision brief.
+- **Two runs at once**: An urgent release and the weekly release push in turn. The second one
+  fetches the new commit, and either moves the branch forward or leaves it.
+- **Line frequency**: The move adds one line to the completion note of each release.
 
 #### 3.6 The guide and the plugin follow the release
 
@@ -373,7 +379,7 @@ runs A only.
 
 | Task | Net source lines | Adds |
 |---|---|---|
-| T1 | 0 | the job `release-branch` of `release.yml` |
+| T1 | 0 | the branch `release` at the newest release |
 | T2 | 15 | none |
 | T3 | 170 | `scripts/linux_scenario.py`, `scripts/linux_scenario/Dockerfile` |
 | T4 | 65 | `src/yesmerge/cli/release_step.py`, the prompt `release/weekly_release.md`, `docs/releasing.md` |
