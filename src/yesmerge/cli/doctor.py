@@ -7,6 +7,7 @@ that are missing or differ from the package, the guard's entry in the user setti
 while that file lacks the auto mode rule for the archive of a finished session, each add-on, and the
 setup steps of the machine. With `--project`, the project's `yesmerge.toml`, the read of its default
 branch, its effective tier-human list, a warning while its checkout holds no Python file, a warning
+while its checkout holds a Python file and its `yesmerge.toml` names no `[review] coding_standards`, a warning
 while the Claude Code settings miss its worktrees folder, its instruction files, a warning while its
 `[checks]`, its output style or the import of its `CLAUDE.md` is missing, a warning on each
 `[checks]` command of none, whether Claude Code trusts its primary checkout, and the setup steps of
@@ -56,7 +57,7 @@ from yesmerge.project import (
     project_config_path,
     strict_project_config,
 )
-from yesmerge.project.templates import TEMPLATE_TARGETS
+from yesmerge.project.templates import PYTHON_CONVENTIONS_TEMPLATE, TEMPLATE_TARGETS
 from yesmerge.store.connection import (
     DATABASE_PATH_VARIABLE,
     DEFAULT_DATABASE_PATH,
@@ -109,6 +110,13 @@ NOTICES_COMMAND_LINE = (
 UNMEASURED_LINE = (
     "warning: the checkout holds no Python file, and ruff and complexipy measure only Python. So the tier-auto "
     "budget, the size smell and the high-risk rule measure no PR. A PR of any size can stay at tier auto."
+)
+#: The warning of a checkout with a Python file whose `yesmerge.toml` names no conventions file. The
+#: installed coding standard holds no Python rule, so the project's own file holds them.
+PYTHON_CONVENTIONS_LINE = (
+    "warning: the checkout holds a Python file, and yesmerge.toml names no [review] coding_standards, so no "
+    "session and no review follows the Python rules, such as the type hints. Copy the rules of {template} into "
+    "a file of the project, such as docs/conventions.md, and name that file in [review] coding_standards."
 )
 #: The warning of a project whose worktrees folder stands outside the working folders of a session in
 #: its primary checkout. An agent does what a command prints, so the line leaves the edit to the human.
@@ -535,7 +543,7 @@ def _project_checks(checkout: Path, machine_config: config.MachineConfig) -> Pro
     """Validate the `yesmerge.toml` of the primary checkout `checkout`, and return it. Print each
     section with the values the tool uses, defaults included, a warning when the guard must ask
     `origin` for the default branch, the effective tier-human list with its warnings, the line of
-    `approve_every_pr` while it is true, `UNMEASURED_LINE` while the checkout holds no Python file, the
+    `approve_every_pr` while it is true, the lines of `_python_lines`, the
     machine's notices file, which Slack channels have a webhook, whether a notice finds an ntfy topic,
     the warnings of the check of the project's instruction files, and the setup warnings of
     `project_instructions.setup_warnings`. An own item number that both the machine config and `yesmerge.toml` define
@@ -553,8 +561,8 @@ def _project_checks(checkout: Path, machine_config: config.MachineConfig) -> Pro
         print(line)
     if project_config.tiers.approve_every_pr:
         print(APPROVE_EVERY_PR_LINE)
-    if not git.python_files(checkout, machine_config.call_timeout_seconds):
-        print(UNMEASURED_LINE)
+    for line in _python_lines(checkout, project_config, machine_config.call_timeout_seconds):
+        print(line)
     files = notice_files(checkout, project_config.attention)
     missing = missing_notice_variables(files)
     print(f"notices file of the machine: {files.machine_file}")
@@ -570,6 +578,16 @@ def _project_checks(checkout: Path, machine_config: config.MachineConfig) -> Pro
     for warning in project_instructions.setup_warnings(checkout, project_config):
         print(warning)
     return project_config
+
+
+def _python_lines(checkout: Path, project_config: ProjectConfig, timeout: float) -> list[str]:
+    """`UNMEASURED_LINE` while `checkout` holds no Python file, `PYTHON_CONVENTIONS_LINE` while it holds
+    one and `project_config` names no `[review] coding_standards`, and no line otherwise."""
+    if not git.python_files(checkout, timeout):
+        return [UNMEASURED_LINE]
+    if project_config.review.coding_standards is None:
+        return [PYTHON_CONVENTIONS_LINE.format(template=PYTHON_CONVENTIONS_TEMPLATE)]
+    return []
 
 
 def worktrees_entry_warnings(checkout: Path, worktrees: Path) -> list[str]:
