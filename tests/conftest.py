@@ -113,6 +113,9 @@ if TYPE_CHECKING:
     # The plugin loads through `pytest_plugins`, so that pytest rewrites its asserts.
     from secret_leaks import SecretWatch
 
+#: The stored projects of `tests/existing_projects/` hold their own tests, such as the Python tests of
+#: scenario C, which only a run inside the project can import.
+collect_ignore = ["existing_projects"]
 #: The plugins that give every test the fixtures `checkout` and `scene` of `runner_pass_scene`, which
 #: the tests of `yesmerge runner pass` use, the `board_` fixtures of `widget_board`, which the tests
 #: of the dashboard's board use, the `reviews_` fixtures of `reviews_scene`, which the tests of the
