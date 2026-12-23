@@ -200,9 +200,7 @@ def test_a_pid_lives_only_with_its_own_start_time() -> None:
 
 @pytest.mark.contract
 def test_an_exited_process_has_no_start_time() -> None:
-    child = subprocess.Popen(["true"])
-    child.wait()
-    assert processes.start_time(child.pid, CALL_TIMEOUT) is None
+    assert processes.start_time(exited_pid(), CALL_TIMEOUT) is None
 
 
 @pytest.mark.contract
