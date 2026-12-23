@@ -23,9 +23,10 @@ side up to the newer side at each session start.
   that, the user does nothing: a newer plugin gets its program, and a newer program gets its plugin.
 - YesMerge cannot stop uv or Claude Code from updating one side alone. It completes such an update
   in the background, from the next session start. Until the repair ends, a command can be missing.
-  YesMerge never installs an older program.
+  YesMerge never installs a program older than the one that it finds.
 - `yesmerge project add` turns on auto-update of the marketplace `yesmerge`, so that the plugin, and
-  then the program, follow each release. It prints how to turn auto-update off.
+  then the program, follow each release. It prints how to turn auto-update off, and keeps a choice
+  that the user already made.
 - On native Windows, an install fails while any process of YesMerge runs. There, YesMerge updates
   the plugin itself, and prints the command that installs the program.
 - A session that finds a difference tells you and the agent. The hook log keeps each repair.
@@ -86,16 +87,16 @@ yesmerge: the plugin needs the program 0.1227.1, and the program is 0.1220.1. Ye
 | S3 | The job `build` of `release.yml` fails before the upload when `plugin/program-version` of the tag's commit differs from the tag's version. |
 | S4 | The run of the plugin's SessionStart hook compares the plugin's version with the version of the running program, in a step of its own before the export of the GitHub App and before it steps aside for the user settings entry. |
 | S5 | The comparison does nothing when the program does not come from the package index by uv, such as on the maintainer's machine. A plugin without `program-version` counts as older than the program. |
-| S6 | On a difference, the hook starts `yesmerge program follow` as a detached process, prints the line of section 3.3 for the agent and for the human, and exits within its 10 seconds. The plugin and the program match once `follow` ends, and in each session that starts after that. |
-| S7 | When the plugin's version is newer, `follow` installs that exact version with uv, with each add-on of the tool's receipt, while the install marker stands. Then it runs `yesmerge standards install` of the new program. |
+| S6 | On a difference, the hook starts `yesmerge program follow` as a detached process, prints the line of section 3.3 for the agent and for the human, and exits within its 10 seconds. The plugin and the program match once a `follow` that passed ends, and in each session that starts after that. After a skip on Windows, they match once the user runs the printed command. When the update of S8 moves the plugin past the program, the next session start installs the plugin's version. |
+| S7 | When the plugin's version is newer, `follow` installs that exact version with uv, with each add-on of the tool's receipt, while the install marker stands. Then it runs `yesmerge standards install` of the new program. It keeps an add-on from git, as the receipt reader of `scripts/release.py` does. An add-on in another form, such as a version of a package index, stops `follow` before uv runs. |
 | S8 | When the program's version is newer, `follow` updates the marketplace `yesmerge` and the plugin in each registered project that enables the plugin. |
 | S9 | `follow` never installs a program older than the version that it read after it took its lock. |
 | S10 | Only one `follow`, and no install of `scripts/release.py` or of `yesmerge service`, runs on a machine at a time. A second `follow` exits at once. |
 | S11 | On native Windows, `follow` installs no program. The hook's line names the command that installs the plugin's version, after the stop of every process of YesMerge. S8 runs on Windows too. |
 | S12 | `follow` appends one line with its outcome to the month's hook log. |
-| S13 | `yesmerge project add` turns on auto-update of the marketplace `yesmerge`, when it adds the marketplace or finds it at the source `<home_repository>#release`, and prints one line that says how to turn it off. |
+| S13 | `yesmerge project add` turns on auto-update of the marketplace `yesmerge`, when it adds the marketplace or finds it at the source `<home_repository>#release`, and the user settings file holds no entry `yesmerge` yet. An existing entry stays as it is. `project add` prints one line that says how to turn auto-update off, only when it writes the entry. |
 | S14 | When the program is missing, the hook launcher's line names `uv tool install --python 3.14 yesmerge==<the plugin's version>`. |
-| S15 | The phase of `scripts/platform_check.py` of section 3.7 shows S4, S6, S7 and S11 on Linux, macOS and native Windows. The tests of T2 show S5 and S8 to S12. |
+| S15 | The phase of `scripts/platform_check.py` of section 3.7 shows S4, S6, S7 and S11 on Linux, macOS and native Windows. The tests of T2 show S5, the add-ons of S7, and S8 to S12. |
 
 ### 2. Parts
 
@@ -182,7 +183,7 @@ entry prints as today.
 |---|---|
 | plugin newer, POSIX | the plugin needs X, the program is Y, YesMerge installs X in the background, and a command of the plugin can fail until the install ends |
 | plugin newer, native Windows | the plugin needs X, the program is Y; stop every process of YesMerge, as *Install a release* of the manual says, and run `uv tool install --python 3.14 --force yesmerge==X` |
-| program newer | the program is Y, the plugin needs X, YesMerge updates the plugin in the background, and the next session or `/reload-plugins` loads it |
+| program newer | the program is Y, the plugin needs X, or names no version for a plugin older than T1, YesMerge updates the plugin in the background, and the next session or `/reload-plugins` loads it |
 
 - **Line frequency**: Once per session start with a difference. After a release, that is one line in
   each session that starts before `follow` ends. A `follow` that fails repeats the line at each
@@ -205,9 +206,8 @@ entry prints as today.
 4. **Program newer (S8)**: Run the moved update step, without a `marketplace add`:
    `claude plugin marketplace update yesmerge`, then `claude plugin update yesmerge@yesmerge --scope
    project` in the primary checkout of each registered project whose committed settings enable the
-   plugin. Then read `program-version` under
-   `install_path` of each row of `plugin_rows`. When a row still names a version older than the
-   program, log it and stop. The program stays (S9).
+   plugin. Then read `program-version` under `install_path` of each row of `plugin_rows`. When a row
+   still names an older version, or names none, log it and stop. The program stays (S9).
 5. Log one line with `append_log_line` to `HOOK_LOG`: the outcome, the two versions, and the error
    of a failed step.
 
@@ -221,9 +221,11 @@ After the install, the process starts only other programs.
   time limit of 300 s that `install_plugin` uses. A `follow` that is killed leaves the marker, which
   counts no more after `INSTALL_MARKER_SECONDS`.
 - **Processes during the install**: While uv replaces the tool, the launcher can find no program.
-  A guard call then exits 2 with the launcher's line, and Claude Code refuses that one call. Every
-  other hook exits 1, which Claude Code shows and ignores. A guard call whose program starts and
-  then fails allows the call, and logs `guard-error-during-install` at WARNING. A review round waits
+  In a project that chose YesMerge, a guard call then exits 2 with the launcher's line, and Claude
+  Code refuses that one call. Every other hook there exits 1, which Claude Code shows and ignores.
+  Outside such a project, every hook but `session-start` exits 0, as the launcher says. A guard call
+  whose program starts and then fails in the error handler of the guard allows the call, and logs
+  `guard-error-during-install` at WARNING. A review round waits
   while the marker stands. A runner pass that fails during the install fails once, and the next
   pass runs the new program.
 - **Two runs at once (S10)**: The lock lets one `follow`, one deploy or one `yesmerge service`
@@ -235,12 +237,13 @@ After the install, the process starts only other programs.
 #### 3.5 Turning auto-update on
 
 `install_plugin` writes `extraKnownMarketplaces.yesmerge` into the user settings file, with the
-source of the marketplace and `autoUpdate: true`, when it adds the marketplace. It writes the same
-entry when `claude plugin marketplace list --json` shows the marketplace at
-`<home_repository>#release` and the file holds no entry `yesmerge`. A file that holds the entry
-already stays as it is, so the human's own choice wins. The maintainer's marketplace of `main` gets
-no entry. `install` prints `turned on auto-update of the marketplace yesmerge; set autoUpdate to
-false under extraKnownMarketplaces.yesmerge of <the file> to turn it off`.
+source of the marketplace and `autoUpdate: true`, when the file holds no entry `yesmerge` and one of
+two cases holds: `install_plugin` adds the marketplace, or `claude plugin marketplace list --json`
+shows the marketplace at `<home_repository>#release`. A file that holds the entry already stays as
+it is, so the human's own choice wins. The maintainer's marketplace of `main` gets no entry. When
+`install_plugin` writes the entry, `install` prints `turned on auto-update of the marketplace
+yesmerge; set autoUpdate to false under extraKnownMarketplaces.yesmerge of <the file> to turn it
+off`.
 
 Claude Code refreshes such a marketplace after a session starts, and the next session loads the new
 plugin. Section 3.2 then brings the program up.
@@ -281,16 +284,18 @@ The phase `follow` of `scripts/platform_check.py` tests the code of the checkout
 release that holds it:
 
 1. Build two wheels of the checkout, with two versions set by `SETUPTOOLS_SCM_PRETEND_VERSION`, such
-   as `0.0.1` and `0.0.2`, into a new folder. Set `UV_FIND_LINKS` to that folder and `UV_NO_INDEX`
-   to `1` for each later step.
+   as `0.0.1` and `0.0.2`, into a new folder. Set `UV_FIND_LINKS` to that folder for each later
+   step. uv takes both versions from the folder, because PyPI holds neither, and each dependency
+   from PyPI. The `follow` that the hook starts inherits the variable, so its install reads the same
+   folder.
 2. Install `yesmerge==0.0.1`, and check that its receipt names no source for the core. When it names
    one, stop with a decision brief, because then S5 skips the program.
 3. Write a plugin folder whose `program-version` holds `0.0.2`, and run
    `yesmerge hook session-start --plugin` with `CLAUDE_PLUGIN_ROOT` set to it.
-4. On Linux and macOS, read `yesmerge version` every 5 seconds until it prints `0.0.2`, for at most
-   300 seconds, the time limit of the install. On native Windows, check the line of S11, wait for
-   the outcome line of `follow` in the hook log for at most 300 seconds, and check that the program
-   stays at `0.0.1`.
+4. Wait for the outcome line of `follow` in the hook log for at most 300 seconds, the time limit of
+   the install. On Linux and macOS, check that the line reports a repair that passed, and that
+   `yesmerge version` prints `0.0.2`. On native Windows, check the line of S11, the skip in the
+   outcome line, and that the program stays at `0.0.1`.
 
 The job `platform-check` of `tests.yml` runs the phase on the three platforms.
 
