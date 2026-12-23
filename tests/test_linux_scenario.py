@@ -119,10 +119,15 @@ def test_scenario_steps_run_the_test_day_in_order_on_the_sample() -> None:
         "jobs",
         "driver",
         "uninstall",
+        "delete repositories",
     ]
     assert "after-restart" not in " ".join(line for step in steps for line in step.lines)
     driver = steps[names.index("driver")]
     assert driver.lines[-1].endswith("scenario_driver.py ~/tasklist-go-linux-2026-12-27-abcdef")
+    deletion = " ".join(steps[-1].lines)
+    assert 'startswith("tasklist-go-linux-")' in deletion
+    assert '.name == "tasklist-go-linux-2026-12-27-abcdef"' in deletion
+    assert '-d "-3 hours"' in deletion
 
 
 class StepCase(NamedTuple):

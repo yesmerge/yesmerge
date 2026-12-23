@@ -9,7 +9,9 @@ prerequisites as the manual says, then runs steps 2 to 5 and 7 of **The order of
 `docs/specs/2026-12-14-linux-and-windows-design.md`, without the phase `after-restart`. The script
 prints each line of the phases and the driver, then `passed` or `failed: <the number of failed
 cases>`, and exits 1 on a failed case. It stops at the first failed step, and always removes the
-container. The image stays, so that the next run builds it from Docker's cache.
+container. The image stays, so that the next run builds it from Docker's cache. After a run in which
+every step passed, the last step deletes the sample repository of the run and the sample repositories
+of the earlier, ended runs, which the failed runs kept for a look.
 
 The script reads `~/.config/yesmerge/test-account.env` and the line `CLAUDE_CODE_OAUTH_TOKEN` of
 `~/.config/yesmerge/worker.env`, and writes their values only into the container, through the input
@@ -52,6 +54,11 @@ INBOX = "~/linux-scenario"
 BUNDLE = "/tmp/head.bundle"
 #: How many random letters end the name of a container and of a sample repository.
 RANDOM_LETTERS = 6
+#: The start of the name of each sample repository of this scenario under the test account.
+SAMPLE_PREFIX = "tasklist-go-linux-"
+#: The age in hours after which the sample repository of an earlier run belongs to a run that has ended:
+#: the driver's limit of 120 minutes, plus the setup before the driver, with room to spare.
+ENDED_RUN_HOURS = 3
 #: How long the container's systemd may take to boot.
 BOOT_SECONDS = 120
 #: The states of a booted systemd that let the scenario's units run.
@@ -137,6 +144,25 @@ def scenario_steps(sample: str) -> list[Step]:
         Step("jobs", [f"{CHECK} jobs"], printed=True),
         Step("driver", [f"uv run --quiet ~/yesmerge/scripts/scenario_driver.py ~/{sample}"], printed=True),
         Step("uninstall", [f"{CHECK} uninstall"], printed=True),
+        Step("delete repositories", deletion_lines(sample), printed=True),
+    ]
+
+
+def deletion_lines(sample: str) -> list[str]:
+    """The lines that delete, after a run in which every earlier step passed, the sample repository of
+    this run and each older sample repository of an ended run, also of a failed run. A repository that
+    the test account's token cannot delete prints a `warning` line, and the run still passes."""
+    # The shell fills in `$cutoff` between two single-quoted parts of the jq filter.
+    older = f'.createdAt < "\'"$cutoff"\'" or .name == "{sample}"'
+    return [
+        'owner="$(gh api user --jq .login)"',
+        f'cutoff="$(date -u -d "-{ENDED_RUN_HOURS} hours" +%Y-%m-%dT%H:%M:%SZ)"',
+        f'gh repo list "$owner" --limit 1000 --json name,createdAt --jq \'.[] | select(.name | startswith("{SAMPLE_PREFIX}"))'
+        f" | select({older}) | .name' > ~/old-repositories",
+        "while read -r name; do",
+        '  if gh repo delete "$owner/$name" --yes 2> ~/delete-error; then echo "deleted $name";'
+        ' else echo "warning delete $name: $(tail -n 1 ~/delete-error)"; fi',
+        "done < ~/old-repositories",
     ]
 
 
@@ -242,7 +268,7 @@ def run_scenario(files: dict[str, str]) -> int:
 def run_steps(container: str, files: dict[str, str]) -> int:
     """Prepare `container`, and run the steps in it until a step fails. Return the failed cases."""
     prepare(container, files)
-    sample = f"tasklist-go-linux-{datetime.now(UTC).date().isoformat()}-{random_letters()}"
+    sample = f"{SAMPLE_PREFIX}{datetime.now(UTC).date().isoformat()}-{random_letters()}"
     for step in scenario_steps(sample):
         if failed := run_step(container, step):
             return failed
