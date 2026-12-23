@@ -15,6 +15,7 @@ from sample_rows import PARENT_ROWS, T0
 
 from yesmerge.cli import main
 from yesmerge.cli.backup import KEPT_COPIES
+from yesmerge.cli.sql import HIDDEN_TABLES_VARIABLE
 from yesmerge.store.connection import database_path
 from yesmerge.store.read_only import write_copy
 
@@ -273,6 +274,24 @@ def test_sql_refuses_a_statement_that_opens_another_file_and_creates_no_file(
     error = refusal(capsys, "sql", "--readonly", statement.format(file=other))
     assert error.startswith("yesmerge: the query failed: too many attached databases - max 0")
     assert not other.exists()
+
+
+@pytest.mark.parametrize(
+    ("query", "error"),
+    [
+        ("SELECT count(*) FROM review_runs", "not authorized"),
+        ("SELECT id FROM REVIEW_RUNS", "access to review_runs.id is prohibited"),
+        ("SELECT id FROM work_items WHERE EXISTS (SELECT 1 FROM review_runs)", "not authorized"),
+    ],
+    ids=["count", "other-case", "subquery"],
+)
+@pytest.mark.usefixtures("connection")
+def test_sql_refuses_a_read_of_a_hidden_table_and_reads_every_other_table(  # noqa: PLR0913 -- two fixtures and the two values of a case, which a model of the case would only rename
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], query: str, error: str
+) -> None:
+    monkeypatch.setenv(HIDDEN_TABLES_VARIABLE, "challenges,review_runs")
+    assert refusal(capsys, "sql", "--readonly", query) == f"yesmerge: the query failed: {error}\n"
+    assert run(capsys, "sql", "--readonly", "SELECT branch FROM work_items") == ["branch", "parent"]
 
 
 def test_sql_without_readonly_is_refused(capsys: pytest.CaptureFixture[str]) -> None:

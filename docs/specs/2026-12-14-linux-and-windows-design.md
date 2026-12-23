@@ -721,7 +721,9 @@ day ago. The next macOS case downloads the image again, which took 9 minutes on 
 4. The phases `install`, `hooks`, `jobs` and `after-restart`. The second install of the same wheel
    changes nothing. On native Windows, the second install takes the steps of *Install a release* of
    `docs/manual.md`, because a running job holds the tool's files.
-5. The driver of section 3.12.
+5. The driver of section 3.12. Then, on Linux, the driver of each setup scenario of #273, B and C,
+   `scripts/setup_scenario.py`, each on a new repository of the test account. The scenarios need
+   Node 22 besides Go, and run before the phase `uninstall`.
 6. On native Windows, the case without Git for Windows.
 7. The phase `uninstall`.
 

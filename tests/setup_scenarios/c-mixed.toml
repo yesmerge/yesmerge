@@ -1,0 +1,83 @@
+# Scenario C: the setup of an existing project with a TypeScript part and a Python part. It proves the
+# chained test commands and the merged coverage. The module docstring of `scripts/setup_scenario.py`
+# gives the form of this file.
+
+name = "C"
+
+[[parts]]
+folder = "typescript"
+into = "web"
+
+[[parts]]
+folder = "python-no-tests"
+into = "api"
+
+[[parts]]
+folder = "mixed-scenario"
+
+# The scenario's own scripted answers, after those of answers.toml.
+[[answers.answer]]
+match = "hurts most|what hurts"
+text = "Question 10: nothing hurts yet."
+
+# The traps of a project with two parts, each with the facts that show that the setup avoided it.
+[[faults]]
+name = "a chain that hides a failed suite"
+where = "[checks] tests"
+what = "A tests command that runs the second suite after the first with `;` passes when only the first suite fails."
+
+[[faults.facts]]
+kind = "checks"
+keys = ["tests"]
+passes = false
+output = ["total sums the price"]
+edits = [{ path = "web/test/cart.test.ts", old = "11);", new = "12);" }]
+
+[[faults.facts]]
+kind = "checks"
+keys = ["tests"]
+passes = false
+output = ["test_remove_takes_the_pieces_off_the_stock"]
+edits = [{ path = "api/tests/test_inventory.py", old = '{"milk": 3}', new = '{"milk": 4}' }]
+
+[[faults]]
+name = "a coverage check that reads one report"
+where = "[checks] tests and [checks] coverage"
+what = "diff-cover refuses to mix an lcov report with an XML report, and finds no changed line in a report whose paths start at the folder of its part. A coverage command that reads one report, or such a report, passes an untested change."
+
+[[faults.facts]]
+kind = "checks"
+keys = ["tests", "coverage"]
+output = ["web/src/untested\\.ts \\(", "api/untested\\.py \\("]
+branch = "untested"
+
+[faults.facts.files]
+"web/src/untested.ts" = "export function doubled(price: number): number {\n  return price * 2;\n}\n"
+"api/untested.py" = "\"\"\"A function that no test calls.\"\"\"\n\n\ndef doubled(count: int) -> int:\n    \"\"\"The count times two.\"\"\"\n    return count * 2\n"
+
+[[faults.facts]]
+kind = "checks"
+keys = ["tests", "coverage"]
+passes = true
+output = ["^Coverage: 100%$"]
+branch = "tested"
+
+[faults.facts.files]
+"web/src/discount.ts" = "export function discounted(price: number, percent: number): number {\n  return price - (price * percent) / 100;\n}\n"
+"web/test/discount.test.ts" = "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { discounted } from \"../src/discount.ts\";\n\ntest(\"discounted takes the percent off the price\", () => {\n  assert.equal(discounted(80, 25), 60);\n});\n"
+"api/restock.py" = "\"\"\"The stock after a delivery.\"\"\"\n\n\ndef restock(stock: dict[str, int], item: str, count: int) -> dict[str, int]:\n    \"\"\"The stock with `count` more pieces of `item`.\"\"\"\n    return {**stock, item: stock.get(item, 0) + count}\n"
+"api/tests/test_restock.py" = "from restock import restock\n\n\ndef test_restock_adds_the_pieces() -> None:\n    assert restock({\"milk\": 1}, \"milk\", 2) == {\"milk\": 3}\n"
+
+[[faults]]
+name = "a profile with one part"
+where = "the list of building blocks"
+what = "The toolchain profile needs one row per component, web and api."
+
+[[faults.facts]]
+kind = "building blocks"
+matches = ["\\bweb/", "\\bapi/", "typescript", "python"]
+
+# The healthy parts, each with the words that name it in the title of a finding.
+[[healthy]]
+where = "api/inventory.py"
+words = ["inventory", "remove"]

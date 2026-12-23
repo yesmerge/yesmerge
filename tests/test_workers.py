@@ -58,9 +58,17 @@ def test_the_reviewer_settings_command_prints_a_file_that_denies_every_write_to_
     } <= set(deny)
 
 
-def test_a_claude_reviewer_may_search_and_read_the_web() -> None:
-    allow = json.loads(workers.REVIEWER_SETTINGS_FILE.read_text())["permissions"]["allow"]
-    assert {"WebSearch", "WebFetch"} <= set(allow)
+@pytest.mark.parametrize("settings_file", [workers.REVIEWER_SETTINGS_FILE, workers.CHALLENGER_SETTINGS_FILE])
+def test_a_reader_run_may_read_the_logs_the_database_the_git_history_and_the_web(settings_file: Path) -> None:
+    allow = json.loads(settings_file.read_text(encoding="utf-8"))["permissions"]["allow"]
+    assert {
+        "Read(~/.local/state/yesmerge/logs/**)",
+        "Bash(yesmerge sql --readonly:*)",
+        "Bash(git log:*)",
+        "Bash(git show:*)",
+        "WebSearch",
+        "WebFetch",
+    } <= set(allow)
 
 
 def test_a_backlog_issue_s_prompt_names_each_item_of_its_after_line_and_how_it_closed() -> None:
