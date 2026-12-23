@@ -630,7 +630,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
         sys.stdout.reconfigure(line_buffering=True)  # pyright: ignore[reportUnknownMemberType] -- the wrapper's buffer type is private
     scenario = load_scenario(options.scenario)
     deadline = time.monotonic() + options.limit * 60
-    checkout = Path.cwd() / str(options.repository).rpartition("/")[2]
+    # Beside the current folder, a checkout of YesMerge, so that the session loads none of YesMerge's
+    # instruction files, such as CLAUDE.md, which Claude Code also reads in each folder above the session's.
+    checkout = Path.cwd().parent / str(options.repository).rpartition("/")[2]
     create_project(scenario, checkout, options.repository)
     mark_onboarding_done()
     # A worker runs in a worktree beside the checkout, and a background session refuses an untrusted folder.

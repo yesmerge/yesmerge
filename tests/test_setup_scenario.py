@@ -510,6 +510,7 @@ def test_the_driver_plays_scenario_b_and_passes_each_check_of_a_good_setup(
     work.mkdir()
     monkeypatch.chdir(work)
     status = setup_scenario.main([str(SCENARIOS_FOLDER / "b-typescript.toml"), "tester/cart"])
+    assert (tmp_path / "cart" / "yesmerge.toml").is_file()
     printed = capsys.readouterr().out
     assert "setup: typed 'Question 5: the desktop banner alone.'" in printed
     assert [line for line in printed.splitlines() if line.startswith("fail")] == []
