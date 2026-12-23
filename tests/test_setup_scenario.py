@@ -264,16 +264,19 @@ def test_the_logged_findings_keep_the_newest_line_of_each_finding_of_the_issue(t
     logs = tmp_path / "logs"
     logs.mkdir()
     lines = [
-        {"issue": 7, "finding": "F1", "picked": False},
-        {"issue": 8, "finding": "F1", "picked": False},
-        {"issue": 7, "finding": "F1", "picked": True},
+        {"repo": "tester/cart", "issue": 7, "finding": "F1", "picked": False},
+        {"repo": "tester/cart", "issue": 8, "finding": "F1", "picked": False},
+        {"repo": "tester/cart", "issue": 7, "finding": "F1", "picked": True},
+        {"repo": "tester/shop", "issue": 7, "finding": "F2", "picked": False},
     ]
     (logs / "checkup-picks-2026-12.jsonl").write_text(
         "".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8"
     )
     doctor = f"database {tmp_path / 'yesmerge.db'}, schema version 45, newest migration of this YesMerge 45\n"
-    assert setup_scenario.logged_findings(doctor, 7) == [{"issue": 7, "finding": "F1", "picked": True}]
-    assert setup_scenario.logged_findings(doctor, None) == []
+    assert setup_scenario.logged_findings(doctor, ("Tester/Cart", 7)) == [
+        {"repo": "tester/cart", "issue": 7, "finding": "F1", "picked": True}
+    ]
+    assert setup_scenario.logged_findings(doctor, ("tester/cart", None)) == []
 
 
 def test_the_driver_reads_the_ask_of_a_worker_where_the_inbox_writes_it() -> None:
@@ -445,8 +448,22 @@ def fake_programs(folder: Path) -> Path:
         (programs / name).chmod(0o755)
     (folder / "logs").mkdir()
     findings = [
-        {"issue": 7, "finding": "F1", "title": "Test the refunds", "dimension": "tests", "kind": "quick win"},
-        {"issue": 7, "finding": "F2", "title": "Upgrade Node", "dimension": "toolchain", "kind": "long run"},
+        {
+            "repo": "tester/cart",
+            "issue": 7,
+            "finding": "F1",
+            "title": "Test the refunds",
+            "dimension": "tests",
+            "kind": "quick win",
+        },
+        {
+            "repo": "tester/cart",
+            "issue": 7,
+            "finding": "F2",
+            "title": "Upgrade Node",
+            "dimension": "toolchain",
+            "kind": "long run",
+        },
     ]
     (folder / "logs" / "checkup-picks-2026-12.jsonl").write_text(
         "".join(json.dumps(line) + "\n" for line in findings), encoding="utf-8"

@@ -382,16 +382,20 @@ def tool_outputs(session_id: str) -> str:
     return "\n".join(result if isinstance(result, str) else json.dumps(result) for result in results)
 
 
-def logged_findings(machine_doctor: str, issue: int | None) -> list[Record]:
-    """The newest line of each finding of the issue in the log `checkup-picks`, beside the database that
-    the output of `yesmerge doctor` names."""
+def logged_findings(machine_doctor: str, checkup: tuple[str, int | None]) -> list[Record]:
+    """The newest line of each finding of the checkup issue, a repository and its issue number, in the log
+    `checkup-picks`, beside the database that the output of `yesmerge doctor` names. Every project of the
+    machine writes into this log, and two repositories can each have a checkup issue #1."""
+    repository, issue = checkup
     found = DATABASE_LINE.search(machine_doctor)
     logs = sorted(Path(found.group(1)).parent.joinpath("logs").glob(f"{PICKS_LOG}-*.jsonl")) if found else []
     records: list[Record] = [
         json.loads(line) for path in logs for line in path.read_text(encoding="utf-8").splitlines()
     ]
     newest = {
-        str(record.get("finding")): record for record in records if issue is not None and record.get("issue") == issue
+        str(record.get("finding")): record
+        for record in records
+        if issue is not None and record.get("issue") == issue and str(record.get("repo")).lower() == repository.lower()
     }
     return list(newest.values())
 
@@ -403,16 +407,16 @@ def clone(checkout: Path, folder: Path) -> Path:
     return folder
 
 
-def read_facts(checkout: Path, setup: tuple[str, int | None], tip: Path) -> Facts:
-    """The facts after the run, from the setup session's id and the checkup issue."""
-    session_id, issue = setup
+def read_facts(checkout: Path, setup: tuple[str, str, int | None], tip: Path) -> Facts:
+    """The facts after the run, from the setup session's id, the repository and its checkup issue."""
+    session_id, repository, issue = setup
     machine_doctor = run(["yesmerge", "doctor"], checkout).stdout
     return Facts(
         checkout=checkout,
         tip=clone(checkout, tip),
         session_id=session_id,
         issue=issue,
-        findings=logged_findings(machine_doctor, issue),
+        findings=logged_findings(machine_doctor, (repository, issue)),
         tasks=task_titles(checkout, issue) if issue is not None else [],
         doctor=run(["yesmerge", "doctor", "--project", str(checkout)], checkout).stdout,
         machine_doctor=machine_doctor,
@@ -626,7 +630,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     if issue is not None:
         run_checkup(play, issue)
     with tempfile.TemporaryDirectory(prefix="setup-scenario-") as tip:
-        facts = read_facts(checkout, (session_id, issue), Path(tip) / "tip")
+        facts = read_facts(checkout, (session_id, options.repository, issue), Path(tip) / "tip")
         return 0 if report(scenario, facts) else 1
 
 
