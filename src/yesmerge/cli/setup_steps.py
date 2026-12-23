@@ -182,10 +182,10 @@ def project_steps(facts: ProjectFacts) -> list[SetupStep]:
             facts.trial_passed,
         ),
         SetupStep(
-            "the path of the project's list of building blocks in AGENTS.md",
+            "the project map, and the path of its list of building blocks in AGENTS.md",
             "Claude",
-            f"write the path of the project's list of building blocks in place of {BUILDING_BLOCKS_PLACEHOLDER} "
-            "in AGENTS.md",
+            "write the project map as section 3 of docs/setup.md says, and write the path of the project's list of "
+            f"building blocks in place of {BUILDING_BLOCKS_PLACEHOLDER} in AGENTS.md",
             facts.building_blocks_named,
         ),
         SetupStep(

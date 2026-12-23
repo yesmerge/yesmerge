@@ -595,8 +595,9 @@ def test_doctor_project_without_a_config_prints_every_setup_step_and_init_as_the
         f"2. missing: the commands of [checks] in yesmerge.toml; Claude: {CHECKS_ACTION}",
         f"3. missing: {TRIAL_STEP_PART}; the tool: run `yesmerge project trial {quoted}`; it runs the full tests "
         "twice. On a failure, fix the [setup] step or the [checks] command that it names, and run it again",
-        "4. missing: the path of the project's list of building blocks in AGENTS.md; Claude: write the path of the "
-        f"project's list of building blocks in place of {BUILDING_BLOCKS_PLACEHOLDER} in AGENTS.md",
+        "4. missing: the project map, and the path of its list of building blocks in AGENTS.md; Claude: write the "
+        "project map as section 3 of docs/setup.md says, and write the path of the project's list of building "
+        f"blocks in place of {BUILDING_BLOCKS_PLACEHOLDER} in AGENTS.md",
         f"5. missing: the registration of the project; the tool: run `yesmerge project add {quoted}`",
         "6. missing: the worktrees folder in the Claude Code settings; the human: run "
         f"`yesmerge project worktrees-entry {quoted}` in a terminal of your own",
