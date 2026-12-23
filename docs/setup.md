@@ -58,9 +58,8 @@ Skip each step whose result the machine already holds, such as a program on the 
    for each value that is missing, and set it.
 4. The tool: `uv tool install --python 3.14 yesmerge`, then `yesmerge standards install`. Keep
    `--python 3.14`.
-5. The human: run `yesmerge config worker-token` in a terminal of their own. The command runs
-   `claude setup-token` and writes the token of the workers into its file. Wait until the human says
-   that the command ended.
+5. The human: run `yesmerge config worker-token` in a terminal of their own. Wait until the human
+   says that the command ended.
 6. Optional, Claude: when the human uses the Codex CLI or the Antigravity CLI, run
    `yesmerge standards install` again after its sign-in.
 7. Optional, the human: the auto mode rule of step 9 of *Install* of the manual, for the Claude
@@ -71,8 +70,7 @@ The machine is ready when `yesmerge doctor` exits 0.
 ## 3. Set up the project
 
 On a second machine, take only steps 6, 9 and 10, and the machine's part of questions 4 and 5 of *The
-interview*. Install no scheduled job there, because only one machine may run the runner of a
-project.
+interview*.
 
 1. Claude: give the project a GitHub repository. In a folder without a commit, run `git init` when
    the folder holds no git repository, and write a first commit, such as a `README.md`. When no
@@ -81,8 +79,7 @@ project.
    project's GitHub repository the remote `origin`, because `yesmerge project add` reads `origin`.
    Check with `gh repo view` that `gh` reads it, and push the first commit to it when it holds no
    commit.
-2. The tool: `yesmerge init .`. The command writes `yesmerge.toml`, `CLAUDE.md`, `AGENTS.md` and
-   `.claude/settings.json`, and merges its templates into each of the last three files that exists.
+2. The tool: `yesmerge init .`.
 3. Existing project, Claude: for each key that `yesmerge init` warns the project's settings keep,
    such as `outputStyle`, show the human the project's value and the template's value. Set the
    template's value when the human agrees. Remove each rule of the project's own `AGENTS.md` text
@@ -116,20 +113,22 @@ project.
 
    Then replace the placeholder of the building blocks in `AGENTS.md` with the path of the list.
 6. The tool: `yesmerge project add .`.
-7. The tool: `yesmerge service install .`, which installs the runner, the dashboard and the daily
-   backup as scheduled jobs. *The launchd jobs* of the manual says where the command runs.
+7. The tool: `yesmerge service install .`. *The launchd jobs* of the manual says where the command
+   runs.
 8. Claude: commit the new and the changed files, and push the commit to the default branch.
 9. The tool: `yesmerge project trial .`, the readiness trial of *Set up a project* of the manual.
-   Give its Bash call the time of two whole rounds: the `[setup]` steps, the checks and a wait for
-   the test slot. A failure of the trial is a missing setup step. Fix the `[setup]` step or the
+   Give its Bash call the time of two whole rounds and a third run of the tests and the coverage
+   command, each with a wait for the test slot. A round runs the `[setup]` steps and the checks. A
+   failure of the trial is a missing setup step. Fix the `[setup]` step or the
    `[checks]` command that the trial names, such as a step that installs the toolchain, commit,
    push, and run the trial again. When the check `clean worktree` fails, add each file that it names
-   to `.gitignore`, such as a coverage report of the tests. When the project has no tests yet, skip
-   this step. Run the trial after the PR of the test setup merges.
+   to `.gitignore`, such as a coverage report of the tests. When the trial warns that the coverage
+   report left out its probe file, let the report list each source file, such as with a test that
+   loads each source file. Then commit, push, and run the trial again. When the project has no tests
+   yet, skip this step. Run the trial after the PR of the test setup merges.
 10. The human: accept the trust prompt of Claude Code in the project's folder. A session that the
     human opened in that folder already holds the trust. The human also runs
-    `yesmerge project worktrees-entry <the project's folder>` in a terminal of their own. The
-    command adds the worktrees folder to the settings of Claude Code.
+    `yesmerge project worktrees-entry <the project's folder>` in a terminal of their own.
 11. Claude: ask questions 4, 5 and 6 of *The interview*, and take the steps of each answer.
 12. Claude: when the project has no tests yet, file the test setup as the first issue, with
     `yesmerge backlog file`.
@@ -164,9 +163,8 @@ private can leave copies behind.
 
 The gate needs three commands in `[checks]` of `yesmerge.toml`: `precommit` for the lint, `tests`
 for the whole suite, and `coverage` for the changed lines. A PR merges only when all three pass.
-Write `"none"` for `precommit` or `coverage` when the project has no such command. Then
-`yesmerge evidence run` runs no such command, and with `coverage = "none"` the gate demands no
-changed-line coverage. `yesmerge doctor --project` warns on each `"none"`.
+Write `"none"` for `precommit` or `coverage` when the project has no such command. *Set up a
+project* of the manual says what each `"none"` turns off.
 Find the commands in the project, and run each one on the default branch before you ask.
 When the project has tests and a coverage command, check that the `tests` command writes the
 report that diff-cover reads. When the `coverage` command builds the report, such as from Go's
@@ -208,12 +206,9 @@ Choose a stable probe, because the next PR merges only after the probes of the l
 
 Recommend no App for a sample project, and the App before the first real project. Once each owner
 of the human's projects has an App, set `human_github_login` as step 8 of *Install* of the manual
-says. When the agents wrote under the human's login before, set `human_github_login_since` first,
-to the time from which only the human writes under the login. Set each key with
-`yesmerge config set <the key> <the value> --quote "<the human's whole message>"`.
-From then on, a comment that the human writes on GitHub counts as the human's words, so the human
-can answer an agent from a phone. Until then, the human answers in a Claude Code session, which
-records the answer with `yesmerge answer`.
+says. When the agents wrote under the human's login before, set `human_github_login_since` first.
+Set each key with `yesmerge config set <the key> <the value> --quote "<the human's whole message>"`.
+From then on, the human can answer an agent from a phone, by a comment on GitHub.
 
 ### Question 5: Where do notices go?
 
@@ -228,8 +223,7 @@ the variable of each channel.
 
 Recommend ntfy. Its setup takes about two minutes, and the phone rings when a PR waits. Add Slack
 later for a human who already works in Slack. The human runs `yesmerge config notices` in a
-terminal of their own, as the rule **Secrets** says. The command asks for each address in a hidden
-prompt, sends a test notice to each, and writes the file.
+terminal of their own, as the rule **Secrets** says.
 
 ### Question 6: Does the runner start backlog issues on its own?
 

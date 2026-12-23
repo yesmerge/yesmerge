@@ -594,7 +594,7 @@ def test_doctor_project_without_a_config_prints_every_setup_step_and_init_as_the
         f"1. missing: yesmerge.toml and the instruction files of the project; the tool: run `yesmerge init {quoted}`",
         f"2. missing: the commands of [checks] in yesmerge.toml; Claude: {CHECKS_ACTION}",
         f"3. missing: {TRIAL_STEP_PART}; the tool: run `yesmerge project trial {quoted}`; it runs the full tests "
-        "twice. On a failure, fix the [setup] step or the [checks] command that it names, and run it again",
+        "up to three times. On a failure, fix the [setup] step or the [checks] command that it names, and run it again",
         "4. missing: the project map, and the path of its list of building blocks in AGENTS.md; Claude: write the "
         f"project map as steps 4 and 5 of section 3 of {SETUP_GUIDE_URL} say, and write the path of the project's "
         f"list of building blocks in place of {BUILDING_BLOCKS_PLACEHOLDER} in AGENTS.md",

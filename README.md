@@ -122,15 +122,9 @@ Four limits hold today:
 macOS has the most use so far. The tests of a whole cycle on real Linux and Windows machines are
 still under way.
 
-| You need | Why |
-|---|---|
-| Claude Code, signed in to a Claude plan such as Pro or Max | every worker and every Claude reviewer is a Claude Code session |
-| `git`, such as from `sudo apt install git` or `brew install git` | the branches and the commits |
-| The GitHub CLI `gh` 2.94.0 or newer | the PRs, the issues and the merge; the `gh` of Ubuntu's own package archive is older, so install `gh` as its page for [Linux](https://github.com/cli/cli/blob/trunk/docs/install_linux.md), [macOS](https://github.com/cli/cli/blob/trunk/docs/install_macos.md) or [Windows](https://github.com/cli/cli/blob/trunk/docs/install_windows.md) says |
-| A GitHub repository for each project | the gate merges on GitHub |
-| [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.9.17 or newer | it installs YesMerge, and Python 3.14 when the machine has none |
-| 3 GB of free memory, and up to 1.5 GB more for each worker that already runs | the runner starts no worker below it |
-| Optional: the Codex CLI `codex` and the Antigravity CLI `agy`, each signed in | a reviewer of a second and a third vendor |
+*Before you install* of [the
+manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md#before-you-install) lists the
+programs, the accounts and the free memory that YesMerge needs.
 
 To set up YesMerge for your own project, open Claude Code in the project's folder, and type this
 sentence. The session installs what the machine lacks, and asks you only what it cannot read from
@@ -138,28 +132,13 @@ the project:
 
 > Set up YesMerge for this project as https://github.com/yesmerge/yesmerge/blob/main/docs/setup.md says.
 
-To set up the machine by hand and try the sample project, take the steps below.
-
-Give git your name, sign in to GitHub, and install YesMerge:
-
-```bash
-git config --global user.name "<your name>"
-git config --global user.email "<your mail address>"
-gh auth login                          # opens your browser
-uv tool install --python 3.14 yesmerge  # without --python, Python 3.12 or 3.13 gets an empty release
-yesmerge standards install             # also adds hooks to ~/.claude/settings.json
-yesmerge config worker-token           # runs claude setup-token, which opens your browser
-```
-
-`yesmerge config worker-token` writes the token of `claude setup-token` into
-`~/.config/yesmerge/worker.env`, so the token passes through no chat. Then check the
-machine with `yesmerge doctor`, which exits 1 when a required part is missing. Run
-`yesmerge config worker-token` again when the doctor warns that the file holds no
-`CLAUDE_CODE_OAUTH_TOKEN`. The sample runs with the other warnings of the doctor.
+To set up the machine by hand, take the steps of *Install* of [the
+manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md#install).
 
 Try one pass of the cycle on the sample project, a small task list on SQLite. A small fix merges
 alone with its evidence, and a schema migration waits for your yes. The sample needs none of the
-scheduled jobs:
+scheduled jobs. It runs while `yesmerge doctor` warns, except when the doctor warns that
+`~/.config/yesmerge/worker.env` holds no `CLAUDE_CODE_OAUTH_TOKEN`:
 
 ```bash
 yesmerge sample create ~/tasklist
@@ -182,8 +161,8 @@ waiting PR, run `claude` in `~/tasklist`, and type your yes with the number of t
 When you are done, delete the repository with `gh auth refresh -s delete_repo` and then
 `gh repo delete tasklist`. Run `yesmerge uninstall` to see what
 YesMerge wrote on your machine, then `yesmerge uninstall --yes` and `uv tool uninstall yesmerge` to
-remove it. *Install* and *Try the sample
-project* of [the manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md#install) give each step in full.
+remove it. *Try the sample project* of [the
+manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md#try-the-sample-project) gives each step in full.
 
 ## The numbers
 

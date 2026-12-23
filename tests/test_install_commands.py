@@ -11,7 +11,7 @@ import pytest
 
 CHECKOUT = Path(__file__).parents[1]
 #: The documents that tell a human or an agent how to install the tool.
-INSTALL_DOCUMENTS = ["README.md", "docs/manual.md", "docs/setup.md", "plugin/README.md", "plugin/hooks/yesmerge-hook"]
+INSTALL_DOCUMENTS = ["docs/manual.md", "docs/setup.md", "plugin/README.md", "plugin/hooks/yesmerge-hook"]
 #: An install of the package from PyPI, with each option before the package name, such as
 #: `uv tool install --python 3.14 yesmerge`.
 _PACKAGE_INSTALL = re.compile(r"uv tool install (?:--\S+ \S+ )*yesmerge\b")
