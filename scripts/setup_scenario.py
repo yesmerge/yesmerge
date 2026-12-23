@@ -272,10 +272,12 @@ def reply(scenario: Scenario, message: str, checkout: Path) -> str:
 
 
 def run_human_command(words: Sequence[str], checkout: Path) -> None:
-    """Run the command of an answer, if any, with `{checkout}` for the project's folder."""
+    """Run the command of an answer, if any, with `{checkout}` for the project's folder, or stop when it
+    fails, because the answer's text tells the session that the command ended."""
     if words:
         command = [word.replace("{checkout}", str(checkout)) for word in words]
-        print(f"ran {' '.join(command)}: exit {run(command, checkout).returncode}")
+        run_or_stop(command, checkout, f"the human's command {' '.join(command)}")
+        print(f"ran {' '.join(command)}")
 
 
 def run_setup(play: Run) -> str:

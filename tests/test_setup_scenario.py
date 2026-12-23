@@ -137,16 +137,17 @@ def test_the_reply_joins_each_matching_answer_or_gives_the_fallback(message: str
 
 
 class FakeRun:
-    """A stand-in for `run` that records each command and prints `output`."""
+    """A stand-in for `run` that records each command, prints `output` and exits with `status`."""
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, output: str = "") -> None:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, output: str = "", status: int = 0) -> None:
         self.commands: list[Sequence[str]] = []
         self.output = output
+        self.status = status
         monkeypatch.setattr(setup_scenario, "run", self)
 
     def __call__(self, command: Sequence[str], folder: Path) -> subprocess.CompletedProcess[str]:
         self.commands.append(command)
-        return subprocess.CompletedProcess(command, 0, self.output, "")
+        return subprocess.CompletedProcess(command, self.status, self.output, "")
 
 
 def test_the_reply_runs_the_command_of_the_human_with_the_checkout(
@@ -156,6 +157,14 @@ def test_the_reply_runs_the_command_of_the_human_with_the_checkout(
     text = setup_scenario.reply(load("b-typescript.toml"), "Run `yesmerge project worktrees-entry`.", tmp_path)
     assert ran == [["yesmerge", "project", "worktrees-entry", str(tmp_path)]]
     assert "worktrees-entry" in text
+
+
+def test_the_reply_stops_the_driver_when_the_command_of_the_human_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    FakeRun(monkeypatch, "sudo: a password is required", status=1)
+    with pytest.raises(SystemExit, match="fail the human's command bash -c .*: exit 1: sudo: a password"):
+        setup_scenario.reply(load("b-typescript.toml"), "Run `sudo loginctl enable-linger admin`.", tmp_path)
 
 
 NO_FILES: dict[str, str] = {}
