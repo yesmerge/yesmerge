@@ -543,7 +543,8 @@ their macOS runs. The tests of the macOS quarantine run only on macOS.
 push to main and each PR. Only a push to main runs it on `macos-latest` too, because GitHub often
 found no hosted macOS machine for the run of a PR (#224). The job runs only when the repository's owner is `yesmerge`.
 Before the export of #2732, the workflow therefore runs nowhere, and the private repository pays no
-minutes. Until then, the test days of section 3.10 run the suite on each machine.
+minutes. Until then, the test days of section 3.10 run the suite on each machine. After the export,
+step 1 of **The order of a test day.** in section 3.10 says where a test day runs the suite.
 
 #### 3.9 The check script
 
@@ -693,7 +694,22 @@ day ago. The next macOS case downloads the image again, which took 9 minutes on 
 
 **The order of a test day.** T10, T16 and T11 run these steps in this order:
 
-1. The whole suite, from a checkout of YesMerge.
+1. The whole suite, from a checkout of YesMerge. On Linux, on macOS and on native Windows, the day
+   skips this step when every job `tests` of that platform passed on the checkout's commit. On
+   native Windows, these are the two jobs `tests (windows-latest, 1/2)` and
+   `tests (windows-latest, 2/2)`. A job passed only when its conclusion is `success`. So a
+   cancelled macOS job, for which GitHub found no machine, is no pass. The day reads the
+   conclusions with this command:
+
+   ```bash
+   gh api "repos/yesmerge/yesmerge/commits/<the commit>/check-runs?per_page=100" --jq '.check_runs[] | select(.name | startswith("tests (")) | [.name, .conclusion] | @tsv'
+   ```
+
+   WSL2 always runs the suite, because no CI job covers WSL2, and its suite found a real failure on
+   2026-12-20 (#127). The skip saves time: on 2026-12-20, the suite took 76 minutes on native
+   Windows (#96), and the CI jobs `tests` of Windows take about 15 minutes. The skip accepts one
+   risk: a failure that only the machine of the test day shows, and not the machine of GitHub,
+   passes unseen. Steps 2 to 7 run on each machine, also after the skip.
 2. The phase `before`.
 3. The worker installs the built wheel with `uv tool install`, writes the Go sample with
    `yesmerge sample create --language go`, and pushes it to a new repository of the test account
