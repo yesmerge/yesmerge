@@ -2,14 +2,16 @@
 One inventor of each seat of `[direction] inventors` reviews one path alone and proposes designs of
 other kinds. The judge checks the facts of their reports and of the challenger's report, and ranks
 every option and design. The judge's report ends with its ranked list as data, which the command
-stores in the tables of the ranked list. The command acts on the project whose repository holds the
-current folder, and each run reads the current folder's checkout."""
+stores in the tables of the ranked list. With `--challenge`, for the first `SHADOW_CASES` cases, a
+shadow run does the jobs of the inventor and of the judge in one run, and the command stores its
+ranked list beside the judge's, shown to no one. The command acts on the project whose repository
+holds the current folder, and each run reads the current folder's checkout."""
 
 import random
 import shutil
 import tempfile
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -36,15 +38,22 @@ from yesmerge.config import load_machine_config
 from yesmerge.domain.direction import ReportRefusedError, file_counts, path_counts
 from yesmerge.domain.later_reviewer import LaterReviewer, later_reviewer
 from yesmerge.domain.model_roles import ModelRole
-from yesmerge.domain.ranked_list import JudgeReport, read_judge_report
+from yesmerge.domain.ranked_list import JudgeReport, read_judge_report, read_shadow_report
 from yesmerge.domain.vendors import VENDORS
 from yesmerge.models import Project, YesMergeError
-from yesmerge.models.challenges import Challenge, ChallengeSubject, NewChallenge
+from yesmerge.models.challenges import Challenge, ChallengeSubject, NewChallenge, NewShadowRanking, ShadowEntry
 from yesmerge.models.reviews import Vendor
 from yesmerge.origins import agent_clis, git
 from yesmerge.project import load_project_config
 from yesmerge.prompts import filled_prompt
-from yesmerge.store.challenges import add_challenge, add_judge, challenge_of_id
+from yesmerge.store.challenges import (
+    add_challenge,
+    add_judge,
+    add_shadow_ranking,
+    challenge_of_id,
+    newest_ranked_judge,
+    shadow_ranking_count,
+)
 from yesmerge.store.tool_runs import RunPurpose
 from yesmerge.store.usage import attributions_of_sessions, newest_sample
 
@@ -56,6 +65,13 @@ JUDGE_ROLE: ModelRole = "claude-strongest"
 REPORT_LETTERS = "ABCD"
 #: The folder of the run's logs that holds the judge's and each inventor's report of a run with `--path`.
 REPORTS_FOLDER = "reports"
+#: How many cases of `--challenge` get a shadow run, counted over every project of the database. The
+#: shadow run on `JUDGE_ROLE` reads the challenger's report and the material, and gives a ranked list.
+#: Its first entry waits beside the judge's, so that a later session can compare both with the human's
+#: choice, and decide whether one run can replace the inventors and the judge.
+SHADOW_CASES = 6
+#: The file of the shadow run's material folder that holds the challenger's report.
+CHALLENGER_REPORT_FILE = "challenger_report.md"
 #: The kinds of the rows that the command stores.
 type DesignsKind = Literal["inventor", "judge"]
 
@@ -119,7 +135,8 @@ class Judged:
 
 def challenge_designs(request: DesignsRequest) -> int:
     """Run the inventors, then the judge, then post the judge's report and each inventor's report.
-    Exit 1 when every inventor failed, when the judge did, or when the post of a report failed."""
+    Run the shadow run beside them, and store its answer after the posts. Exit 1 when every inventor
+    failed, when the judge did, or when the post of a report failed. The shadow run changes no exit."""
     machine = load_machine_config()
     timeout = machine.call_timeout_seconds
     checkout = git.top_folder(Path.cwd(), timeout)
@@ -139,12 +156,70 @@ def challenge_designs(request: DesignsRequest) -> int:
     )
     material = write_path_material(project, case.material, checkout, timeout)
     try:
-        judged = _invent_and_judge(case, roles, material, place)
+        shadow_run = _shadow_run(case, material, place)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            shadow = None if shadow_run is None else pool.submit(shadow_run)
+            judged = _invent_and_judge(case, roles, material, place)
     finally:
         shutil.rmtree(material)
     if judged is None:
         return 1
-    return 0 if _publish(case, judged, logs / REPORTS_FOLDER, timeout) else 1
+    published = _publish(case, judged, logs / REPORTS_FOLDER, timeout)
+    if shadow is not None:
+        _store_shadow(case, shadow.result())
+    return 0 if published else 1
+
+
+def _shadow_run(case: DesignsCase, material: Path, place: RunPlace) -> Callable[[], list[Attempt[ShadowEntry]]] | None:
+    """The shadow run of the case, on a copy of `material` that holds the challenger's report and no
+    inventor's report. The copy leaves when the run ends. None for a case without a challenger, and
+    once `SHADOW_CASES` shadow runs answered."""
+    challenger = case.challenger
+    if challenger is None:
+        return None
+    with project_database() as (connection, _):
+        if shadow_ranking_count(connection) >= SHADOW_CASES:
+            return None
+    copy = Path(tempfile.mkdtemp(prefix=f"{material.name}-shadow-", dir=material.parent))
+    shutil.copytree(material, copy, dirs_exist_ok=True)
+    (copy / CHALLENGER_REPORT_FILE).write_text(challenger.report, encoding="utf-8")
+    prompt = filled_prompt("challenger/shadow.md", path=case.material.history.path, counts=case.counts, material=copy)
+    started = _challenge_run(place, JUDGE_ROLE, prompt, "shadow")
+
+    def shadow() -> list[Attempt[ShadowEntry]]:
+        try:
+            return run_until_answered(started, read_shadow_report)
+        finally:
+            shutil.rmtree(copy)
+
+    return shadow
+
+
+def _store_shadow(case: DesignsCase, attempts: list[Attempt[ShadowEntry]]) -> None:
+    """Store the shadow run's answer beside the judge's row that the command stored for the case, and
+    print the judge's answer but nothing of the shadow run's report. Print why a failed shadow run
+    failed."""
+    run, first = attempts[-1].run, attempts[-1].answer
+    if first is None:
+        print(f"the shadow run failed, and the command stores no shadow ranking:\n{failures_text(attempts)}")
+        return
+    assert case.challenger is not None, "only a case with a challenger starts the shadow run"
+    with project_database() as (connection, project):
+        judge = newest_ranked_judge(connection, project.id, _direction_issue(case.challenger))
+        assert judge is not None, "the command stored the judge's row before the shadow run's"
+        shadow = NewShadowRanking(
+            judge_id=judge.id,
+            model=run.model,
+            session_id=run.session_id,
+            report=run.report,
+            first_title=first.title,
+            first_kind=first.kind,
+            usage=run.usage,
+            started_at=run.started_at,
+            ended_at=run.ended_at,
+        )
+        add_shadow_ranking(connection, shadow)
+    print(f"the shadow run's ranked list waits, unread, beside the judge's answer {judge.id}")
 
 
 def _seats_on_the_path(seats: list[Vendor], environment: Mapping[str, str]) -> list[Vendor]:
