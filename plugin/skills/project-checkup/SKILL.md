@@ -14,9 +14,7 @@ description: >-
 File the checkup issue with the three answers of the interview:
 
 ```bash
-yesmerge backlog file --title "Checkup of the project" --where "the whole project" \
-  --source "the setup of <YYYY-MM-DD>" \
-  --why "<the stage of the project>. <what hurts most today>. <the improvement work that the human accepts: none, quick wins, or a steady share>."
+yesmerge backlog file --title "Checkup of the project" --where "the whole project" --source "the setup of <YYYY-MM-DD>" --why "<the stage of the project>. <what hurts most today>. <the improvement work that the human accepts: none, quick wins, or a steady share>."
 ```
 
 ## The worker of a checkup issue
@@ -123,8 +121,9 @@ calibration. Start the title of each task with its ids, such as `F2:` or `C1, C3
      block in a temporary file. Run
      `yesmerge backlog split <the file> --parent <c> --done-when "<each picked finding merged>"`.
      When the command fails, run it again.
-   - **One task**: Run `yesmerge backlog file --parent <c>` with the title, the why, the where and
-     the source of the task. Then run `yesmerge work close backlog/<c> --outcome resolved`.
+   - **One task**: Run
+     `yesmerge backlog file --title <title> --why <why> --where <where> --source <source> --parent <c>`
+     for the task. Then run `yesmerge work close backlog/<c> --outcome resolved`.
    - **No task**: Run `gh issue close <c> --reason completed --comment "<why no task>"`. Then run
      `yesmerge work close backlog/<c> --outcome resolved`.
 3. When `yesmerge backlog file` fails after it printed the filed issue, file no second issue. Run
