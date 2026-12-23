@@ -8,10 +8,10 @@
 
 | Task | Builds | Exposes | Consumes |
 |---|---|---|---|
-| T1 | S10; section 3.5, *The branch `release`* | the job `release-branch` of `release.yml`; the branch `release` at the newest release | nothing |
+| T1 | the last paragraph of section 3.5, *The branch `release`* | the branch `release` at the newest release | nothing |
 | T2 | S11, S12, S13 and S15; section 3.6, *The guide and the plugin follow the release* | the links that name `release`; the marketplace `<home_repository>#release` of `yesmerge project add`; the marketplace of the checkout in the phase `install` of `scripts/platform_check.py` | the branch `release` of T1 |
 | T3 | S5; section 3.3, *The Linux scenario* | `scripts/linux_scenario.py`, its lines and its exit code; `scripts/linux_scenario/Dockerfile` | the phase `install` of T2, which tests the plugin of the cloned checkout |
-| T4 | S1 to S4, S7 to S9, S14 and S16; section 3.1, *The release step*, section 3.2, *The release document*, section 3.4, *The checks of a release*, section 3.7, *The urgent release*, and the last bullet of section 3.9 | the release step; `[release] steps`; the label `release`; the prompt `release/weekly_release.md`; `docs/releasing.md`; the sentence of `AGENTS.md`; the pointer of the platform spec | `release.yml` of T1, the links of T2, `scripts/linux_scenario.py` of T3 |
+| T4 | S1 to S4, S7 to S10, S14 and S16; section 3.1, *The release step*, section 3.2, *The release document*, section 3.4, *The checks of a release*, the move of the branch in section 3.5, section 3.7, *The urgent release*, and the last bullet of section 3.9 | the release step; `[release] steps`; the label `release`; the prompt `release/weekly_release.md`; `docs/releasing.md`; the sentence of `AGENTS.md`; the pointer of the platform spec | the branch `release` of T1, the links of T2, `scripts/linux_scenario.py` of T3 |
 | T5 | S6; section 3.8, *Scenario B* | `scripts/linux_scenario.py --scenario B`; the condition of B in step 5 of `docs/releasing.md` | T3, T4, and scenario B of #273 |
 
 ## Tasks
@@ -20,10 +20,10 @@
 name: weekly-release
 tasks:
   - id: T1
-    title: Move the branch release to each release that reaches PyPI
+    title: Create the branch release at the newest release, and let the release worker move it
     start_after: []
     forecast: 0
-    where: [.github/workflows/release.yml, docs/manual.md]
+    where: [docs/specs/2026-12-23-weekly-release-design.md, docs/plans/2026-12-23-weekly-release-plan.md]
   - id: T2
     title: Let the guide, the plugin links and the marketplace of project add follow the branch release
     start_after: [T1]
@@ -52,15 +52,12 @@ waits for T3 and T4.
 
 ## Task 1
 
-1. In `.github/workflows/release.yml`, add the job `release-branch` of section 3.5, after `publish`.
-   Take the fetch, the loop and the push of the job `plugin-directory` as the model.
-2. Update the comment at the head of `release.yml`, and the paragraph of `docs/manual.md` on the
-   branch `plugin-directory`, with the branch `release`.
-3. Check the job's three cases on a scratch repository with a missing branch, a branch behind the
-   tag and a branch ahead of the tag, such as by running the job's script with a local `origin`.
-4. Under "After the merge" of the PR body, write the command that creates the branch `release` at the
+1. Under "After the merge" of the PR body, write the command that creates the branch `release` at the
    newest release, with a line above it that says so:
 
    ```bash
    git push origin "$(git rev-parse 'v<the newest release>^{commit}')":refs/heads/release
    ```
+
+T1 adds no job to `release.yml`, because GitHub refuses the workflow's token a push whose commits
+change a workflow file. T4 writes the move of the branch into step 7 of `docs/releasing.md`.
