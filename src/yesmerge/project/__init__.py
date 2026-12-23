@@ -170,7 +170,8 @@ class MergeResultSection(ConfigTable):
     setup: list[Text] = []
     #: The variables added to the environment of the two checks.
     environment: dict[str, str] = {}
-    #: How long each of the two checks may run.
+    #: How long each of the two checks may run. `yesmerge project trial` gives each `[checks]` command
+    #: the same time.
     timeout: Duration = timedelta(minutes=30)
 
 

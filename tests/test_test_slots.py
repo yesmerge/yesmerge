@@ -17,6 +17,7 @@ from yesmerge.cli.test_slots import (
     DELIVERY_RERUN,
     EVIDENCE_RUN,
     QUEUE_FOLDER_NAME,
+    READINESS_TRIAL,
     SLOT_WAIT_LIMIT_MINUTES,
     SLOT_WAIT_SECONDS,
 )
@@ -148,12 +149,19 @@ def test_a_run_removes_its_own_ticket(monkeypatch: pytest.MonkeyPatch) -> None:
     assert list((slot_lock_file().parent / QUEUE_FOLDER_NAME).iterdir()) == []
 
 
-def test_the_run_in_the_slot_writes_its_holder_line_into_the_slot_s_lock_file(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("kind", "pr", "served"),
+    [(DELIVERY_RERUN, 7, "yesmerge deliver, PR #7"), (READINESS_TRIAL, None, "yesmerge project trial, no PR")],
+    ids=["a PR", "no PR"],
+)
+def test_the_run_in_the_slot_writes_its_holder_line_into_the_slot_s_lock_file(  # noqa: PLR0913 -- pytest hands each fixture and each parametrized value as its own argument
+    monkeypatch: pytest.MonkeyPatch, kind: test_slots.SlotKind, pr: int | None, served: str
+) -> None:
     monkeypatch.setattr(test_slots, "sleep", _no_wait)
     checkout = Path("/checkout")
-    with test_slots.test_slot(DELIVERY_RERUN, 7, checkout):
+    with test_slots.test_slot(kind, pr, checkout):
         holder = slot_lock_file().read_text(encoding="utf-8")
-    line = rf"yesmerge deliver, PR #7, {re.escape(str(checkout))}, pid {os.getpid()}, since \d\d:\d\d:\d\d UTC"
+    line = rf"{served}, {re.escape(str(checkout))}, pid {os.getpid()}, since \d\d:\d\d:\d\d UTC"
     assert re.fullmatch(line, holder)
 
 
