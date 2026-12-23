@@ -3,18 +3,20 @@ files, the read of a session's turn, the scripted answers, the checks of the fac
 `checks` on a reference setup of C's project."""
 
 import json
+import os
 import shlex
 import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import pytest
 import setup_scenario
 from conftest import git
+from platform_marks import only_on_posix
 from setup_scenario import FACT_CHECKS, Facts, Healthy, Run, Scenario
 
 from yesmerge.domain.backlog import CHECKUP_TITLE
@@ -336,3 +338,153 @@ def test_the_checks_facts_of_c_pass_a_chained_and_merged_setup_and_fail_another(
     else:
         assert not results["a chain that hides a failed suite 0"][0]
         assert not results["a coverage check that reads one report 0"][0]
+
+
+#: The stand-in of `gh`: `repo create` pushes the checkout to a bare origin, `issue list` gives the
+#: checkup issue once the session filed it, and the read of the sub-issues gives the task of F1.
+FAKE_GH = """#!/usr/bin/env bash
+case "$1 $2" in
+  "repo create") git init --quiet --bare --initial-branch main "$FAKE/origin.git" && git remote add origin "$FAKE/origin.git" && git push --quiet origin main ;;
+  "issue list") if [ -e "$FAKE/filed" ]; then echo '[{"number": 7, "title": "Checkup of the project"}]'; else echo '[]'; fi ;;
+  "api repos/{owner}/{repo}/issues/7/sub_issues") echo '[{"title": "F1: Test the refunds"}]' ;;
+  *) echo "unknown gh call: $*" >&2; exit 1 ;;
+esac
+"""
+#: The stand-in of `yesmerge`: the doctor names the database beside the log of the picks, every project
+#: setup step is done, and the worker of the checkup asks a decision.
+FAKE_YESMERGE = """#!/usr/bin/env bash
+case "$1 $2" in
+  "doctor --project") echo "next step: none; every setup step of the project is done" ;;
+  "doctor ") echo "database $FAKE/yesmerge.db, schema version 45, newest migration of this YesMerge 45" ;;
+  "inbox --json") echo '{"tasks": [{"asks": [{"item": {"kind": "decision", "branch": "backlog/7"}}]}]}' ;;
+  "runner launch") ;;
+  *) echo "unknown yesmerge call: $*" >&2; exit 1 ;;
+esac
+"""
+#: The files that the stand-in setup session pushes: a `[setup]` step that names `npm ci`, checks that
+#: pass, an `AGENTS.md` without the stale texts, and a list of building blocks.
+SETUP_FILES = {
+    "yesmerge.toml": '[setup]\nsteps = [{ name = "deps", run = "echo npm ci", timeout = "5m" }]\n'
+    '[checks]\nprecommit = "none"\ntests = "true"\ncoverage = "none"\n',
+    "AGENTS.md": agents_instructions("`docs/map.md`"),
+    "docs/map.md": "| packages/money | TypeScript | npm test |\n",
+}
+
+
+class FakeSession:
+    """A stand-in for the setup session: each typed message gets a turn that ends at once. The first
+    turn asks question 5. The second turn writes the setup's files, pushes them, prints the line of the
+    readiness trial, and files the checkup issue."""
+
+    transcripts: Path
+
+    def __init__(self, folder: Path, session_id: str, options: Sequence[str] = ()) -> None:
+        self.folder = folder
+        self.path = self.transcripts / "project" / f"{session_id}.jsonl"
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.turns = 0
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+    def wait_for_input_box(self, deadline: float) -> bool:
+        return True
+
+    def wait(self, ready: Callable[[], bool], deadline: float) -> bool:
+        return ready()
+
+    def last_lines(self) -> str:
+        return "a screen"
+
+    def exit(self, deadline: float) -> None:
+        return None
+
+    def type(self, text: str) -> None:
+        self.turns += 1
+        records = [user(text)]
+        if self.turns == 1:
+            records.append(assistant("Where do notices go?", "end_turn"))
+        else:
+            write_tip(self.folder, SETUP_FILES)
+            git(self.folder, "add", ".")
+            git(self.folder, "commit", "--quiet", "--message", "Set up YesMerge")
+            git(self.folder, "push", "--quiet", "origin", "main")
+            output = "passed in one round and failed in the other: check tests, by a flaky test"
+            records.append({"type": "user", "message": {"content": [{"type": "tool_result", "content": output}]}})
+            records.append(assistant("I filed the checkup issue.", "end_turn"))
+            (Path(os.environ["FAKE"]) / "filed").touch()
+        with self.path.open("a", encoding="utf-8") as transcript:
+            transcript.writelines(json.dumps(record) + "\n" for record in records)
+
+
+def always_true(*_: object) -> bool:
+    return True
+
+
+def fake_programs(folder: Path) -> Path:
+    """A folder with the stand-ins of `gh` and `yesmerge`, and the log of the picks of the checkup."""
+    programs = folder / "bin"
+    programs.mkdir()
+    for name, text in {"gh": FAKE_GH, "yesmerge": FAKE_YESMERGE}.items():
+        (programs / name).write_text(text, encoding="utf-8")
+        (programs / name).chmod(0o755)
+    (folder / "logs").mkdir()
+    findings = [
+        {"issue": 7, "finding": "F1", "title": "Test the refunds", "dimension": "tests", "kind": "quick win"},
+        {"issue": 7, "finding": "F2", "title": "Upgrade Node", "dimension": "toolchain", "kind": "long run"},
+    ]
+    (folder / "logs" / "checkup-picks-2026-12.jsonl").write_text(
+        "".join(json.dumps(line) + "\n" for line in findings), encoding="utf-8"
+    )
+    return programs
+
+
+@only_on_posix
+def test_the_driver_plays_scenario_b_and_passes_each_check_of_a_good_setup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    programs = fake_programs(tmp_path)
+    monkeypatch.setenv("FAKE", str(tmp_path))
+    monkeypatch.setenv("PATH", f"{programs}{os.pathsep}{os.environ['PATH']}")
+    FakeSession.transcripts = tmp_path / "transcripts"
+    monkeypatch.setattr(setup_scenario, "TRANSCRIPTS", FakeSession.transcripts)
+    monkeypatch.setattr(setup_scenario, "Session", FakeSession)
+    monkeypatch.setattr(setup_scenario, "QUIET_SECONDS", 0)
+    monkeypatch.setattr(setup_scenario, "POLL_SECONDS", 0)
+    monkeypatch.setattr(setup_scenario, "mark_onboarding_done", lambda: None)
+    monkeypatch.setattr(setup_scenario, "trust", always_true)
+    monkeypatch.setattr(setup_scenario, "answer", always_true)
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    status = setup_scenario.main([str(SCENARIOS_FOLDER / "b-typescript.toml"), "tester/cart"])
+    printed = capsys.readouterr().out
+    assert "setup: typed 'Question 5: the desktop banner alone.'" in printed
+    assert [line for line in printed.splitlines() if line.startswith("fail")] == []
+    assert status == 0
+
+
+@pytest.mark.parametrize("output", ["", "the remote refused"])
+def test_a_failed_step_stops_the_driver_with_its_name_and_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, output: str
+) -> None:
+    def failed(command: Sequence[str], folder: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(command, 128, "", output)
+
+    monkeypatch.setattr(setup_scenario, "run", failed)
+    with pytest.raises(SystemExit, match=f"fail repository: exit 128: {output}"):
+        setup_scenario.run_or_stop(["gh", "repo", "create"], tmp_path, "repository")
+
+
+def test_the_checkup_stops_when_the_worker_asks_no_decision_in_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def launch(command: Sequence[str], folder: Path, step: str) -> str:
+        return ""
+
+    monkeypatch.setattr(setup_scenario, "run_or_stop", launch)
+    setup_scenario.run_checkup(Run(load("b-typescript.toml"), tmp_path, time.monotonic() - 1), 7)
+    assert "asked no decision before the time limit" in capsys.readouterr().out
