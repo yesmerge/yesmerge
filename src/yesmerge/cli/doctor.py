@@ -10,11 +10,13 @@ branch, its effective tier-human list, a warning while its checkout holds no Pyt
 while its checkout holds a Python file and its `yesmerge.toml` names no `[review] coding_standards`, a warning
 while the Claude Code settings miss its worktrees folder, its instruction files, a warning while its
 `[checks]`, its output style or the import of its `CLAUDE.md` is missing, a warning on each
-`[checks]` command of none, whether Claude Code trusts its primary checkout, and the setup steps of
-the project instead."""
+`[checks]` command of none, a warning while the coverage report of its readiness trial left out the
+probe file or the trial ran without the probe, whether Claude Code trusts its primary checkout, and
+the setup steps of the project instead."""
 
 import json
 import os
+import shlex
 from pathlib import Path
 from typing import Literal, NamedTuple
 
@@ -23,7 +25,7 @@ from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE, session_global_config
 from yesmerge.cli import guard_install, plugin_check, project_instructions, standards
 from yesmerge.cli.addons import UsableAddons, usable_addons
 from yesmerge.cli.github_app import checked_reach
-from yesmerge.cli.readiness_trial import trial_passed
+from yesmerge.cli.readiness_trial import COVERAGE, TrialResult, current_result, probe_line
 from yesmerge.cli.service import jobs_installed
 from yesmerge.cli.setup_steps import (
     JOBS_LEFT_OUT_LINE,
@@ -125,6 +127,12 @@ MISSING_WORKTREES_ENTRY_LINE = (
     "warning: the Claude Code settings miss the worktrees folder {worktrees}, so a `cd` into a worktree does not "
     "hold in a session that starts in {checkout}. Only the human adds the entry, because the entry lets each "
     "session write into the folder: run `{command}` in a terminal of your own."
+)
+#: The warning of a project whose passed readiness trial has no coverage probe, because the trial ran
+#: before the probe existed.
+NO_COVERAGE_PROBE_LINE = (
+    "warning: the readiness trial ran without the coverage probe, so nothing tested whether the coverage report "
+    "lists a new source file that no test loads; run `yesmerge project trial {checkout}`"
 )
 
 #: What the read of the worker environment file found.
@@ -492,8 +500,9 @@ def doctor_project(folder: Path) -> int:
     `_project_checks` says, print the warning of `worktrees_entry_warnings`, read the trust of the
     checkout, as `_checkout_trust` says, then print the setup steps of the project, as
     `setup_steps.project_steps` gives them, with the stored readiness trial of
-    `readiness_trial.trial_passed`. Exit 1 while the checkout holds no `yesmerge.toml`: then print only
-    its line, the warning of `_checkout_trust` and the setup steps."""
+    `readiness_trial.current_result`, and the lines of `coverage_probe_lines` before them. Exit 1 while
+    the checkout holds no `yesmerge.toml`: then print only its line, the warning of `_checkout_trust` and
+    the setup steps."""
     machine_config = config.load_machine_config()
     checkout = git.primary_checkout(folder.expanduser().resolve(), machine_config.call_timeout_seconds)
     config_found = (checkout / PROJECT_CONFIG_FILE).is_file()
@@ -504,15 +513,16 @@ def doctor_project(folder: Path) -> int:
         project_config = ProjectConfig()
     worktrees = project_config.project.worktrees_folder(checkout).resolve()
     worktrees_warnings = worktrees_entry_warnings(checkout, worktrees)
+    trial = current_result(checkout, project_config, machine_config.call_timeout_seconds)
     if config_found:
-        for warning in worktrees_warnings:
+        for warning in [*worktrees_warnings, *coverage_probe_lines(trial, checkout)]:
             print(warning)
     trusted, worker_claude_config = _checkout_trust(checkout, project_config.runner.environment_file)
     facts = ProjectFacts(
         checkout=checkout,
         init_files_found=all((checkout / target).is_file() for target in TEMPLATE_TARGETS.values()),
         checks_set=project_config.checks is not None,
-        trial_passed=trial_passed(checkout, project_config, machine_config.call_timeout_seconds),
+        trial_passed=trial is not None and trial.passed(),
         building_blocks_named=project_instructions.building_blocks_named(checkout),
         registered=checkout in {project.primary_checkout for project in _registered_projects()},
         worktrees_entry_found=not worktrees_warnings,
@@ -526,6 +536,20 @@ def doctor_project(folder: Path) -> int:
     for line in step_lines("the project", project_steps(facts)):
         print(line)
     return 0 if config_found else 1
+
+
+def coverage_probe_lines(trial: TrialResult | None, checkout: Path) -> list[str]:
+    """The warning of the coverage probe of the passed `trial` of the primary checkout `checkout`:
+    the line of `readiness_trial.probe_line` while the coverage report left out the probe file, `NO_COVERAGE_PROBE_LINE` while the
+    trial ran with a coverage command and without the probe, and no line otherwise. Without a passed
+    trial, the setup step of the trial asks for one, so the probe gets no line."""
+    if trial is None or not trial.passed():
+        return []
+    probe = trial.coverage_probe
+    if probe is None:
+        tried_coverage = any(run.kind == "check" and run.name == COVERAGE for run in trial.runs)
+        return [NO_COVERAGE_PROBE_LINE.format(checkout=shlex.quote(str(checkout)))] if tried_coverage else []
+    return [probe_line(probe, checkout)] if probe.outcome == "left out" else []
 
 
 def _is_clone(checkout: Path, timeout: float) -> bool:

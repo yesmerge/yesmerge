@@ -1,5 +1,7 @@
-"""The verdict on the check results of one head, and whether a `stage_d` result records a skip."""
+"""The verdict on the check results of one head, whether a `stage_d` result records a skip, and the
+lines of the `[checks] coverage` command, diff-cover, that tell the changed-line coverage."""
 
+import re
 from collections.abc import Sequence
 from typing import get_args
 
@@ -9,6 +11,18 @@ from yesmerge.project import ChecksSection
 REQUIRED_CHECKS: tuple[CheckName, ...] = get_args(CheckName)
 #: The start of the `--exercised` text of a recorded stage-D skip, as stage D of the cycle standard writes it.
 STAGE_D_SKIP_PREFIX = "skipped:"
+#: The line of the `[checks] coverage` command, diff-cover, that prints the changed-line coverage.
+COVERAGE_LINE = re.compile(r"^Coverage: (?P<percent>\d+(?:\.\d+)?)%$", re.MULTILINE)
+#: The line diff-cover prints in place of the coverage when the diff changes no measured line. It also
+#: prints the line for a changed file that the coverage report leaves out.
+NO_MEASURED_LINE = "No lines with coverage information in this diff."
+#: A terminal control sequence, such as the colour codes pytest prints under `FORCE_COLOR`.
+_CONTROL_SEQUENCE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def plain_text(printed: str) -> str:
+    """The text that a command printed, without its terminal control sequences."""
+    return _CONTROL_SEQUENCE.sub("", printed)
 
 
 def is_stage_d_skip(check: EvidenceCheck) -> bool:

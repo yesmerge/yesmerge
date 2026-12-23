@@ -671,6 +671,21 @@ failed or did not run. `yesmerge doctor --project` names the trial as a missing 
 stored trial passed with the current commands of `[setup]` and `[checks]`. So a change of such a
 command needs a new trial.
 
+After the two rounds, the trial runs the coverage probe. The probe tests whether the coverage report
+lists a new source file that no test loads, as the paragraph "diff-cover skips each changed file"
+above asks. The probe picks the suffix `.py`, `.ts` or `.js` that the most tracked files outside
+`[project] test_paths` have. It writes the file `yesmerge_coverage_probe` with that suffix into the
+folder that holds the most such files, and stages it. Then it runs the `tests` command and the
+`coverage` command, and reads the output of `coverage`. A `Coverage: <n>%` line shows that the
+report lists the file. diff-cover's line "No lines with coverage information in this diff." shows
+that the report leaves the file out, and the trial prints a warning. The probe changes no exit
+status of the trial. It does not run after a failed command of the rounds, with a `coverage` of
+`"none"`, or without a tracked file of the three suffixes. To clear the warning, let the report list
+each source file, as that paragraph says, and run the trial again. `yesmerge doctor --project`
+repeats the warning while the stored trial passed and found the file left out. The doctor also warns
+while the stored trial passed with a `coverage` command and without the probe, such as a trial that
+ran before the probe existed.
+
 `[checks] ci_jobs` names the GitHub Actions jobs that must end green at a PR's head, such as
 `ci_jobs = ["tests"]`. The gate's check `ci_jobs` refuses the merge while such a job has no run at
 the head, or has a run that is queued, running, skipped or failed. A job that runs only in some

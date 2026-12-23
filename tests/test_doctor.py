@@ -16,11 +16,14 @@ from yesmerge.cli import doctor, guard_install, main, service, standards
 from yesmerge.cli.doctor import (
     ARCHIVE_RULE,
     MISSING_ARCHIVE_RULE_LINE,
+    NO_COVERAGE_PROBE_LINE,
     REVIEWER_PROGRAMS,
+    coverage_probe_lines,
     platform_problem,
     windows_drive_problem,
 )
 from yesmerge.cli.github_app import AppReach
+from yesmerge.cli.readiness_trial import LEFT_OUT_LINE, CoverageProbe, TrialResult, TrialRun
 from yesmerge.cli.setup_steps import JOBS_LEFT_OUT_LINE
 from yesmerge.models import YesMergeError
 from yesmerge.models.github import HumanAccount
@@ -804,3 +807,73 @@ def test_doctor_warns_about_each_missing_link_of_a_cli_on_the_path(
     assert link_warnings(capsys.readouterr().out) == [
         f"warning: the skill link {removed} does not point at {target}; `yesmerge standards install` links it"
     ]
+
+
+#: The tried commands of a trial with a coverage command, and of a trial without one.
+WITH_COVERAGE = ["check tests: make test", "check coverage: diff-cover coverage.xml"]
+WITHOUT_COVERAGE = ["check tests: make test"]
+#: The probe file of the trials of `test_the_doctor_warns_on_the_coverage_probe_of_a_passed_trial`.
+PROBE_FILE = "src/yesmerge_coverage_probe.py"
+#: The primary checkout of those trials, and the text by which a warning names it on this platform.
+PROBE_CHECKOUT = Path("/project")
+QUOTED_PROBE_CHECKOUT = shlex.quote(str(PROBE_CHECKOUT))
+
+
+def trial_result(commands: list[str], passed: bool, probe: CoverageProbe | None) -> TrialResult:
+    """A stored trial result of `commands`, with one run of each command of `commands`, the run of the
+    check `tests` passed or failed, and the coverage probe `probe`."""
+    runs = [
+        TrialRun(
+            round=1,
+            kind="setup step" if command.startswith("setup step ") else "check",
+            name=command.removeprefix("setup step ").removeprefix("check ").partition(":")[0],
+            passed=passed or not command.startswith("check tests:"),
+            seconds=1.0,
+        )
+        for command in commands
+    ]
+    return TrialResult(
+        at=datetime(2026, 12, 23, tzinfo=UTC),
+        head="0" * 40,
+        commands=commands,
+        worktree_seconds=1.0,
+        setup_seconds=0.0,
+        worktree_bytes=0,
+        runs=runs,
+        coverage_probe=probe,
+    )
+
+
+@pytest.mark.parametrize(
+    ("trial", "warning"),
+    [
+        (None, None),
+        (trial_result(WITH_COVERAGE, False, None), None),
+        (trial_result(WITH_COVERAGE, True, None), NO_COVERAGE_PROBE_LINE.format(checkout=QUOTED_PROBE_CHECKOUT)),
+        (trial_result(WITHOUT_COVERAGE, True, None), None),
+        (trial_result(["setup step coverage: make cov", *WITHOUT_COVERAGE], True, None), None),
+        (trial_result(WITH_COVERAGE, True, CoverageProbe(file=PROBE_FILE, outcome="listed")), None),
+        (
+            trial_result(WITH_COVERAGE, True, CoverageProbe(file=PROBE_FILE, outcome="left out")),
+            LEFT_OUT_LINE.format(file=PROBE_FILE, checkout=QUOTED_PROBE_CHECKOUT),
+        ),
+        (
+            trial_result(WITH_COVERAGE, True, CoverageProbe(file=None, outcome="not run", detail="no source file")),
+            None,
+        ),
+    ],
+    ids=[
+        "no trial",
+        "failed trial",
+        "trial before the probe",
+        "trial before the probe, without coverage",
+        "trial before the probe, with a setup step named coverage",
+        "listed",
+        "left out",
+        "not run",
+    ],
+)
+def test_the_doctor_warns_on_the_coverage_probe_of_a_passed_trial(
+    trial: TrialResult | None, warning: str | None
+) -> None:
+    assert coverage_probe_lines(trial, PROBE_CHECKOUT) == ([] if warning is None else [warning])

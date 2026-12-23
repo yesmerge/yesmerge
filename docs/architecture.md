@@ -462,8 +462,9 @@ Commands that read, print or set up:
   `worktrees-entry` adds the project's worktrees folder to the additional directories of the Claude
   Code user settings, and runs only in the human's own terminal. `trial` is the readiness trial of
   `src/yesmerge/cli/readiness_trial.py`: it runs each `[setup]` step and each `[checks]` command twice in
-  a new worktree, as a worker runs them, and stores the result that `yesmerge doctor --project` reads
-  as a setup step.
+  a new worktree, as a worker runs them, then runs the coverage probe, which tests whether the
+  coverage report lists a new source file that no test loads. It stores the result that
+  `yesmerge doctor --project` reads as a setup step and for the warning of the probe.
 - `yesmerge sample`: `create` writes the sample project of `src/yesmerge/project/templates/sample/`,
   a small task list, into a new git repository, and `issues` files its two backlog issues: a small
   fix and a schema migration. `create --language go` writes the Go sample of
