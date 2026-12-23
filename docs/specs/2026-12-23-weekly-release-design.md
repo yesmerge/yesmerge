@@ -97,7 +97,7 @@ The plugin README's lines for a user who installs only the plugin:
 | S1 | From Sunday 06:00, the runner pass files the week's release issue once for each project whose runner switch is on and whose `yesmerge.toml` holds `[release]`. The issue has the label `release`. Its body tells the worker to follow the file that `[release] steps` names. |
 | S2 | The worker drops the release issue when no file under `src/` or `plugin/`, and neither `pyproject.toml`, `docs/setup.md` nor `docs/manual.md`, changed since the newest release. |
 | S3 | The worker drops the release issue when the push run of `tests.yml` on the head of `main` ends with a conclusion other than `success`, and names the run. |
-| S4 | Otherwise the worker opens the release PR at tier auto. The PR moves the lines of *Unreleased* and of each section whose version has no GitHub release into the section of the next version of `CHANGELOG.md`. It adds a line for each other change since the newest release that a user sees. |
+| S4 | Otherwise the worker opens the release PR at tier auto. The PR moves the lines of *Unreleased* and of each section whose version has no GitHub release into the section of the next version of `CHANGELOG.md`. It leaves the section of a version whose repair of S17 failed. It adds a line for each other change since the newest release that a user sees. |
 | S5 | Stage D of the release PR checks the PR head: scenario A in a new Linux container on the Mac, an install of its wheel in a scratch tool folder on the Mac, and the pull-request run of `tests.yml`. |
 | S6 | Once #273 has built scenario B, stage D also runs scenario B in such a container when the guide, the setup code or the checkup changed since the newest release. |
 | S7 | A failed check of stage D holds the week's release. The worker closes the release PR without a merge, and drops the release issue. It files each defect of a merged PR with the label `escape`, and each other failure with the label `cleanup`. A Docker daemon that does not answer gets no issue, and the completion note names it. |
@@ -110,7 +110,7 @@ The plugin README's lines for a user who installs only the plugin:
 | S14 | A PR that repairs a broken setup, a security problem or lost data adds the section of its release, and pushes the tag after the merge, as S8 and S9 say. Its stage D checks the repaired step on the wheel of the PR head, and checks the head as S5 says, without the scenario. |
 | S15 | The maintainer's machine keeps the marketplace of `main`. |
 | S16 | A merge to `main` publishes nothing by itself. |
-| S17 | When the job `publish` of a tag's run of `release.yml` passed and its job `github-release` failed, the worker creates the GitHub release of the tag from the files of the run. The worker of that release does so at step 7. The worker of the next release, weekly or urgent, does so before S4 reads which versions have a GitHub release. When the repair fails, S4 leaves the section of that version as it is. |
+| S17 | When the job `publish` of a tag's run of `release.yml` passed and its job `github-release` failed, the worker creates the GitHub release of the tag from the files of the run. The worker of that release does so at step 7. The worker of the next release, weekly or urgent, does so before S4 reads which versions have a GitHub release. |
 
 ### 2. Parts
 
