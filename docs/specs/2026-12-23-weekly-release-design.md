@@ -25,13 +25,17 @@ plugin of the newest release.
 - A repair of a broken setup, a security problem or lost data releases at once.
 - The tag goes on the commit that the scenario tested. Before the tag, YesMerge installs on Linux,
   macOS and Windows, and a test checks each command of the guide.
-- The worker of a release moves the new branch `release` once the GitHub release exists. The
-  guide's sentence, the README, the plugin's links and the marketplace of `yesmerge project add`
-  name it.
-- When PyPI got a version but the release workflow failed to create its GitHub release, the
-  worker creates that release from the files of the workflow's run.
-- Your machine keeps the plugin of `main`, which matches its tool. A user who added the marketplace
-  earlier moves it, as the release notes say.
+- A new branch `release` always points at the commit of the newest release. After each release,
+  the worker pushes the branch forward to that commit. The guide's links, the README and the
+  plugin's links read the branch, so a user reads the guide of the program that PyPI serves, not
+  of `main`. `yesmerge project add` installs the plugin from the branch too.
+- The release workflow uploads to PyPI first and creates the GitHub release page last. When that
+  last step fails, the worker creates the page itself from the files that the workflow built. The
+  next release reads the pages to learn which versions are out, so a missing page would make it
+  treat the version as unreleased.
+- Your machine keeps the plugin of `main`, because your program also comes from `main`. A user who
+  installed the plugin before this change also follows `main`. The release notes tell that user to
+  switch once to `yesmerge/yesmerge#release`.
 
 ### Architecture
 
