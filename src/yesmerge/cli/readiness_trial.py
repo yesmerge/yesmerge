@@ -10,7 +10,8 @@ only. A flaky test shows as a command that passed in one round and failed in the
 of its failed run names the test."""
 
 import os
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
@@ -42,9 +43,8 @@ CommandKind = Literal["setup step", "check"]
 
 
 class TrialRun(FrozenModel):
-    """One run of one command in one round. `passed` is None when the command did not run, because a
-    command that it needs failed or did not run, such as a `[setup]` step before the checks. `failure`
-    holds the error of a failed run."""
+    """One run of one command in one round. `passed` is None when the command did not run, because an
+    earlier command of the round failed. `failure` holds the error of a failed run."""
 
     round: int
     kind: CommandKind
@@ -79,13 +79,6 @@ class _Place(NamedTuple):
     environment: dict[str, str]
 
 
-class _Round(NamedTuple):
-    """One round, and whether every `[setup]` step of the round passed."""
-
-    number: int
-    ready: bool
-
-
 class _Command(NamedTuple):
     """One command of one round."""
 
@@ -114,10 +107,10 @@ def trial(folder: Path) -> int:
         runs: list[TrialRun] = []
         worktree_bytes = 0
         for number in ROUNDS:
-            setup = _setup_runs(number, config.setup.steps, place)
+            setup = _runs_after([], [_Command(number, "setup step", step) for step in config.setup.steps], place)
             if number == ROUNDS[0]:
                 worktree_bytes = folder_bytes(worktree)
-            runs += setup + _check_runs(_Round(number, all(run.passed for run in setup)), checks, place)
+            runs += setup + _runs_after(setup, [_Command(number, "check", step) for step in checks], place)
     result = TrialResult(
         at=datetime.now(UTC),
         head=head,
@@ -213,51 +206,45 @@ def _check_steps(config: ProjectConfig) -> list[Step]:
     return [Step(name=name, run=command, timeout=limit) for name, command in commands.items() if command is not None]
 
 
-def _setup_runs(number: int, steps: Sequence[Step], place: _Place) -> list[TrialRun]:
-    """The run of each `[setup]` step of the round, in order. After a failed step, no later step runs,
-    as in `yesmerge work start`."""
+def _runs_after(earlier: Sequence[TrialRun], commands: Sequence[_Command], place: _Place) -> list[TrialRun]:
+    """The run of each command, in order, after the `earlier` runs of the round. After a failed run, no
+    later command of the round runs, as in `yesmerge work start` and in `yesmerge evidence run`."""
     runs: list[TrialRun] = []
-    for step in steps:
-        command = _Command(number, "setup step", step)
-        ready = all(run.passed for run in runs)
+    for command in commands:
+        ready = all(run.passed for run in [*earlier, *runs])
         runs.append(_timed_run(command, place) if ready else _not_run(command))
     return runs
 
 
-def _check_runs(round_: _Round, steps: Sequence[Step], place: _Place) -> list[TrialRun]:
-    """The run of each `[checks]` command of the round. No check runs unless every `[setup]` step of the
-    round passed, and `coverage` runs only after `tests` passed. The tests run in the machine's test
-    slot, as in `yesmerge evidence run`."""
-    runs: list[TrialRun] = []
-    for step in steps:
-        command = _Command(round_.number, "check", step)
-        tests_passed = any(run.name == TESTS and run.passed for run in runs)
-        if not round_.ready or (step.name == COVERAGE and not tests_passed):
-            runs.append(_not_run(command))
-        elif step.name == TESTS:
-            with test_slot(READINESS_TRIAL, None, place.worktree) as slot:
-                runs.append(_timed_run(command, place, (slot,)))
-        else:
-            runs.append(_timed_run(command, place))
-    return runs
+@contextmanager
+def _held_slot(command: _Command, place: _Place) -> Generator[tuple[int, ...]]:
+    """The descriptors that the command inherits: the one of the machine's test slot, held while the
+    block runs, for the `tests` check, as in `yesmerge evidence run`, and none for every other command."""
+    if (command.kind, command.step.name) != ("check", TESTS):
+        yield ()
+        return
+    with test_slot(READINESS_TRIAL, None, place.worktree) as slot:
+        yield (slot,)
 
 
-def _timed_run(command: _Command, place: _Place, inherited_descriptors: Sequence[int] = ()) -> TrialRun:
+def _timed_run(command: _Command, place: _Place) -> TrialRun:
     """Run the command in the worktree, as `run_step` runs a step, print its line, and return its run. A
-    check runs at low OS priority, as in `yesmerge evidence run`."""
-    started = monotonic()
+    check runs at low OS priority, as in `yesmerge evidence run`. The run time leaves out the wait for the
+    test slot."""
     failure = None
-    try:
-        run_step(
-            command.step,
-            place.worktree,
-            environment=place.environment,
-            low_priority=command.kind == "check",
-            inherited_descriptors=inherited_descriptors,
-        )
-    except YesMergeError as error:
-        failure = str(error)
-    seconds = monotonic() - started
+    with _held_slot(command, place) as descriptors:
+        started = monotonic()
+        try:
+            run_step(
+                command.step,
+                place.worktree,
+                environment=place.environment,
+                low_priority=command.kind == "check",
+                inherited_descriptors=descriptors,
+            )
+        except YesMergeError as error:
+            failure = str(error)
+        seconds = monotonic() - started
     outcome = "passed" if failure is None else "failed"
     print(f"round {command.round}, {command.kind} {command.step.name}: {outcome} in {seconds:.0f}s", flush=True)
     return TrialRun(
@@ -271,6 +258,6 @@ def _timed_run(command: _Command, place: _Place, inherited_descriptors: Sequence
 
 
 def _not_run(command: _Command) -> TrialRun:
-    """The run of a command that did not run, because a command that it needs failed or did not run."""
+    """The run of a command that did not run, because an earlier command of the round failed."""
     print(f"round {command.round}, {command.kind} {command.step.name}: not run, because a command before it failed")
     return TrialRun(round=command.round, kind=command.kind, name=command.step.name, passed=None, seconds=0.0)

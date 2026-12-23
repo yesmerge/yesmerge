@@ -622,8 +622,8 @@ refuses a checkout that holds an untracked file that git does not ignore.
 project's commands. The trial creates a new worktree at the default branch of `origin`, and runs each
 `[setup]` step and each `[checks]` command there in two rounds, in the environment of a worker. The
 second round runs every command again in the same worktree, as a worker's retry does. A
-`[checks]` command of `"none"` does not run. The tests hold the machine's test slot. `coverage` runs
-only after `tests` passed, and no check runs after a failed `[setup]` step. Each `[checks]` command gets the time of
+`[checks]` command of `"none"` does not run. The tests hold the machine's test slot. After a failed
+command, no later command of the round runs, as in `yesmerge evidence run`. Each `[checks]` command gets the time of
 `[deliver.merge_result] timeout`, 30 minutes by default. The trial prints the run time of each command, each failure with the end of
 its output, and each command that passed in one round and failed in the other, such as a command
 with a flaky test. It also prints the time and the disk size of a new worktree: the seconds of git,
