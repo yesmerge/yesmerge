@@ -138,3 +138,28 @@ jobs:
         run: uv run python scripts/platform_check.py hooks --project .
       - name: Uninstall YesMerge, and check that nothing is left behind
         run: uv run python scripts/platform_check.py uninstall
+
+  # GitHub cancels a macOS job that finds no hosted machine within 15 minutes, and the whole run then counts as
+  # failed. This job names each such job in a warning and in the run's summary. The job is red only when a job of
+  # the run failed, so a red run with a green job results only lacked a machine. A pull request runs no macOS job.
+  results:
+    if: always() && github.event_name == 'push' && github.repository_owner == 'yesmerge'
+    needs: [tests, platform-check]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # The script reads the jobs of the run.
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The script needs only the standard library, so the Python of the runner runs it without an install.
+      - name: Name each job that failed or got no machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # With `shell: bash`, a failed read of gh fails the step too.
+        shell: bash
+        run: >-
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs"
+          | python3 scripts/ci_results.py "$GITHUB_JOB"
