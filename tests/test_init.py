@@ -523,6 +523,41 @@ def test_doctor_project_prints_the_effective_tier_human_list_and_warns_on_secret
     assert not any(line.startswith('warning: item 6 "') for line in lines)
 
 
+@pytest.mark.parametrize(
+    ("toml", "expected"),
+    [
+        (
+            '[guard]\nprotected_paths = ["CLAUDE.md", "docs/"]\n[tiers]\nsmall_change_paths = ["skills/"]\n'
+            '[review]\ncoding_standards = "rules/python.md"\n',
+            [
+                "item 8 process documents: CLAUDE.md, docs/, rules/python.md",
+                "item 8 small change: skills/, rules/python.md",
+            ],
+        ),
+        (
+            '[guard]\nprotected_paths = ["docs/"]\n[review]\ncoding_standards = "docs/python.md"\n',
+            ["item 8 process documents: docs/, docs/python.md", "item 8 small change: none"],
+        ),
+    ],
+    ids=["coding-standards-outside-the-guard", "coding-standards-under-the-guard"],
+)
+def test_doctor_project_prints_the_paths_and_the_protecting_keys_of_item_8(  # noqa: PLR0913 -- pytest gives each fixture and the case as one parameter
+    toml: str, expected: list[str], checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (checkout / "yesmerge.toml").write_text(toml)
+    assert main(["doctor", "--project", str(checkout)]) == 0
+    lines = [
+        line
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith("item 8 ") and not line.startswith('item 8 "')
+    ]
+    assert lines == [
+        *expected,
+        "item 8 protecting keys: guard, tiers.human, tiers.small_change_paths, "
+        "tiers.small_change_max_growth_bytes, tiers.approve_every_pr, review.coding_standards",
+    ]
+
+
 def test_doctor_project_refuses_an_own_number_that_both_files_define(
     checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

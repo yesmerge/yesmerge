@@ -42,6 +42,7 @@ from yesmerge.config.github_apps import GH_TOKEN_VARIABLES, RegisteredApp, app_f
 from yesmerge.config.paths import CLAUDE_GLOBAL_CONFIG, USER_SETTINGS
 from yesmerge.domain.human_list import EffectiveItem, EffectiveList, built_in_item, effective_list
 from yesmerge.domain.model_prices import MODEL_PRICES
+from yesmerge.domain.protected_paths import PROTECTING_KEYS, small_change_covered_paths
 from yesmerge.domain.vendors import VENDORS
 from yesmerge.models import Project, YesMergeError
 from yesmerge.models.github import HumanAccount
@@ -554,7 +555,8 @@ def _project_checks(checkout: Path, machine_config: config.MachineConfig) -> Pro
         and git.origin_head(checkout, machine_config.call_timeout_seconds) is None
     ):
         print(NO_DEFAULT_BRANCH_LINE.format(checkout=checkout))
-    for line in tier_human_lines(effective_list(machine_config.tiers.human, project_config.tiers)):
+    effective = effective_list(machine_config.tiers.human, project_config.tiers)
+    for line in [*tier_human_lines(effective), *process_document_lines(project_config)]:
         print(line)
     if project_config.tiers.approve_every_pr:
         print(APPROVE_EVERY_PR_LINE)
@@ -635,6 +637,21 @@ def tier_human_lines(effective: EffectiveList) -> list[str]:
         if item.number in WARNED_AUTO_ITEMS and item.value == "auto"
     ]
     return lines
+
+
+def process_document_lines(project_config: ProjectConfig) -> list[str]:
+    """The three lines of item 8 that the cycle standard names: the path prefixes of the process
+    documents, the path prefixes whose markdown files a small change may cover, and the protecting keys
+    of `yesmerge.toml`, each as the gate reads it."""
+    return [
+        f"item 8 process documents: {_listed(project_config.process_document_paths)}",
+        f"item 8 small change: {_listed(small_change_covered_paths(project_config))}",
+        f"item 8 protecting keys: {', '.join('.'.join(keys) for keys in PROTECTING_KEYS)}",
+    ]
+
+
+def _listed(paths: list[str]) -> str:
+    return ", ".join(paths) or "none"
 
 
 def _item_state(item: EffectiveItem) -> str:

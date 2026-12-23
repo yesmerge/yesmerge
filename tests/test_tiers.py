@@ -17,10 +17,11 @@ from yesmerge.cli import main
 from yesmerge.cli import tier as tier_module
 from yesmerge.cli.complexity_comments import Refreshed
 from yesmerge.cli.direction_events import PullRequestRecords
+from yesmerge.cli.doctor import process_document_lines
 from yesmerge.domain.approvals import NAMED_ITEM_FLAGS
 from yesmerge.domain.direction import ReportRefusedError
 from yesmerge.domain.human_list import built_in_item, effective_list
-from yesmerge.domain.protected_paths import PROTECTING_KEYS, OwnPaths, ProtectedChanges
+from yesmerge.domain.protected_paths import OwnPaths, ProtectedChanges
 from yesmerge.domain.tiers import (
     CHALLENGE_REASON_PREFIX,
     CHECKPOINT_REASON_PREFIX,
@@ -49,7 +50,7 @@ from yesmerge.models.human_list import HumanTiers
 from yesmerge.models.tier_changes import NewTierChange, Tier, TierChange, TierMoveKind
 from yesmerge.models.work import Intake, NewWorkItem, WorkItem
 from yesmerge.origins import github
-from yesmerge.project import TiersSection
+from yesmerge.project import ProjectConfig, TiersSection
 from yesmerge.store.challenges import add_challenge
 from yesmerge.store.tier_changes import add_tier_change, tier_changes_of
 from yesmerge.store.work import add_work_item, set_pr_number
@@ -82,13 +83,10 @@ def test_each_quote_of_a_built_in_item_in_the_documents_holds_the_words_of_the_t
         assert item is not None and item.words == quote.words, quote
 
 
-def test_the_protecting_keys_of_the_standard_are_the_keys_of_the_code() -> None:
+def test_the_standard_names_the_lines_of_item_8_that_the_doctor_prints() -> None:
     text = " ".join(CYCLE_STANDARD.read_text(encoding="utf-8").split())
-    bullet = re.search(r"\*\*The protecting keys\*\* \(item 8\) are (.+?) of `yesmerge.toml`\.", text)
-    assert bullet is not None
-    tables = re.findall(r"`\[([\w.]+)\]`", bullet[1])
-    keys = re.findall(r"`\[(\w+)\] (\w+)`", bullet[1])
-    assert [*(tuple(table.split(".")) for table in tables), *keys] == list(PROTECTING_KEYS)
+    leads = {line.split(":", 1)[0] for line in process_document_lines(ProjectConfig())}
+    assert set(re.findall(r"`(item 8 [a-z ]+)`", text)) == leads
 
 
 @pytest.mark.parametrize(
