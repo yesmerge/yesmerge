@@ -48,6 +48,8 @@ BUNDLE = "/tmp/head.bundle"
 RANDOM_LETTERS = 6
 #: How long the container's systemd may take to boot.
 BOOT_SECONDS = 120
+#: The free memory in GB that a launch of a worker needs in the container.
+MEMORY_FLOOR_GB = 1.0
 #: How many of the last lines of a quiet step's output a failure line quotes.
 QUOTED_LINES = 3
 #: The lines that each step's shell runs first: the user's systemd and the PATH of the installed programs.
@@ -106,6 +108,9 @@ def scenario_steps(sample: str) -> list[Step]:
             [
                 f"mkdir -p -m 700 ~/.config/yesmerge && install -m 600 {INBOX}/worker.env ~/.config/yesmerge/",
                 "cd ~/yesmerge && uv build --out-dir ~/wheel && uv tool install --python 3.14 ~/wheel/*.whl",
+                # The Docker VM of the Mac has less free memory than the default floor of a launch, so
+                # the container lowers the floor as the manual's section *The memory of a launch* says.
+                f"yesmerge config set memory_floor_gb {MEMORY_FLOOR_GB}",
                 f"sed -n 's/^GH_TOKEN=//p' {INBOX}/test-account.env | gh auth login --with-token",
                 "gh auth setup-git",
                 f"yesmerge sample create ~/{sample} --language go",
