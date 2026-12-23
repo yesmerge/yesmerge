@@ -110,7 +110,7 @@ The plugin README's lines for a user who installs only the plugin:
 | S14 | A PR that repairs a broken setup, a security problem or lost data adds the section of its release, and pushes the tag after the merge, as S8 and S9 say. Its stage D checks the repaired step on the wheel of the PR head, and checks the head as S5 says, without the scenario. |
 | S15 | The maintainer's machine keeps the marketplace of `main`. |
 | S16 | A merge to `main` publishes nothing by itself. |
-| S17 | When the job `publish` of a tag's run of `release.yml` passed and its job `github-release` failed, the worker creates the GitHub release of the tag from the files of the run. The worker of that release does so at step 7. The worker of the next release, weekly or urgent, does so before S4 reads which versions have a GitHub release. |
+| S17 | When the job `publish` of a tag's run of `release.yml` passed and its job `github-release` failed, the worker creates the GitHub release of the tag from the files of the run. The worker of that release does so at step 7. The worker of the next release, weekly or urgent, does so before S4 reads which versions have a GitHub release. When the repair fails, S4 leaves the section of that version as it is. |
 
 ### 2. Parts
 
@@ -243,8 +243,11 @@ Step 7 alone names the tag target.
   delivery holds the next merge for its 120 minutes.
 - **Line frequency**: The worker writes one release PR or one drop reason per week.
 
-**A version without its GitHub release.** When the job `publish` of a run passed and the job
-`github-release` failed, PyPI holds the version, but GitHub holds no release of it. Without a
+**A version without its GitHub release.** When the job `publish` of a run ended with `success` and
+the job `github-release` ended with any other conclusion, such as `failure` or `cancelled`, PyPI
+holds the version, but GitHub holds no release of it. In this design, "the job `github-release`
+failed" means such a conclusion. A tag without a run of `release.yml` counts as a version without an
+upload, as a failed job before the upload does. Without a
 repair, step 1 of the next release would find an older newest release, and S4 would move the
 version's lines into the next section. A worker cannot rerun the failed job, because the token of
 the agents' GitHub App reads Actions and does not write them. That token writes contents, so the
@@ -264,16 +267,16 @@ worker does the job's step itself:
 
 - **Failure path**: At step 7, a failed read of the run, a failed download or a failed release
   leaves the branch `release` as it is, and the worker files the failure with the label `cleanup`.
-  Step 1 of the next release tries again. At step 1, the same failure drops the release issue and
-  names the error, because S4 needs the GitHub release. In an urgent release, the same failure
-  leaves the section of that version as it is. The worker files the failure and goes on with its
-  own release. The download fails also when GitHub removed the files of a run after the retention
-  days of the repository, 90 by default. The drop reason then names that cause.
+  Step 1 of the next release tries again. Before S4 of a weekly or an urgent release, the same
+  failure leaves the section of that version as it is, outside S4. The worker files the failure
+  and goes on with its own release, and the next release tries again. The download fails also when
+  GitHub removed the files of a run after the retention days of the repository, 90 by default. The
+  issue of the failure then names that cause.
 - **Two runs at once**: An urgent worker and a weekly worker can both create the release of one
   version. GitHub refuses the second release of a tag, and the check of step 4 then finds the
   first release. Step 1 of one worker can also delete the draft that the other worker's command
-  has just made. The check of step 4 then fails for the other worker, which treats the repair as
-  failed, and the next release tries again.
+  has just made. The check of step 4 then can fail for the other worker, which treats the repair
+  as failed, and the next release tries again.
 - **Line frequency**: The repair adds one line to the completion note and files one issue, only
   after a failed job `github-release`.
 
