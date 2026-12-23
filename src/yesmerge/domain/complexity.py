@@ -98,7 +98,7 @@ class Ladder(FrozenModel):
 
     #: The feature and review_round rows, the oldest first.
     gate_rows: tuple[ComplexityCheckpoint, ...] = Field(min_length=1)
-    #: The glob patterns of `[complexity] test_paths`, which tell a test file of `per_file` from a source file.
+    #: The glob patterns of `[project] test_paths`, which tell a test file of `per_file` from a source file.
     test_paths: tuple[str, ...]
 
     @classmethod

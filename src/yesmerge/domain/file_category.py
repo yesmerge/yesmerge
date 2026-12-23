@@ -20,7 +20,7 @@ def file_category(path: str, config: ProjectConfig) -> FileCategory:
     """The category of the path relative to the repository's top folder. The first test that matches
     names the category: a protected path of `[guard] protected_paths` is an instruction document, a
     file in `[project] specs_dir` or `[project] plans_dir` is a design document, a match of
-    `[complexity] test_paths` is test code, and a suffix of `PROSE_SUFFIXES` is other prose. Every
+    `[project] test_paths` is test code, and a suffix of `PROSE_SUFFIXES` is other prose. Every
     other file is code."""
     if is_protected_path(path, config.guard.protected_paths):
         return "instruction document"

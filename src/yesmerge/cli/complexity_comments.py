@@ -42,6 +42,8 @@ class CommentTarget(FrozenModel):
     repo: str
     pr: int
     complexity: ComplexitySection
+    #: The patterns of `[project] test_paths`, which tell a test file from a source file.
+    test_paths: tuple[str, ...]
     tiers: TiersSection
     timeout: float
 
@@ -67,6 +69,7 @@ def refresh_complexity_summary(pr: int) -> Refreshed:
         repo=records.repo,
         pr=pr,
         complexity=complexity_section(config, records.checkout),
+        test_paths=tuple(config.test_paths),
         tiers=config.tiers,
         timeout=records.timeout,
     )
@@ -96,7 +99,7 @@ def complexity_section(config: ProjectConfig, checkout: Path) -> ComplexitySecti
 def refresh_summary(target: CommentTarget, rows: Sequence[ComplexityCheckpoint], tiers: Sequence[Tier]) -> Refreshed:
     """Bring the summary comment up to date."""
     try:
-        ladder = Ladder.of(rows, target.complexity.test_paths)
+        ladder = Ladder.of(rows, target.test_paths)
     except YesMergeError as error:
         raise YesMergeError(f"#{target.pr}: {error}") from error
     pull_request = github.pull_request(target.repo, target.pr, target.timeout)
@@ -108,7 +111,7 @@ def refresh_summary(target: CommentTarget, rows: Sequence[ComplexityCheckpoint],
         pr_head=pull_request.head_sha,
         auto_budget=target.tiers.auto_max_cognitive_delta,
         warnings=(*([] if warning is None else [warning]), *alarms(ladder, tier, target.complexity)),
-        test_paths=tuple(target.complexity.test_paths),
+        test_paths=target.test_paths,
     )
     body = summary_body(facts)
     _put_summary(target, body)

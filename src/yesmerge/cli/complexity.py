@@ -81,13 +81,14 @@ class _Site(Worktree):
     @property
     def meters(self) -> Meters:
         """The measuring commands, which run in `tree`."""
-        return Meters(section=self.complexity, folder=self.tree)
+        return Meters(section=self.complexity, test_paths=self.config.test_paths, folder=self.tree)
 
     def comment_target(self, repo: str, pr: int) -> CommentTarget:
         return CommentTarget(
             repo=repo,
             pr=pr,
             complexity=self.complexity,
+            test_paths=tuple(self.config.test_paths),
             tiers=self.config.tiers,
             timeout=self.timeout,
         )
@@ -159,10 +160,10 @@ def checkpoint(kind: CheckpointKind, label: str) -> int:
         rows = checkpoints_of(connection, item.id)
         tiers = tiers_of(connection, item.id)
         records = PullRequestRecords(connection, project, item, site.tree, site.timeout)
-        _print_gate_lines(site, records.issue, Ladder.of(rows, site.complexity.test_paths), current_tier(tiers))
+        _print_gate_lines(site, records.issue, Ladder.of(rows, site.config.test_paths), current_tier(tiers))
         yes = standing_yes(approvals_of(connection, item.id))
         if yes is not None and yes.head_sha is not None:
-            print(stage_e_rerun_lines(rows, yes.head_sha, site.complexity.test_paths))
+            print(stage_e_rerun_lines(rows, yes.head_sha, site.config.test_paths))
         if item.pr_number is None:
             print(f"the work item of {site.branch} has no PR yet, so no complexity summary")
         else:
@@ -191,7 +192,7 @@ def fix(comment: str) -> int:
             )
         previous = [row for row in rows if not (row.kind == "review_fix" and row.label == comment)][-1]
         measured = put_fix(connection, _measure_head(site).row(item.id, "review_fix", comment))
-    test_paths = site.complexity.test_paths
+    test_paths = site.config.test_paths
     print(f"fix measured for {comment}: {fix_growth(previous, measured, test_paths)}")
     escalation = escalation_line(previous, measured, test_paths)
     if escalation is not None:

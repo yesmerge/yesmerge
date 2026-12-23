@@ -474,7 +474,9 @@ def test_a_measuring_command_that_writes_no_output_is_refused(tmp_path: Path, mo
     monkeypatch.setattr(measure_module, "run_step", no_output)
     section = ComplexitySection(ruff="uv run ruff", complexipy="uv run complexipy")
     with pytest.raises(YesMergeError, match="`uv run complexipy` wrote no output"):
-        measure_module.measure(tmp_path, ["has space.py"], measure_module.Meters(section=section, folder=tmp_path))
+        measure_module.measure(
+            tmp_path, ["has space.py"], measure_module.Meters(section=section, test_paths=["tests/**"], folder=tmp_path)
+        )
     assert commands[0].startswith("uv run ruff check --no-cache")
     assert commands[0].endswith(f"--output-format json {shlex.quote(str(tmp_path.resolve() / 'has space.py'))}")
 
