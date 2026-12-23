@@ -1,6 +1,7 @@
 """The protected paths that a PR changes, and the size of each change that a small change may cover,
 as the gate's check `protected_paths` and the signal `protected-change` measure them. A protected
-path lies under a prefix of item 8 or under a path of an own item of the tier-human list."""
+path lies under a prefix of item 8, `ProjectConfig.process_document_paths`, or under a path of an own
+item of the tier-human list."""
 
 import re
 import tomllib
@@ -16,7 +17,7 @@ from yesmerge.domain.guard.paths import has_path_prefix
 from yesmerge.domain.human_list import EffectiveItem
 from yesmerge.models import YesMergeError
 from yesmerge.models.github import MODIFIED_STATUS, ChangedFile, Comment
-from yesmerge.project import PROJECT_CONFIG_FILE, TiersSection
+from yesmerge.project import PROJECT_CONFIG_FILE, ProjectConfig, TiersSection
 
 #: The names of the files that `protected_paths_under` never reads as protected paths, in any folder:
 #: a README and a Python package's `__init__.py`, which is code and no instruction file, so the
@@ -31,6 +32,7 @@ PROTECTING_KEYS: tuple[tuple[str, ...], ...] = (
     ("tiers", "small_change_paths"),
     ("tiers", "small_change_max_growth_bytes"),
     ("tiers", "approve_every_pr"),
+    ("review", "coding_standards"),
 )
 #: The PR comment with which the agent says that the words of an own item with paths and words do not
 #: match the PR, such as `[Claude] Own item 12 does not match: the PR only renames a test`. The
@@ -74,15 +76,14 @@ class FileTexts:
 
 @dataclass(frozen=True)
 class ProtectedPathFacts:
-    """What `protected_paths` reads of a PR: its changed files, the protected path prefixes of item 8,
-    the limits of a small change, the own items with paths, and the read of a file's texts, which runs
-    only for a file that a small change may cover and for a change in place to the project's
-    `yesmerge.toml`. The facts read the texts of each file once, however often the check walks the
+    """What `protected_paths` reads of a PR: its changed files, the project's config, which holds the
+    protected path prefixes of item 8 and the limits of a small change, the own items with paths, and
+    the read of a file's texts, which runs only for a file that a small change may cover and for a
+    change in place to the project's `yesmerge.toml`. The facts read the texts of each file once, however often the check walks the
     files."""
 
     files: Sequence[ChangedFile]
-    prefixes: Sequence[str]
-    tiers: TiersSection
+    config: ProjectConfig
     texts_of: Callable[[str], FileTexts]
     own: OwnPaths
 
@@ -154,7 +155,7 @@ def protected_changes(facts: ProtectedPathFacts) -> ProtectedChanges:
     sized = sorted(
         ((path, change) for paths, change in measured if change is not None for path in paths), key=lambda pair: pair[0]
     )
-    over = [(path, change) for path, change in sized if not change.size.is_small(facts.tiers)]
+    over = [(path, change) for path, change in sized if not change.size.is_small(facts.config.tiers)]
     # Every measured file counts, because a small change to one file may drop the copy of an
     # instruction that the small-change check found still standing there.
     fingerprint = sha256(
@@ -165,7 +166,7 @@ def protected_changes(facts: ProtectedPathFacts) -> ProtectedChanges:
         uncovered=tuple(sorted([*uncovered, *own_item_paths(facts)])),
         over_the_limits=tuple(_described(path, change.size) for path, change in over),
         small=tuple(
-            sorted(_described(path, change.size) for path, change in sized if change.size.is_small(facts.tiers))
+            sorted(_described(path, change.size) for path, change in sized if change.size.is_small(facts.config.tiers))
         ),
         fingerprint=fingerprint.hexdigest(),
         texts={path: change.texts for path, change in sized},
@@ -178,7 +179,10 @@ def touched_protected_paths(facts: ProtectedPathFacts) -> list[tuple[ChangedFile
     return [
         (file, paths)
         for file in facts.files
-        if (paths := protected_paths_under(file, facts.prefixes) or _protecting_config_change(file, facts))
+        if (
+            paths := protected_paths_under(file, facts.config.process_document_paths)
+            or _protecting_config_change(file, facts)
+        )
     ]
 
 
@@ -254,10 +258,10 @@ def is_protected_path(path: str, prefixes: Sequence[str]) -> bool:
 
 
 def _measured_change(file: ChangedFile, facts: ProtectedPathFacts) -> _MeasuredChange | None:
-    """The texts and the size of the change to a markdown file in place under `small_change_paths`, or
-    None for any other file, which no small change covers."""
+    """The texts and the size of the change to a markdown file in place under
+    `ProjectConfig.small_change_paths`, or None for any other file, which no small change covers."""
     covered = file.status == MODIFIED_STATUS and file.path.endswith(".md")
-    if not (covered and has_path_prefix(file.path, facts.tiers.small_change_paths)):
+    if not (covered and has_path_prefix(file.path, facts.config.small_change_paths)):
         return None
     texts = facts.texts_of(file.path)
     size = ChangeSize(growth_bytes=len(texts.after.encode()) - len(texts.before.encode()))

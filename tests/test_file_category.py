@@ -1,5 +1,5 @@
-"""The category of a file by its path, under a `yesmerge.toml` with protected paths and a plans
-folder, and the default specs folder and test patterns."""
+"""The category of a file by its path, under a `yesmerge.toml` with protected paths, a coding
+standards file and a plans folder, and the default specs folder and test patterns."""
 
 import pytest
 
@@ -7,7 +7,11 @@ from yesmerge.domain.file_category import FileCategory, file_category
 from yesmerge.project import ProjectConfig
 
 CONFIG = ProjectConfig.model_validate(
-    {"project": {"plans_dir": "docs/plans"}, "guard": {"protected_paths": ["CLAUDE.md", "plugin/skills/"]}}
+    {
+        "project": {"plans_dir": "docs/plans"},
+        "guard": {"protected_paths": ["CLAUDE.md", "plugin/skills/"]},
+        "review": {"coding_standards": "docs/coding-rules.md"},
+    }
 )
 
 
@@ -16,6 +20,7 @@ CONFIG = ProjectConfig.model_validate(
     [
         ("plugin/skills/escape-line/SKILL.md", "instruction document"),
         ("CLAUDE.md", "instruction document"),
+        ("docs/coding-rules.md", "instruction document"),
         ("plugin/skills/README.md", "other prose"),
         ("plugin/skills/__init__.py", "code"),
         ("docs/specs/2026-11-14-reviews.md", "design document"),

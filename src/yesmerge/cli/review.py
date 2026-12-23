@@ -1001,7 +1001,7 @@ def launch_prompt(  # noqa: PLR0913
         reuse=request.reuse,
         template=request.prompt,
         changed_files=files,
-        protected_prefixes=config.guard.protected_paths,
+        protected_prefixes=config.process_document_paths,
         findings_file=findings_file,
         context_file=findings_file.with_name(CONTEXT_FILE_NAME),
         base_branch=pull_request.base_branch,

@@ -15,6 +15,13 @@ as the notes of the GitHub release.
 
 ## [Unreleased]
 
+### Changed
+
+- The file that `[review] coding_standards` of `yesmerge.toml` names is a process document of
+  item 8 of the tier-human list, and the key is a protecting key. The gate's check
+  `protected_paths` now runs the small-change check on a tier-auto PR that edits the file, and
+  holds a PR that adds the file or changes the key for your yes. No step is needed.
+
 ### Fixed
 
 - The install command of the README, the manual, the setup guide and the plugin names

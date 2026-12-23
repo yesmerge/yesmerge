@@ -468,7 +468,7 @@ def test_doctor_project_prints_the_effective_tier_human_list_and_warns_on_secret
         "a yes on an issue covers it by default",
         'item 6 "destructive or irreversible operations": human (built-in); a yes on an issue covers it when named',
         'item 7 "the value of a secret sent to a new place": auto (your file); a yes on an issue covers it when named',
-        'item 8 "the process documents": human, no switch; [guard] protected_paths sets its files; '
+        'item 8 "the process documents": human, no switch; [guard] protected_paths and [review] coding_standards set its files; '
         "a yes on an issue covers it by default",
         'item 9 "a disagreement between two sources that survives verification": human, no switch; '
         "a yes on an issue never covers it",

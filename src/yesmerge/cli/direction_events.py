@@ -207,7 +207,7 @@ def protected_changes_at_head(records: PullRequestRecords, pr: int) -> Protected
     )
     files = github.whole_file_list(github.files(repo, pr, timeout), pr)
     own = OwnPaths(project_human_list(config).path_items(), partial(github.conversation_comments, repo, pr, timeout))
-    facts = ProtectedPathFacts(files, config.guard.protected_paths, config.tiers, commits.texts_of, own)
+    facts = ProtectedPathFacts(files, config, commits.texts_of, own)
     return protected_changes(facts)
 
 

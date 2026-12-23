@@ -35,10 +35,11 @@ from yesmerge.models.github import (
     PullRequestState,
     ReviewThread,
 )
+from yesmerge.models.guard import GuardSection
 from yesmerge.models.human_list import HumanTiers
 from yesmerge.models.tier_changes import Tier, TierState
 from yesmerge.models.work import Intake
-from yesmerge.project import ChecksSection, TiersSection, load_project_config
+from yesmerge.project import ChecksSection, ProjectConfig, ReviewSection, TiersSection, load_project_config
 
 NOW = datetime(2026, 9, 26, 12, 0, tzinfo=UTC)
 HEAD = "c" * 40
@@ -331,7 +332,7 @@ def test_the_checkpoint_of_a_tier_auto_pr(
     ids=["unprotected", "yesmerge-toml", "folder-and-file", "renamed-out", "a-prefix-is-no-folder", "tier-human"],
 )  # fmt: skip
 def test_a_protected_path_needs_tier_human(tier: Tier, files: list[ChangedFile], outcome: CheckOutcome) -> None:
-    facts = ProtectedPathFacts(files, [".agent/", "CLAUDE.md"], TiersSection(), _no_texts, NO_OWN)
+    facts = ProtectedPathFacts(files, _config([".agent/", "CLAUDE.md"]), _no_texts, NO_OWN)
     assert gate.protected_paths(tier, facts) == outcome
 
 
@@ -344,6 +345,18 @@ OVER_THE_GROWTH_LIMIT = TiersSection().small_change_max_growth_bytes + 1
 
 def _no_texts(path: str) -> FileTexts:
     raise AssertionError(f"the check read the texts of {path}, which no small change covers")
+
+
+def _config(
+    prefixes: list[str], tiers: TiersSection | None = None, coding_standards: str | None = None
+) -> ProjectConfig:
+    """A project config with the protected path prefixes, the `[tiers]` table and the file that
+    `[review] coding_standards` names."""
+    return ProjectConfig(
+        guard=GuardSection(protected_paths=prefixes),
+        tiers=tiers or TiersSection(),
+        review=ReviewSection(coding_standards=None if coding_standards is None else Path(coding_standards)),
+    )
 
 
 def _no_comments() -> list[Comment]:
@@ -415,7 +428,7 @@ def _comments(*bodies: str) -> Callable[[], list[Comment]]:
 def test_an_own_item_with_paths_needs_tier_human(  # noqa: PLR0913 -- the fixtures and the case
     tier: Tier, files: list[ChangedFile], comments: Callable[[], list[Comment]], outcome: CheckOutcome
 ) -> None:
-    facts = ProtectedPathFacts(files, [".agent/"], TiersSection(), _no_texts, OwnPaths(OWN_ITEMS, comments))
+    facts = ProtectedPathFacts(files, _config([".agent/"]), _no_texts, OwnPaths(OWN_ITEMS, comments))
     assert gate.answered_protected_paths(tier, 7, facts, []) == outcome
 
 
@@ -428,7 +441,7 @@ def test_a_comment_with_a_number_too_long_for_an_item_matches_no_item() -> None:
 def test_a_path_of_an_own_item_leaves_no_change_for_the_small_change_check() -> None:
     files = [changed(".agent/rules.md"), changed("src/billing/pay.py")]
     own = OwnPaths(OWN_ITEMS, _no_comments)
-    changes = protected_changes(ProtectedPathFacts(files, [".agent/"], SMALL_CHANGE_TIERS, _edited(1, 0), own))
+    changes = protected_changes(ProtectedPathFacts(files, _config([".agent/"], SMALL_CHANGE_TIERS), _edited(1, 0), own))
     assert changes.uncovered == (BILLING_HIT,)
     assert changes.measure is None
 
@@ -465,7 +478,9 @@ def _edited(words: int, growth: int) -> Callable[[str], FileTexts]:
 def test_a_small_change_to_a_protected_markdown_file_stays_at_tier_auto(  # noqa: PLR0913
     files: list[ChangedFile], words: int, growth: int, outcome: CheckOutcome
 ) -> None:
-    facts = ProtectedPathFacts(files, [".agent/", "CLAUDE.md"], SMALL_CHANGE_TIERS, _edited(words, growth), NO_OWN)
+    facts = ProtectedPathFacts(
+        files, _config([".agent/", "CLAUDE.md"], SMALL_CHANGE_TIERS), _edited(words, growth), NO_OWN
+    )
     assert gate.protected_paths("auto", facts) == outcome
 
 
@@ -482,7 +497,7 @@ WITHIN_THE_LIMITS = f"{PROTECTED_MEASURE}, within the limits: .agent/rules.md (+
 def rules_facts(growth: int, *more: ChangedFile) -> ProtectedPathFacts:
     """The facts of a PR that grows `.agent/rules.md` by `growth` bytes, and the files of `more`."""
     files = [changed(".agent/rules.md"), *more]
-    return ProtectedPathFacts(files, [".agent/"], SMALL_CHANGE_TIERS, _edited(1, growth), NO_OWN)
+    return ProtectedPathFacts(files, _config([".agent/"], SMALL_CHANGE_TIERS), _edited(1, growth), NO_OWN)
 
 
 #: The fingerprint of the texts of `.agent/rules.md` grown one byte over the limit.
@@ -540,7 +555,10 @@ def test_a_keep_no_longer_answers_once_a_small_change_drops_the_surviving_copy_f
         return _edited(1, OVER_THE_GROWTH_LIMIT)(path)
 
     later = ProtectedPathFacts(
-        [changed(".agent/rules.md"), changed(".agent/survivor.md")], [".agent/"], SMALL_CHANGE_TIERS, texts, NO_OWN
+        [changed(".agent/rules.md"), changed(".agent/survivor.md")],
+        _config([".agent/"], SMALL_CHANGE_TIERS),
+        texts,
+        NO_OWN,
     )
     assert gate.answered_protected_paths(
         "auto", 7, later, [answer_row("protected-change", protected_key(READ))]
@@ -602,7 +620,7 @@ def test_no_keep_makes_small_a_protected_change_that_no_small_change_covers(
 def test_only_an_unprotected_name_or_a_small_change_leaves_the_protected_paths(
     file: ChangedFile, outcome: CheckOutcome
 ) -> None:
-    facts = ProtectedPathFacts([file], [".agent/", "CLAUDE.md"], SMALL_CHANGE_TIERS, _no_texts, NO_OWN)
+    facts = ProtectedPathFacts([file], _config([".agent/", "CLAUDE.md"], SMALL_CHANGE_TIERS), _no_texts, NO_OWN)
     assert gate.protected_paths("auto", facts) == outcome
 
 
@@ -627,15 +645,34 @@ small_change_paths = [".agent/"]
         (CONFIG_AT_THE_MERGE_BASE + "small_change_max_growth_bytes = 9000\n", failed("protected paths need tier human: yesmerge.toml")),
         (CONFIG_AT_THE_MERGE_BASE + "approve_every_pr = true\n", failed("protected paths need tier human: yesmerge.toml")),
         (CONFIG_AT_THE_MERGE_BASE + '\n[tiers.human]\nsecrets = "auto"\n', failed("protected paths need tier human: yesmerge.toml")),
+        (CONFIG_AT_THE_MERGE_BASE + '\n[review]\ncoding_standards = "docs/rules.md"\n', failed("protected paths need tier human: yesmerge.toml")),
     ],
-    ids=["another-key", "a-comment", "protected-paths", "another-guard-key", "small-change-paths", "growth-limit", "approve-every-pr", "tier-human-switch"],
+    ids=["another-key", "a-comment", "protected-paths", "another-guard-key", "small-change-paths", "growth-limit", "approve-every-pr", "tier-human-switch", "coding-standards"],
 )  # fmt: skip
 def test_only_a_change_to_a_protecting_key_makes_yesmerge_toml_a_protected_path(
     head: str, outcome: CheckOutcome
 ) -> None:
     texts = FileTexts(before=CONFIG_AT_THE_MERGE_BASE, after=head)
-    facts = ProtectedPathFacts([changed("yesmerge.toml")], ["CLAUDE.md"], TiersSection(), lambda _: texts, NO_OWN)
+    facts = ProtectedPathFacts([changed("yesmerge.toml")], _config(["CLAUDE.md"]), lambda _: texts, NO_OWN)
     assert gate.protected_paths("auto", facts) == outcome
+
+
+@pytest.mark.parametrize(
+    ("status", "uncovered", "small"),
+    [
+        ("added", ("docs/python.md",), ()),
+        ("modified", (), ("docs/python.md (+0 bytes)",)),
+    ],
+)
+def test_the_file_that_coding_standards_names_is_a_process_document(
+    status: str, uncovered: tuple[str, ...], small: tuple[str, ...]
+) -> None:
+    """The file that `[review] coding_standards` names is a protected path, and a small change may
+    cover a change to it in place, though no prefix of `[guard] protected_paths` or of
+    `[tiers] small_change_paths` matches it."""
+    config = _config(["CLAUDE.md"], SMALL_CHANGE_TIERS, coding_standards="docs/python.md")
+    changes = protected_changes(ProtectedPathFacts([changed("docs/python.md", status)], config, _edited(1, 0), NO_OWN))
+    assert (changes.uncovered, changes.small) == (uncovered, small)
 
 
 def test_the_check_reads_the_texts_of_yesmerge_toml_once() -> None:
@@ -645,14 +682,14 @@ def test_the_check_reads_the_texts_of_yesmerge_toml_once() -> None:
         reads.append(path)
         return FileTexts(before=CONFIG_AT_THE_MERGE_BASE, after=CONFIG_AT_THE_MERGE_BASE.replace("30", "120"))
 
-    facts = ProtectedPathFacts([changed("yesmerge.toml")], ["CLAUDE.md"], TiersSection(), texts_of, NO_OWN)
+    facts = ProtectedPathFacts([changed("yesmerge.toml")], _config(["CLAUDE.md"]), texts_of, NO_OWN)
     assert gate.answered_protected_paths("auto", 7, facts, []) == passed("changes no protected path")
     assert reads == ["yesmerge.toml"]
 
 
 def test_a_yesmerge_toml_that_is_no_toml_fails_the_check_loud() -> None:
     texts = FileTexts(before=CONFIG_AT_THE_MERGE_BASE, after="[guard\n")
-    facts = ProtectedPathFacts([changed("yesmerge.toml")], [], TiersSection(), lambda _: texts, NO_OWN)
+    facts = ProtectedPathFacts([changed("yesmerge.toml")], _config([]), lambda _: texts, NO_OWN)
     with pytest.raises(YesMergeError, match="yesmerge.toml at the head is not valid TOML"):
         gate.protected_paths("auto", facts)
 
@@ -673,7 +710,7 @@ def test_yesmerge_s_own_config_decides_the_tier_of_its_protected_paths(
     (tmp_path / ".git").mkdir()
     (tmp_path / "yesmerge.toml").write_text(OWN_PROJECT_CONFIG.read_text())
     config = load_project_config(tmp_path)
-    facts = ProtectedPathFacts([changed(path)], config.guard.protected_paths, config.tiers, _no_texts, NO_OWN)
+    facts = ProtectedPathFacts([changed(path)], config, _no_texts, NO_OWN)
     assert gate.protected_paths("auto", facts) == outcome
 
 

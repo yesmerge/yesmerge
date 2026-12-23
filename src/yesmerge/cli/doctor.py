@@ -73,7 +73,7 @@ WSL_WINDOWS_DRIVES = Path("/mnt")
 REVIEWER_PROGRAMS = {rules.program: vendor for vendor, rules in VENDORS.items() if not rules.round1_required}
 #: The built-in items whose value `auto` lets a PR destroy data or move a secret without the human's yes.
 WARNED_AUTO_ITEMS = (built_in_item("destructive_operations").number, built_in_item("secrets").number)
-#: The item whose files `[guard] protected_paths` sets.
+#: The item whose files `[guard] protected_paths` and `[review] coding_standards` set.
 _PROCESS_DOCUMENTS_NUMBER = built_in_item("process_documents").number
 #: What a yes on an issue does with an item, by the item's coverage. None is the coverage of an own item.
 _COVERAGE_WORDS = {
@@ -623,7 +623,11 @@ def _item_state(item: EffectiveItem) -> str:
     if item.own:
         return f"{item.value}, own item of {item.source}; {_own_item_check(item)}"
     if not item.switch:
-        files = "; [guard] protected_paths sets its files" if item.number == _PROCESS_DOCUMENTS_NUMBER else ""
+        files = (
+            "; [guard] protected_paths and [review] coding_standards set its files"
+            if item.number == _PROCESS_DOCUMENTS_NUMBER
+            else ""
+        )
         return f"{item.value}, no switch{files}"
     return f"{item.value} ({item.source})"
 

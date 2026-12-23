@@ -221,7 +221,8 @@ class ReviewSection(ConfigTable):
     #: The reviewer models of each round, the first list for round 1.
     models_by_round: list[Annotated[list[Text], Field(min_length=1)]] = []
     #: The project's own coding standard, relative to the repository's top folder, which a review
-    #: reads beside the installed one.
+    #: reads beside the installed one. The file is a process document of item 8, as
+    #: `ProjectConfig.process_document_paths` says, and the key is a protecting key.
     coding_standards: Path | None = None
     round1: Round1Section = Round1Section()
 
@@ -393,6 +394,24 @@ class ProjectConfig(ConfigTable):
         """The glob patterns of `[project] test_paths`, which hold the patterns of the old key
         `[complexity] test_paths` when the file still sets the old key."""
         return self.project.test_paths
+
+    @property
+    def process_document_paths(self) -> list[str]:
+        """The path prefixes of the process documents of item 8: `[guard] protected_paths`, and the
+        file that `[review] coding_standards` names."""
+        return [*self.guard.protected_paths, *self._coding_standards_path()]
+
+    @property
+    def small_change_paths(self) -> list[str]:
+        """The path prefixes of the process documents that a small change may cover:
+        `[tiers] small_change_paths`, and the file that `[review] coding_standards` names."""
+        return [*self.tiers.small_change_paths, *self._coding_standards_path()]
+
+    def _coding_standards_path(self) -> list[str]:
+        """The POSIX path of the file that `[review] coding_standards` names, or an empty list when the
+        key is not set."""
+        standards = self.review.coding_standards
+        return [] if standards is None else [standards.as_posix()]
 
     def merge_result_steps(self) -> list[Step]:
         """The `[setup]` steps that `[deliver.merge_result]` names, in the order it names them."""

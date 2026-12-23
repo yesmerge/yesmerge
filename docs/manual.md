@@ -720,8 +720,8 @@ ui_changes = "auto"
 binary_files = "auto"
 ```
 
-- Items 8, 9 and 10 have no switch, and stay at `human`. `[guard] protected_paths` sets the files of
-  item 8, "the process documents".
+- Items 8, 9 and 10 have no switch, and stay at `human`. `[guard] protected_paths` and
+  `[review] coding_standards` set the files of item 8, "the process documents".
 - `yesmerge doctor --project .` prints a warning while item 6 or item 7 is at `auto`, because no PR
   then waits for you on a destructive operation or on a secret.
 - A PR that changes `[tiers.human]` or `[tiers] approve_every_pr` of `yesmerge.toml` waits for your
@@ -2203,17 +2203,18 @@ Each move writes its row first. Then it makes the PR's labels show the new tier 
 that says why. A failed GitHub write leaves the row in place and is printed.
 
 The gate's check `protected_paths` fails a tier-auto PR that changes a path of
-`[guard] protected_paths`, except a change in place to a markdown file under
-`[tiers] small_change_paths`, which the small-change check judges. The check also fails a tier-auto PR that adds, removes or renames
+`[guard] protected_paths` or the file that `[review] coding_standards` names. A change in place to
+a markdown file under `[tiers] small_change_paths`, or to the markdown file that
+`[review] coding_standards` names, is the exception, which the small-change check judges. The check also fails a tier-auto PR that adds, removes or renames
 `yesmerge.toml`, or that changes the table `[guard]` or `[tiers.human]`,
-`[tiers] small_change_paths`, `[tiers] small_change_max_growth_bytes` or
-`[tiers] approve_every_pr`. The check prints the growth of each measured file. The
+`[tiers] small_change_paths`, `[tiers] small_change_max_growth_bytes`,
+`[tiers] approve_every_pr` or `[review] coding_standards`. The check prints the growth of each measured file. The
 check reads no file named `README.md` or `__init__.py` as a protected path, in any folder and at
 any size of change. *Task tiers* of the cycle standard says which of the changes that the check
 passes are small.
 
 When each protected change of a tier-auto PR is a markdown change in place under
-`small_change_paths`, the PR holds an event of the signal `protected-change`, at any size of
+`small_change_paths` or to the file that `[review] coding_standards` names, the PR holds an event of the signal `protected-change`, at any size of
 change. The check passes the PR only after the small-change check's `small` at that signal. The
 event names each file as over or within `small_change_max_growth_bytes` bytes of growth. A feature or review_round checkpoint of a tier-auto PR runs the same measure on the PR's
 files at the worktree's head, and prints an unanswered event. The checkpoint demotes the PR with
