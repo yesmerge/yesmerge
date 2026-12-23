@@ -1171,7 +1171,8 @@ def test_a_signal_that_cannot_start_a_run_on_the_pr_is_refused_and_starts_no_run
 
 def test_the_settings_file_of_a_run_allows_no_filing_and_no_edit() -> None:
     permissions = json.loads(workers.CHALLENGER_SETTINGS_FILE.read_text(encoding="utf-8"))["permissions"]
-    assert not [rule for rule in permissions["allow"] if rule.startswith(("Edit", "Write", "Bash(yesmerge"))]
+    allowed = [rule for rule in permissions["allow"] if rule.startswith(("Edit", "Write", "Bash(yesmerge"))]
+    assert allowed == ["Bash(yesmerge sql --readonly:*)"]
     assert {"Edit", "Write", "Bash(yesmerge backlog file:*)"} <= set(permissions["deny"])
 
 

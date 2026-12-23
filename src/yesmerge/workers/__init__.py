@@ -32,7 +32,8 @@ SETTINGS_FILE = _FOLDER / "settings.json"
 #: The settings file of a Claude reviewer of the `independent-review` skill.
 REVIEWER_SETTINGS_FILE = _FOLDER / "reviewer_settings.json"
 #: The settings file of a Claude run of the direction check: the reads of a reviewer, and no edit
-#: and no filing.
+#: and no filing. Both files allow the reads of every agent run: the logs, the database, the source
+#: with its git history, and the web.
 CHALLENGER_SETTINGS_FILE = _FOLDER / "challenger_settings.json"
 
 
