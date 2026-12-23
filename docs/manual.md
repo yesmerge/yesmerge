@@ -1105,7 +1105,8 @@ but its sandbox refuses the database. A blind run starts with the
 environment variable `YESMERGE_HIDDEN_TABLES`, and `yesmerge sql` then refuses each read of the
 tables that the variable names. A reviewer run hides `review_findings`. An inventor and the judge
 of the designs hide `challenges`, `failed_challenge_runs`, `judged_reports`, `ranked_entries`,
-`ranked_entry_reports` and `ranked_choices`, so that the judge reads no model name of a report.
+`ranked_entry_reports` and `ranked_choices`, so that the judge reads no model name of a report in
+the database.
 
 ## The launchd jobs
 
