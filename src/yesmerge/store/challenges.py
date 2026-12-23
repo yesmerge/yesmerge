@@ -1,7 +1,8 @@
 """The `challenges` table, the runs of the direction check that answered, the
 `failed_challenge_runs` table, the runs of the direction check that failed, and the tables of the
 judge's ranked list: `judged_reports`, `ranked_entries` and `ranked_entry_reports`. The table
-`ranked_choices` holds the entry of a judge's list that the human chose. The reads of the table
+`ranked_choices` holds the entry of a judge's list that the human chose, and the table
+`shadow_rankings` holds each shadow run that answered beside the judge's row. The reads of the table
 *Inventors* of `yesmerge weekly-report numbers` and the read of the judges' runs for the panel *Inventors*
 of the dashboard end the module."""
 
@@ -20,6 +21,7 @@ from yesmerge.models.challenges import (
     ListedChallenge,
     NewChallenge,
     NewFailedChallengeRun,
+    NewShadowRanking,
     RankedChoice,
     RankedList,
 )
@@ -29,6 +31,7 @@ from yesmerge.store.transaction import write_transaction
 
 _COLUMNS = tuple(NewChallenge.model_fields)
 _FAILED_RUN_COLUMNS = tuple(NewFailedChallengeRun.model_fields)
+_SHADOW_COLUMNS = tuple(NewShadowRanking.model_fields)
 #: A row whose answer is a "keep" answer.
 KEEP_ANSWER = f"challenges.answer IN ({', '.join(f"'{answer}'" for answer in sorted(KEEP_ANSWERS))})"
 #: The rows of the list of keeps: each "keep" answer, and each "change" of a file whose
@@ -111,6 +114,24 @@ def add_judge(  # noqa: PLR0913 -- one model of the list and the ids would serve
             [(row.id, entry.rank, report.letter, report.place) for entry in ranked.entries for report in entry.reports],
         )
     return row
+
+
+def add_shadow_ranking(connection: sqlite3.Connection, shadow: NewShadowRanking) -> None:
+    """Write the shadow run's row beside the judge's row of the same case. The unique judge refuses a
+    second shadow row of one judge."""
+    columns = ", ".join(_SHADOW_COLUMNS)
+    values = ", ".join(f":{column}" for column in _SHADOW_COLUMNS)
+    with write_transaction(connection):
+        connection.execute(
+            f"INSERT INTO shadow_rankings ({columns}) VALUES ({values})",
+            shadow.model_dump() | {"usage": usage_text(shadow.usage)},
+        )
+
+
+def shadow_ranking_count(connection: sqlite3.Connection) -> int:
+    """How many shadow runs answered, in every project of the database."""
+    (count,) = connection.execute("SELECT count(*) FROM shadow_rankings").fetchone()
+    return count
 
 
 def add_ranked_choice(connection: sqlite3.Connection, choice: RankedChoice) -> None:

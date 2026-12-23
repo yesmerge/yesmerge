@@ -1,8 +1,8 @@
 """The row of `challenges`: one run of the direction check that answered. The row of
 `failed_challenge_runs`: one run of the direction check that failed. A run of either table as the Usage
 tab reads it. Also the names of the signals and
-the answers a run may give, the ranked list that a judge gives as data, the entry of the list
-that the human chose, and a report that a judge read, as the table *Inventors* counts it. Last, one
+the answers a run may give, the ranked list that a judge gives as data, the shadow run's ranked
+list and its row of `shadow_rankings`, the entry of the judge's list that the human chose, and a report that a judge read, as the table *Inventors* counts it. Last, one
 run of the judge as the panel *Inventors* of the dashboard lists it."""
 
 from typing import Literal
@@ -162,6 +162,36 @@ class RankedEntry(FrozenModel):
     kind: EntryKind
     untested: bool
     reports: list[EntryReport] = Field(min_length=1)
+
+
+class ShadowEntry(FrozenModel):
+    """One entry of the shadow run's ranked list: its rank, its title and its kind."""
+
+    rank: PositiveInt
+    title: str = Field(min_length=1)
+    kind: EntryKind
+
+
+class ShadowList(FrozenModel):
+    """The data that end the shadow run's report: each entry of its ranked list."""
+
+    entries: list[ShadowEntry] = Field(min_length=1)
+
+
+class NewShadowRanking(FrozenModel):
+    """A shadow run that answered, to write beside the judge's row `judge_id` of the same case: its
+    model, its session, its whole report, the first entry of its ranked list, its tokens as
+    `NewChallenge.usage` says, and its times."""
+
+    judge_id: int
+    model: str
+    session_id: str | None
+    report: str
+    first_title: str = Field(min_length=1)
+    first_kind: EntryKind
+    usage: UsageByModel | None
+    started_at: AwareDatetime
+    ended_at: AwareDatetime
 
 
 class ClaimCounts(FrozenModel):

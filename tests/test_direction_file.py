@@ -19,6 +19,7 @@ from test_challenge import FakeRuns, no_comments
 from test_codex import FIRST_COUNT, FIRST_TOTAL, META, SOL_TURN, write_rollout
 
 from yesmerge.cli import challenge_file, direction, headless_runs, main
+from yesmerge.cli.challenge_designs import SHADOW_CASES
 from yesmerge.cli.sql import HIDDEN_TABLES_VARIABLE
 from yesmerge.cli.standards import PACKAGE_SKILLS
 from yesmerge.config import MachineConfig
@@ -33,11 +34,19 @@ from yesmerge.domain.direction import (
     read_file_answer,
 )
 from yesmerge.domain.model_roles import MODEL_OF_ROLE
-from yesmerge.models.challenges import Cause, ClaimCounts, EntryReport, NewChallenge, RankedEntry, RankedList
+from yesmerge.models.challenges import (
+    Cause,
+    ClaimCounts,
+    EntryReport,
+    NewChallenge,
+    NewShadowRanking,
+    RankedEntry,
+    RankedList,
+)
 from yesmerge.models.usage import Sample, TokenCounts
 from yesmerge.models.work import Intake, NewWorkItem
 from yesmerge.origins import agent_clis, antigravity, command, github
-from yesmerge.store.challenges import add_challenge, add_judge
+from yesmerge.store.challenges import add_challenge, add_judge, add_shadow_ranking
 from yesmerge.store.connection import open_database
 from yesmerge.store.tool_runs import RunPurpose
 from yesmerge.store.usage import add_usage_row
@@ -669,12 +678,23 @@ CHALLENGER_REPORT = "The design of the file cannot reach its goal."
 JUDGE = "judge"
 #: The purpose of the judge's runs, by which `RunsByModel` tells them from the Claude inventor's runs.
 JUDGE_PURPOSE = "the design run judge"
+#: The key of `RunsByModel` for the shadow run, whose model is the Claude inventor's model too.
+SHADOW = "shadow"
+#: The purpose of the shadow run, by which `RunsByModel` tells it from the Claude inventor's runs.
+SHADOW_PURPOSE = "the design run shadow"
+#: The report of the shadow run, whose first entry is "Move the rule".
+SHADOW_REPORT = (
+    "Shadow ranked\n\n## Data\n\n```json\n"
+    '{"entries": [{"rank": 1, "title": "Move the rule", "kind": "cause"}, '
+    '{"rank": 2, "title": "Keep the design", "kind": "symptom"}]}\n```\n'
+)
 
 
 class RunsByModel:
     """The runs as `run_to_log` would start them, for runs that start at the same time. The class picks
-    each run by the model of the command line, and a judge's run by its purpose, under the key `JUDGE`.
-    Each run records its prompt, its time limit and the material files it could read. A run given as an
+    each run by the model of the command line, a judge's run by its purpose, under the key `JUDGE`, and
+    the shadow run by its purpose, under the key `SHADOW`. The shadow run answers `SHADOW_REPORT` unless
+    `runs` gives its runs. Each run records its prompt, its time limit and the material files it could read. A run given as an
     error raises the error, such as a run killed at its time limit."""
 
     def __init__(
@@ -689,7 +709,8 @@ class RunsByModel:
         16,218 tokens in that folder."""
         self.usage = usage
         self.codex_sessions = codex_sessions
-        self.runs = {model: list(each) for model, each in runs.items()}
+        self.runs: dict[str, list[tuple[int, str] | command.RunTimedOutError]] = {SHADOW: [(0, SHADOW_REPORT)]}
+        self.runs |= {model: list(each) for model, each in runs.items()}
         self.prompts: dict[str, list[str]] = {}
         self.time_limits: dict[str, list[float | None]] = {}
         self.seen: dict[str, dict[str, str]] = {}
@@ -714,7 +735,7 @@ class RunsByModel:
         prompt = started[2] if started[0] == "agy" else started[-1]
         found = re.search(r"The folder `([^`]+)`", prompt)
         assert found is not None
-        key = JUDGE if purpose.name == JUDGE_PURPOSE else model
+        key = {JUDGE_PURPOSE: JUDGE, SHADOW_PURPOSE: SHADOW}.get(purpose.name, model)
         with self.lock:
             self.prompts.setdefault(key, []).append(prompt)
             self.time_limits.setdefault(key, []).append(time_limit)
@@ -867,7 +888,7 @@ def test_the_inventors_and_the_judge_of_a_file_store_three_rows_and_post_the_ran
     monkeypatch.setattr(command, "run_to_log", runs)
     assert main(["challenge", "designs", "--challenge", str(challenger)]) == 0
     hidden = ",".join(headless_runs.DESIGNS_HIDDEN_TABLES)
-    assert runs.hidden_tables == {FABLE: hidden, SOL: hidden, JUDGE: hidden}
+    assert runs.hidden_tables == {FABLE: hidden, SOL: hidden, JUDGE: hidden, SHADOW: hidden}
     for inventor in (FABLE, SOL):
         (prompt,) = runs.prompts[inventor]
         assert f"The path is `{FILE}`." in prompt and f"- The file `{FILE}` has 2 lines." in prompt
@@ -914,6 +935,98 @@ def test_the_inventors_and_the_judge_of_a_file_store_three_rows_and_post_the_ran
     assert f"tokens: {FABLE} 1,234; {SOL} {FIRST_TOTAL.total:,}; {FABLE} 1,234\n" in out
     assert "the judge's report is answer 5" in out
     assert list(headless_runs.MATERIAL_ROOT.glob("yesmerge-challenge-*")) == []
+
+
+def shadow_rows(database: sqlite3.Connection) -> list[tuple[object, ...]]:
+    """The judge, the model, the report and the first entry of each stored shadow run."""
+    return database.execute(
+        "SELECT judge_id, model, report, first_title, first_kind FROM shadow_rankings ORDER BY id"
+    ).fetchall()
+
+
+@pytest.mark.usefixtures("direction_issue")
+def test_the_shadow_run_reads_the_challenger_s_report_and_its_list_waits_unread_beside_the_judge_s(  # noqa: PLR0913 -- the fixtures of the case
+    database: sqlite3.Connection,
+    fake_github: FakeGithub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    challenger = challenger_answer(database)
+    monkeypatch.setattr(github, "pull_request_comments", no_comments)
+    runs = RunsByModel(
+        {FABLE: [(0, "Fable designs")], SOL: [(0, "Sol designs")], JUDGE: [(0, judge_with_data("R", "ABC"))]}
+    )
+    monkeypatch.setattr(command, "run_to_log", runs)
+    assert main(["challenge", "designs", "--challenge", str(challenger)]) == 0
+    (prompt,) = runs.prompts[SHADOW]
+    assert f"The path is `{FILE}`." in prompt and "`challenger_report.md`" in prompt
+    assert sorted(runs.seen[SHADOW]) == ["challenger_report.md", "commits.md", "earlier_reports.md", "issues.md"]
+    assert runs.seen[SHADOW]["challenger_report.md"] == CHALLENGER_REPORT
+    assert "challenger_report.md" not in runs.seen[JUDGE] and "challenger_report.md" not in runs.seen[FABLE]
+    (judge,) = database.execute("SELECT id FROM challenges WHERE kind = 'judge'").fetchone()
+    assert shadow_rows(database) == [(judge, FABLE, SHADOW_REPORT, "Move the rule", "cause")]
+    assert all("Shadow ranked" not in comment for _, comment in fake_github.comments)
+    out = capsys.readouterr().out
+    assert f"the shadow run's ranked list waits, unread, beside the judge's answer {judge}\n" in out
+    assert "Shadow ranked" not in out
+    assert list(headless_runs.MATERIAL_ROOT.glob("yesmerge-challenge-*")) == []
+
+
+@pytest.mark.usefixtures("direction_issue", "fake_github")
+def test_no_shadow_run_starts_once_six_shadow_runs_answered(
+    database: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for _ in range(SHADOW_CASES):
+        judge = add_challenge(database, earlier_judge())
+        shadow = NewShadowRanking(
+            judge_id=judge.id,
+            model=FABLE,
+            session_id=None,
+            report=SHADOW_REPORT,
+            first_title="Move the rule",
+            first_kind="cause",
+            usage=None,
+            started_at=NOW,
+            ended_at=NOW,
+        )
+        add_shadow_ranking(database, shadow)
+    challenger = challenger_answer(database)
+    monkeypatch.setattr(github, "pull_request_comments", no_comments)
+    runs = RunsByModel(
+        {FABLE: [(0, "Fable designs")], SOL: [(0, "Sol designs")], JUDGE: [(0, judge_with_data("R", "ABC"))]}
+    )
+    monkeypatch.setattr(command, "run_to_log", runs)
+    assert main(["challenge", "designs", "--challenge", str(challenger)]) == 0
+    assert SHADOW not in runs.prompts
+    assert len(shadow_rows(database)) == SHADOW_CASES
+
+
+@pytest.mark.usefixtures("direction_issue")
+def test_a_failed_shadow_run_runs_once_more_and_blocks_nothing(  # noqa: PLR0913 -- the fixtures of the case
+    database: sqlite3.Connection,
+    fake_github: FakeGithub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    challenger = challenger_answer(database)
+    monkeypatch.setattr(github, "pull_request_comments", no_comments)
+    runs = RunsByModel(
+        {
+            FABLE: [(0, "Fable designs")],
+            SOL: [(0, "Sol designs")],
+            JUDGE: [(0, judge_with_data("R", "ABC"))],
+            SHADOW: [(0, "Shadow ranked"), (1, "")],
+        }
+    )
+    monkeypatch.setattr(command, "run_to_log", runs)
+    assert main(["challenge", "designs", "--challenge", str(challenger)]) == 0
+    assert len(runs.prompts[SHADOW]) == 2
+    assert shadow_rows(database) == []
+    assert len(fake_github.comments) == 3
+    out = capsys.readouterr().out
+    assert (
+        "the shadow run failed, and the command stores no shadow ranking:\n- the report holds no part `## Data`" in out
+    )
 
 
 def test_the_designs_of_a_part_the_human_named_run_one_inventor_while_codex_is_out(  # noqa: PLR0913
@@ -1212,7 +1325,7 @@ def test_an_inventor_killed_at_its_time_limit_leaves_the_judge_the_other_report(
     monkeypatch.setattr(command, "run_to_log", runs)
     assert main(["challenge", "designs", "--challenge", str(challenger)]) == 0
     design_limit = MachineConfig().design_run_timeout_seconds()
-    assert runs.time_limits == {FABLE: [design_limit], SOL: [design_limit], JUDGE: [design_limit]}
+    assert runs.time_limits == {key: [design_limit] for key in (FABLE, SOL, JUDGE, SHADOW)}
     judged = sorted(text for name, text in runs.seen[JUDGE].items() if name.startswith("report_"))
     assert judged == sorted(["Fable designs\n", CHALLENGER_REPORT])
     rows = database.execute("SELECT kind, model FROM challenges WHERE id > ?", (challenger,))
