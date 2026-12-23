@@ -263,19 +263,16 @@ no other copy.
 #### 3.4 The checks of a release
 
 A release adds no install job and no workflow run. Step 5 of section 3.2 checks the head that step
-7 tags on Linux and macOS, and the merge of that head with the newest `main` on Windows, each by a
-route that already exists:
+7 tags on each platform, by a route that already exists:
 
 - **Linux**: The container of section 3.3 builds and installs the wheel of the head, and runs the
   scenario on it.
 - **macOS**: The worker runs on the maintainer's Mac, and installs the wheel of the head in a new
   temporary tool folder, beside the machine's own tool. The push run of step 2 also installed on
   macOS, but on the head of `main` at step 2, which lacks the PRs that merged later.
-- **Windows**: The pull-request run of `tests.yml` runs the job `platform-check` on Windows. GitHub
-  runs it on the merge of the head with the newest `main`. `yesmerge evidence run` merges `main`
-  into the branch before each push, so that merge differs from the head only by the PRs that merged
-  in the minutes after the push. A wheel that fails only on Windows can reach PyPI when its repair
-  merges in those minutes.
+- **Windows**: The pull-request run of `tests.yml` runs the job `platform-check` on Windows. The
+  job checks out the PR head, not GitHub's merge of the head with the newest `main`, so it installs
+  the wheel of the head that step 7 tags (#293).
 - **The guide**: The job `tests` runs `tests/test_setup_guide.py`, which checks each command and
   each flag of the guide against the parser of the same commit. After S11, a user reads the guide of
   the tag's commit, so that test covers the defect of #270.
