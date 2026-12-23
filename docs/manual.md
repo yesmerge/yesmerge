@@ -23,7 +23,7 @@ last column names it, and exits 1 when a required row fails.
 | `gh` 2.94.0 or newer, signed in to GitHub with `gh auth login` | every read and write of a PR, an issue or a label; `yesmerge backlog file --parent` runs `gh issue edit --parent`, which gh 2.94.0 added | `yesmerge doctor` checks the program, its version and `gh auth status` |
 | A GitHub repository for each project | the PRs, the issues and the merge gate live on GitHub | `yesmerge project add` |
 | uv 0.9.17 or newer | the install below; `uv self update` updates an older uv, and uv fetches Python 3.14 for the tool when the machine has none | `yesmerge doctor` checks the program, not its version |
-| 3 GB of free memory for a worker | `yesmerge runner launch` and the runner refuse a launch below it, as *The memory of a launch* says | nothing |
+| 3 GB of free memory, and up to 1.5 GB more for each worker that already runs | `yesmerge runner launch` and the runner refuse a launch below it, as *The memory of a launch* says | nothing |
 
 Two more CLIs are optional. Each one adds a reviewer of another model family:
 

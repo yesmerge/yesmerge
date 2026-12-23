@@ -122,15 +122,9 @@ Four limits hold today:
 macOS has the most use so far. The tests of a whole cycle on real Linux and Windows machines are
 still under way.
 
-| You need | Why |
-|---|---|
-| Claude Code, signed in to a Claude plan such as Pro or Max | every worker and every Claude reviewer is a Claude Code session |
-| `git`, such as from `sudo apt install git` or `brew install git` | the branches and the commits |
-| The GitHub CLI `gh` 2.94.0 or newer | the PRs, the issues and the merge; the `gh` of Ubuntu's own package archive is older, so install `gh` as its page for [Linux](https://github.com/cli/cli/blob/trunk/docs/install_linux.md), [macOS](https://github.com/cli/cli/blob/trunk/docs/install_macos.md) or [Windows](https://github.com/cli/cli/blob/trunk/docs/install_windows.md) says |
-| A GitHub repository for each project | the gate merges on GitHub |
-| [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.9.17 or newer | it installs YesMerge, and Python 3.14 when the machine has none |
-| 3 GB of free memory, and up to 1.5 GB more for each worker that already runs | the runner starts no worker below it |
-| Optional: the Codex CLI `codex` and the Antigravity CLI `agy`, each signed in | a reviewer of a second and a third vendor |
+*Before you install* of [the
+manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md#before-you-install) lists the
+programs, the accounts and the free memory that YesMerge needs.
 
 To set up YesMerge for your own project, open Claude Code in the project's folder, and type this
 sentence. The session installs what the machine lacks, and asks you only what it cannot read from
