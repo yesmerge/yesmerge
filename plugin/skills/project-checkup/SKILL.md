@@ -69,7 +69,6 @@ database, sign-in or deletion.
 - **Cap**: Keep at most five quick wins and three long runs.
 - **Rank**: Rank first the findings on what hurts most today, then the findings that fit the stage
   of the project. Put the quick wins before the long runs, unless the human accepts a steady share.
-- **Hot spots, not a rewrite**: Propose to bring code to the coding standard only in a hot spot.
 - **A new linter**: Start a new linter with a baseline file, or on the changed lines only.
 - **A tool update**: Offer an update of a tool as a finding.
 
@@ -88,7 +87,9 @@ proposal an id `C<n>`.
 
 ### The brief and the pick
 
-1. Write the findings file into your temporary folder, in this form, one entry per finding:
+1. Count the quick wins and the long runs. Drop the findings of the lowest rank over the cap.
+2. Write the findings file into your temporary folder, in this form, one entry per finding that
+   you kept:
 
    ```yaml
    findings:
@@ -98,8 +99,7 @@ proposal an id `C<n>`.
        kind: quick win
    ```
 
-2. Count the quick wins and the long runs of the file. Drop the findings of the lowest rank over
-   the cap.
+   Without a finding, write `findings: []`.
 3. Invoke the `messages-to-the-human` skill, and write the decision brief. List the findings in
    their rank, each with its id and its parts, then the proposals of the tier calibration, each
    with its id. Ask the human for the ids that the human picks. End the turn with
@@ -114,13 +114,14 @@ proposal an id `C<n>`.
 The tasks are the picked findings, plus one task for the accepted proposals of the tier
 calibration. Start the title of each task with its ids, such as `F2:` or `C1, C3:`.
 
-1. Post on issue c one comment with the whole text of each picked finding and each accepted
-   proposal.
+1. When the human picked a finding or a proposal, post on issue c one comment with the whole text
+   of each picked finding and each accepted proposal.
 2. File the tasks by the bullet below that matches their number:
    - **Two or more tasks**: Invoke the `writing-design-specs` skill, and write the tasks as a task
-     block in a temporary file. Run
+     block under the heading `## Tasks` of a temporary file. Run
      `yesmerge backlog split <the file> --parent <c> --done-when "<each picked finding merged>"`.
-     When the command fails, run it again.
+     When the command fails on GitHub or on the network, run it again, because the split files no
+     task twice.
    - **One task**: Run
      `yesmerge backlog file --title <title> --why <why> --where <where> --source <source> --parent <c>`
      for the task. Then run `yesmerge work close backlog/<c> --outcome resolved`.

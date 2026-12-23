@@ -2561,11 +2561,11 @@ that is no issue or PR of the repository, or an item whose own After lines lead 
 
 ### The checkup
 
-The checkup issue is the backlog issue titled `Checkup of the project`. The setup of a project
-files it with your three answers: the stage of the project, what hurts most today, and the
-improvement work that you accept. The skill `project-checkup` gives the command that files it. The
-runner starts its worker as any other backlog issue. The title sends the worker to the skill
-`project-checkup` in place of stages B to G, so an issue that you rename loses the checkup.
+The checkup issue is the backlog issue titled `Checkup of the project`. The section *Filing the
+checkup issue* of the `project-checkup` skill gives the command that files it with your three
+answers: the stage of the project, what hurts most today, and the improvement work that you accept.
+The runner starts its worker as any other backlog issue. The title sends the worker to the
+`project-checkup` skill in place of stages B to G, so an issue that you rename loses the checkup.
 
 The worker measures the project, reads it along six dimensions, and ends with a decision brief:
 
