@@ -275,10 +275,16 @@ proposal, so that the worker of each task reads its scope and its evidence on th
 - **No task**: The worker closes the checkup issue as completed with a comment, then runs
   `yesmerge work close backlog/<the checkup issue> --outcome resolved`.
 
-The checkup issue closes when its last sub-issue closes, as every parent does. A failed filing prints
-its error, and the worker files again: `yesmerge backlog split` files no task twice. When
-`yesmerge backlog file` prints that it filed the issue but did not make it a sub-issue, the worker
-runs `gh issue edit <the filed issue> --parent <the checkup issue>` in place of a second filing.
+The checkup issue closes when its last sub-issue closes, as every parent does.
+
+- **Failure path of the split**: When `yesmerge backlog split` fails, the worker runs it again,
+  because the split files no task twice.
+- **Failure path of the filing**: When `yesmerge backlog file` prints that it filed an issue, the
+  worker files no second issue. The worker runs the command that the error names. When the error
+  says that the filed issue is no sub-issue, the worker runs
+  `gh issue edit <the filed issue> --parent <the checkup issue>`, then
+  `gh issue edit <the checkup issue> --remove-label backlog`. The worker closes its work item after
+  these commands succeed.
 
 ### 4. Size forecast
 
