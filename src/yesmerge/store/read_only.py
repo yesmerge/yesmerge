@@ -30,7 +30,7 @@ def check_copy(copy: Path) -> None:
         raise YesMergeError(f"the copy {copy} failed its check: {result}")
 
 
-def read_only_query(sql: str, hidden_tables: Collection[str] = ()) -> QueryResult:
+def read_only_query(sql: str, hidden_tables: Collection[str]) -> QueryResult:
     """Run one SQL statement and return its rows. SQLite itself refuses a write: the connection is
     read-only, and `query_only` also refuses a write into the temporary schema. A limit of zero
     attached databases refuses `ATTACH` and `VACUUM INTO` before SQLite creates their file. SQLite's

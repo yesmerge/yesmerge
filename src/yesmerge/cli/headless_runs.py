@@ -60,8 +60,15 @@ STOP_FAILURES: dict[command.StopLimit, str] = {
 #: must not see.
 REVIEWER_HIDDEN_TABLES = ("review_findings",)
 #: The tables that an inventor and the judge of the designs must not read: the reports with their
-#: models, and the judgments of earlier judges.
-DESIGNS_HIDDEN_TABLES = ("challenges", "judged_reports", "ranked_entries", "ranked_entry_reports", "ranked_choices")
+#: models, the models of the failed runs, and the judgments of earlier judges.
+DESIGNS_HIDDEN_TABLES = (
+    "challenges",
+    "failed_challenge_runs",
+    "judged_reports",
+    "ranked_entries",
+    "ranked_entry_reports",
+    "ranked_choices",
+)
 #: The line that heads each part of a split comment, and the characters that each part keeps for it.
 _PART_LINE = "*Part {index} of {count}*\n\n"
 _PART_LINE_ROOM = 40
