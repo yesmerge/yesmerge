@@ -529,9 +529,15 @@ def change_clone(fact: Record, folder: Path) -> None:
         run_or_stop(["git", "commit", "--quiet", "--message", "The change of the check"], folder, "commit")
 
 
+class ChecksNotRunError(Exception):
+    """A `[setup]` step failed in the clone, or `[checks]` lacks a key of the fact, so the commands of
+    the fact did not run."""
+
+
 def run_checks(fact: Record, checkout: Path) -> tuple[int, str]:
     """Run the `[setup]` steps, then the fact's `[checks]` commands up to the first that fails, in a new
-    clone with the fact's changes. Return the last exit status and the output of the commands."""
+    clone with the fact's changes. Return the last exit status and the output of the commands, or raise
+    `ChecksNotRunError`."""
     outputs: list[str] = []
     status = 0
     with tempfile.TemporaryDirectory(prefix="setup-scenario-") as folder:
@@ -540,10 +546,15 @@ def run_checks(fact: Record, checkout: Path) -> tuple[int, str]:
             as_record(tomllib.loads((work / "yesmerge.toml").read_text(encoding="utf-8"))).get("checks")
         )
         for step in setup_steps(work):
-            run(["bash", "-lc", step], work)
+            if (done := run(["bash", "-lc", step], work)).returncode != 0:
+                end = (done.stdout + done.stderr).strip()[-OUTPUT_CHARACTERS:]
+                raise ChecksNotRunError(f"the [setup] step {step!r} exited {done.returncode}: {end!r}")
+        keys = [str(key) for key in as_list(fact["keys"])]
+        if missing := [key for key in keys if not isinstance(commands.get(key), str)]:
+            raise ChecksNotRunError(f"[checks] of yesmerge.toml has no command {', '.join(missing)}")
         change_clone(fact, work)
-        for key in as_list(fact["keys"]):
-            done = run(["bash", "-lc", str(commands.get(key))], work)
+        for key in keys:
+            done = run(["bash", "-lc", str(commands[key])], work)
             outputs.append(done.stdout + done.stderr)
             status = done.returncode
             if status != 0:
@@ -554,7 +565,10 @@ def run_checks(fact: Record, checkout: Path) -> tuple[int, str]:
 def checks_fact(fact: Record, facts: Facts) -> Line:
     """Whether the fact's `[checks]` commands passed or failed as `passes` says, when it says, and printed
     each pattern of `output`."""
-    status, output = run_checks(fact, facts.checkout)
+    try:
+        status, output = run_checks(fact, facts.checkout)
+    except ChecksNotRunError as failure:
+        return False, str(failure)
     missing = [
         pattern for pattern in map(str, as_list(fact.get("output"))) if re.search(pattern, output, re.MULTILINE) is None
     ]

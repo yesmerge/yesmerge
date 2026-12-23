@@ -354,6 +354,26 @@ def test_the_checks_facts_of_c_pass_a_chained_and_merged_setup_and_fail_another(
         assert not results["a coverage check that reads one report 0"][0]
 
 
+@only_on_posix
+@pytest.mark.parametrize(
+    ("config", "detail"),
+    [
+        pytest.param(
+            '[setup]\nsteps = [{ name = "deps", run = "echo broken; false" }]\n[checks]\ntests = "false"\n',
+            "the [setup] step 'echo broken; false' exited 1: 'broken'",
+            id="failed setup step",
+        ),
+        pytest.param('[checks]\nprecommit = "false"\n', "[checks] of yesmerge.toml has no command tests", id="no key"),
+    ],
+)
+def test_a_fact_that_expects_failed_checks_fails_when_its_checks_did_not_run(
+    tmp_path: Path, config: str, detail: str
+) -> None:
+    checkout = mixed_project(tmp_path, config)
+    fact = {"kind": "checks", "keys": ["tests"], "passes": False}
+    assert FACT_CHECKS["checks"](fact, facts_of(tmp_path / "tip", checkout=checkout)) == (False, detail)
+
+
 #: The stand-in of `gh`: `repo create` pushes the checkout to a bare origin, `issue list` gives the
 #: checkup issue once the session filed it, and the read of the sub-issues gives the task of F1.
 FAKE_GH = """#!/usr/bin/env bash
