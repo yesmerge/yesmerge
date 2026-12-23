@@ -1,13 +1,15 @@
-"""The job `results` of `.github/workflows/tests.yml`: it names each job of the run that failed apart from
-each job that got no machine. GitHub cancels a job that finds no hosted machine, such as a macOS job
+"""The job `results` of `.github/workflows/tests.yml`: it names each job of the run that failed, and in a
+second list each job that never started. GitHub cancels a job that finds no hosted machine, such as a macOS job
 after 15 minutes in the queue, and the whole run then counts as failed. Such a job ends `cancelled`
-before its first step, so no test ran on it.
+before its first step, so no test ran on it. A job that a person cancelled before its first step looks
+the same, so the script names both as a job that never started.
 
 The script reads the jobs of the run from standard input, as `gh api --paginate --slurp` prints the
 pages of `repos/<the repository>/actions/runs/<the run>/jobs`. The argument names the job that runs the
-script, which the script leaves out. The script prints a warning annotation for each job that got no
-machine, and writes a table of every job that did not pass into the run's summary. It exits 1 when a job
-failed, so that the job `results` is red only for a real failure. The script needs only the standard
+script, which the script leaves out. The script prints a warning annotation for each job that never
+started, and writes a table of every job that did not pass into the run's summary. It exits 1 when a job
+failed, and the job `results` is then red. A failed read of the jobs, such as a failed `gh api`, also
+turns the job red, with the error in its log. The script needs only the standard
 library, so the job runs it without an install."""
 
 import json
@@ -17,7 +19,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import NotRequired, TypedDict
+from typing import TypedDict
 
 #: The conclusions of a job that did not fail: it passed, or its condition left it out.
 PASSING_CONCLUSIONS = frozenset({"success", "skipped"})
@@ -28,12 +30,12 @@ SUMMARY_VARIABLE = "GITHUB_STEP_SUMMARY"
 
 
 class Job(TypedDict):
-    """The fields of a job that the script reads, as the GitHub API gives them. GitHub leaves `steps` out
-    of some jobs."""
+    """The fields of a job that the script reads, as the GitHub API gives them. A job that never started
+    has an empty list of steps."""
 
     name: str
     conclusion: str | None
-    steps: NotRequired[list[object]]
+    steps: list[object]
 
 
 class Page(TypedDict):
@@ -46,7 +48,7 @@ class Outcome(StrEnum):
     """How a job of the run ended."""
 
     PASSED = "passed"
-    NO_MACHINE = "no machine"
+    NOT_STARTED = "not started"
     FAILED = "failed"
 
 
@@ -60,13 +62,13 @@ class JobResult:
 
 
 def outcome_of(job: Job) -> Outcome:
-    """How the job ended. A cancelled job without a step got no machine. Every other cancelled job, and
+    """How the job ended. A cancelled job without a step never started. Every other cancelled job, and
     a job without a conclusion, failed."""
     conclusion = job["conclusion"]
     if conclusion in PASSING_CONCLUSIONS:
         return Outcome.PASSED
-    if conclusion == CANCELLED_CONCLUSION and not job.get("steps"):
-        return Outcome.NO_MACHINE
+    if conclusion == CANCELLED_CONCLUSION and not job["steps"]:
+        return Outcome.NOT_STARTED
     return Outcome.FAILED
 
 
@@ -81,13 +83,13 @@ def job_results(pages: Sequence[Page], own_job: str) -> list[JobResult]:
 
 
 def annotations(results: Sequence[JobResult]) -> list[str]:
-    """One warning annotation of GitHub Actions for each job that got no machine. The annotation has no
+    """One warning annotation of GitHub Actions for each job that never started. The annotation has no
     title, because a job name can hold a comma, which ends a property of the annotation."""
     return [
-        f"::warning::GitHub found no machine for the job {result.name} and cancelled it before its first step, "
-        "so no test ran on it. GitHub marks the run failed because of this job, and no test failed in it."
+        f"::warning::The job {result.name} was cancelled before its first step, so no test ran on it. "
+        "GitHub cancels such a job when it finds no machine for it, and a person can cancel it too."
         for result in results
-        if result.outcome is Outcome.NO_MACHINE
+        if result.outcome is Outcome.NOT_STARTED
     ]
 
 

@@ -147,8 +147,10 @@ jobs:
         run: uv run python scripts/platform_check.py uninstall
 
   # GitHub cancels a macOS job that finds no hosted machine within 15 minutes, and the whole run then counts as
-  # failed. This job names each such job in a warning and in the run's summary. The job is red only when a job of
-  # the run failed, so a red run with a green job results only lacked a machine. A pull request runs no macOS job.
+  # failed. This job warns on each job that was cancelled before its first step, which a person can also cause.
+  # The job is red when a job of the run failed, and also when it cannot read the jobs, which its log then shows.
+  # So a red run with a green job results had no failed job.
+  # A pull request runs no macOS job.
   results:
     if: always() && github.event_name == 'push' && github.repository_owner == 'yesmerge'
     needs: [tests, platform-check]

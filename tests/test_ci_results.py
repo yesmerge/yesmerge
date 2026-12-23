@@ -26,7 +26,7 @@ def job(name: str, conclusion: str | None, steps: list[object]) -> Job:
     [
         ("success", [STEP], Outcome.PASSED),
         ("skipped", [], Outcome.PASSED),
-        ("cancelled", [], Outcome.NO_MACHINE),
+        ("cancelled", [], Outcome.NOT_STARTED),
         ("cancelled", [STEP], Outcome.FAILED),
         ("failure", [STEP], Outcome.FAILED),
         ("timed_out", [STEP], Outcome.FAILED),
@@ -44,17 +44,17 @@ def test_job_results_read_every_page_and_leave_out_the_own_job() -> None:
     ]
     assert ci_results.job_results(pages, OWN_JOB) == [
         JobResult("tests (ubuntu-latest)", "success", Outcome.PASSED),
-        JobResult("tests (macos-latest)", "cancelled", Outcome.NO_MACHINE),
+        JobResult("tests (macos-latest)", "cancelled", Outcome.NOT_STARTED),
     ]
 
 
-def test_annotations_name_only_each_job_without_a_machine() -> None:
+def test_annotations_name_only_each_job_that_never_started() -> None:
     results = [
-        JobResult("tests (macos-latest)", "cancelled", Outcome.NO_MACHINE),
+        JobResult("tests (macos-latest)", "cancelled", Outcome.NOT_STARTED),
         JobResult("tests (ubuntu-latest)", "failure", Outcome.FAILED),
     ]
     (line,) = ci_results.annotations(results)
-    assert line.startswith("::warning::GitHub found no machine for the job tests (macos-latest) ")
+    assert line.startswith("::warning::The job tests (macos-latest) was cancelled before its first step")
 
 
 def test_summary_without_a_job_that_did_not_pass() -> None:
@@ -66,11 +66,11 @@ def test_summary_without_a_job_that_did_not_pass() -> None:
 def test_summary_lists_each_job_that_did_not_pass() -> None:
     results = [
         JobResult("tests (ubuntu-latest)", "success", Outcome.PASSED),
-        JobResult("tests (macos-latest)", "cancelled", Outcome.NO_MACHINE),
+        JobResult("tests (macos-latest)", "cancelled", Outcome.NOT_STARTED),
         JobResult("platform-check (windows-latest)", "failure", Outcome.FAILED),
     ]
     assert ci_results.summary(results).splitlines()[-2:] == [
-        "| tests (macos-latest) | no machine | cancelled |",
+        "| tests (macos-latest) | not started | cancelled |",
         "| platform-check (windows-latest) | failed | failure |",
     ]
 
@@ -105,7 +105,7 @@ def run_script(
 @pytest.mark.parametrize(
     ("macos_job", "outcome"),
     [
-        (job("tests (macos-latest)", "cancelled", []), Outcome.NO_MACHINE),
+        (job("tests (macos-latest)", "cancelled", []), Outcome.NOT_STARTED),
         (job("tests (macos-latest)", "failure", [STEP]), Outcome.FAILED),
     ],
 )
@@ -119,5 +119,7 @@ def test_the_job_is_red_only_for_a_real_failure(
     failed = outcome is Outcome.FAILED
     assert result.code == int(failed)
     assert f"| tests (macos-latest) | {outcome} | {macos_job['conclusion']} |" in result.summary.splitlines()
-    assert ("::warning::GitHub found no machine for the job tests (macos-latest) " in result.output) is not failed
+    assert (
+        "::warning::The job tests (macos-latest) was cancelled before its first step" in result.output
+    ) is not failed
     assert ("These jobs failed: tests (macos-latest)" in result.output) is failed
