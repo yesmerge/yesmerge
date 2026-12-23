@@ -5,7 +5,9 @@ writes, the `[checks]` table, and the files of a first PR. A project can start f
 project, so that the repository holds one copy of each shared file.
 
 The test runs `yesmerge init`, `yesmerge doctor --project`, `yesmerge project trial` and
-`yesmerge evidence run` on each project. A project with a fault gets the failure that names the fault."""
+`yesmerge evidence run` on each project. A project with a fault gets the failure that names the fault,
+and a project whose coverage report leaves out a file that no test loads gets the warning of the
+coverage probe from the trial and from the doctor."""
 
 import json
 import shlex
@@ -23,6 +25,8 @@ from yesmerge.cli import main
 from yesmerge.cli.doctor import PYTHON_CONVENTIONS_LINE, UNMEASURED_LINE
 from yesmerge.cli.evidence import LOG_FOLDER
 from yesmerge.cli.project_instructions import NO_COVERAGE_LINE, NO_PRECOMMIT_LINE
+from yesmerge.cli.readiness_trial import LEFT_OUT_LINE, RESULT_FILE, ProbeOutcome, TrialResult
+from yesmerge.domain.evidence import NO_MEASURED_LINE
 from yesmerge.models.work import Intake, NewWorkItem
 from yesmerge.project import PROJECT_CONFIG_FILE
 from yesmerge.project.templates import PYTHON_CONVENTIONS_TEMPLATE
@@ -52,6 +56,8 @@ precommit = "node scripts/lint.mjs"
 tests = "node --experimental-strip-types --test --experimental-test-coverage --test-reporter=spec --test-reporter=lcov --test-reporter-destination=stdout --test-reporter-destination=lcov.info test/*.test.ts"
 coverage = "diff-cover lcov.info --compare-branch=origin/main"
 """
+#: The probe file of the readiness trial of the TypeScript projects.
+TYPESCRIPT_PROBE_FILE = "src/yesmerge_coverage_probe.ts"
 #: The files of the PR of each project that adds a feature: a function and its test.
 DISCOUNT_CHANGE = {
     "src/discount.ts": "export function discounted(price: number, percent: number): number {\n"
@@ -86,6 +92,8 @@ class ExistingProject:
     - `evidence_passes`: whether `yesmerge evidence run` passes the project's PR.
     - `optional_programs`: the programs of the project's commands that a test machine can lack, so that
       the test skips the project on a machine without them.
+    - `left_out_files`: the paths of the files of `base` and `folder` that the project leaves out.
+    - `probe`: what the coverage probe of the readiness trial finds.
     """
 
     name: str
@@ -98,17 +106,21 @@ class ExistingProject:
     evidence_passes: bool
     base: str | None = None
     optional_programs: tuple[str, ...] = ()
+    left_out_files: tuple[str, ...] = ()
+    probe: ProbeOutcome = "not run"
 
     def files(self) -> dict[str, str]:
         """The text of each file of the project, by its path in the project: the files of the base
-        project, then the project's own files, which replace a base file of the same path."""
+        project, then the project's own files, which replace a base file of the same path, without the
+        files of `left_out_files`."""
         folders = [PROJECTS_FOLDER / name for name in (self.base, self.folder) if name is not None]
-        return {
+        files = {
             path.relative_to(folder).as_posix(): path.read_text(encoding="utf-8")
             for folder in folders
             for path in sorted(folder.rglob("*"))
             if path.is_file()
         }
+        return {path: text for path, text in files.items() if path not in self.left_out_files}
 
 
 #: The warnings of the doctor on a project without `[checks] precommit` and `[checks] coverage`.
@@ -124,6 +136,7 @@ PROJECTS = [
         evidence_text="src/discount.ts (100%)",
         evidence_passes=True,
         optional_programs=("node",),
+        probe="listed",
     ),
     ExistingProject(
         name="typescript-untested-file",
@@ -135,6 +148,22 @@ PROJECTS = [
         evidence_text="src/untested.ts (33.3%): Missing lines 2-3",
         evidence_passes=False,
         optional_programs=("node",),
+        probe="listed",
+    ),
+    # A project set up before PR #294: no test loads each source file, so the untested file passes the
+    # evidence run, and the probe of the trial warns on the gap.
+    ExistingProject(
+        name="typescript-without-loading-test",
+        folder="typescript",
+        checks=TYPESCRIPT_CHECKS,
+        change=UNTESTED_CHANGE,
+        warnings=(UNMEASURED_LINE,),
+        trial_failure=None,
+        evidence_text=NO_MEASURED_LINE,
+        evidence_passes=True,
+        optional_programs=("node",),
+        left_out_files=("test/sources.test.ts",),
+        probe="left out",
     ),
     ExistingProject(
         name="typescript-failing-tests",
@@ -190,6 +219,11 @@ def step_state(lines: list[str], number: int, part: str) -> str:
     """The state, `done` or `missing`, of the setup step `number`, which sets up `part`."""
     (line,) = [line for line in lines if line.startswith(f"{number}. ") and f": {part}; " in line]
     return line.split(":")[0].removeprefix(f"{number}. ")
+
+
+def left_out_warnings(lines: list[str]) -> list[str]:
+    """The lines that warn that the coverage report left out the probe file."""
+    return [line for line in lines if line.startswith(LEFT_OUT_LINE.partition("{file}")[0])]
 
 
 def set_up(checkout: Path, project: ExistingProject, capsys: pytest.CaptureFixture[str]) -> list[str]:
@@ -261,14 +295,25 @@ def test_the_setup_commands_pass_a_project_or_name_its_fault(  # noqa: PLR0913 -
     capsys.readouterr()
     assert main(["project", "trial", str(checkout)]) == (0 if project.trial_failure is None else 1)
     # The error of a failed command ends with the end of the command's output, over several lines.
-    _, _, first_failure = capsys.readouterr().out.partition("\nfailed: ")
+    trial_output = capsys.readouterr().out
+    _, _, first_failure = trial_output.partition("\nfailed: ")
     if project.trial_failure is None:
         assert first_failure == ""
     else:
         assert first_failure.startswith("round 1, check tests: ")
         assert project.trial_failure in first_failure.split("\nfailed: ")[0]
     trial_state = "done" if project.trial_failure is None else "missing"
-    assert step_state(doctor_lines(checkout, capsys), 3, TRIAL_STEP_PART) == trial_state
+    lines = doctor_lines(checkout, capsys)
+    assert step_state(lines, 3, TRIAL_STEP_PART) == trial_state
+    probe = TrialResult.model_validate_json(
+        (checkout / ".git" / RESULT_FILE).read_text(encoding="utf-8")
+    ).coverage_probe
+    assert probe is not None
+    assert probe.outcome == project.probe
+    left_out = LEFT_OUT_LINE.format(file=TYPESCRIPT_PROBE_FILE, checkout=shlex.quote(str(checkout)))
+    warned = [left_out] if project.probe == "left out" else []
+    assert left_out_warnings(trial_output.splitlines()) == warned
+    assert left_out_warnings(lines) == warned
 
     open_pr(checkout, project, fake_github)
     monkeypatch.chdir(checkout)

@@ -2,19 +2,22 @@
 each `[checks]` command of the project's `yesmerge.toml` in a new worktree at the default branch of
 `origin`, in two rounds, in the environment of a worker. It reports each failure, each command that
 passed in one round and failed in the other, the run time of each command, and the time and the disk
-size of a new worktree. It stores the result in the git folder of the primary checkout, where
-`yesmerge doctor --project` reads it as a setup step of the project.
+size of a new worktree. After the rounds, the coverage probe tests whether the coverage report lists a
+new source file that no test loads. The trial stores the result in the git folder of the primary
+checkout, where `yesmerge doctor --project` reads it as a setup step of the project.
 
 The tool stays blind to the project's language, so the trial judges each command by its exit status
 only. A flaky test shows as a command that passed in one round and failed in the other, and the error
-of its failed run names the test."""
+of its failed run names the test. Only the coverage probe knows three languages, by the suffixes of
+`PROBE_TEXTS`."""
 
 import os
 import shlex
+from collections import Counter
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from time import monotonic
 from typing import Literal, NamedTuple
 
@@ -23,9 +26,11 @@ from pydantic import ValidationError
 from yesmerge.cli.test_slots import READINESS_TRIAL, test_slot
 from yesmerge.cli.worker_start import claude_environment
 from yesmerge.config import load_machine_config
+from yesmerge.domain.evidence import COVERAGE_LINE, NO_MEASURED_LINE, plain_text
+from yesmerge.domain.measurement import is_test_path
 from yesmerge.models import FrozenModel, YesMergeError
 from yesmerge.origins import git
-from yesmerge.project import ProjectConfig, Step, default_branch_of, load_project_config
+from yesmerge.project import NO_COMMAND, ProjectConfig, Step, default_branch_of, load_project_config
 from yesmerge.project.commands import run_step
 
 #: The file, inside the git folder of the primary checkout, that holds the result of the last trial.
@@ -40,6 +45,31 @@ COVERAGE = "coverage"
 #: The name of the check that the worktree holds no file that differs from `HEAD` after a round.
 CLEAN_WORKTREE = "clean worktree"
 _BYTES_PER_MEGABYTE = 1_000_000
+#: The name of the source file that the coverage probe adds, without its suffix.
+PROBE_STEM = "yesmerge_coverage_probe"
+#: The text of the probe file by its suffix: one function that no test calls. The probe tries only
+#: these languages, because a new file of them needs no line in another file, such as the `mod` line
+#: of a Rust file, and no name that another file holds too, such as the package of a Go file.
+PROBE_TEXTS = {
+    ".py": "def yesmerge_coverage_probe():\n    return 1\n",
+    ".ts": "export function yesmergeCoverageProbe(): number {\n  return 1;\n}\n",
+    ".js": "export function yesmergeCoverageProbe() {\n  return 1;\n}\n",
+}
+#: Every exit status, the negative status of a signal included. The probe reads the output of the
+#: coverage command also when the command fails, as diff-cover does under `--fail-under`.
+_EVERY_EXIT_STATUS = range(-256, 256)
+#: The warning of a coverage report that leaves out the probe file, filled with the probe file and the
+#: primary checkout.
+LEFT_OUT_LINE = (
+    "warning: the coverage report left out {file}, a new source file that no test loads. diff-cover skips such a "
+    "file, so a PR that adds a source file without a test can pass [checks] min_changed_line_coverage. Let the "
+    "report list each source file, such as with a test that loads each one, and run "
+    "`yesmerge project trial {checkout}` again."
+)
+
+#: What the coverage probe found: the coverage report lists the probe file, the report leaves it out, or
+#: the probe could not tell.
+ProbeOutcome = Literal["listed", "left out", "not run"]
 
 #: Whether a command is a `[setup]` step or a `[checks]` command.
 CommandKind = Literal["setup step", "check"]
@@ -57,10 +87,21 @@ class TrialRun(FrozenModel):
     failure: str | None = None
 
 
+class CoverageProbe(FrozenModel):
+    """What the coverage probe of a trial found, as `ProbeOutcome` says, with the probe file that it
+    added, or None when it added none. `detail` says why the outcome is `not run`."""
+
+    file: str | None
+    outcome: ProbeOutcome
+    detail: str | None = None
+
+
 class TrialResult(FrozenModel):
     """The result of one trial: when it ran, the commit of the default branch that it ran on, the tried
     commands as `tried_commands` writes them, the seconds that git took to make the worktree, the
-    seconds of the `[setup]` steps of round 1, the disk size of the worktree after them, and each run."""
+    seconds of the `[setup]` steps of round 1, the disk size of the worktree after them, each run, and
+    the coverage probe. `coverage_probe` is None in a result that a trial stored before the probe
+    existed."""
 
     at: datetime
     head: str
@@ -69,6 +110,7 @@ class TrialResult(FrozenModel):
     setup_seconds: float
     worktree_bytes: int
     runs: list[TrialRun]
+    coverage_probe: CoverageProbe | None = None
 
     def passed(self) -> bool:
         """Whether every command ran and passed in every round."""
@@ -93,9 +135,10 @@ class _Command(NamedTuple):
 
 
 def trial(folder: Path) -> int:
-    """Run the readiness trial of the project whose repository holds `folder`, print one line per run
-    and then the report of `report_lines`, and store the result. Exit 1 when a command failed or did
-    not run. A project without `[checks]` refuses."""
+    """Run the readiness trial of the project whose repository holds `folder`, print one line per run,
+    run the coverage probe of `coverage_probe`, print the report of `report_lines`, and store the
+    result. Exit 1 when a command failed or did not run. The outcome of the probe leaves the exit
+    status as it is. A project without `[checks]` refuses."""
     timeout = load_machine_config().call_timeout_seconds
     checkout = git.primary_checkout(folder.expanduser().resolve(), timeout)
     config = load_project_config(checkout)
@@ -117,6 +160,7 @@ def trial(folder: Path) -> int:
                 worktree_bytes = folder_bytes(worktree)
             runs += setup + _runs_after(setup, [_Command(number, "check", step) for step in checks], place)
             runs.append(_clean_worktree_run(number, place))
+        probe = coverage_probe(config, place, runs)
     result = TrialResult(
         at=datetime.now(UTC),
         head=head,
@@ -125,6 +169,7 @@ def trial(folder: Path) -> int:
         setup_seconds=sum(run.seconds for run in runs if run.round == ROUNDS[0] and run.kind == "setup step"),
         worktree_bytes=worktree_bytes,
         runs=runs,
+        coverage_probe=probe,
     )
     path = result_path(checkout, timeout)
     # A whole new file takes the place of the old one, so that a reader never sees half a result, and
@@ -132,7 +177,7 @@ def trial(folder: Path) -> int:
     partial = path.with_name(f"{path.name}.{os.getpid()}.partial")
     partial.write_text(result.model_dump_json(indent=2), encoding="utf-8")
     partial.replace(path)
-    for line in report_lines(result):
+    for line in report_lines(result, checkout):
         print(line)
     print(f"stored the result in {path}")
     return 0 if result.passed() else 1
@@ -146,21 +191,21 @@ def tried_commands(config: ProjectConfig) -> list[str]:
     return [f"{kind} {step.name}: {step.run}" for kind, step in steps]
 
 
-def trial_passed(checkout: Path, config: ProjectConfig, timeout: float) -> bool:
-    """Whether the stored result of the last trial of the primary checkout `checkout` passed, and tried
-    the commands of `config`. False without `[checks]` and without a stored result. A stored file that
-    holds no result refuses, naming the file. The head of the stored result does not count, so a later
-    commit of the default branch needs no new trial."""
+def current_result(checkout: Path, config: ProjectConfig, timeout: float) -> TrialResult | None:
+    """The stored result of the last trial of the primary checkout `checkout` while it tried the commands
+    of `config`. None without `[checks]`, without a stored result, and for a result of other commands. A
+    stored file that holds no result refuses, naming the file. The head of the stored result does not
+    count, so a later commit of the default branch needs no new trial."""
     path = result_path(checkout, timeout)
     if config.checks is None or not path.is_file():
-        return False
+        return None
     try:
         result = TrialResult.model_validate_json(path.read_text(encoding="utf-8"))
     except ValidationError as error:
         raise YesMergeError(
             f"{path} holds no result of a readiness trial: {error}. Run `yesmerge project trial {shlex.quote(str(checkout))}` again"
         ) from error
-    return result.passed() and result.commands == tried_commands(config)
+    return result if result.commands == tried_commands(config) else None
 
 
 def result_path(checkout: Path, timeout: float) -> Path:
@@ -168,9 +213,10 @@ def result_path(checkout: Path, timeout: float) -> Path:
     return git.git_folder(checkout, timeout) / RESULT_FILE
 
 
-def report_lines(result: TrialResult) -> list[str]:
+def report_lines(result: TrialResult, checkout: Path) -> list[str]:
     """The time and the disk size of a new worktree, a line for each failed run, a line for each command
-    that passed in one round and failed in the other, and the outcome."""
+    that passed in one round and failed in the other, the line of `probe_line`, and the outcome, for a
+    trial of the primary checkout `checkout`."""
     lines = [
         f"a new worktree: git made it in {result.worktree_seconds:.0f}s, the [setup] steps of round 1 took "
         f"{result.setup_seconds:.0f}s, and then the worktree held {result.worktree_bytes / _BYTES_PER_MEGABYTE:.0f} MB"
@@ -181,9 +227,86 @@ def report_lines(result: TrialResult) -> list[str]:
         "survive a rerun"
         for kind, name in flaky_commands(result.runs)
     ]
+    if result.coverage_probe is not None:
+        lines.append(probe_line(result.coverage_probe, checkout))
     if result.passed():
         return [*lines, "result: passed"]
     return [*lines, "result: failed; fix each failed command above, and run the trial again"]
+
+
+def probe_line(probe: CoverageProbe, checkout: Path) -> str:
+    """The line on what the coverage probe of a trial of the primary checkout `checkout` found."""
+    if probe.outcome == "left out":
+        return LEFT_OUT_LINE.format(file=probe.file, checkout=shlex.quote(str(checkout)))
+    if probe.outcome == "listed":
+        return f"coverage probe: the coverage report lists {probe.file}, a new source file that no test loads"
+    return f"coverage probe: not run, because {probe.detail}"
+
+
+def coverage_probe(config: ProjectConfig, place: _Place, runs: Sequence[TrialRun]) -> CoverageProbe:
+    """Stage the probe file of `probe_file` in the worktree, run the `tests` command and the `coverage`
+    command, and judge from the output of the coverage command whether the coverage report lists the
+    file, as `probe_outcome` says. diff-cover reads the staged files too, so the file needs no commit.
+    The probe runs only after rounds whose `runs` all passed, with a coverage command, and in a worktree
+    that holds a source file of a suffix of `PROBE_TEXTS`."""
+    steps = {step.name: step for step in _check_steps(config)}
+    if not all(run.passed for run in runs):
+        return CoverageProbe(file=None, outcome="not run", detail="a command of the rounds failed")
+    if COVERAGE not in steps:
+        return CoverageProbe(file=None, outcome="not run", detail=f"[checks] coverage is {NO_COMMAND}")
+    file = probe_file(git.tracked_files(place.worktree, place.timeout), config.test_paths)
+    if file is None:
+        detail = f"the default branch tracks no {', '.join(PROBE_TEXTS)} file outside [project] test_paths"
+        return CoverageProbe(file=None, outcome="not run", detail=detail)
+    print(f"coverage probe: runs the tests and the coverage command with the new file {file}", flush=True)
+    try:
+        (place.worktree / file).write_text(PROBE_TEXTS[PurePosixPath(file).suffix], encoding="utf-8", newline="\n")
+        git.stage_files(place.worktree, [file], place.timeout)
+        with test_slot(READINESS_TRIAL, None, place.worktree) as slot:
+            run_step(
+                steps[TESTS],
+                place.worktree,
+                environment=place.environment,
+                low_priority=True,
+                inherited_descriptors=(slot,),
+            )
+        printed = run_step(
+            steps[COVERAGE], place.worktree, _EVERY_EXIT_STATUS, environment=place.environment, low_priority=True
+        )
+    except YesMergeError as error:
+        return CoverageProbe(file=file, outcome="not run", detail=f"a step of the probe failed: {error}")
+    return probe_outcome(file, printed)
+
+
+def probe_file(tracked: Sequence[str], test_paths: Sequence[str]) -> str | None:
+    """The path of the probe file: `PROBE_STEM` with the suffix of `PROBE_TEXTS` that the most source
+    files have, in the folder that holds the most source files of that suffix. A source file is a file
+    of `tracked` outside `[project] test_paths`. A tie goes to the suffix that `tracked` names first,
+    and to the folder first in sorted order. None when no source file has a suffix of `PROBE_TEXTS`."""
+    sources = [
+        PurePosixPath(path)
+        for path in tracked
+        if PurePosixPath(path).suffix in PROBE_TEXTS and not is_test_path(path, test_paths)
+    ]
+    if not sources:
+        return None
+    suffix = Counter(path.suffix for path in sources).most_common(1)[0][0]
+    folders = Counter(path.parent for path in sources if path.suffix == suffix)
+    folder = max(sorted(folders), key=lambda candidate: folders[candidate])
+    return (folder / f"{PROBE_STEM}{suffix}").as_posix()
+
+
+def probe_outcome(file: str, printed: str) -> CoverageProbe:
+    """What the coverage probe found from the output of the coverage command: `listed` when diff-cover
+    printed a changed-line coverage, because the probe file is the one changed file, `left out` when it
+    printed `NO_MEASURED_LINE`, and `not run` when it printed neither."""
+    text = plain_text(printed)
+    if COVERAGE_LINE.search(text):
+        return CoverageProbe(file=file, outcome="listed")
+    if NO_MEASURED_LINE in text:
+        return CoverageProbe(file=file, outcome="left out")
+    detail = f"the coverage command printed no `Coverage: <n>%` line and no {NO_MEASURED_LINE!r}"
+    return CoverageProbe(file=file, outcome="not run", detail=detail)
 
 
 def flaky_commands(runs: Sequence[TrialRun]) -> list[tuple[CommandKind, str]]:

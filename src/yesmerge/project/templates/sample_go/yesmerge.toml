@@ -14,8 +14,8 @@ steps = [
 
 [checks]
 precommit = 'test -z "$(gofmt -l .)" && go vet ./...'
-tests     = "go test -coverprofile=cover.out ./..."
-coverage  = "go run github.com/boumenot/gocover-cobertura@v1.6.0 < cover.out > coverage.xml && uvx diff-cover coverage.xml --compare-branch=origin/main"
+tests     = "go test -coverprofile=cover.out ./... && go run github.com/boumenot/gocover-cobertura@v1.6.0 < cover.out > coverage.xml"
+coverage  = "uvx diff-cover coverage.xml --compare-branch=origin/main"
 
 [deliver]
 # The command of "After the merge" runs the merged code.

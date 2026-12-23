@@ -23,6 +23,8 @@ Owner = Literal["the tool", "Claude", "the human"]
 #: The words of a step's state.
 DONE = "done"
 MISSING = "missing"
+#: The setup guide, by its address, because the doctor runs in a project that holds no copy of the guide.
+SETUP_GUIDE_URL = "https://github.com/yesmerge/yesmerge/blob/main/docs/setup.md"
 #: The placeholder of a command whose project the doctor does not know yet.
 PROJECT_FOLDER = "<the project folder>"
 #: The line that the doctor prints in place of the step of the scheduled jobs on a clone, as
@@ -177,15 +179,15 @@ def project_steps(facts: ProjectFacts) -> list[SetupStep]:
         SetupStep(
             "the readiness trial of the [setup] steps and the [checks] commands",
             "the tool",
-            f"run `{TOOL_NAME} project trial {checkout}`; it runs the full tests twice. On a failure, fix the [setup] "
+            f"run `{TOOL_NAME} project trial {checkout}`; it runs the full tests up to three times. On a failure, fix the [setup] "
             "step or the [checks] command that it names, and run it again",
             facts.trial_passed,
         ),
         SetupStep(
-            "the path of the project's list of building blocks in AGENTS.md",
+            "the project map, and the path of its list of building blocks in AGENTS.md",
             "Claude",
-            f"write the path of the project's list of building blocks in place of {BUILDING_BLOCKS_PLACEHOLDER} "
-            "in AGENTS.md",
+            f"write the project map as steps 4 and 5 of section 3 of {SETUP_GUIDE_URL} say, and write the path of the "
+            f"project's list of building blocks in place of {BUILDING_BLOCKS_PLACEHOLDER} in AGENTS.md",
             facts.building_blocks_named,
         ),
         SetupStep(

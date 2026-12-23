@@ -46,7 +46,7 @@ GO_SAMPLE_FILES = {
     "store_test.go",
     "yesmerge.toml",
 }
-#: The manual, whose Go recipe names the same gocover-cobertura as the Go sample.
+#: The manual, whose Go recipe gives the same `[checks]` commands as the Go sample.
 MANUAL = Path(__file__).parents[1] / "docs" / "manual.md"
 #: The gocover-cobertura that the Linux test day of #2893 built under go1.27.5. The golang.org/x/tools v0.8.0
 #: of v1.3.0 fails there with "invalid array length -delta * delta" (#3053).
@@ -138,13 +138,28 @@ def test_a_checkout_of_the_go_sample_with_autocrlf_keeps_lf_in_the_go_files(tmp_
     assert gofmt.stdout == ""
 
 
-def test_the_go_sample_and_the_manual_pin_a_gocover_cobertura_that_builds_under_go_1_27() -> None:
-    sample_checks = (SAMPLE_FOLDERS["go"] / "yesmerge.toml").read_text(encoding="utf-8")
-    manual = MANUAL.read_text(encoding="utf-8")
-    pins = [re.findall(r"gocover-cobertura@v(\d+)\.(\d+)\.(\d+)", text) for text in (sample_checks, manual)]
-    assert len(pins[0]) == len(pins[1]) == 1
-    assert pins[0] == pins[1]
-    assert tuple(int(part) for part in pins[0][0]) >= GOCOVER_COBERTURA_PROVEN_UNDER_GO_1_27
+def go_sample_checks() -> dict[str, str]:
+    """The `[checks]` table of the Go sample's `yesmerge.toml`."""
+    return tomllib.loads((SAMPLE_FOLDERS["go"] / "yesmerge.toml").read_text(encoding="utf-8"))["checks"]
+
+
+def test_the_go_sample_pins_a_gocover_cobertura_that_builds_under_go_1_27() -> None:
+    pins = re.findall(r"gocover-cobertura@v(\d+)\.(\d+)\.(\d+)", go_sample_checks()["tests"])
+    assert len(pins) == 1
+    assert tuple(int(part) for part in pins[0]) >= GOCOVER_COBERTURA_PROVEN_UNDER_GO_1_27
+
+
+def test_the_tests_command_of_the_go_sample_writes_the_report_that_its_coverage_command_reads() -> None:
+    # The coverage probe of the setup reruns only the tests command, so a report that the coverage command builds is stale.
+    checks = go_sample_checks()
+    assert checks["tests"].endswith("> coverage.xml")
+    assert checks["coverage"] == "uvx diff-cover coverage.xml --compare-branch=origin/main"
+
+
+def test_the_go_recipe_of_the_manual_gives_the_checks_of_the_go_sample() -> None:
+    blocks = re.findall(r"```toml\n(.*?)```", MANUAL.read_text(encoding="utf-8"), re.DOTALL)
+    [go_recipe] = [block for block in blocks if "go test" in block]
+    assert tomllib.loads(go_recipe)["checks"] == go_sample_checks()
 
 
 @pytest.mark.usefixtures("git_identity")
