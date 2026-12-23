@@ -1100,6 +1100,12 @@ GREEN_MATRIX = [check_run("tests (ubuntu-latest)", "success"), check_run("platfo
     [
         ([*GREEN_MATRIX, check_run("tests (windows-latest)", "success"), check_run("lint", "failure")], None),
         ([*GREEN_MATRIX, check_run("tests (windows-latest)", "failure")], "tests (windows-latest) failure"),
+        # A matrix entry with two values, such as one half of the Windows tests, counts for its job too.
+        (
+            [*GREEN_MATRIX, check_run("tests (windows-latest, 1/2)", "success")]
+            + [check_run("tests (windows-latest, 2/2)", "failure")],
+            "tests (windows-latest, 2/2) failure",
+        ),
         (
             [check_run("tests", "skipped"), check_run("tests", "skipped"), check_run("platform-check", "success")],
             "tests skipped",
