@@ -49,7 +49,7 @@ Read the project along these six dimensions, each by what its bullet names:
 - `tests`: the coverage, the test files of `[project] test_paths`, and the flaky commands.
 - `structure`: the hot spots, the size of the modules, and the cycles between folders.
 - `standards gap`: the coding standard and the file of `[review] coding_standards`, on the hot
-  spots only.
+  spots only. Propose to bring code to the standard only in a hot spot.
 - `instruction documents`: `README`, `CLAUDE.md`, `AGENTS.md` and the list of building blocks, for
   a contradiction or a stale text.
 - `toolchain`: the run time of each command, the linters, and the tool versions.
@@ -120,8 +120,8 @@ calibration. Start the title of each task with its ids, such as `F2:` or `C1, C3
    - **Two or more tasks**: Invoke the `writing-design-specs` skill, and write the tasks as a task
      block under the heading `## Tasks` of a temporary file. Run
      `yesmerge backlog split <the file> --parent <c> --done-when "<each picked finding merged>"`.
-     When the command fails on GitHub or on the network, run it again, because the split files no
-     task twice.
+     When the command refuses the task block, fix the file. After every failure, run the command
+     again, because the split files no task twice.
    - **One task**: Run
      `yesmerge backlog file --title <title> --why <why> --where <where> --source <source> --parent <c>`
      for the task. Then run `yesmerge work close backlog/<c> --outcome resolved`.
