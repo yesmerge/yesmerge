@@ -1498,8 +1498,6 @@ class FakeGithub:
         number = max([*self.labels, 0]) + 1
         self.issues[number] = (new.title, new.body)
         self.labels[number] = list(new.labels)
-        if new.parent is not None:
-            self.parents[number] = new.parent
         return FiledIssue(number=number, author="acme", author_role="OWNER")
 
     def make_sub_issue(self, repo: str, number: int, parent: int, timeout: float) -> None:  # noqa: PLR0913
