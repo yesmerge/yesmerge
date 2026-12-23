@@ -5,7 +5,8 @@ writes, the `[checks]` table, and the files of a first PR. A project can start f
 project, so that the repository holds one copy of each shared file.
 
 The test runs `yesmerge init`, `yesmerge doctor --project`, `yesmerge project trial` and
-`yesmerge evidence run` on each project. A project with a fault gets the failure that names the fault."""
+`yesmerge evidence run` on each project. A project with a fault gets the failure that names the fault,
+and a project whose coverage report leaves out a file that no test loads gets the doctor's warning."""
 
 import json
 import shlex
@@ -23,6 +24,7 @@ from yesmerge.cli import main
 from yesmerge.cli.doctor import PYTHON_CONVENTIONS_LINE, UNMEASURED_LINE
 from yesmerge.cli.evidence import LOG_FOLDER
 from yesmerge.cli.project_instructions import NO_COVERAGE_LINE, NO_PRECOMMIT_LINE
+from yesmerge.cli.readiness_trial import LEFT_OUT_LINE
 from yesmerge.models.work import Intake, NewWorkItem
 from yesmerge.project import PROJECT_CONFIG_FILE
 from yesmerge.project.templates import PYTHON_CONVENTIONS_TEMPLATE
@@ -79,6 +81,8 @@ class ExistingProject:
       names the project's fault, or which shows that the check measured the PR.
     - `optional_programs`: the programs of the project's commands that a test machine can lack, so that
       the test skips the project on a machine without them.
+    - `left_out_probe`: the probe file of the readiness trial that the project's coverage report leaves
+      out, so that the doctor warns on it after the trial, or None when the doctor gives no such warning.
     """
 
     folder: str
@@ -89,6 +93,7 @@ class ExistingProject:
     evidence_text: str
     base: str | None = None
     optional_programs: tuple[str, ...] = ()
+    left_out_probe: str | None = None
 
     def files(self) -> dict[str, str]:
         """The text of each file of the project, by its path in the project: the files of the base
@@ -113,6 +118,7 @@ PROJECTS = [
         trial_failure=None,
         evidence_text="src/discount.ts (100%)",
         optional_programs=("node",),
+        left_out_probe="src/yesmerge_coverage_probe.ts",
     ),
     ExistingProject(
         folder="typescript-failing-tests",
@@ -240,7 +246,10 @@ def test_the_setup_commands_pass_a_project_or_name_its_fault(  # noqa: PLR0913 -
         assert first_failure.startswith("round 1, check tests: ")
         assert project.trial_failure in first_failure.split("\nfailed: ")[0]
     trial_state = "done" if project.trial_failure is None else "missing"
-    assert step_state(doctor_lines(checkout, capsys), 3, TRIAL_STEP_PART) == trial_state
+    lines = doctor_lines(checkout, capsys)
+    assert step_state(lines, 3, TRIAL_STEP_PART) == trial_state
+    left_out = [line for line in lines if line.startswith(LEFT_OUT_LINE.partition("{file}")[0])]
+    assert left_out == ([] if project.left_out_probe is None else [LEFT_OUT_LINE.format(file=project.left_out_probe)])
 
     open_pr(checkout, project, fake_github)
     monkeypatch.chdir(checkout)

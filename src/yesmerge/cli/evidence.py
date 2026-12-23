@@ -3,7 +3,6 @@ at the head of a PR. Each command acts on the project whose repository holds the
 on the work item that `work_item_of_pr` of `yesmerge.cli.work_items` finds for the PR."""
 
 import os
-import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,11 +16,14 @@ from yesmerge.cli.work_items import work_item_of_pr
 from yesmerge.config import load_machine_config
 from yesmerge.domain.code_change import SourcePair, changes_no_code
 from yesmerge.domain.evidence import (
+    COVERAGE_LINE,
+    NO_MEASURED_LINE,
     STAGE_D_SKIP_PREFIX,
     coverage_problem,
     coverage_shortfall,
     evidence_verdict,
     is_stage_d_skip,
+    plain_text,
 )
 from yesmerge.domain.tiers import (
     INSTRUCTION_TEXT_FOLDERS,
@@ -41,14 +43,8 @@ from yesmerge.store.tool_runs import RunPurpose
 
 #: The folder, inside the git folder of the checkout, that keeps the output of each check of `run`.
 LOG_FOLDER = "yesmerge-evidence"
-#: The line of the `[checks] coverage` command, diff-cover, that prints the changed-line coverage.
-_COVERAGE_LINE = re.compile(r"^Coverage: (?P<percent>\d+(?:\.\d+)?)%$", re.MULTILINE)
-#: The line diff-cover prints in place of the coverage when the diff changes no measured line.
-_NO_MEASURED_LINE = "No lines with coverage information in this diff."
 #: The changed-line coverage of a diff that changes no measured line.
 _FULL_COVERAGE = 100.0
-#: A terminal control sequence, such as the colour codes pytest prints under `FORCE_COLOR`.
-_CONTROL_SEQUENCE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 #: How many times `run` reads the PR's head after it pushed a merge, and how long it waits between reads,
 #: because GitHub may show the PR's old head for a moment after the push.
 PUSHED_HEAD_READS = 5
@@ -445,7 +441,7 @@ def _tests_result(checks: ChecksSection, place: _CheckPlace) -> CheckResult:
     coverage_passed = _run_logged(coverage_command, place, coverage_log) == 0
     coverage = _changed_line_coverage(coverage_log)
     if coverage_passed and coverage is None:
-        raise YesMergeError(f"{coverage_log} holds no `Coverage: <n>%` line and no {_NO_MEASURED_LINE!r}")
+        raise YesMergeError(f"{coverage_log} holds no `Coverage: <n>%` line and no {NO_MEASURED_LINE!r}")
     detail = f"{summary}; {_detail(coverage_command, coverage_passed, coverage_log)}"
     shortfall = None if coverage is None else coverage_shortfall(coverage, checks)
     if shortfall:
@@ -493,13 +489,13 @@ def _changed_line_coverage(log: Path) -> float | None:
     """The changed-line coverage that diff-cover printed to the log, 100 when the diff changes no
     measured line, and None when the log holds neither, as it does after diff-cover failed to start."""
     printed = _plain_text(log)
-    if match := _COVERAGE_LINE.search(printed):
+    if match := COVERAGE_LINE.search(printed):
         return float(match["percent"])
-    if _NO_MEASURED_LINE in printed:
+    if NO_MEASURED_LINE in printed:
         return _FULL_COVERAGE
     return None
 
 
 def _plain_text(log: Path) -> str:
     """The text of the log without its terminal control sequences."""
-    return _CONTROL_SEQUENCE.sub("", log.read_text(encoding="utf-8"))
+    return plain_text(log.read_text(encoding="utf-8"))

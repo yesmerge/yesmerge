@@ -15,6 +15,15 @@ as the notes of the GitHub release.
 
 ## [Unreleased]
 
+### Added
+
+- `yesmerge project trial` runs a coverage probe after its two rounds. The probe stages a new `.py`,
+  `.ts` or `.js` source file that no test loads, runs the `tests` and the `coverage` commands, and
+  warns when the coverage report leaves out the file. diff-cover skips such a file, so a PR that
+  adds a source file without a test passed `[checks] min_changed_line_coverage`.
+  `yesmerge doctor --project` repeats the warning. It also warns on a stored trial that ran before
+  the probe existed: run `yesmerge project trial <the project>` again.
+
 ## [0.1220.1] - 2026-12-23
 
 ### Added

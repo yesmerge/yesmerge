@@ -9,21 +9,34 @@ from test_init import TRIAL_STEP_PART
 
 from yesmerge.cli import main
 from yesmerge.cli.readiness_trial import (
+    LEFT_OUT_LINE,
     RESULT_FILE,
+    CoverageProbe,
     TrialResult,
     TrialRun,
     flaky_commands,
     folder_bytes,
+    probe_file,
+    probe_line,
+    probe_outcome,
     trial_passed,
     tried_commands,
 )
+from yesmerge.domain.evidence import NO_MEASURED_LINE
 from yesmerge.models import YesMergeError
-from yesmerge.project import load_project_config
+from yesmerge.project import ProjectConfig, load_project_config
 
 #: A `[checks]` table whose three commands pass.
 PASSING_CHECKS = '[checks]\nprecommit = "true"\ntests = "true"\ncoverage = "true"\n'
 #: A command that passes at its first run in a worktree, and fails at each later run.
 PASSES_ONCE = "if [ -e .ran ]; then echo second run fails; exit 1; fi; touch .ran"
+#: The probe file of the project of `python_checkout`.
+PROBE_FILE = "src/widget/yesmerge_coverage_probe.py"
+#: A coverage command that prints a changed-line coverage, and fails as diff-cover does under
+#: `--fail-under`, while the index holds the probe file, and passes with no output otherwise.
+LISTS_THE_STAGED_PROBE = (
+    f"if git diff --cached --name-only | grep -qx {PROBE_FILE}; then echo 'Coverage: 0%'; exit 1; fi"
+)
 
 
 @pytest.fixture
@@ -33,9 +46,23 @@ def checkout(tmp_path: Path, make_repository: MakeRepository) -> Path:
     return make_repository.cloned(tmp_path, {"README.md": "# widget\n", ".gitignore": "big\n.ran\n"})
 
 
+@pytest.fixture
+def python_checkout(tmp_path: Path, make_repository: MakeRepository) -> Path:
+    """The clone of a project whose `origin` holds a Python package and its test on `main`."""
+    return make_repository.cloned(
+        tmp_path,
+        {"src/widget/core.py": "VALUE = 1\n", "tests/test_core.py": "def test_value():\n    pass\n"},
+    )
+
+
 def write_config(checkout: Path, text: str) -> None:
     """Write the project's `yesmerge.toml`, with `main` as its default branch."""
     (checkout / "yesmerge.toml").write_text(f'[project]\ndefault_branch = "main"\n\n{text}', encoding="utf-8")
+
+
+def checks(tests: str, coverage: str) -> str:
+    """A `[checks]` table with the two commands, each as a TOML string, and no pre-commit command."""
+    return f'[checks]\nprecommit = "none"\ntests = {json.dumps(tests)}\ncoverage = {json.dumps(coverage)}\n'
 
 
 def trial_lines(checkout: Path, capsys: pytest.CaptureFixture[str], status: int) -> list[str]:
@@ -196,3 +223,110 @@ def test_the_disk_size_counts_each_file_once_and_follows_no_link_to_a_folder(tmp
     (tmp_path / "b").write_bytes(b"y" * 50)
     (tmp_path / "link").symlink_to(tmp_path / "inside")
     assert folder_bytes(tmp_path) == 150
+
+
+@pytest.mark.parametrize(
+    ("table", "probe"),
+    [
+        (checks("true", LISTS_THE_STAGED_PROBE), CoverageProbe(file=PROBE_FILE, outcome="listed")),
+        (
+            checks("true", f"if [ -e {PROBE_FILE} ]; then echo '{NO_MEASURED_LINE}'; fi"),
+            CoverageProbe(file=PROBE_FILE, outcome="left out"),
+        ),
+        (
+            checks("true", "true"),
+            CoverageProbe(
+                file=PROBE_FILE,
+                outcome="not run",
+                detail=f"the coverage command printed no `Coverage: <n>%` line and no {NO_MEASURED_LINE!r}",
+            ),
+        ),
+        (checks("true", "none"), CoverageProbe(file=None, outcome="not run", detail="[checks] coverage is none")),
+        (
+            checks(f"test ! -e {PROBE_FILE}", "true"),
+            CoverageProbe(
+                file=PROBE_FILE,
+                outcome="not run",
+                detail=f"a command failed with the probe file: step tests (`test ! -e {PROBE_FILE}`) exited 1",
+            ),
+        ),
+    ],
+    ids=["listed", "left out", "no coverage line", "no coverage command", "tests fail with the probe file"],
+)
+def test_the_coverage_probe_stages_a_new_source_file_and_reads_the_coverage_output(  # noqa: PLR0913 -- pytest gives each fixture and each parameter by its name, so one object cannot carry them
+    python_checkout: Path, capsys: pytest.CaptureFixture[str], table: str, probe: CoverageProbe
+) -> None:
+    """The trial passes whatever the probe finds, and reports the probe's line before its outcome. The
+    error of a failed command goes on with the folder and the output, so the test compares its start."""
+    write_config(python_checkout, table)
+    lines = trial_lines(python_checkout, capsys, 0)
+    stored = stored_result(python_checkout).coverage_probe
+    assert stored is not None
+    assert (stored.file, stored.outcome) == (probe.file, probe.outcome)
+    assert (stored.detail or "").startswith(probe.detail or "")
+    assert (stored.detail is None) == (probe.detail is None)
+    assert lines[-3:-1] == [probe_line(stored), "result: passed"]
+
+
+def test_a_report_that_leaves_out_the_probe_file_gets_the_warning() -> None:
+    probe = CoverageProbe(file=PROBE_FILE, outcome="left out")
+    assert probe_line(probe) == LEFT_OUT_LINE.format(file=PROBE_FILE)
+
+
+@pytest.mark.parametrize(
+    ("files", "tests", "detail"),
+    [
+        (
+            {"README.md": "# widget\n"},
+            "true",
+            "the default branch tracks no .py, .ts, .js file outside [project] test_paths",
+        ),
+        ({"src/core.py": "VALUE = 1\n"}, "exit 1", "a command of the rounds failed"),
+    ],
+    ids=["no source file", "failed rounds"],
+)
+def test_the_coverage_probe_adds_no_file_without_a_source_file_or_after_failed_rounds(  # noqa: PLR0913 -- pytest gives each fixture and each parameter by its name, so one object cannot carry them
+    tmp_path: Path,
+    make_repository: MakeRepository,
+    capsys: pytest.CaptureFixture[str],
+    files: dict[str, str],
+    tests: str,
+    detail: str,
+) -> None:
+    project = make_repository.cloned(tmp_path, files)
+    write_config(project, checks(tests, "true"))
+    trial_lines(project, capsys, 0 if tests == "true" else 1)
+    assert stored_result(project).coverage_probe == CoverageProbe(file=None, outcome="not run", detail=detail)
+
+
+@pytest.mark.parametrize(
+    ("tracked", "probe"),
+    [
+        ([], None),
+        (["README.md", "tests/test_core.py"], None),
+        (["main.py"], "yesmerge_coverage_probe.py"),
+        (["src/a/x.py", "src/a/y.py", "src/b/z.py", "tests/test_x.py"], "src/a/yesmerge_coverage_probe.py"),
+        (["scripts/build.py", "src/cart.ts", "src/tax.ts", "test/cart.test.ts"], "src/yesmerge_coverage_probe.ts"),
+        (["b/x.py", "a/y.py"], "a/yesmerge_coverage_probe.py"),
+        (["lib/x.js", "lib/y.js", "bin/run.py"], "lib/yesmerge_coverage_probe.js"),
+    ],
+    ids=["nothing", "no source file", "top folder", "most files", "most files of a suffix", "a tie", "javascript"],
+)
+def test_the_probe_file_stands_beside_the_most_source_files_of_its_suffix(
+    tracked: list[str], probe: str | None
+) -> None:
+    assert probe_file(tracked, ProjectConfig().test_paths) == probe
+
+
+@pytest.mark.parametrize(
+    ("printed", "outcome"),
+    [
+        ("src/widget/yesmerge_coverage_probe.py (0.0%): Missing lines 1-2\nCoverage: 0%\n", "listed"),
+        ("\x1b[1mCoverage: 50%\x1b[0m\n", "listed"),
+        (f"Diff Coverage\n{NO_MEASURED_LINE}\n", "left out"),
+        ("diff-cover: command not found\n", "not run"),
+    ],
+    ids=["listed", "listed in colour", "left out", "neither line"],
+)
+def test_the_probe_outcome_follows_the_line_that_diff_cover_printed(printed: str, outcome: str) -> None:
+    assert probe_outcome(PROBE_FILE, printed).outcome == outcome

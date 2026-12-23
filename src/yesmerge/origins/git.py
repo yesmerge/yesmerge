@@ -306,6 +306,17 @@ def worktree_tree(folder: Path, timeout: float) -> str:
         return run([*command, "write-tree"], timeout, environment=environment)
 
 
+def tracked_files(top: Path, timeout: float) -> list[str]:
+    """Every file that the index of the worktree whose top folder is `top` tracks, relative to `top`."""
+    return _paths(top, ["ls-files", "-z", "--cached"], timeout)
+
+
+def stage_files(top: Path, paths: Sequence[str], timeout: float) -> None:
+    """Add the files of `paths`, relative to `top`, to the index of the worktree whose top folder is
+    `top`."""
+    _git(top, ["add", "--", *paths], timeout)
+
+
 def python_files(top: Path, timeout: float) -> list[str]:
     """Every Python file of the worktree whose top folder is `top`, tracked or not, that git does
     not ignore and that exists, relative to `top`, outside `docs/history/`."""
