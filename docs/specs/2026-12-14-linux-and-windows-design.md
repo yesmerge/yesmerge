@@ -558,7 +558,7 @@ the reason. It takes one phase per call:
 | Phase | What it checks |
 |---|---|
 | `before` | checks a clean start: none of the places that YesMerge writes exists. These are the `yesmerge` folders under `~/.local/share`, `~/.local/state` and `~/.config`, `MOVE_LOCK` of `cli/service.py`, `TOOL_COMMAND` and `yesmerge-job` beside it, the uv folder of the tool, the marketplace of the plugin with its cache and data folders, the skill links, the output style under `~/.claude/output-styles`, the jobs, and the YesMerge entries of the user settings file. It writes the YesMerge keys of the user settings file as the snapshot. |
-| `install` | `uv tool install` of the built wheel; `yesmerge project add` on the checkout that the call names, which installs the plugin of #2727; then `yesmerge doctor`, `standards install` and `service install`. The flag `--home-repository <owner>/<name>` writes `[supervisor] home_repository` into the new machine config, so that `project add` adds the marketplace of a repository that the machine can read. On a test day, the checkout is the Go sample of section 3.11 in a new repository of the test account, and the machine's `gh` signs in with the test account, which can edit the project's labels and merge its PRs. |
+| `install` | `uv tool install` of the built wheel; `yesmerge project add` on the checkout that the call names, which installs the plugin of #2727; then `yesmerge doctor`, `standards install` and `service install`. The flag `--home-repository <owner>/<name>` writes `[supervisor] home_repository` into the new machine config. Before `project add`, the phase adds the marketplace from the checkout of YesMerge, so that `project add` keeps that marketplace (S13 of `docs/specs/2026-12-23-weekly-release-design.md`). On a test day, the checkout is the Go sample of section 3.11 in a new repository of the test account, and the machine's `gh` signs in with the test account, which can edit the project's labels and merge its PRs. |
 | `hooks` | each hook entry of YesMerge that a session of the project runs, run as Claude Code runs it, with a sample hook input. The entries are those of the installed plugin's `hooks.json` and those of the settings files that run YesMerge. A sample passes as Claude Code reads the answers of all its hooks: one exit 2 blocks the call, and an allowed call needs exit 0 from every hook. The guard refuses a `git push --force` and allows `ls`; Stop, SessionEnd and the time stamp answer. On native Windows, the guard also refuses a PowerShell call. |
 | `jobs` | `job_reports` of `cli/job_check.py` over the scheduler's `loaded_jobs()` reports nothing; when `JOBS` holds the runner, the heartbeat of the runner pass is not stale by `stale_after` of `cli/watchdog.py`; the dashboard answers on its port |
 | `after-restart` | the `jobs` phase again after a restart of the machine, with each heartbeat that the phase `jobs` checks written after the boot, and on Windows after the sign-in |
@@ -600,9 +600,9 @@ and no restart can happen. The test days check the jobs.
   because `project add` always installs the plugin and registers no project when the install fails.
   `project add` creates the labels of `PROJECT_LABELS` in the public repository itself, which the
   project uses anyway.
-- `project add` installs the plugin from the marketplace of `[supervisor] home_repository`, the
-  default branch of the public repository. So the phase `hooks` runs the released `hooks.json`, and
-  a PR that changes `hooks.json` gets its hooks tested at the next run after its merge.
+- `project add` installs the plugin from the marketplace that the phase `install` adds from the
+  checkout of YesMerge. So the phase `hooks` runs the `hooks.json` of that checkout, and a PR that
+  changes `hooks.json` gets its hooks tested in its own run.
 - The flag `--ci` of the phase `install` leaves out `service install`.
 - `uninstall` then finds no job to remove, and checks the other places of `before`.
 

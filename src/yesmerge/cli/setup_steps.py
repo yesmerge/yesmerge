@@ -11,7 +11,7 @@ from yesmerge import config
 from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE
 from yesmerge.cli.worktrees_entry import worktrees_entry_command
 from yesmerge.domain.approvals import listed_text
-from yesmerge.names import TOOL_NAME
+from yesmerge.names import RELEASE_BRANCH, TOOL_NAME
 from yesmerge.origins.github import GH_INSTALL_PAGE, OLDEST_GH_VERSION, shown_version
 from yesmerge.platform import REQUIRED_PROGRAMS
 from yesmerge.project.templates import BUILDING_BLOCKS_PLACEHOLDER
@@ -23,8 +23,9 @@ Owner = Literal["the tool", "Claude", "the human"]
 #: The words of a step's state.
 DONE = "done"
 MISSING = "missing"
-#: The setup guide, by its address, because the doctor runs in a project that holds no copy of the guide.
-SETUP_GUIDE_URL = "https://github.com/yesmerge/yesmerge/blob/main/docs/setup.md"
+#: The setup guide of the newest release, by its address, because the doctor runs in a project that holds no
+#: copy of the guide.
+SETUP_GUIDE_URL = f"https://github.com/yesmerge/yesmerge/blob/{RELEASE_BRANCH}/docs/setup.md"
 #: The placeholder of a command whose project the doctor does not know yet.
 PROJECT_FOLDER = "<the project folder>"
 #: The line that the doctor prints in place of the step of the scheduled jobs on a clone, as
