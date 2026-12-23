@@ -22,6 +22,7 @@ from string import Template
 from typing import TYPE_CHECKING, Any, Literal, NoReturn
 from uuid import uuid4
 
+import psutil
 import pytest
 from clean_environment import read_local_zone
 from pydantic import SecretBytes, SecretStr
@@ -1069,13 +1070,14 @@ def usage_allows() -> None:
 
 
 def exited_pid() -> int:
-    """The pid of a process that has exited and that `processes.runs` no longer finds. On Windows an
-    exited process stays in the process list while another process holds a handle to it, such as a
-    virus scanner, so the helper waits until the list drops the pid. A pid that stays listed past
-    `EXITED_PID_WAIT_SECONDS` raises an `AssertionError`, such as a pid that a new process reused."""
+    """The pid of a process that has exited and that `psutil.pid_exists` no longer finds. On Windows
+    an exited process stays in the process list while another process holds a handle to it, such as
+    a virus scanner. So the helper waits until the list drops the pid. The helper raises an
+    `AssertionError` when the pid stays listed past `EXITED_PID_WAIT_SECONDS`, such as when a new
+    process reused the pid."""
     pid = _run_to_exit()
     deadline = time.monotonic() + EXITED_PID_WAIT_SECONDS
-    while processes.runs(pid):
+    while psutil.pid_exists(pid):
         if time.monotonic() > deadline:
             raise AssertionError(f"the exited process {pid} still runs after {EXITED_PID_WAIT_SECONDS} seconds")
         time.sleep(EXITED_PID_POLL_SECONDS)
@@ -1083,8 +1085,9 @@ def exited_pid() -> int:
 
 
 def _run_to_exit() -> int:
-    """Run a process that exits at once, wait for its exit, and return its pid. The `Popen` object
-    ends with the return, which on Windows closes this process's own handle to the child."""
+    """Run a process that exits at once, wait for its exit, and return its pid. Python deletes the
+    `Popen` object at the return. On Windows the deletion closes this process's handle to the child.
+    `exited_pid` needs that handle closed before it polls, or the pid stays listed until the deadline."""
     child = subprocess.Popen([sys.executable, "-c", ""])
     child.wait()
     return child.pid
