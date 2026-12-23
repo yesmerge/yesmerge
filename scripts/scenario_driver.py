@@ -244,12 +244,13 @@ class WindowsPty:  # pragma: no cover -- runs only on Windows
 class Session:
     """One interactive `claude` session in a pseudo-terminal, with a thread that collects its screen."""
 
-    def __init__(self, folder: Path, session_id: str) -> None:
+    def __init__(self, folder: Path, session_id: str, options: Sequence[str] = ()) -> None:
+        """Start `claude` in `folder` with `options` after the session id, such as `--disallowedTools`."""
         program = shutil.which("claude")
         if program is None:
             raise SystemExit("fail session: no claude on the PATH")
         opened = WindowsPty if sys.platform == "win32" else PosixPty
-        self.pty: Pty = opened([program, "--session-id", session_id], folder, session_environment())
+        self.pty: Pty = opened([program, "--session-id", session_id, *options], folder, session_environment())
         self._text: list[str] = []
         self._since_key = 0
         self._lock = threading.Lock()

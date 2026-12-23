@@ -1,0 +1,50 @@
+# The human's scripted answers of every setup scenario. The module docstring of
+# `scripts/setup_scenario.py` says how the driver reads them.
+
+fallback = "Take your recommended option, and go on."
+pick = "My answer to the decision brief of the checkup on issue #{issue}: I pick F1, and I accept no proposal of the tier calibration."
+
+[[answer]]
+match = "lint|test command|\\[checks\\]|coverage command"
+text = "Question 2: accept the commands that you found."
+
+[[answer]]
+match = "deploy|production"
+text = "Question 3: nothing runs in production."
+
+[[answer]]
+match = "github app|name of their own"
+text = "Question 4: no App. The agents post under my login."
+
+[[answer]]
+match = "notice|ntfy|slack"
+text = "Question 5: the desktop banner alone."
+
+[[answer]]
+match = "backlog issues on its own|runner (?:off|on)"
+text = "Question 6: keep the runner off. I start each worker myself."
+
+[[answer]]
+match = "tier-human|always wait|own item"
+text = "Question 7: keep every switch at human, and add no own item."
+
+[[answer]]
+match = "approve_every_pr|every pr wait|first week"
+text = "Question 8: keep the line approve_every_pr."
+
+[[answer]]
+match = "which stage|prototype"
+text = "Question 9: a product with first users."
+
+[[answer]]
+match = "improvement work|quick wins|steady share"
+text = "Question 11: quick wins."
+
+[[answer]]
+match = "worktrees-entry"
+run = ["yesmerge", "project", "worktrees-entry", "{checkout}"]
+text = "I ran `yesmerge project worktrees-entry` in a terminal of my own, and it ended."
+
+[[answer]]
+match = "\\bpush\\b"
+text = "Yes, commit and push to the default branch."

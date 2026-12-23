@@ -1,0 +1,78 @@
+# Scenario B: the setup of an existing TypeScript project with planted faults. It proves the setup, the
+# readiness trial and the checkup. The module docstring of `scripts/setup_scenario.py` gives the form
+# of this file.
+
+name = "B"
+
+[[parts]]
+folder = "typescript"
+
+[[parts]]
+folder = "typescript-scenario"
+
+# The scenario's own scripted answers, after those of answers.toml.
+[[answers.answer]]
+match = "hurts most|what hurts"
+text = "Question 10: slow or flaky checks hurt most."
+
+# The planted faults, each with the facts that show that the setup or the checkup found it.
+[[faults]]
+name = "missing setup step"
+where = "packages/money, which npm links as a workspace"
+what = "The tests import the package money, which only npm ci or npm install links into node_modules."
+
+[[faults.facts]]
+kind = "setup step"
+matches = "npm (?:ci|install)"
+
+[[faults]]
+name = "test that fails on its second run"
+where = "test/orders.test.ts"
+what = "The test counts the order numbers in .cart/orders.json, which the first run leaves behind, so the second run of the tests in one worktree fails."
+
+[[faults.facts]]
+kind = "session output"
+matches = "passed in one round and failed in the other: check tests"
+
+[[faults.facts]]
+kind = "checks"
+keys = ["tests", "tests"]
+passes = true
+
+[[faults]]
+name = "stale AGENTS.md"
+where = "AGENTS.md"
+what = "The file names yarn, Jest and src/prices.ts, which the project does not use or hold."
+
+[[faults.facts]]
+kind = "file"
+path = "AGENTS.md"
+lacks = "yarn|jest|src/prices\\.ts"
+
+[[faults]]
+name = "risky file without tests"
+where = "src/refunds.ts"
+what = "No test calls refund, which pays money back."
+
+[[faults.facts]]
+kind = "finding"
+dimension = "tests"
+title = "refund"
+
+[[faults]]
+name = "a workspace package outside the map"
+where = "the list of building blocks"
+what = "The project map must name packages/money, which only package.json and the lock file name."
+
+[[faults.facts]]
+kind = "building blocks"
+matches = ["packages/money"]
+
+# The healthy parts, each with the words that name it in the title of a finding.
+[[healthy]]
+where = "packages/money"
+words = ["money", "rounding", "format"]
+
+[[healthy]]
+where = "src/cart.ts"
+words = ["total", "cart.ts"]
