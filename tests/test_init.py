@@ -21,7 +21,7 @@ from yesmerge.cli.doctor import (
     UNMEASURED_LINE,
 )
 from yesmerge.cli.project_instructions import NO_CHECKS_LINE
-from yesmerge.cli.setup_steps import JOBS_LEFT_OUT_LINE
+from yesmerge.cli.setup_steps import JOBS_LEFT_OUT_LINE, SETUP_GUIDE_URL
 from yesmerge.domain.review_launch import REVIEWER_OPENING
 from yesmerge.models import YesMergeError
 from yesmerge.project import ProjectConfig, load_project_config
@@ -595,8 +595,9 @@ def test_doctor_project_without_a_config_prints_every_setup_step_and_init_as_the
         f"2. missing: the commands of [checks] in yesmerge.toml; Claude: {CHECKS_ACTION}",
         f"3. missing: {TRIAL_STEP_PART}; the tool: run `yesmerge project trial {quoted}`; it runs the full tests "
         "up to three times. On a failure, fix the [setup] step or the [checks] command that it names, and run it again",
-        "4. missing: the path of the project's list of building blocks in AGENTS.md; Claude: write the path of the "
-        f"project's list of building blocks in place of {BUILDING_BLOCKS_PLACEHOLDER} in AGENTS.md",
+        "4. missing: the project map, and the path of its list of building blocks in AGENTS.md; Claude: write the "
+        f"project map as steps 4 and 5 of section 3 of {SETUP_GUIDE_URL} say, and write the path of the project's "
+        f"list of building blocks in place of {BUILDING_BLOCKS_PLACEHOLDER} in AGENTS.md",
         f"5. missing: the registration of the project; the tool: run `yesmerge project add {quoted}`",
         "6. missing: the worktrees folder in the Claude Code settings; the human: run "
         f"`yesmerge project worktrees-entry {quoted}` in a terminal of your own",
