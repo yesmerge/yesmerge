@@ -205,9 +205,8 @@ def add_project_actions(project_parser: argparse.ArgumentParser) -> None:
     set_run(worktrees_entry_parser, lambda arguments: worktrees_entry.add_worktrees_entry(Path(arguments.path)))
     trial_parser = actions.add_parser(
         "trial",
-        help="run each [setup] step and each [checks] command twice in a new worktree of the default branch, as a "
-        "worker runs them, report each failure, each command that passed once and failed once, the run times and "
-        "the time and the disk size of a new worktree, and store the result for yesmerge doctor --project",
+        help="run each [setup] step and each [checks] command twice in a new worktree, as a worker runs them, and "
+        "store the result for yesmerge doctor --project",
     )
     trial_parser.add_argument("path", help="any folder of the repository, a linked worktree included")
     set_run(trial_parser, lambda arguments: readiness_trial.trial(Path(arguments.path)))

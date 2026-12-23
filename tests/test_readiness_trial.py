@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -27,8 +28,9 @@ PASSES_ONCE = "if [ -e .ran ]; then echo second run fails; exit 1; fi; touch .ra
 
 @pytest.fixture
 def checkout(tmp_path: Path, make_repository: MakeRepository) -> Path:
-    """The clone of a project whose `origin` holds one commit on `main`."""
-    return make_repository.cloned(tmp_path, {"README.md": "# widget\n"})
+    """The clone of a project whose `origin` holds one commit on `main`, whose `.gitignore` leaves out
+    the files that the commands of the tests write."""
+    return make_repository.cloned(tmp_path, {"README.md": "# widget\n", ".gitignore": "big\n.ran\n"})
 
 
 def write_config(checkout: Path, text: str) -> None:
@@ -41,6 +43,11 @@ def trial_lines(checkout: Path, capsys: pytest.CaptureFixture[str], status: int)
     capsys.readouterr()
     assert main(["project", "trial", str(checkout)]) == status
     return capsys.readouterr().out.splitlines()
+
+
+def run_lines(lines: list[str]) -> list[str]:
+    """The line of each run, without the run time that ends the line of a run that ran."""
+    return [re.sub(r" in \d+s$", "", line) for line in lines if line.startswith("round ")]
 
 
 def stored_result(checkout: Path) -> TrialResult:
@@ -59,7 +66,7 @@ def test_a_passing_trial_runs_each_command_twice_and_stores_its_result(
     assert runs == [
         f"round {number}, {kind}"
         for number in (1, 2)
-        for kind in ("setup step fill", "check precommit", "check tests", "check coverage")
+        for kind in ("setup step fill", "check precommit", "check tests", "check coverage", "check clean worktree")
     ]
     assert lines[-2:] == ["result: passed", f"stored the result in {checkout / '.git' / RESULT_FILE}"]
     result = stored_result(checkout)
@@ -90,9 +97,11 @@ def test_a_failed_check_fails_the_trial_and_names_the_error(checkout: Path, caps
 def test_a_command_that_passes_only_once_shows_as_flaky(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
     write_config(checkout, f'[checks]\nprecommit = "none"\ntests = "{PASSES_ONCE}"\ncoverage = "none"\n')
     lines = trial_lines(checkout, capsys, 1)
-    assert [line for line in lines if line.startswith("round ")] == [
-        "round 1, check tests: passed in 0s",
-        "round 2, check tests: failed in 0s",
+    assert run_lines(lines) == [
+        "round 1, check tests: passed",
+        "round 1, check clean worktree: passed",
+        "round 2, check tests: failed",
+        "round 2, check clean worktree: passed",
     ]
     assert (
         "passed in one round and failed in the other: check tests, by a flaky test or by a step that does not "
@@ -104,12 +113,24 @@ def test_a_failed_setup_step_stops_the_round(checkout: Path, capsys: pytest.Capt
     steps = '[{ name = "broken", run = "exit 3", timeout = "1m" }, { name = "next", run = "true", timeout = "1m" }]'
     write_config(checkout, f"[setup]\nsteps = {steps}\n\n{PASSING_CHECKS}")
     lines = trial_lines(checkout, capsys, 1)
-    assert [line for line in lines if line.startswith("round 1, ")] == [
-        "round 1, setup step broken: failed in 0s",
+    assert [line for line in run_lines(lines) if line.startswith("round 1, ")] == [
+        "round 1, setup step broken: failed",
         *(
             f"round 1, {kind}: not run, because a command before it failed"
             for kind in ("setup step next", "check precommit", "check tests", "check coverage")
         ),
+        "round 1, check clean worktree: passed",
+    ]
+
+
+def test_a_file_that_git_does_not_ignore_fails_the_trial(checkout: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """`yesmerge evidence run` refuses a checkout that holds such a file, so a worker would fail."""
+    write_config(checkout, '[checks]\nprecommit = "none"\ntests = "touch coverage.xml"\ncoverage = "none"\n')
+    lines = trial_lines(checkout, capsys, 1)
+    assert "round 1, check tests: passed" in run_lines(lines)
+    assert [line for line in lines if line.startswith("failed: ")] == [
+        f"failed: round {number}, check clean worktree: the worktree holds files that differ from HEAD: coverage.xml"
+        for number in (1, 2)
     ]
 
 

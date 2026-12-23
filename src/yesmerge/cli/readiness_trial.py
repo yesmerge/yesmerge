@@ -10,6 +10,7 @@ only. A flaky test shows as a command that passed in one round and failed in the
 of its failed run names the test."""
 
 import os
+import shlex
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -36,6 +37,8 @@ ROUNDS = (1, 2)
 PRECOMMIT = "precommit"
 TESTS = "tests"
 COVERAGE = "coverage"
+#: The name of the check that the worktree holds no file that differs from `HEAD` after a round.
+CLEAN_WORKTREE = "clean worktree"
 _BYTES_PER_MEGABYTE = 1_000_000
 
 #: Whether a command is a `[setup]` step or a `[checks]` command.
@@ -73,10 +76,12 @@ class TrialResult(FrozenModel):
 
 
 class _Place(NamedTuple):
-    """Where the commands of the trial run: the worktree, and the environment of a worker."""
+    """Where the commands of the trial run: the worktree, the environment of a worker, and the time limit
+    of a git call."""
 
     worktree: Path
     environment: dict[str, str]
+    timeout: float
 
 
 class _Command(NamedTuple):
@@ -103,7 +108,7 @@ def trial(folder: Path) -> int:
     started = monotonic()
     with git.detached_worktree(checkout, head, timeout) as worktree:
         worktree_seconds = monotonic() - started
-        place = _Place(worktree, environment)
+        place = _Place(worktree, environment, timeout)
         runs: list[TrialRun] = []
         worktree_bytes = 0
         for number in ROUNDS:
@@ -111,6 +116,7 @@ def trial(folder: Path) -> int:
             if number == ROUNDS[0]:
                 worktree_bytes = folder_bytes(worktree)
             runs += setup + _runs_after(setup, [_Command(number, "check", step) for step in checks], place)
+            runs.append(_clean_worktree_run(number, place))
     result = TrialResult(
         at=datetime.now(UTC),
         head=head,
@@ -121,7 +127,11 @@ def trial(folder: Path) -> int:
         runs=runs,
     )
     path = result_path(checkout, timeout)
-    path.write_text(result.model_dump_json(indent=2), encoding="utf-8")
+    # A whole new file takes the place of the old one, so that a reader never sees half a result, and
+    # of two trials that end at once, the last one stays.
+    partial = path.with_name(f"{path.name}.{os.getpid()}.partial")
+    partial.write_text(result.model_dump_json(indent=2), encoding="utf-8")
+    partial.replace(path)
     for line in report_lines(result):
         print(line)
     print(f"stored the result in {path}")
@@ -148,7 +158,7 @@ def trial_passed(checkout: Path, config: ProjectConfig, timeout: float) -> bool:
         result = TrialResult.model_validate_json(path.read_text(encoding="utf-8"))
     except ValidationError as error:
         raise YesMergeError(
-            f"{path} holds no result of a readiness trial: {error}. Run `yesmerge project trial {checkout}` again"
+            f"{path} holds no result of a readiness trial: {error}. Run `yesmerge project trial {shlex.quote(str(checkout))}` again"
         ) from error
     return result.passed() and result.commands == tried_commands(config)
 
@@ -256,6 +266,16 @@ def _timed_run(command: _Command, place: _Place) -> TrialRun:
         seconds=seconds,
         failure=failure,
     )
+
+
+def _clean_worktree_run(number: int, place: _Place) -> TrialRun:
+    """The check that the worktree holds no file that differs from `HEAD` and that git does not ignore,
+    such as a `coverage.xml` that the tests write, after the commands of the round. `yesmerge evidence run`
+    refuses such a checkout, so the trial fails on it."""
+    files = git.changed_files_matching(place.worktree, "**", place.timeout)
+    failure = f"the worktree holds files that differ from HEAD: {', '.join(files)}" if files else None
+    print(f"round {number}, check {CLEAN_WORKTREE}: {'failed' if files else 'passed'}")
+    return TrialRun(round=number, kind="check", name=CLEAN_WORKTREE, passed=not files, seconds=0.0, failure=failure)
 
 
 def _not_run(command: _Command) -> TrialRun:
