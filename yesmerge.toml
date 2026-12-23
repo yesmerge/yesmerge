@@ -21,9 +21,9 @@ coverage = "uv run diff-cover coverage.xml --compare-branch=origin/main"
 # tests/test_setup_guide.py reads docs/setup.md, so a PR that changes one of them runs the tests.
 tested_documents = ["docs/architecture.md", "docs/manual.md", "docs/setup.md"]
 # The jobs of .github/workflows/tests.yml, on each platform of their matrix: Linux and Windows at a
-# PR's head, because only a push to main runs the jobs on macOS. The slowest run,
-# `tests (windows-latest)`, ends 19 to 39 minutes after the push. Naming only the faster runs would
-# let a defect that only Windows shows reach main.
+# PR's head, because only a push to main runs the jobs on macOS. The slowest runs are the two halves
+# of the Windows tests, `tests (windows-latest, 1/2)` and `tests (windows-latest, 2/2)`. Naming only
+# the faster runs would let a defect that only Windows shows reach main.
 ci_jobs = ["tests", "platform-check"]
 
 [deliver]
