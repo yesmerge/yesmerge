@@ -60,7 +60,8 @@ def fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def write_answers(answers: Path, *replies: tuple[str, str, int]) -> Path:
     """Write the fake Docker's answers, and return the file of its call log."""
     log = answers.with_name("calls.jsonl")
-    answers.write_text(json.dumps({"log": str(log), "answers": replies}), encoding="utf-8")
+    booted = ("is-system-running", "running", 0)
+    answers.write_text(json.dumps({"log": str(log), "answers": [*replies, booted]}), encoding="utf-8")
     return log
 
 
@@ -98,8 +99,8 @@ def test_token_files_fails_on_a_missing_file_or_line(token_folder: Path, case: C
 
 def test_token_files_gives_the_container_only_the_claude_token_line(token_folder: Path) -> None:
     assert linux_scenario.token_files() == {
-        "test-account.env": f"{GITHUB_TOKEN}\n".encode(),
-        "worker.env": f"{CLAUDE_TOKEN}\n".encode(),
+        "test-account.env": f"{GITHUB_TOKEN}\n",
+        "worker.env": f"{CLAUDE_TOKEN}\n",
     }
 
 
@@ -187,8 +188,8 @@ def test_main_runs_every_step_and_removes_the_container(fake_docker: Path, capsy
 
 
 class FailureCase(NamedTuple):
-    """The fake Docker's answer that fails, the failure line that the script prints before `failed: 1`,
-    and a text that no later call holds."""
+    """The fake Docker's answer that fails, the start of the failure line that the script prints before
+    `failed: 1`, and a text that no later call holds."""
 
     answer: tuple[str, str, int]
     failure: str
@@ -205,6 +206,8 @@ class FailureCase(NamedTuple):
             "run",
         ),
         FailureCase(("build", "no space left", 1), "fail image: exit 1: no space left", "exec"),
+        FailureCase(("is-system-running", "starting", 124), "fail boot: exit 124: starting", "bundle"),
+        FailureCase(("rm --force", "", 1), "fail remove yesmerge-scenario-", "after-restart"),
         FailureCase(
             ("platform_check.py hooks", "fail hook guard: exit 0", 1), "fail hook guard: exit 0", "scenario_driver.py"
         ),
@@ -218,8 +221,39 @@ def test_main_stops_at_the_first_failure(
 
     assert linux_scenario.main() == 1
 
-    assert capsys.readouterr().out.splitlines()[-2:] == [case.failure, "failed: 1"]
+    failure, summary = capsys.readouterr().out.splitlines()[-2:]
+    assert failure.startswith(case.failure)
+    assert summary == "failed: 1"
     calls = [call["arguments"] for call in logged_calls(log)]
     assert not any(case.not_called in call for call in calls)
     if case.answer[0] != "version":
         assert calls[-1].startswith("rm --force yesmerge-scenario-")
+
+
+@pytest.mark.usefixtures("token_folder")
+def test_main_fails_on_a_missing_docker_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(linux_scenario, "DOCKER", (str(tmp_path / "no-docker"),))
+
+    assert linux_scenario.main() == 1
+
+    failure, summary = capsys.readouterr().out.splitlines()
+    assert failure.startswith("fail docker: ")
+    assert summary == "failed: 1"
+
+
+@pytest.mark.usefixtures("token_folder")
+def test_main_fails_on_a_checkout_without_a_commit(
+    fake_docker: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    empty = fake_docker.parent / "empty"
+    empty.mkdir()
+    subprocess.run(["git", "init", "--quiet"], cwd=empty, check=True)
+    monkeypatch.setattr(linux_scenario, "REPOSITORY", empty)
+    log = write_answers(fake_docker)
+
+    assert linux_scenario.main() == 1
+
+    assert capsys.readouterr().out.splitlines()[-2:] == ["fail bundle: git bundle exit 128", "failed: 1"]
+    assert logged_calls(log)[-1]["arguments"].startswith("rm --force yesmerge-scenario-")

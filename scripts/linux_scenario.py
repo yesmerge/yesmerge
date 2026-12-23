@@ -25,6 +25,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
+from platform_check import last_lines
+
 #: The checkout of YesMerge's repository that holds this script, whose `HEAD` the scenario runs.
 REPOSITORY = Path(__file__).resolve().parents[1]
 #: The folder of the Dockerfile of the scenario's machine.
@@ -48,10 +50,10 @@ BUNDLE = "/tmp/head.bundle"
 RANDOM_LETTERS = 6
 #: How long the container's systemd may take to boot.
 BOOT_SECONDS = 120
+#: The states of a booted systemd that let the scenario's units run.
+BOOTED_STATES = ("running", "degraded")
 #: The free memory in GB that a launch of a worker needs in the container.
 MEMORY_FLOOR_GB = 1.0
-#: How many of the last lines of a quiet step's output a failure line quotes.
-QUOTED_LINES = 3
 #: The lines that each step's shell runs first: the user's systemd and the PATH of the installed programs.
 PREAMBLE = (
     'export XDG_RUNTIME_DIR="/run/user/$(id -u)"',
@@ -79,9 +81,14 @@ PREREQUISITES = (
 )
 #: The phases of `scripts/platform_check.py`, run from the clone.
 CHECK = "cd ~/yesmerge && uv run --quiet python scripts/platform_check.py"
-#: Waits until the first runner pass writes its heartbeat, which the phase `jobs` checks. The wait ends
-#: at 20 minutes, the heartbeat's age at which the phase fails.
-FIRST_PASS = "timeout 1200 bash -c 'until [ -e ~/.local/state/yesmerge/runner-pass.stamp ]; do sleep 10; done'"
+#: The longest wait for the first runner pass, 20 minutes, the heartbeat's age at which the phase `jobs`
+#: fails while no project's runner is on, and the pause between two looks.
+FIRST_PASS_SECONDS, FIRST_PASS_POLL_SECONDS = 1200, 10
+#: Waits until the first runner pass writes its heartbeat, which the phase `jobs` checks.
+FIRST_PASS = (
+    f"timeout {FIRST_PASS_SECONDS} bash -c"
+    f" 'until [ -e ~/.local/state/yesmerge/runner-pass.stamp ]; do sleep {FIRST_PASS_POLL_SECONDS}; done'"
+)
 
 
 class Step(NamedTuple):
@@ -127,7 +134,7 @@ def scenario_steps(sample: str) -> list[Step]:
     ]
 
 
-def token_files() -> dict[str, bytes]:
+def token_files() -> dict[str, str]:
     """The two token files that the container gets, by their names: the test account's file whole, and
     the Claude token line of `WORKER_FILE`. A missing file or line raises `ScenarioError`."""
     for path in (TEST_ACCOUNT_FILE, WORKER_FILE):
@@ -137,19 +144,21 @@ def token_files() -> dict[str, bytes]:
     token_line = next((line for line in lines if line.startswith(CLAUDE_TOKEN_KEY)), None)
     if token_line is None:
         raise ScenarioError(f"fail credentials: {WORKER_FILE} holds no line {CLAUDE_TOKEN_KEY}")
-    return {"test-account.env": TEST_ACCOUNT_FILE.read_bytes(), "worker.env": f"{token_line}\n".encode()}
+    return {"test-account.env": TEST_ACCOUNT_FILE.read_text(encoding="utf-8"), "worker.env": f"{token_line}\n"}
 
 
 def random_letters() -> str:
     return "".join(random.choices(string.ascii_lowercase, k=RANDOM_LETTERS))
 
 
-def docker(*arguments: str, stdin: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
+def docker(*arguments: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
     """Run one Docker command, and keep its output."""
-    return subprocess.run([*DOCKER, *arguments], input=stdin, capture_output=True, check=False)
+    return subprocess.run(
+        [*DOCKER, *arguments], input=stdin, capture_output=True, text=True, errors="replace", check=False
+    )
 
 
-def checked_docker(name: str, *arguments: str, stdin: bytes | None = None) -> None:
+def checked_docker(name: str, *arguments: str, stdin: str | None = None) -> None:
     """Run one Docker command, and raise `ScenarioError` with the line of `name` when it fails."""
     try:
         done = docker(*arguments, stdin=stdin)
@@ -159,18 +168,15 @@ def checked_docker(name: str, *arguments: str, stdin: bytes | None = None) -> No
         raise ScenarioError(f"fail {name}: exit {done.returncode}: {last_lines(done.stderr + done.stdout)}")
 
 
-def last_lines(output: bytes) -> str:
-    lines = [line.strip() for line in output.decode(errors="replace").splitlines() if line.strip()]
-    return " | ".join(lines[-QUOTED_LINES:]) or "no output"
-
-
-def prepare(container: str, files: dict[str, bytes]) -> None:
+def prepare(container: str, files: dict[str, str]) -> None:
     """Start `container` from the image, wait for its systemd, and copy in the bundle of `HEAD` with its
     tags and each token file."""
     checked_docker("image", "build", "--quiet", "--tag", IMAGE, str(IMAGE_FOLDER))
     checked_docker("container", "run", "--detach", "--privileged", "--cgroupns=host", "--name", container, IMAGE)
     # `--wait` prints `degraded` and exits 1 when a unit failed, which leaves the scenario's units able to run.
-    docker("exec", container, "timeout", str(BOOT_SECONDS), "systemctl", "is-system-running", "--wait")
+    boot = docker("exec", container, "timeout", str(BOOT_SECONDS), "systemctl", "is-system-running", "--wait")
+    if boot.stdout.strip() not in BOOTED_STATES:
+        raise ScenarioError(f"fail boot: exit {boot.returncode}: {last_lines(boot.stderr + boot.stdout)}")
     with tempfile.TemporaryDirectory() as folder:
         bundle = Path(folder) / "head.bundle"
         done = subprocess.run(["git", "bundle", "create", str(bundle), "HEAD", "--tags"], cwd=REPOSITORY, check=False)
@@ -188,32 +194,53 @@ def run_step(container: str, step: Step) -> int:
     without one."""
     script = "\n".join([*PREAMBLE, *step.lines])
     command = [*DOCKER, "exec", "--user", USER, "--workdir", f"/home/{USER}", container, "bash", "-c", script]
-    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
-        output: list[bytes] = []
+    with subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+    ) as process:
+        output: list[str] = []
         for line in process.stdout or ():
             output.append(line)
             if step.printed:
-                print(line.decode(errors="replace").rstrip(), flush=True)
-    failed = sum(1 for line in output if step.printed and line.startswith(b"fail "))
+                print(line.rstrip(), flush=True)
+    failed = sum(1 for line in output if step.printed and line.startswith("fail "))
     if process.returncode == 0 or failed:
         return failed
-    print(f"fail {step.name}: exit {process.returncode}: {last_lines(b''.join(output))}", flush=True)
+    print(
+        f"fail {step.name}: exit {process.returncode}: {last_lines(''.join(output))}",
+        flush=True,
+    )
     return 1
 
 
-def run_scenario(files: dict[str, bytes]) -> int:
-    """Run the steps in a new container until a step fails, and return the number of failed cases."""
+def run_scenario(files: dict[str, str]) -> int:
+    """Run the steps in a new container until a step fails, remove the container, and return the number
+    of failed cases. A failed removal counts as one failed case, because the container holds the tokens."""
     checked_docker("docker", "version", "--format", "{{.Server.Version}}")
     container = f"yesmerge-scenario-{random_letters()}"
     try:
-        prepare(container, files)
-        sample = f"tasklist-go-linux-{datetime.now(UTC).date().isoformat()}-{random_letters()}"
-        for step in scenario_steps(sample):
-            if failed := run_step(container, step):
-                return failed
-        return 0
+        failed = run_steps(container, files)
+    except ScenarioError as error:
+        print(error, flush=True)
+        failed = 1
     finally:
-        docker("rm", "--force", container)
+        removal = docker("rm", "--force", container)
+    if removal.returncode == 0:
+        return failed
+    print(
+        f"fail remove {container}: exit {removal.returncode}: {last_lines(removal.stderr)}",
+        flush=True,
+    )
+    return failed + 1
+
+
+def run_steps(container: str, files: dict[str, str]) -> int:
+    """Prepare `container`, and run the steps in it until a step fails. Return the failed cases."""
+    prepare(container, files)
+    sample = f"tasklist-go-linux-{datetime.now(UTC).date().isoformat()}-{random_letters()}"
+    for step in scenario_steps(sample):
+        if failed := run_step(container, step):
+            return failed
+    return 0
 
 
 def main() -> int:
