@@ -215,8 +215,10 @@ The proposals are separate from the findings, and need no place under the cap.
 3. The human answers with the ids that they pick. `yesmerge answer` gives the worker the answer.
 4. The worker runs `yesmerge backlog picks <the checkup issue> <the findings file> --picked <ids>`,
    with only the picked ids `F<n>`. When the human picked no finding, `--picked` takes no id. The
-   worker keeps the picked ids `C<n>` for the task of the tier calibration. When the temporary folder
-   no longer holds the file, the worker writes the file again from its brief.
+   worker keeps the picked ids `C<n>` for the task of the tier calibration. Before the command, the
+   worker writes the file again from its brief, into the temporary folder that its system prompt
+   names now. The worker after the pick runs as a new job, and Claude Code refuses its write into
+   the temporary folder of step 1.
 5. The worker files the tasks, as section 3.7 says.
 
 #### 3.6 `yesmerge backlog picks`
