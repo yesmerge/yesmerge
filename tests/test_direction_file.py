@@ -945,7 +945,7 @@ def shadow_rows(database: sqlite3.Connection) -> list[tuple[object, ...]]:
 
 
 @pytest.mark.usefixtures("direction_issue")
-def test_the_shadow_run_reads_the_challenger_s_report_and_its_list_waits_unread_beside_the_judge_s(  # noqa: PLR0913
+def test_the_shadow_run_reads_the_challenger_s_report_and_its_list_waits_unread_beside_the_judge_s(  # noqa: PLR0913 -- the fixtures of the case
     database: sqlite3.Connection,
     fake_github: FakeGithub,
     monkeypatch: pytest.MonkeyPatch,
@@ -1002,7 +1002,7 @@ def test_no_shadow_run_starts_once_six_shadow_runs_answered(
 
 
 @pytest.mark.usefixtures("direction_issue")
-def test_a_failed_shadow_run_runs_once_more_and_blocks_nothing(  # noqa: PLR0913
+def test_a_failed_shadow_run_runs_once_more_and_blocks_nothing(  # noqa: PLR0913 -- the fixtures of the case
     database: sqlite3.Connection,
     fake_github: FakeGithub,
     monkeypatch: pytest.MonkeyPatch,
