@@ -5,13 +5,13 @@
 ### Problem
 
 The plugin `yesmerge` and the program `yesmerge` reach a user's machine by two updaters, and no code
-compares their versions.
+compares the versions.
 
 - The plugin names 57 commands of the program. A newer plugin can name a command that the program
   lacks, as `yesmerge project worktrees-entry` did in #270.
 - PyPI got three releases in four days. The user upgrades the program by hand.
 - Claude Code turns auto-update off for the marketplace of the setup guide, so that plugin never
-  updates by itself. The release spec says the opposite, and this spec corrects it.
+  updates by itself. The release spec says otherwise, and this spec corrects it.
 - Anthropic's directory turns auto-update on, so its plugin moves ahead of the program.
 
 ### Proposal
@@ -25,11 +25,11 @@ side up to the newer side at each session start.
   in the background, from the next session start. Until the repair ends, a command can be missing.
   YesMerge never installs a program older than the one that it finds.
 - `yesmerge project add` turns on auto-update of the marketplace `yesmerge`, so that the plugin, and
-  then the program, follow each release. It prints how to turn auto-update off, and keeps a choice
-  that the user already made.
+  then the program, follow each release. It prints how to turn auto-update off, and keeps the
+  user's earlier choice.
 - On native Windows, an install fails while any process of YesMerge runs. There, YesMerge updates
   the plugin itself, and prints the command that installs the program.
-- A session that finds a difference tells you and the agent. The hook log keeps each repair.
+- A session that finds a difference tells you and the agent. The hook log records each repair.
 - A release writes its version into the plugin, and the release workflow refuses a mismatched tag.
 - Your machine keeps the program and the plugin of `main`, because YesMerge leaves a program that uv
   installed from git alone.
