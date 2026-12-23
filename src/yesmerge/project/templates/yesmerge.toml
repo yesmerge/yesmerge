@@ -165,7 +165,7 @@ approve_every_pr = true  # every PR waits for your yes; remove this line after t
 # repeated_problems  = 3                      # escape repairs and escalated findings of one report week on one file
 # ignored_paths      = ["pyproject.toml", "uv.lock"]  # files that most pull requests change
 # evidence           = []                     # files that a run reads as evidence from real use
-# inventors          = ["claude", "codex"]    # vendors whose inventor `yesmerge challenge designs` starts
+# inventors          = ["claude"]             # vendors whose inventor `yesmerge challenge designs` starts
 
 # [complexity]
 # The commands that start ruff and complexipy in this project's environment. YesMerge adds the
