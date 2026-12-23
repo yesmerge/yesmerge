@@ -15,8 +15,26 @@ as the notes of the GitHub release.
 
 ## [Unreleased]
 
+## [0.1220.1] - 2026-12-23
+
+### Added
+
+- `yesmerge project worktrees-entry <the project's folder>` adds the worktrees folder of the project
+  to `permissions.additionalDirectories` of the Claude Code user settings. Step 8 of *3. Set up the
+  project* of the setup guide and the doctor name the command in place of a hand edit of the file.
+- `yesmerge project trial <the project>`, the readiness trial, runs each `[setup]` step and each
+  `[checks]` command twice in a new worktree, and reports each failure. `yesmerge doctor --project`
+  names the trial as a setup step of the project.
+- `precommit` and `coverage` of `[checks]` accept `"none"` for a project without such a command.
+  `yesmerge doctor --project` warns on each `"none"`.
+
 ### Changed
 
+- The glob patterns of the test files moved from `[complexity] test_paths` to `[project] test_paths`
+  of `yesmerge.toml`. The old key still works, and `yesmerge doctor --project` warns while the file
+  sets it. Move the value to the new key. YesMerge refuses a file that sets both keys.
+- The Tasks tab of the dashboard shows the board at once after a start, from the GitHub copies that
+  the database saved, and then reads GitHub.
 - The coding standard holds only rules for every language. Its test rules now stand under *Code in
   every language*. The Python rules moved into the template
   `yesmerge/project/templates/conventions/python.md` of the installed package. In a project with
@@ -30,6 +48,11 @@ as the notes of the GitHub release.
 - The install command of the README, the manual, the setup guide and the plugin names
   `--python 3.14`. Without it, a machine with Python 3.12 or 3.13 installed the empty release 0.0.0,
   and the install failed.
+- The board no longer refuses to show when one branch holds two PRs. The row of the branch shows the
+  PR of its open delivery, else its open PR, else its newest merged PR. The row keeps the ask of a
+  later PR of the branch beside the ask of the delivery.
+- The guard's rule `public-text` reads the texts from which a call writes the file of
+  `--body-file`, `-F` or `--notes-file` before the post, such as the file that `cat` copies into it.
 
 ## [0.1209.1] - 2026-12-21
 
