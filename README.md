@@ -123,17 +123,17 @@ macOS has the most use so far. The tests of a whole cycle on real Linux and Wind
 still under way.
 
 *Before you install* of [the
-manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md#before-you-install) lists the
+manual](https://github.com/yesmerge/yesmerge/blob/release/docs/manual.md#before-you-install) lists the
 programs, the accounts and the free memory that YesMerge needs.
 
 To set up YesMerge for your own project, open Claude Code in the project's folder, and type this
 sentence. The session installs what the machine lacks, and asks you only what it cannot read from
 the project:
 
-> Set up YesMerge for this project as https://github.com/yesmerge/yesmerge/blob/main/docs/setup.md says.
+> Set up YesMerge for this project as https://github.com/yesmerge/yesmerge/blob/release/docs/setup.md says.
 
 To set up the machine by hand, take the steps of *Install* of [the
-manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md#install).
+manual](https://github.com/yesmerge/yesmerge/blob/release/docs/manual.md#install).
 
 Try one pass of the cycle on the sample project, a small task list on SQLite. A small fix merges
 alone with its evidence, and a schema migration waits for your yes. The sample needs none of the
@@ -154,7 +154,7 @@ yesmerge board                         # shows the PR that waits for you
 
 When a launch prints `throttled` and the free memory, run it again after the first worker ends. When
 no worker runs yet, close other programs, or lower the limit as [the
-manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md#the-memory-of-a-launch) says. Read the
+manual](https://github.com/yesmerge/yesmerge/blob/release/docs/manual.md#the-memory-of-a-launch) says. Read the
 waiting PR, run `claude` in `~/tasklist`, and type your yes with the number of the PR, such as
 "yes, merge #4".
 
@@ -162,7 +162,7 @@ When you are done, delete the repository with `gh auth refresh -s delete_repo` a
 `gh repo delete tasklist`. Run `yesmerge uninstall` to see what
 YesMerge wrote on your machine, then `yesmerge uninstall --yes` and `uv tool uninstall yesmerge` to
 remove it. *Try the sample project* of [the
-manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md#try-the-sample-project) gives each step in full.
+manual](https://github.com/yesmerge/yesmerge/blob/release/docs/manual.md#try-the-sample-project) gives each step in full.
 
 ## The numbers
 
@@ -203,9 +203,9 @@ human, and answers for the code.
 
 ## Documentation
 
-- [The setup guide](https://github.com/yesmerge/yesmerge/blob/main/docs/setup.md): the order of the setup steps, who takes each
+- [The setup guide](https://github.com/yesmerge/yesmerge/blob/release/docs/setup.md): the order of the setup steps, who takes each
   step, and the questions of the setup.
-- [The manual](https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md): each command, setting and file.
+- [The manual](https://github.com/yesmerge/yesmerge/blob/release/docs/manual.md): each command, setting and file.
 - [How the gate, the guard and an approval decide](https://github.com/yesmerge/yesmerge/blob/main/docs/how-devcycle-decides.md): the code behind
   each decision.
 - [The building blocks](https://github.com/yesmerge/yesmerge/blob/main/docs/architecture.md): the parts of the tool and where their code stands.

@@ -262,10 +262,10 @@ file of the package, its delivery installs the release on the maintainer's machi
 The workflow also pushes the plugin of the release as one commit to the branch `plugin-directory`,
 unless the branch holds a newer release.
 Anthropic's plugin directory follows that branch, in the folder `plugin`. `scripts/directory_plugin.py`
-writes the version of the tag into the manifest of that commit. The manifest on `main` holds no
-version, so `claude plugin update` brings each new commit of `main` to a project that installed the
-plugin from the marketplace `yesmerge`. Before a submission to the directory, check the plugin as the
-directory does:
+writes the version of the tag into the manifest of that commit. The manifest on `main` and on the
+branch `release` holds no version, so `claude plugin update` brings each new commit of the
+marketplace's branch to a project that installed the plugin from the marketplace `yesmerge`. Before a
+submission to the directory, check the plugin as the directory does:
 
 ```bash
 folder=$(mktemp -d)
@@ -546,11 +546,15 @@ desktop session, as *The launchd jobs* says. Install them only on the one machin
 of the project, and not on a clone of the project on a second machine.
 
 The plugin `yesmerge@yesmerge` is the Claude Code plugin of `plugin/`, which carries the skills, the
-output styles and the hooks. `project add` runs `claude plugin marketplace add` with
-`[supervisor] home_repository` of the machine config, then
-`claude plugin install yesmerge@yesmerge --scope project`, both in the primary checkout. The install
-writes `"enabledPlugins": {"yesmerge@yesmerge": true}` into the project's `.claude/settings.json`.
-Commit that file, because a worker's worktree holds only committed files. `project add` prints a
+output styles and the hooks. When Claude Code knows no marketplace `yesmerge` yet, `project add`
+runs `claude plugin marketplace add` with the branch `release` of `[supervisor] home_repository` of
+the machine config, such as `yesmerge/yesmerge#release`. The marketplace then follows the branch
+`release`, which holds the newest release, so the plugin matches the program from PyPI. A machine
+that knows the marketplace `yesmerge` keeps its source, such as the maintainer's marketplace of
+`main`. `project add` then runs `claude plugin install yesmerge@yesmerge --scope project`. Both
+commands run in the primary checkout. The install writes
+`"enabledPlugins": {"yesmerge@yesmerge": true}` into the project's `.claude/settings.json`. Commit
+that file, because a worker's worktree holds only committed files. `project add` prints a
 reminder while the committed file does not enable the plugin. A branch made before that commit
 lacks the key, so a launch on such a branch writes the key into the worktree's
 `.claude/settings.local.json`. The launch fails when git does not ignore that file. When either `claude` command fails,

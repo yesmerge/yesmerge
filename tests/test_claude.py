@@ -491,21 +491,36 @@ def test_an_unreadable_plugin_list_raises_an_error_that_names_the_command(
         plugin_row(tmp_path, None, CALL_TIMEOUT)
 
 
-def test_the_plugin_install_adds_the_marketplace_then_installs_at_project_scope_in_the_folder(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+#: The command that installs the plugin at project scope.
+PLUGIN_INSTALL = ("claude", "plugin", "install", PLUGIN_ID, "--scope", "project")
+#: The command that adds the marketplace of the branch `release`.
+MARKETPLACE_ADD = ("claude", "plugin", "marketplace", "add", "acme/yesmerge#release")
+
+
+@pytest.mark.parametrize(
+    ("known", "expected_runs"),
+    [(False, [MARKETPLACE_ADD, PLUGIN_INSTALL]), (True, [PLUGIN_INSTALL])],
+    ids=["new-marketplace", "known-marketplace"],
+)
+def test_the_plugin_install_adds_a_new_marketplace_then_installs_at_project_scope_in_the_folder(
+    monkeypatch: pytest.MonkeyPatch, known: bool, expected_runs: list[tuple[str, ...]]
 ) -> None:
+    """A known marketplace keeps its source, such as the marketplace of `main` on the maintainer's
+    machine. The faked `run` never opens the folder."""
+    folder = Path("checkout")
     runs: list[tuple[Sequence[str], Path | None]] = []
 
     def record(command: Sequence[str], timeout: float, *, folder: Path) -> str:
         runs.append((command, folder))
         return ""
 
+    def answer(_timeout: float) -> bool:
+        return known
+
+    monkeypatch.setattr(claude, "has_marketplace", answer)
     monkeypatch.setattr(claude, "run", record)
-    install_plugin("acme/yesmerge", tmp_path)
-    assert runs == [
-        (("claude", "plugin", "marketplace", "add", "acme/yesmerge"), tmp_path),
-        (("claude", "plugin", "install", PLUGIN_ID, "--scope", "project"), tmp_path),
-    ]
+    install_plugin("acme/yesmerge#release", folder)
+    assert runs == [(command, folder) for command in expected_runs]
 
 
 #: The marketplace of YesMerge and one other of `claude plugin marketplace list --json`, recorded on
