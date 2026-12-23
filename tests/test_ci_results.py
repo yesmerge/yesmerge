@@ -109,7 +109,7 @@ def run_script(
         (job("tests (macos-latest)", "failure", [STEP]), Outcome.FAILED),
     ],
 )
-def test_the_job_is_red_only_for_a_real_failure(
+def test_the_script_exits_1_only_for_a_failed_job(
     macos_job: Job, outcome: Outcome, run_script: Callable[[list[Page]], ScriptRun]
 ) -> None:
     pages: list[Page] = [

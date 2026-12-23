@@ -1,5 +1,5 @@
-"""The job `results` of `.github/workflows/tests.yml`: it names each job of the run that failed, and in a
-second list each job that never started. GitHub cancels a job that finds no hosted machine, such as a macOS job
+"""The job `results` of `.github/workflows/tests.yml`: it shows which jobs of the run failed and which jobs
+never started. GitHub cancels a job that finds no hosted machine, such as a macOS job
 after 15 minutes in the queue, and the whole run then counts as failed. Such a job ends `cancelled`
 before its first step, so no test ran on it. A job that a person cancelled before its first step looks
 the same, so the script names both as a job that never started.
@@ -8,8 +8,8 @@ The script reads the jobs of the run from standard input, as `gh api --paginate 
 pages of `repos/<the repository>/actions/runs/<the run>/jobs`. The argument names the job that runs the
 script, which the script leaves out. The script prints a warning annotation for each job that never
 started, and writes a table of every job that did not pass into the run's summary. It exits 1 when a job
-failed, and the job `results` is then red. A failed read of the jobs, such as a failed `gh api`, also
-turns the job red, with the error in its log. The script needs only the standard
+failed, and the job `results` is then red. The job `results` also turns red when a step of its own fails,
+such as a failed `gh api`, with the error in its log. The script needs only the standard
 library, so the job runs it without an install."""
 
 import json

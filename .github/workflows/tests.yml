@@ -148,7 +148,7 @@ jobs:
 
   # GitHub cancels a macOS job that finds no hosted machine within 15 minutes, and the whole run then counts as
   # failed. This job warns on each job that was cancelled before its first step, which a person can also cause.
-  # The job is red when a job of the run failed, and also when it cannot read the jobs, which its log then shows.
+  # The job is red when a job of the run failed, and also when a step of this job fails, which its log then shows.
   # So a red run with a green job results had no failed job.
   # A pull request runs no macOS job.
   results:

@@ -545,10 +545,10 @@ found no hosted macOS machine for the run of a PR (#224). The job runs only when
 Before the export of #2732, the workflow therefore runs nowhere, and the private repository pays no
 minutes. Until then, the test days of section 3.10 run the suite on each machine. After the export,
 step 1 of **The order of a test day.** in section 3.10 says where a test day runs the suite.
-On a push to main, the job `results` names each job that failed, and in a second list each job that was
-cancelled before its first step, in most runs because GitHub found no machine (#277). The job `results`
-is red when a job failed or when it cannot read the jobs, so a red run with a green job `results` had no
-failed job.
+On a push to main, the job `results` warns on each job that was cancelled before its first step, in most
+runs because GitHub found no machine (#277). The summary of the job holds a table of each job that did not
+pass, and its log names each failed job. The job `results` is red when a job failed or when a step of its
+own fails, such as a failed read of the jobs. So a red run with a green job `results` had no failed job.
 
 #### 3.9 The check script
 
