@@ -30,7 +30,7 @@ from yesmerge.models.evidence import EvidenceAtHead, EvidenceCheck, Verdict
 from yesmerge.models.tier_changes import Tier
 from yesmerge.models.work import Intake, NewWorkItem
 from yesmerge.origins import command
-from yesmerge.project import ChecksSection
+from yesmerge.project import NO_COMMAND, ChecksSection
 from yesmerge.store.connection import open_database
 from yesmerge.store.evidence import evidence_at, newest_passed_tests, put_evidence_check
 from yesmerge.store.logs import parsed_between
@@ -48,6 +48,8 @@ AT = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
 SECTION = ChecksSection(precommit="uv run pre-commit run --all-files", tests=TESTS, coverage="diff-cover")
 SECTION_AT_90 = SECTION.model_copy(update={"min_changed_line_coverage": 90.0})
 SECTION_AT_0 = SECTION.model_copy(update={"min_changed_line_coverage": 0.0})
+#: `SECTION` of a project without a coverage command.
+SECTION_WITHOUT_COVERAGE = SECTION.model_copy(update={"coverage": NO_COMMAND})
 #: `SECTION` as the text of `yesmerge.toml`.
 CHECKS_SECTION = (
     f'[checks]\nprecommit = "{SECTION.precommit}"\ntests = "{SECTION.tests}"\ncoverage = "{SECTION.coverage}"\n'
@@ -124,6 +126,18 @@ PASSED = {
             True,
             "precommit passed, tests passed, stage_d passed",
         ),
+        (
+            {"tests": {"changed_line_coverage": None}},
+            SECTION_WITHOUT_COVERAGE,
+            True,
+            "precommit passed, tests passed, stage_d passed",
+        ),
+        (
+            {"tests": {"changed_line_coverage": 10.0}},
+            SECTION_WITHOUT_COVERAGE,
+            True,
+            "precommit passed, tests passed, stage_d passed",
+        ),
     ],
     ids=[
         "all-passed",
@@ -139,6 +153,8 @@ PASSED = {
         "coverage-at-default",
         "coverage-below-default",
         "threshold-zero",
+        "no-coverage-command",
+        "low-coverage-without-a-coverage-command",
     ],
 )
 def test_the_verdict(  # noqa: PLR0913
@@ -500,6 +516,40 @@ def test_run_records_precommit_and_tests_at_the_checkouts_head(
     assert f"recorded tests of PR #7 at {head[:8]}: passed" in printed
 
 
+@pytest.mark.parametrize(
+    ("commands", "expected", "skipped"),
+    [
+        (
+            (NO_COMMAND, PRINT_PASSED_TESTS, PRINT_COVERAGE),
+            {"precommit": (True, None, None), "tests": (True, PRINT_PASSED_TESTS, 87.5)},
+            ("precommit", f"not run: [checks] precommit is {NO_COMMAND}"),
+        ),
+        (
+            (PRINT_CLEAN, PRINT_PASSED_TESTS, NO_COMMAND),
+            {"precommit": (True, None, None), "tests": (True, PRINT_PASSED_TESTS, None)},
+            ("coverage", f"3 passed in 0.10s; no changed-line coverage, because [checks] coverage is {NO_COMMAND}"),
+        ),
+    ],
+    ids=["precommit-is-none", "coverage-is-none"],
+)
+def test_run_skips_a_command_that_the_project_sets_to_none(  # noqa: PLR0913 -- pytest gives each fixture and parameter by its name
+    run_checkout: Path,
+    fake_github: FakeGithub,
+    commands: tuple[str, str, str],
+    expected: dict[str, tuple[bool, str | None, float | None]],
+    skipped: tuple[str, str],
+) -> None:
+    """`skipped` holds the command that sets none, and the detail of the check that records the skip."""
+    head = use_checks(run_checkout, fake_github, *commands)
+    assert main(["evidence", "run", "7"]) == 0
+    assert stored_results(head) == expected
+    command_name, detail = skipped
+    check = "precommit" if command_name == "precommit" else "tests"
+    assert next(row.detail for row in stored(head) if row.check == check) == detail
+    logs = {log.stem for log in (run_checkout / ".git" / LOG_FOLDER).iterdir()}
+    assert logs == {"precommit", "tests", "coverage"} - {command_name}
+
+
 def missing_stage_d_line(head_sha: str) -> str:
     """The line with which `evidence run` names the missing `stage_d` record of PR #7 at the head."""
     return (
@@ -786,6 +836,21 @@ def test_run_carries_the_tests_of_an_earlier_head_to_a_head_that_changes_only_co
         in printed
     )
     assert missing_stage_d_line(head) in printed
+
+
+def test_run_carries_the_tests_without_coverage_of_a_project_whose_coverage_is_none(
+    run_checkout: Path, tmp_path: Path, fake_github: FakeGithub
+) -> None:
+    runs = tmp_path / "runs.txt"
+    tests = f"echo ran >> {runs.as_posix()}; {PRINT_PASSED_TESTS}"
+    (run_checkout / "yesmerge.toml").write_text(run_checks_section(PRINT_CLEAN, tests, NO_COMMAND), encoding="utf-8")
+    commit_files(run_checkout, fake_github, {"app.py": APP})
+    assert main(["evidence", "run", "7"]) == 0
+    new_app = APP.replace('"""The sum."""', '"""The sum of both."""')
+    head = commit_files(run_checkout, fake_github, {"app.py": new_app})
+    assert main(["evidence", "run", "7"]) == 0
+    assert runs.read_text(encoding="utf-8") == "ran\n"
+    assert stored_results(head) == {"precommit": (True, None, None), "tests": (True, tests, None)}
 
 
 @pytest.mark.parametrize(

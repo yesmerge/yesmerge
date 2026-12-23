@@ -17,6 +17,7 @@ from yesmerge.cli.doctor import (
     NO_DEFAULT_BRANCH_LINE,
     NOTICES_COMMAND_LINE,
 )
+from yesmerge.cli.project_instructions import NO_CHECKS_LINE
 from yesmerge.cli.setup_steps import JOBS_LEFT_OUT_LINE
 from yesmerge.domain.review_launch import REVIEWER_OPENING
 from yesmerge.models import YesMergeError
@@ -673,8 +674,7 @@ def test_doctor_project_after_init_warns_of_the_missing_checks_and_names_them_as
     assert main(["doctor", "--project", str(checkout)]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert [line for line in lines if "[checks]" in line and line.startswith("warning: ")] == [
-        f"warning: {checkout / 'yesmerge.toml'} sets no [checks], so `yesmerge evidence run` refuses every PR of "
-        "the project; write the commands precommit, tests and coverage in [checks]"
+        NO_CHECKS_LINE.format(path=checkout / "yesmerge.toml")
     ]
     assert not [line for line in lines if "outputStyle" in line or "@AGENTS.md" in line]
     assert lines[lines.index("setup steps of the project, in order:") + 1].startswith("1. done: yesmerge.toml ")

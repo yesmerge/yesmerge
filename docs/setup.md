@@ -128,6 +128,9 @@ private can leave copies behind.
 
 The gate needs three commands in `[checks]` of `yesmerge.toml`: `precommit` for the lint, `tests`
 for the whole suite, and `coverage` for the changed lines. A PR merges only when all three pass.
+Write `"none"` for `precommit` or `coverage` when the project has no such command. Then
+`yesmerge evidence run` runs no such command, and with `coverage = "none"` the gate demands no
+changed-line coverage. `yesmerge doctor --project` warns on each `"none"`.
 Find the commands in the project, and run each one on the default branch before you ask.
 
 | Option | What it means |

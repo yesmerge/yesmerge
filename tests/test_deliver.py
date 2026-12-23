@@ -655,6 +655,21 @@ def test_the_merge_result_of_a_pr_that_changes_only_a_tested_document_runs_both_
     assert site.hub.merged == [7]
 
 
+def test_the_merge_result_of_a_project_whose_precommit_is_none_runs_only_the_tests(
+    site: Site, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = site.checkout / "yesmerge.toml"
+    config.write_text(
+        config.read_text().replace(f'precommit = "{SCRIPT_COMMAND_PREFIX}/precommit.sh"', 'precommit = "none"')
+    )
+    moved = move_main_past_the_heads(site)
+    code, out, _ = deliver(capsys, 7)
+    assert code == 0
+    assert f"the merge result of {site.hub.heads[7][:8]} and main {moved[:8]} passed tests\n" in out
+    assert [line.split()[0] for line in (site.root / "checks.log").read_text().splitlines()] == ["tests"]
+    assert site.hub.merged == [7]
+
+
 @pytest.mark.parametrize("subcommand", ["prune", "remove"])
 def test_a_failed_cleanup_of_the_scratch_worktree_records_warns_and_the_delivery_merges(  # noqa: PLR0913
     site: Site,

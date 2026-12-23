@@ -8,6 +8,7 @@ from conftest import FakeGithub, FakePlugin, MakeRepository, git
 
 from yesmerge.cli import main
 from yesmerge.cli.project import PROJECT_LABELS
+from yesmerge.cli.project_instructions import NO_CHECKS_LINE
 from yesmerge.config import MachineConfig
 from yesmerge.models import ProjectSettings
 from yesmerge.models.github import TIER_LABEL_PREFIX, Label
@@ -189,8 +190,7 @@ def test_the_add_warns_of_each_missing_setup_part_and_registers_the_project_all_
     assert main(["project", "add", str(widget)]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[:3] == [
-        f"warning: {widget / 'yesmerge.toml'} sets no [checks], so `yesmerge evidence run` refuses every PR of the "
-        "project; write the commands precommit, tests and coverage in [checks]",
+        NO_CHECKS_LINE.format(path=widget / "yesmerge.toml"),
         f'warning: {widget / ".claude" / "settings.json"} names the outputStyle "plain", so a session of the project '
         'gets the standards only when it follows the reading list of AGENTS.md; set "outputStyle": '
         '"yesmerge:yesmerge-standards" in the file',

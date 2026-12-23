@@ -33,7 +33,7 @@ from yesmerge.domain.instruction_text import (
 )
 from yesmerge.models import YesMergeError
 from yesmerge.names import TOOL_NAME
-from yesmerge.project import ProjectConfig, project_config_path
+from yesmerge.project import NO_COMMAND, ProjectConfig, project_config_path
 from yesmerge.project.templates import (
     BUILDING_BLOCKS_PLACEHOLDER,
     SETTINGS_TEMPLATE,
@@ -57,6 +57,19 @@ _TOML_STRING = re.compile(r'"(?:[^"\\]|\\.)*"|\'[^\']*\'')
 _KEY_IN_COMMENT = re.compile(r"(?<![\w./$-])[a-z]+(?:_[a-z0-9]+)+(?![\w./(-])")
 #: The key of a Claude Code settings file that names the output style.
 _OUTPUT_STYLE_KEY = "outputStyle"
+#: The warning of a project without `[checks]`, with `{path}` for the path of its `yesmerge.toml`.
+NO_CHECKS_LINE = (
+    f"warning: {{path}} sets no [checks], so `{TOOL_NAME} evidence run` refuses every PR of the project; write the "
+    f"commands precommit, tests and coverage in [checks], or {NO_COMMAND} for a project without a precommit or a "
+    "coverage command"
+)
+#: The warning of a `[checks] precommit` of `NO_COMMAND`, with `{path}` as in `NO_CHECKS_LINE`.
+NO_PRECOMMIT_LINE = f"warning: [checks] precommit of {{path}} is {NO_COMMAND}, so no lint or format check runs on a PR"
+#: The warning of a `[checks] coverage` of `NO_COMMAND`, with `{path}` as in `NO_CHECKS_LINE`.
+NO_COVERAGE_LINE = (
+    f"warning: [checks] coverage of {{path}} is {NO_COMMAND}, so the gate demands no changed-line coverage, and a "
+    "PR with untested lines can merge at tier auto"
+)
 
 
 def warnings(checkout: Path, release_documents: Mapping[Path, bytes]) -> list[str]:
@@ -91,20 +104,30 @@ OLD_TEST_PATHS_LINE = (
 
 
 def setup_warnings(checkout: Path, project_config: ProjectConfig) -> list[str]:
-    """One line while `project_config`, the `yesmerge.toml` of the primary checkout `checkout`, sets no
-    `[checks]`, `OLD_TEST_PATHS_LINE` while it sets `[complexity] test_paths`, one line while the
-    project's settings file names another output style than the template of `yesmerge init`, and the
-    lines of `_import_warnings`."""
-    checks_lines = (
-        [
-            f"warning: {project_config_path(checkout)} sets no [checks], so `{TOOL_NAME} evidence run` refuses "
-            "every PR of the project; write the commands precommit, tests and coverage in [checks]"
-        ]
-        if project_config.checks is None
-        else []
-    )
+    """The lines of `_checks_warnings` for `project_config`, the `yesmerge.toml` of the primary
+    checkout `checkout`, `OLD_TEST_PATHS_LINE` while it sets `[complexity] test_paths`, one line while
+    the project's settings file names another output style than the template of `yesmerge init`, and
+    the lines of `_import_warnings`."""
     old_key_lines = [] if project_config.old_test_paths is None else [OLD_TEST_PATHS_LINE]
-    return [*checks_lines, *old_key_lines, *_output_style_warnings(checkout), *_import_warnings(checkout)]
+    return [
+        *_checks_warnings(checkout, project_config),
+        *old_key_lines,
+        *_output_style_warnings(checkout),
+        *_import_warnings(checkout),
+    ]
+
+
+def _checks_warnings(checkout: Path, project_config: ProjectConfig) -> list[str]:
+    """One line while the project sets no `[checks]`, and one line for each of `[checks] precommit`
+    and `[checks] coverage` that the project sets to `NO_COMMAND`."""
+    path = project_config_path(checkout)
+    checks = project_config.checks
+    if checks is None:
+        return [NO_CHECKS_LINE.format(path=path)]
+    lines = [NO_PRECOMMIT_LINE] if checks.precommit_command() is None else []
+    if checks.coverage_command() is None:
+        lines.append(NO_COVERAGE_LINE)
+    return [line.format(path=path) for line in lines]
 
 
 def _output_style_warnings(checkout: Path) -> list[str]:
