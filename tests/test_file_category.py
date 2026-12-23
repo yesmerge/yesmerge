@@ -10,7 +10,7 @@ CONFIG = ProjectConfig.model_validate(
     {
         "project": {"plans_dir": "docs/plans"},
         "guard": {"protected_paths": ["CLAUDE.md", "plugin/skills/"]},
-        "review": {"coding_standards": "docs/coding-rules.md"},
+        "review": {"coding_standards": "docs/../docs/coding-rules.md"},
     }
 )
 

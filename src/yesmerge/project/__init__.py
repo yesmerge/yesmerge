@@ -9,6 +9,7 @@ close of a merged delivery or of an abandoned work item runs `[teardown]`, and `
 `[setup]` and `[runner]`. The direction check reads `[direction]`, the health step of the pass reads `[health]`, and the vendor step of the pass reads `[vendors]`. `yesmerge review launch` reads `[review]`. The other sections are parsed and validated only, so a project can write
 the whole file today."""
 
+import posixpath
 import re
 import tomllib
 from datetime import timedelta
@@ -421,10 +422,10 @@ class ProjectConfig(ConfigTable):
 
     @property
     def coding_standards_file(self) -> str | None:
-        """The POSIX path of the file that `[review] coding_standards` names, or None when the key is
-        not set."""
+        """The POSIX path of the file that `[review] coding_standards` names, as git spells the path
+        of a changed file, without `..`, or None when the key is not set."""
         standards = self.review.coding_standards
-        return None if standards is None else standards.as_posix()
+        return None if standards is None else posixpath.normpath(standards.as_posix())
 
     def merge_result_steps(self) -> list[Step]:
         """The `[setup]` steps that `[deliver.merge_result]` names, in the order it names them."""
