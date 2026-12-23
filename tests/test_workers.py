@@ -162,6 +162,20 @@ def test_only_a_production_check_issue_s_prompt_sends_the_worker_to_the_producti
     assert (f"\n\n{paragraph}\n\n" in prompt) is production_check
 
 
+@pytest.mark.parametrize(
+    ("title", "checkup"),
+    [("Checkup of the project", True), ("Checkup of the project files", False)],
+    ids=["checkup issue", "other issue"],
+)
+def test_only_the_checkup_issue_s_prompt_sends_the_worker_to_the_checkup_skill(title: str, checkup: bool) -> None:
+    prompt = workers.backlog_issue_prompt(142, an_open_issue(title), "backlog/142", {})
+    paragraph = (
+        "Issue #142 is a checkup issue. Invoke the `project-checkup` skill, and follow its section "
+        "*The worker of a checkup issue* in place of stages B to G."
+    )
+    assert (f"\n\n{paragraph}\n\n" in prompt) is checkup
+
+
 def test_a_new_comment_goes_to_the_triage_or_is_applied_only_from_the_human_or_else_is_a_proposal() -> None:
     comment = Comment(
         id=1,

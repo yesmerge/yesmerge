@@ -3,16 +3,19 @@ before any write. A fake stands in for GitHub."""
 
 import json
 from pathlib import Path
+from typing import get_args
 
 import pytest
 import yaml
 from conftest import FakeGithub, RegisteredCheckout
 
 from yesmerge.cli import main
-from yesmerge.cli.checkup_picks import CHECKUP_PICKS_LOG
+from yesmerge.cli.checkup_picks import CHECKUP_PICKS_LOG, Dimension, FindingKind
 from yesmerge.domain.backlog import CHECKUP_TITLE
 from yesmerge.store.logs import log_folder
 
+#: The skill that the worker of a checkup issue follows, which copies each dimension and each kind.
+CHECKUP_SKILL = Path(__file__).parents[1] / "plugin" / "skills" / "project-checkup" / "SKILL.md"
 FINDINGS = (
     {"id": "F1", "title": "Run the flaky test of the queue in isolation", "dimension": "tests", "kind": "quick win"},
     {"id": "F2", "title": "Split the module of the payments", "dimension": "structure", "kind": "long run"},
@@ -129,3 +132,8 @@ def test_picks_refuses_a_findings_file_that_it_cannot_read(
     assert main(["backlog", "picks", "4", str(path), "--picked", "F1"]) == 1
     assert "cannot read the findings file" in capsys.readouterr().err
     assert (checkup_issue.comments, logged_lines()) == ([], [])
+
+
+@pytest.mark.parametrize("value", [*get_args(Dimension), *get_args(FindingKind)])
+def test_the_checkup_skill_names_each_dimension_and_each_kind_that_the_command_takes(value: str) -> None:
+    assert f"`{value}`" in CHECKUP_SKILL.read_text(encoding="utf-8")
