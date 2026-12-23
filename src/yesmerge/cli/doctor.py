@@ -25,6 +25,7 @@ from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE, session_global_config
 from yesmerge.cli import guard_install, plugin_check, project_instructions, standards
 from yesmerge.cli.addons import UsableAddons, usable_addons
 from yesmerge.cli.github_app import checked_reach
+from yesmerge.cli.init import set_up_here_path
 from yesmerge.cli.readiness_trial import COVERAGE, TrialResult, current_result, probe_line
 from yesmerge.cli.service import jobs_installed
 from yesmerge.cli.setup_steps import (
@@ -553,12 +554,15 @@ def coverage_probe_lines(trial: TrialResult | None, checkout: Path) -> list[str]
 
 
 def _is_clone(checkout: Path, timeout: float) -> bool:
-    """Whether the commit of HEAD of the primary checkout `checkout` holds `yesmerge.toml`, as in a clone of
-    a project that another machine set up. A checkout that git cannot read prints a warning and is no
-    clone, such as the folder of a registered project that the human moved, so its setup steps keep the
-    scheduled jobs."""
+    """Whether the commit of HEAD of the primary checkout `checkout` holds `yesmerge.toml` that `yesmerge
+    init` did not write on this machine, as `init.SET_UP_HERE_FILE` records, as in a clone of a project
+    that another machine set up. A checkout that git cannot read prints a warning and is no clone, such as
+    the folder of a registered project that the human moved, so its setup steps keep the scheduled jobs."""
     try:
-        return git.head_holds_file(checkout, PROJECT_CONFIG_FILE, timeout)
+        return (
+            git.head_holds_file(checkout, PROJECT_CONFIG_FILE, timeout)
+            and not set_up_here_path(checkout, timeout).is_file()
+        )
     except YesMergeError as error:
         print(f"warning: the read of yesmerge.toml in the commit of HEAD of {checkout} failed: {error}")
         return False

@@ -31,7 +31,8 @@ PROJECT_FOLDER = "<the project folder>"
 #: `jobs_left_out` says.
 JOBS_LEFT_OUT_LINE = (
     "the scheduled jobs: no setup step, because the commit of HEAD of each project here already holds "
-    "yesmerge.toml, as in a clone of a project that another machine set up. Only one machine runs the runner of "
+    f"yesmerge.toml, and `{TOOL_NAME} init` did not write it on this machine, as in a clone of a project that "
+    "another machine set up. Only one machine runs the runner of "
     f"a project. On that machine, run `{TOOL_NAME} service install {PROJECT_FOLDER}` in a terminal of the desktop "
     "session."
 )
@@ -60,8 +61,8 @@ class MachineFacts(NamedTuple):
     standards_installed: bool
     #: The primary checkout of the first registered project, or None while no project is registered.
     project_checkout: Path | None
-    #: Whether at least one project is registered, and the commit of HEAD of each registered project's
-    #: primary checkout holds `yesmerge.toml`.
+    #: Whether at least one project is registered, and the primary checkout of each registered project
+    #: is a clone, as `ProjectFacts.clone` says.
     clones_only: bool
     jobs_installed: bool
 
@@ -85,8 +86,8 @@ class ProjectFacts(NamedTuple):
     checkout_trusted: bool
     #: The `CLAUDE_CONFIG_DIR` of a worker's environment, or None without the variable.
     worker_claude_config: str | None
-    #: Whether the commit of HEAD holds `yesmerge.toml`, as in a clone of a project that another machine
-    #: set up.
+    #: Whether the commit of HEAD holds `yesmerge.toml` that `yesmerge init` did not write on this
+    #: machine, as in a clone of a project that another machine set up.
     clone: bool
     jobs_installed: bool
 
