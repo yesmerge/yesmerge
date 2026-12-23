@@ -57,7 +57,9 @@ The current folder is a checkout of the repository. Read the code, the specs and
 8. Verdict.
    - On `change`, say where the main cause lies: in a requirement, in the design or in the code.
    - On `CAUSE: code`, an agent files your recommended option as one issue, without the human. On `CAUSE: requirement` or `CAUSE: design`, inventors propose other designs, a judge ranks them with your options, and the human chooses.
-   - On `change`, give the options, each with what the project loses and the option's estimated size in source lines. Put the option that you recommend first.
+   - On `change`, give the options, each with what the project loses and the option's estimated size in source lines. Order the options by the rule of the next bullet. The goal of the rule is what the human who owns the project needs from the file.
+   - A choice is a design of an inventor, an option of a challenger or an entry of the judge. Put first the choices that reach the goal, from the least risk to the most. Put after them the choices that miss the goal, from the least risk to the most. The risk of a choice is what the project loses if the choice proves wrong. An example is the source lines to undo, or a written decision of the human that the choice drops. Of two choices that both reach or both miss the goal at the same risk, put first the one with the smaller estimated size in source lines.
+   - On `change`, recommend the first option of this order.
    - On `change`, step 5 can report a rule behind the issues, or two rules that contradict each other. Then give an option that changes the rule beside the options that change the file.
    - On `change`, give each waiting issue one of these fates. A waiting issue is an open backlog issue that names the path and waits for your answer. The counts list the waiting issues.
      - `go`: the issue goes ahead as it is.
