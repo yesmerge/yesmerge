@@ -147,6 +147,16 @@ def test_the_go_sample_and_the_manual_pin_a_gocover_cobertura_that_builds_under_
     assert tuple(int(part) for part in pins[0][0]) >= GOCOVER_COBERTURA_PROVEN_UNDER_GO_1_27
 
 
+def test_the_tests_command_of_the_go_sample_writes_the_report_that_its_coverage_command_reads() -> None:
+    # The coverage probe of the setup reruns only the tests command, so a report that the coverage command builds is stale.
+    checks = tomllib.loads((SAMPLE_FOLDERS["go"] / "yesmerge.toml").read_text(encoding="utf-8"))["checks"]
+    manual = MANUAL.read_text(encoding="utf-8")
+    assert checks["tests"].endswith("> coverage.xml")
+    assert checks["coverage"] == "uvx diff-cover coverage.xml --compare-branch=origin/main"
+    for key in ("tests", "coverage"):
+        assert f'{key:<9} = "{checks[key]}"' in manual
+
+
 @pytest.mark.usefixtures("git_identity")
 def test_create_quotes_a_folder_with_a_space_in_the_printed_commands(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
