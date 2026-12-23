@@ -26,7 +26,8 @@ plugin of the newest release.
 - The tag goes on the commit that the scenario tested. Before the tag, YesMerge installs on Linux,
   macOS and Windows, and a test checks each command of the guide.
 - The worker of a release moves the new branch `release` after the run of the release workflow
-  passes. The guide's sentence, the README, the plugin's links and the marketplace of `yesmerge project add` name it.
+  passes. The guide's sentence, the README, the plugin's links and the marketplace of
+  `yesmerge project add` name it.
 - Your machine keeps the plugin of `main`, which matches its tool. A user who added the marketplace
   earlier moves it, as the release notes say.
 
@@ -40,8 +41,8 @@ flowchart LR
   W -->|PR head: install on the Mac, tests.yml of the PR| T[checks of the head]
   W -->|after the merge: the tag vX.Y.Z on the PR head| R[release.yml]
   R --> P[PyPI]
-  R -->|forward only| B[branch release]
   R --> D[branch plugin-directory]
+  W -->|after the run of release.yml: forward only| B[branch release]
   B --> G[the guide and the manual of a user]
   B --> L[marketplace yesmerge/yesmerge#release]
 ```
@@ -204,7 +205,8 @@ Step 7 alone names the tag target.
    - Check that the target holds the section of the version.
    - Push the tag on the target. Then check that the run of `release.yml` passed, and that
      `gh release view v<the version>` answers.
-   - Move the branch `release` to the target, as section 3.5 says.
+   - Move the branch `release` to the target, as section 3.5 says. Then check that the commit of
+     `git ls-remote origin release` is the target or descends from it.
 
 - **Failure path**: A failed job of `release.yml` before the upload publishes nothing, and its tag
   gets no GitHub release, so the next release carries its lines. A failed move of the branch leaves
