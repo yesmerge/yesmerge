@@ -141,8 +141,9 @@ Write `"none"` for `precommit` or `coverage` when the project has no such comman
 changed-line coverage. `yesmerge doctor --project` warns on each `"none"`.
 Find the commands in the project, and run each one on the default branch before you ask.
 When the project has tests and a coverage command, add a temporary source file that no test loads.
-Then run the `tests` command, and delete the file. When the coverage report leaves out the file, change the `tests` command or add a test. The
-paragraph "diff-cover skips each changed file" of *Set up a project* of the manual says how.
+Then run the `tests` command, and delete the file. When the coverage report leaves out the file,
+change the `tests` command or add a test. The paragraph "diff-cover skips each changed file" of
+*Set up a project* of the manual says how.
 
 | Option | What it means |
 |---|---|
