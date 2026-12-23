@@ -9,14 +9,15 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Self, cast
 
 import pytest
 import setup_scenario
 from conftest import git
 from platform_marks import only_on_posix
+from scenario_driver import Session
 from setup_scenario import FACT_CHECKS, Facts, Healthy, Run, Scenario
 
 from yesmerge.cli.inbox import InboxJson, WaitingTask
@@ -134,6 +135,27 @@ def test_a_turn_ends_with_end_turn_after_the_newest_typed_message(
 )
 def test_the_reply_joins_each_matching_answer_or_gives_the_fallback(message: str, expected: str) -> None:
     assert setup_scenario.reply(load("b-typescript.toml"), message, Path.cwd()) == expected
+
+
+class TypedOnly:
+    """A stand-in for the session that only takes the typed text."""
+
+    def type(self, text: str) -> None:
+        return None
+
+
+def test_the_read_of_a_turn_keeps_its_text_after_a_later_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    ended: list[dict[str, Any]] = [user("Set up YesMerge."), assistant("Where do notices go?", "end_turn")]
+    nothing: list[dict[str, Any]] = []
+    later: list[dict[str, Any]] = [*ended, {"type": "system"}]
+    states: Iterator[tuple[list[dict[str, Any]], float]] = iter([(nothing, 0.0), (ended, 20.0), (later, 0.0)])
+
+    def records(session_id: str) -> tuple[list[dict[str, Any]], float]:
+        return next(states)
+
+    monkeypatch.setattr(setup_scenario, "transcript_records", records)
+    read = setup_scenario.type_turn(cast("Session", TypedOnly()), "a session", "Set up YesMerge.")
+    assert [read(), read()] == ["Where do notices go?", "Where do notices go?"]
 
 
 class FakeRun:

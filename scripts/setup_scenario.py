@@ -252,13 +252,17 @@ def ended_turn(records: Sequence[Record], typed: str, earlier: int) -> str | Non
 
 def type_turn(session: Session, session_id: str, typed: str) -> Callable[[], str | None]:
     """Type `typed`, and return a read of the text of the turn that it starts, which gives None until the
-    turn ended and the transcript stayed quiet."""
+    turn ended and the transcript stayed quiet, and then the same text at each later call, also after a
+    later record of the transcript."""
     earlier = len(typed_messages(transcript_records(session_id)[0], typed))
     session.type(typed)
+    ended: list[str] = []
 
     def read() -> str | None:
         records, quiet = transcript_records(session_id)
-        return ended_turn(records, typed, earlier) if quiet >= QUIET_SECONDS else None
+        if not ended and quiet >= QUIET_SECONDS and (text := ended_turn(records, typed, earlier)) is not None:
+            ended.append(text)
+        return ended[0] if ended else None
 
     return read
 
