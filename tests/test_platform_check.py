@@ -246,7 +246,7 @@ def test_the_last_lines_quote_up_to_three_lines_with_a_text(output: str, quoted:
     assert platform_check.last_lines(output) == quoted
 
 
-def test_install_builds_and_installs_the_wheel_writes_the_home_repository_then_sets_up_the_project(
+def test_install_builds_and_installs_the_wheel_writes_the_home_repository_adds_the_checkout_then_sets_up_the_project(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     commands: list[tuple[str, Sequence[str]]] = []
@@ -269,14 +269,16 @@ def test_install_builds_and_installs_the_wheel_writes_the_home_repository_then_s
     assert [name for name, _ in commands] == [
         "build",
         "tool install",
+        "marketplace add",
         "project add",
         "doctor",
         "standards install",
         "service install",
     ]
     assert commands[1][1][-1].endswith("yesmerge-1.0-py3-none-any.whl")
-    assert commands[2][1] == [tool, "project", "add", str(project)]
-    assert commands[5][1] == [tool, "service", "install", str(project)]
+    assert commands[2][1] == ["claude", "plugin", "marketplace", "add", str(platform_check.REPOSITORY)]
+    assert commands[3][1] == [tool, "project", "add", str(project)]
+    assert commands[6][1] == [tool, "service", "install", str(project)]
     assert Case("machine config", True, "wrote [supervisor] home_repository = owner/name") in cases
     assert (tmp_path / "config" / "config.toml").read_text(encoding="utf-8") == (
         '[supervisor]\nhome_repository = "owner/name"\n'
@@ -299,7 +301,14 @@ def test_install_in_ci_leaves_out_the_scheduled_jobs(monkeypatch: pytest.MonkeyP
 
     cases = platform_check.install(tmp_path, None, True)
 
-    assert [case.name for case in cases] == ["build", "tool install", "project add", "doctor", "standards install"]
+    assert [case.name for case in cases] == [
+        "build",
+        "tool install",
+        "marketplace add",
+        "project add",
+        "doctor",
+        "standards install",
+    ]
 
 
 def test_an_existing_machine_config_fails_its_case(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

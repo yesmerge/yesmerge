@@ -19,14 +19,17 @@ the GitHub CLI `gh` and [uv](https://docs.astral.sh/uv/).
    ```
 
 2. Set up a repository, as
-   [the setup guide](https://github.com/yesmerge/yesmerge/blob/main/docs/setup.md) says. The
-   command `yesmerge project add` installs the plugin from the marketplace of this repository, and
-   enables `yesmerge@yesmerge` in the repository's `.claude/settings.json`.
+   [the setup guide](https://github.com/yesmerge/yesmerge/blob/release/docs/setup.md) says. The
+   command `yesmerge project add` installs the plugin, and enables `yesmerge@yesmerge` in the
+   repository's `.claude/settings.json`. When Claude Code knows no marketplace `yesmerge` yet, the
+   command first adds the marketplace of this repository's branch `release`. That branch holds the
+   newest release.
 
-To install only the plugin, run this line in a Claude Code session:
+To install only the plugin, run these lines in a Claude Code session:
 
 ```text
-/plugin install yesmerge --marketplace yesmerge/yesmerge
+/plugin marketplace add yesmerge/yesmerge#release
+/plugin install yesmerge@yesmerge
 ```
 
 Each hook looks for the program on `PATH`, then in `~/.local/bin/`. When neither `PATH` nor

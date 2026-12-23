@@ -20,6 +20,7 @@ from yesmerge.cli.doctor import (
     PYTHON_CONVENTIONS_LINE,
     UNMEASURED_LINE,
 )
+from yesmerge.cli.init import SET_UP_HERE_FILE
 from yesmerge.cli.project_instructions import NO_CHECKS_LINE
 from yesmerge.cli.setup_steps import JOBS_LEFT_OUT_LINE, SETUP_GUIDE_URL
 from yesmerge.domain.review_launch import REVIEWER_OPENING
@@ -609,23 +610,69 @@ def test_doctor_project_without_a_config_prints_every_setup_step_and_init_as_the
     ]
 
 
+def jobs_step_states(checkout: Path, capsys: pytest.CaptureFixture[str]) -> tuple[list[str], bool]:
+    """The number and the state of each setup step of the scheduled jobs that `yesmerge doctor --project`
+    prints for `checkout`, and whether it prints `JOBS_LEFT_OUT_LINE`."""
+    capsys.readouterr()
+    assert main(["doctor", "--project", str(checkout)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    steps = lines[lines.index("setup steps of the project, in order:") + 1 : -1]
+    return [step.partition(":")[0] for step in steps if "scheduled jobs" in step], JOBS_LEFT_OUT_LINE in lines
+
+
 @pytest.mark.parametrize("installed", [False, True], ids=["second machine", "machine of the runner"])
 def test_doctor_project_on_a_clone_leaves_out_the_jobs_step_until_the_machine_installed_the_jobs(
     checkout: Path, capsys: pytest.CaptureFixture[str], installed: bool
 ) -> None:
     """The commit of HEAD holds yesmerge.toml in a clone of a project that another machine set up, and
     only one machine runs the runner of a project. The machine that installed the jobs keeps the step."""
-    assert main(["init", str(checkout)]) == 0
+    (checkout / "yesmerge.toml").write_text("")
     git(checkout, "add", ".")
     git(checkout, "commit", "--quiet", "--message", "Set up YesMerge")
     if installed:
         write_definition_files([job.name for job in service.JOBS])
-    capsys.readouterr()
-    assert main(["doctor", "--project", str(checkout)]) == 0
-    lines = capsys.readouterr().out.splitlines()
-    steps = lines[lines.index("setup steps of the project, in order:") + 1 : -1]
-    assert [step.partition(":")[0] for step in steps if "scheduled jobs" in step] == (["8. done"] if installed else [])
-    assert (JOBS_LEFT_OUT_LINE in lines) != installed
+    assert jobs_step_states(checkout, capsys) == ((["8. done"], False) if installed else ([], True))
+
+
+def test_doctor_project_keeps_the_jobs_step_after_the_setup_commits_the_yesmerge_toml_of_init(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The machine that ran `yesmerge init` set up the project, so the commit of step 8 of docs/setup.md
+    leaves its jobs step missing, as after a `yesmerge service install` that failed at step 7."""
+    assert main(["init", str(checkout)]) == 0
+    git(checkout, "add", ".")
+    git(checkout, "commit", "--quiet", "--message", "Set up YesMerge")
+    assert jobs_step_states(checkout, capsys) == (["8. missing"], False)
+
+
+@pytest.mark.parametrize("own_config", [False, True], ids=["new yesmerge.toml", "existing yesmerge.toml"])
+def test_init_records_the_setup_on_this_machine_only_when_it_writes_yesmerge_toml(
+    checkout: Path, own_config: bool
+) -> None:
+    if own_config:
+        (checkout / "yesmerge.toml").write_text("")
+    assert main(["init", str(checkout)]) == 0
+    assert (checkout / ".git" / SET_UP_HERE_FILE).is_file() != own_config
+
+
+def test_init_merges_into_a_project_with_yesmerge_toml_beside_a_machine_config_that_it_cannot_read(
+    checkout: Path,
+) -> None:
+    """Only the record of a new `yesmerge.toml` reads the machine config."""
+    (checkout / "yesmerge.toml").write_text("")
+    config.MACHINE_CONFIG_PATH.write_text("call_timeout_seconds = -1\n")
+    assert main(["init", str(checkout)]) == 0
+    assert (checkout / "AGENTS.md").is_file()
+
+
+def test_init_records_the_setup_when_a_later_write_fails_after_the_write_of_yesmerge_toml(checkout: Path) -> None:
+    """A second run of `yesmerge init` keeps the `yesmerge.toml` of the failed run, so only the failed run
+    can record the setup."""
+    (checkout / ".claude").write_text("")
+    with pytest.raises(OSError):  # noqa: PT011 -- the error of the operating system depends on the platform
+        main(["init", str(checkout)])
+    assert (checkout / "yesmerge.toml").is_file()
+    assert (checkout / ".git" / SET_UP_HERE_FILE).is_file()
 
 
 #: The part of the setup step of the project that the trust of Claude Code in the primary checkout sets up.

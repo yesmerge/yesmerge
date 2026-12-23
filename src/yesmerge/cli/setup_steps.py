@@ -11,7 +11,7 @@ from yesmerge import config
 from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE
 from yesmerge.cli.worktrees_entry import worktrees_entry_command
 from yesmerge.domain.approvals import listed_text
-from yesmerge.names import TOOL_NAME
+from yesmerge.names import RELEASE_BRANCH, TOOL_NAME
 from yesmerge.origins.github import GH_INSTALL_PAGE, OLDEST_GH_VERSION, shown_version
 from yesmerge.platform import REQUIRED_PROGRAMS
 from yesmerge.project.templates import BUILDING_BLOCKS_PLACEHOLDER
@@ -23,15 +23,17 @@ Owner = Literal["the tool", "Claude", "the human"]
 #: The words of a step's state.
 DONE = "done"
 MISSING = "missing"
-#: The setup guide, by its address, because the doctor runs in a project that holds no copy of the guide.
-SETUP_GUIDE_URL = "https://github.com/yesmerge/yesmerge/blob/main/docs/setup.md"
+#: The setup guide of the newest release, by its address, because the doctor runs in a project that holds no
+#: copy of the guide.
+SETUP_GUIDE_URL = f"https://github.com/yesmerge/yesmerge/blob/{RELEASE_BRANCH}/docs/setup.md"
 #: The placeholder of a command whose project the doctor does not know yet.
 PROJECT_FOLDER = "<the project folder>"
 #: The line that the doctor prints in place of the step of the scheduled jobs on a clone, as
 #: `jobs_left_out` says.
 JOBS_LEFT_OUT_LINE = (
-    "the scheduled jobs: no setup step, because the commit of HEAD of each project here already holds "
-    "yesmerge.toml, as in a clone of a project that another machine set up. Only one machine runs the runner of "
+    "the scheduled jobs: no setup step, because the commit of HEAD of each project here holds yesmerge.toml, "
+    f"and this machine holds no record that `{TOOL_NAME} init` wrote it here. A clone of a project that another "
+    "machine set up is in this state. Only one machine runs the runner of "
     f"a project. On that machine, run `{TOOL_NAME} service install {PROJECT_FOLDER}` in a terminal of the desktop "
     "session."
 )
@@ -60,8 +62,8 @@ class MachineFacts(NamedTuple):
     standards_installed: bool
     #: The primary checkout of the first registered project, or None while no project is registered.
     project_checkout: Path | None
-    #: Whether at least one project is registered, and the commit of HEAD of each registered project's
-    #: primary checkout holds `yesmerge.toml`.
+    #: Whether at least one project is registered, and the primary checkout of each registered project
+    #: is a clone, as `ProjectFacts.clone` says.
     clones_only: bool
     jobs_installed: bool
 
@@ -85,8 +87,8 @@ class ProjectFacts(NamedTuple):
     checkout_trusted: bool
     #: The `CLAUDE_CONFIG_DIR` of a worker's environment, or None without the variable.
     worker_claude_config: str | None
-    #: Whether the commit of HEAD holds `yesmerge.toml`, as in a clone of a project that another machine
-    #: set up.
+    #: Whether the commit of HEAD holds `yesmerge.toml` that `yesmerge init` did not write on this
+    #: machine, as in a clone of a project that another machine set up.
     clone: bool
     jobs_installed: bool
 

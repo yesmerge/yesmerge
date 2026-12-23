@@ -17,9 +17,9 @@
     "guard"
   ],
   "icon": "./.claude-plugin/icon.png",
-  "documentationUrl": "https://github.com/yesmerge/yesmerge/blob/main/docs/manual.md",
+  "documentationUrl": "https://github.com/yesmerge/yesmerge/blob/release/docs/manual.md",
   "supportUrl": "https://github.com/yesmerge/yesmerge/issues",
-  "privacyPolicyUrl": "https://github.com/yesmerge/yesmerge/blob/main/plugin/README.md#privacy",
+  "privacyPolicyUrl": "https://github.com/yesmerge/yesmerge/blob/release/plugin/README.md#privacy",
   "network": {
     "hosts": [
       "api.github.com",

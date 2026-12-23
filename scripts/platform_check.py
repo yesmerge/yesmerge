@@ -15,10 +15,10 @@ may not open the real database. So the phases `jobs` and `after-restart` run aga
 the installed tool, unless `YESMERGE_DB` names another database. The script needs no signed-in Claude
 account. The phase
 `install` needs `gh` signed in to an account that can edit the labels of the sample project and
-merge its PRs, because `yesmerge project add` sets up the project on GitHub. Pass
-`--home-repository <owner>/<name>` while the public repository `yesmerge/yesmerge` does not exist.
-Name the repository of this checkout's `origin`, which the machine's `gh` sign-in can read. The job
-`platform-check` of `.github/workflows/tests.yml` passes `--ci` to `install`, which leaves out the
+merge its PRs, because `yesmerge project add` sets up the project on GitHub. The phase `install`
+adds the marketplace from this checkout before `yesmerge project add`, so that the phases check the
+plugin of this checkout. `--home-repository <owner>/<name>` writes `[supervisor] home_repository`
+into the new machine config. The job `platform-check` of `.github/workflows/tests.yml` passes `--ci` to `install`, which leaves out the
 scheduled jobs, because a hosted runner of GitHub ends with its job."""
 
 import argparse
@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Literal, NamedTuple, cast
 
 import psutil
-from release import TOOL_INSTALL
+from release import CLAUDE_PLUGIN, TOOL_INSTALL
 
 from yesmerge.claude_config import session_user_settings
 from yesmerge.cli import dashboard, job_check, service, standards, watchdog
@@ -55,6 +55,8 @@ from yesmerge.store.connection import STATE_FOLDER, database_path
 
 #: The checkout of YesMerge's repository that holds this script, from which `install` builds the wheel.
 REPOSITORY = Path(__file__).resolve().parents[1]
+#: Adds a marketplace to Claude Code from the source that follows, such as the folder of a checkout.
+MARKETPLACE_ADD = (*CLAUDE_PLUGIN, "marketplace", "add")
 #: The file into which `before` writes the snapshot of the user settings, outside every place of
 #: YesMerge, so that `uninstall` can compare the settings after the removal.
 SNAPSHOT = Path.home() / "platform-check-settings.json"
@@ -224,8 +226,8 @@ def yesmerge_keys(snapshot: Mapping[str, object]) -> list[str]:
 def install(project: Path, home_repository: str | None, ci: bool) -> list[Case]:
     """Build the source archive of this checkout and the wheel from that archive, as the release
     workflow does. Install the wheel, write the home repository into the machine config when the call
-    names one, then run the setup commands of YesMerge on `project`. With `ci`, leave out
-    `service install`."""
+    names one, and add the marketplace from this checkout, which `yesmerge project add` then keeps.
+    Then run the setup commands of YesMerge on `project`. With `ci`, leave out `service install`."""
     with tempfile.TemporaryDirectory() as folder:
         build = command_case("build", ["uv", "build", "--out-dir", folder], REPOSITORY)
         wheels = sorted(Path(folder).glob("*.whl"))
@@ -236,6 +238,7 @@ def install(project: Path, home_repository: str | None, ci: bool) -> list[Case]:
         cases.append(machine_config_case(home_repository))
     tool = str(TOOL_COMMAND)
     steps = {
+        "marketplace add": [*MARKETPLACE_ADD, str(REPOSITORY)],
         "project add": [tool, "project", "add", str(project)],
         "doctor": [tool, "doctor"],
         "standards install": [tool, "standards", "install"],
@@ -246,8 +249,8 @@ def install(project: Path, home_repository: str | None, ci: bool) -> list[Case]:
 
 
 def machine_config_case(home_repository: str) -> Case:
-    """Write the machine config with `[supervisor] home_repository`, the repository whose marketplace
-    `yesmerge project add` adds. A clean machine holds no machine config, so an existing one fails."""
+    """Write the machine config with `[supervisor] home_repository`. A clean machine holds no machine
+    config, so an existing one fails."""
     if MACHINE_CONFIG_PATH.exists():
         return Case("machine config", False, f"{MACHINE_CONFIG_PATH} exists already")
     MACHINE_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -531,7 +534,7 @@ def parser() -> argparse.ArgumentParser:
     install_phase.add_argument("--project", type=Path, required=True, help="the checkout of the sample project")
     install_phase.add_argument(
         "--home-repository",
-        help="the repository of the plugin, as <owner>/<name>; pass it while yesmerge/yesmerge does not exist",
+        help="the repository to write into [supervisor] home_repository of the machine config, as <owner>/<name>",
     )
     install_phase.add_argument(
         "--ci", action="store_true", help="leave out the scheduled jobs, which a hosted runner of GitHub cannot keep"
