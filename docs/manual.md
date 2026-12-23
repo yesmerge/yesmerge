@@ -659,11 +659,17 @@ coverage  = "uvx diff-cover lcov.info --compare-branch=origin/main"
 `yesmerge project trial <the project>` is the readiness trial. It tests whether a worker can run the
 project's commands. The trial creates a new worktree at the default branch of `origin`, and runs
 each `[setup]` step and each `[checks]` command there in two rounds, in the environment of a worker.
-The second round runs every command again in the same worktree, as a worker's retry does. A
-`[checks]` command of `"none"` does not run. The tests hold the machine's test slot. After a failed
-command, no later command of the round runs, as in `yesmerge evidence run`. After the commands of
-each round, the trial fails while the worktree holds a file that git does not ignore, such as a
-`coverage.xml` of the tests, because `yesmerge evidence run` refuses such a checkout. Each
+Round 1 runs the `[setup]` steps, then the `[checks]` commands. Round 2 runs the `[checks]` commands
+again in the same worktree, as a worker's rerun of the checks does, without the `[setup]` steps
+before them. So a `[setup]` step that removes what the tests left behind hides no test that fails
+on its second run. Round 2 then runs the `[setup]` steps again, as a new launch of a worker runs
+them in the worktree of its branch. The checks of a round run only after each `[setup]` step of
+round 1 passed. A `[checks]` command of `"none"` does not run. The tests hold the machine's test
+slot. After a failed command, no later command of the round runs, as in `yesmerge evidence run`.
+The `[setup]` steps of round 2 run also after a failed check, as a new launch does. After the
+checks of each round, and after the `[setup]` steps of round 2, the trial fails while the worktree
+holds a file that git does not ignore, such as a `coverage.xml` of the tests. `yesmerge evidence run`
+refuses such a checkout. Each
 `[checks]` command gets the time of `[deliver.merge_result] timeout`, 30 minutes by default. The
 trial prints the run time of each command, each failure with the end of its output, and each command
 that passed in one round and failed in the other, such as a command with a flaky test. It also
@@ -2214,7 +2220,11 @@ a `throttled` launch note on each such issue.
   report's letter. With `--path` it prints the judge's report, and writes each inventor's report
   into a folder of the run's logs that it prints. The command leaves out the inventor of each seat
   whose agent CLI the PATH of the run does not find, such as `codex`. It also leaves out the Codex
-  inventor when Codex is out.
+  inventor when Codex is out. With `--challenge`, until the table `shadow_rankings` of the machine
+  holds six rows, the command starts a shadow run beside the inventors. The shadow run reads the
+  challenger's report and the material, and gives a ranked list of its own designs and of the
+  challenger's options. The command stores the list beside the judge's in the table
+  `shadow_rankings`, and prints and posts none of it. A failed shadow run changes no exit status.
 - `yesmerge challenge list` prints the list of keeps, newest first: each "keep" answer, and each
   "change" of a file whose cause is the code.
 

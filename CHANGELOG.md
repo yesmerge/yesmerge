@@ -26,6 +26,12 @@ as the notes of the GitHub release.
 
 ### Changed
 
+- Round 2 of `yesmerge project trial` runs the `[checks]` commands again before it runs the `[setup]`
+  steps again. A worker runs the checks many times without the `[setup]` steps. So a `[setup]` step
+  that removes what the tests left behind, such as `rm -rf .cart`, no longer hides a test that fails
+  on its second run. The `[setup]` steps run again at the end of round 2, as a new launch of a
+  worker runs them in the worktree of its branch. `yesmerge doctor --project` still counts a trial
+  that passed with the old order: run `yesmerge project trial <the project>` again.
 - A project whose `tests` command runs Node's test runner adds a test that loads each source file.
   Without that test, the coverage report leaves out a file that no test loads, and diff-cover skips
   that file. So a PR that adds a file without a test passed `[checks] min_changed_line_coverage`.

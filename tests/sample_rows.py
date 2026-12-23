@@ -331,6 +331,17 @@ VALID_ROWS: dict[str, dict[str, object]] = {
     },
     "ranked_entry_reports": {"judge_id": 1, "rank": 1, "letter": "A", "place": 1},
     "ranked_choices": {"judge_id": 1, "rank": 1, "chosen_at": T1},
+    "shadow_rankings": {
+        "judge_id": 1,
+        "model": "claude-fable-5-2",
+        "session_id": "session-6",
+        "report": "Ranked alone",
+        "first_title": "Move the rule into the hook",
+        "first_kind": "cause",
+        "usage": None,
+        "started_at": T0,
+        "ended_at": T1,
+    },
     "escapes": {
         "work_item_id": 1,
         "introduced_pr": 1,

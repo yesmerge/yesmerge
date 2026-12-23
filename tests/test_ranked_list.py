@@ -1,12 +1,13 @@
-"""The reader of the judge's report: the text for the human, and the ranked list of the part Data."""
+"""The reader of the judge's report: the text for the human, and the ranked list of the part Data. Also
+the reader of the shadow run's report: the first entry of its ranked list."""
 
 import json
 
 import pytest
 
 from yesmerge.domain.direction import ReportRefusedError
-from yesmerge.domain.ranked_list import read_judge_report
-from yesmerge.models.challenges import ClaimCounts, EntryReport, RankedEntry, RankedList
+from yesmerge.domain.ranked_list import read_judge_report, read_shadow_report
+from yesmerge.models.challenges import ClaimCounts, EntryReport, RankedEntry, RankedList, ShadowEntry
 
 ENTRY = {
     "rank": 1,
@@ -102,4 +103,30 @@ def test_the_reader_takes_the_last_part_data() -> None:
 def test_the_reader_refuses_data_that_do_not_fit(report: str, refusal: str) -> None:
     with pytest.raises(ReportRefusedError) as refused:
         read_judge_report(report, "A")
+    assert refusal in str(refused.value)
+
+
+SHADOW_ENTRY = {"rank": 1, "title": "Move the rule into the hook", "kind": "cause"}
+
+
+def test_the_shadow_reader_gives_the_first_entry_of_the_list() -> None:
+    second = {"rank": 2, "title": "Keep the design", "kind": "symptom"}
+    first = read_shadow_report(report_with({"entries": [SHADOW_ENTRY, second]}))
+    assert first == ShadowEntry(rank=1, title="Move the rule into the hook", kind="cause")
+
+
+@pytest.mark.parametrize(
+    ("report", "refusal"),
+    [
+        ("## Verdict\n\nChange.", "the report holds no part `## Data`"),
+        (report_with({"entries": []}), "do not fit at `entries`"),
+        (report_with({"entries": [SHADOW_ENTRY | {"title": ""}]}), "do not fit at `entries.0.title`"),
+        (report_with({"entries": [SHADOW_ENTRY | {"rank": 2}]}), "the ranks of the entries run [2], not 1, 2, 3"),
+        (report_with({"entries": [SHADOW_ENTRY]}, text=""), "the report holds only the part `## Data`"),
+    ],
+    ids=["no-part", "no-entry", "empty-title", "rank-2-first", "no-text"],
+)
+def test_the_shadow_reader_refuses_data_that_do_not_fit(report: str, refusal: str) -> None:
+    with pytest.raises(ReportRefusedError) as refused:
+        read_shadow_report(report)
     assert refusal in str(refused.value)
