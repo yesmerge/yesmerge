@@ -2537,8 +2537,17 @@ means.
   of its backlog branch, and its parent once every sub-issue closed. `<issue>` is a number of the
   current folder's project, or `<owner>/<repo>#<number>` of another registered project. The command
   refuses an issue without the label `human-action`, and closes nothing.
+- `yesmerge backlog picks <issue> <the findings file> --picked [<id> ...]` records the human's picks
+  of a checkup. The issue is the open issue titled `Checkup of the project`. The findings file is
+  YAML, with one entry under `findings:` per finding: `id`, such as `F1`, `title`, `dimension` and
+  `kind`. `dimension` is one of `tests`, `structure`, `standards gap`, `instruction documents`,
+  `toolchain` and `reliability`, and `kind` is `quick win` or `long run`. The command writes one
+  line per finding to the log `checkup-picks`, with whether `--picked` names the finding. It then
+  posts the comment `The picks of the checkup: <the picked ids>. Not picked: <the other ids>.`. It
+  refuses, before any write, a findings file with another field, value or a repeated id, a picked
+  id that the file lacks, and an issue that is closed or has another title.
 
-`seen`, `drop` and `after` refuse the number of a PR. `file` and `after` refuse, before any write, an After line that names the issue itself, a number
+`seen`, `drop`, `after` and `picks` refuse the number of a PR. `file` and `after` refuse, before any write, an After line that names the issue itself, a number
 that is no issue or PR of the repository, or an item whose own After lines lead back to the issue.
 
 ## Work on the tool

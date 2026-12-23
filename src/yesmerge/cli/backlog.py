@@ -152,7 +152,7 @@ def file_item(item: BacklogItem, as_json: bool) -> ListedIssue:
     """Open the issue, print its number, and return it as filed. An item without a From line's pull
     request gets the open pull request of the current branch. A new production-check issue gets the
     fold comment on each production-check issue of its `after` line, as `_post_the_folds` says."""
-    repo, timeout = _repository_and_timeout()
+    repo, timeout = repository_and_timeout()
     from_pr = item.from_pr if item.from_pr is not None else _open_pull_request_of_the_branch(repo, timeout)
     waited = _waited_production_checks(repo, timeout, item)
     filed = file_issue(repo, timeout, item.model_copy(update={"from_pr": from_pr}))
@@ -439,7 +439,7 @@ def _open_pull_request_of_the_branch(repo: str, timeout: float) -> int | None:
 
 
 def seen(number: int, source: str, detail: str | None) -> int:
-    repo, timeout = _repository_and_timeout()
+    repo, timeout = repository_and_timeout()
     print(record_recurrence(repo, timeout, number, Sighting(source=source, detail=detail)))
     return 0
 
@@ -456,7 +456,7 @@ def recurrence_recorded(repo: str, timeout: float, number: int, sighting: Sighti
     unless the source recorded a recurrence today already. Return whether the comment went out."""
     source, detail = sighting.source, sighting.detail
     recurrence = Recurrence(day=datetime.now(UTC).astimezone().date(), source=source)
-    body = with_recurrence(_backlog_issue(repo, number, timeout).body, recurrence)
+    body = with_recurrence(live_backlog_issue(repo, number, timeout).body, recurrence)
     if body is None:
         return False
     github.edit_issue_body(repo, number, body, timeout)
@@ -479,8 +479,8 @@ def set_after(number: int, change: AfterChange, blocked_why: str | None) -> int:
     reason, and close the open work item of the issue's backlog branch as `_resolve_the_work_item` does."""
     if blocked_why is not None and not change.named:
         raise YesMergeError("--blocked needs --on or --add, the items that block the issue")
-    repo, timeout = _repository_and_timeout()
-    body = _backlog_issue(repo, number, timeout).body
+    repo, timeout = repository_and_timeout()
+    body = live_backlog_issue(repo, number, timeout).body
     kept = parse_body(body).after if change.keep_others else ()
     named = tuple(dict.fromkeys((*kept, *change.named)))
     _refuse_a_loop(_read_the_named_items(repo, timeout, named), number, named)
@@ -495,8 +495,8 @@ def set_after(number: int, change: AfterChange, blocked_why: str | None) -> int:
 def set_not_before(number: int, not_before: datetime) -> int:
     """Write the not-before line of the issue with `not_before`, in place of each earlier not-before
     line, so that the runner starts no worker on the issue before that time."""
-    repo, timeout = _repository_and_timeout()
-    body = _backlog_issue(repo, number, timeout).body
+    repo, timeout = repository_and_timeout()
+    body = live_backlog_issue(repo, number, timeout).body
     github.edit_issue_body(repo, number, with_not_before(body, not_before), timeout)
     print(f"{repo}#{number} waits until {not_before_text(not_before)}")
     return 0
@@ -531,7 +531,7 @@ def split(request: Split) -> int:
     if request.parent is not None and plan.parent not in (None, request.parent):
         raise YesMergeError(f"--parent names #{request.parent}, but the task block names the parent #{plan.parent}")
     parent = request.parent or plan.parent
-    repo, timeout = _repository_and_timeout()
+    repo, timeout = repository_and_timeout()
     if parent is None:
         target = _new_parent_target(repo, timeout, plan, request.done_when)
     else:
@@ -658,7 +658,7 @@ def drop(request: Drop) -> int:
     that names the items, also when the issue was closed already, then write the lines.
     Without it, print the dependent issues and the command that moves their lines. A dependent issue
     is an open backlog issue whose `after` line names the dropped issue."""
-    repo, timeout = _repository_and_timeout()
+    repo, timeout = repository_and_timeout()
     dependents = [
         issue for issue in github.open_backlog_issues(repo, timeout) if request.issue in parse_body(issue.body).after
     ]
@@ -769,7 +769,7 @@ def done(issue: PullReference) -> int:
     timeout = load_machine_config().call_timeout_seconds
     with project_database() as (connection, current):
         repo = current.repo if issue.repo is None else project_of_repo(connection, issue.repo).repo
-    if HUMAN_ACTION_LABEL not in _backlog_issue(repo, issue.number, timeout).labels:
+    if HUMAN_ACTION_LABEL not in live_backlog_issue(repo, issue.number, timeout).labels:
         raise YesMergeError(f"{repo}#{issue.number} has no label {HUMAN_ACTION_LABEL}, so it is no step of the human")
     print(close_backlog_issue(repo, timeout, issue.number, _step_done("with yesmerge backlog done")))
     return 0
@@ -888,7 +888,7 @@ def _parent_close(repo: str, sub_issues: Sequence[ListedIssue]) -> IssueClose:
 
 def close_issue_with_comment(repo: str, timeout: float, number: int, close: IssueClose) -> str:  # noqa: PLR0913
     """Post the comment, then close the issue, and say so. An issue closed already is left as it is."""
-    if _backlog_issue(repo, number, timeout).state == "closed":
+    if live_backlog_issue(repo, number, timeout).state == "closed":
         return f"{repo}#{number} is closed already"
     github.add_comment(repo, number, close.comment, timeout)
     github.close_issue(repo, number, close.reason, timeout)
@@ -926,13 +926,13 @@ def _open_pull_request_of(repo: str, branch: str, timeout: float) -> int | None:
     return next((pull.number for pull in pulls if pull.head_branch == branch), None)
 
 
-def _repository_and_timeout() -> tuple[str, float]:
+def repository_and_timeout() -> tuple[str, float]:
     """The repository of the project that holds the current folder, and the timeout of a call."""
     with project_database() as (_, project):
         return project.repo, load_machine_config().call_timeout_seconds
 
 
-def _backlog_issue(repo: str, number: int, timeout: float) -> Issue:
+def live_backlog_issue(repo: str, number: int, timeout: float) -> Issue:
     """The issue, read live. A PR is refused, because a PR is no backlog issue."""
     found = github.issue(repo, number, timeout)
     if found.pull_request:
