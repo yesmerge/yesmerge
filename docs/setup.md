@@ -140,8 +140,10 @@ Write `"none"` for `precommit` or `coverage` when the project has no such comman
 `yesmerge evidence run` runs no such command, and with `coverage = "none"` the gate demands no
 changed-line coverage. `yesmerge doctor --project` warns on each `"none"`.
 Find the commands in the project, and run each one on the default branch before you ask.
-When the project has tests and a coverage command, add a temporary source file that no test loads.
-Then run the `tests` command, and delete the file. When the coverage report leaves out the file,
+When the project has tests and a coverage command, check that the `tests` command writes the
+report that diff-cover reads. When the `coverage` command builds the report, such as from Go's
+`cover.out`, move that step to the end of the `tests` command. Then add a temporary source file that
+no test loads, run the `tests` command, and delete the file. When the report leaves out the file,
 change the `tests` command or add a test. The paragraph "diff-cover skips each changed file" of
 *Set up a project* of the manual says how.
 
