@@ -79,7 +79,7 @@ CommandKind = Literal["setup step", "check"]
 
 class TrialRun(FrozenModel):
     """One run of one command in one round. `passed` is None when the command did not run, because an
-    earlier command of the round failed. `failure` holds the error of a failed run."""
+    earlier command failed. `failure` holds the error of a failed run."""
 
     round: int
     kind: CommandKind
@@ -156,7 +156,7 @@ def trial(folder: Path) -> int:
         place = _Place(worktree, environment, timeout)
         setup = _runs_after([], _commands(ROUNDS[0], "setup step", config.setup.steps), place)
         worktree_bytes = folder_bytes(worktree)
-        runs = [*setup, *_checks_after_setup(setup, config, place)]
+        runs = [*setup, *_runs_after_first_setup(setup, config, place)]
         probe = coverage_probe(config, place, runs)
     result = TrialResult(
         at=datetime.now(UTC),
@@ -342,7 +342,7 @@ def _commands(number: int, kind: CommandKind, steps: Sequence[Step]) -> list[_Co
     return [_Command(number, kind, step) for step in steps]
 
 
-def _checks_after_setup(setup: Sequence[TrialRun], config: ProjectConfig, place: _Place) -> list[TrialRun]:
+def _runs_after_first_setup(setup: Sequence[TrialRun], config: ProjectConfig, place: _Place) -> list[TrialRun]:
     """The runs of the rounds after the `setup` runs of round 1, as `ROUNDS` says. The checks of each
     round run only after every step of `setup` passed. The `[setup]` steps of round 2 run also after a
     failed check, as a new launch of a worker runs them. The check of `_clean_worktree_run` follows the
@@ -358,8 +358,8 @@ def _checks_after_setup(setup: Sequence[TrialRun], config: ProjectConfig, place:
 
 
 def _runs_after(earlier: Sequence[TrialRun], commands: Sequence[_Command], place: _Place) -> list[TrialRun]:
-    """The run of each command, in order, after the `earlier` runs of the round. After a failed run, no
-    later command of the round runs, as in `yesmerge work start` and in `yesmerge evidence run`."""
+    """The run of each command, in order, after the `earlier` runs. After a failed run, no later command
+    runs, as in `yesmerge work start` and in `yesmerge evidence run`."""
     runs: list[TrialRun] = []
     for command in commands:
         ready = all(run.passed for run in [*earlier, *runs])
@@ -419,6 +419,6 @@ def _clean_worktree_run(number: int, place: _Place) -> TrialRun:
 
 
 def _not_run(command: _Command) -> TrialRun:
-    """The run of a command that did not run, because an earlier command of the round failed."""
+    """The run of a command that did not run, because an earlier command failed."""
     print(f"round {command.round}, {command.kind} {command.step.name}: not run, because a command before it failed")
     return TrialRun(round=command.round, kind=command.kind, name=command.step.name, passed=None, seconds=0.0)
