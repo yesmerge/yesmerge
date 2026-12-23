@@ -29,7 +29,7 @@ Two more CLIs are optional. Each one adds a reviewer of another model family:
 
 | What | What it adds | Checked by |
 |---|---|---|
-| The Codex CLI `codex`, signed in to a ChatGPT plan | the Codex reviewer of round 1 and of the later rounds, and the Codex inventor of the direction check | `yesmerge doctor` names it when the PATH does not find it, and fails nothing |
+| The Codex CLI `codex`, signed in to a ChatGPT plan | the Codex reviewer of round 1 and of the later rounds, and the Codex inventor of the direction check when `[direction] inventors` names `codex` | `yesmerge doctor` names it when the PATH does not find it, and fails nothing |
 | The Antigravity CLI `agy`, signed in to a Google plan | the Gemini reviewer of round 1 | as for `codex` |
 
 Without either CLI, round 1 runs the Claude reviewer alone, and each later round runs Claude in
@@ -2229,7 +2229,8 @@ human's yes answers every event.
 The table `[direction]` of `yesmerge.toml` holds the numbers of the signals on a file, the files
 that the signals `sequence` and `repeated-problems` ignore, and `evidence`, the files that a run may read as evidence from
 real use. Its list `inventors` holds the inventor seats, the vendors whose inventor
-`yesmerge challenge designs` starts, such as `gemini` for an `agy` inventor. The template that `yesmerge init` writes lists the defaults.
+`yesmerge challenge designs` starts. The default is `claude` alone. A project can add `codex`, or
+`gemini` for an `agy` inventor. The template that `yesmerge init` writes lists the defaults.
 
 ## Evidence
 

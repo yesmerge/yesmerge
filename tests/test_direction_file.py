@@ -49,14 +49,17 @@ FILE = "src/widget/shell.py"
 NOW = datetime.now(UTC)
 #: The Why line of a direction issue that the signal `sequence` filed.
 SIGNAL_LINE = f"PR #10 filed #20; PR #11 worked on #20, changed {FILE} and filed #21"
+#: The `[direction]` table of a project that seats a Claude inventor and a Codex inventor.
+TWO_INVENTOR_SEATS = '[direction]\ninventors = ["claude", "codex"]\n'
 
 
 @pytest.fixture
 def database(  # noqa: PLR0913
     fake_github: FakeGithub, registered_checkout: RegisteredCheckout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> sqlite3.Connection:
-    """The registered repository `acme/widget` as the current folder, on the branch `feature`."""
-    (registered_checkout.folder / "yesmerge.toml").write_text("", encoding="utf-8")
+    """The registered repository `acme/widget` as the current folder, on the branch `feature`, with the
+    inventor seats of Claude and Codex."""
+    (registered_checkout.folder / "yesmerge.toml").write_text(TWO_INVENTOR_SEATS, encoding="utf-8")
     git(registered_checkout.folder, "switch", "--quiet", "--create", "feature")
     monkeypatch.setattr(headless_runs, "MATERIAL_ROOT", tmp_path)
     return registered_checkout.connection
@@ -994,6 +997,20 @@ def test_a_machine_without_codex_starts_no_codex_inventor_while_no_codex_sample_
         "the command leaves out the codex inventor, because its agent CLI `codex` is not on the PATH\n"
     )
     assert "inventor failed" not in out
+
+
+@pytest.mark.usefixtures("direction_issue")
+def test_a_project_without_inventor_seats_starts_only_the_claude_inventor(
+    database: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The default of `[direction] inventors` is the Claude seat alone, so no Codex inventor runs."""
+    (Path.cwd() / "yesmerge.toml").write_text("", encoding="utf-8")
+    monkeypatch.setattr(github, "pull_request_comments", no_comments)
+    runs = RunsByModel({FABLE: [(0, "Fable designs\n")], JUDGE: [(0, judge_with_data("Ranked", "A"))]})
+    monkeypatch.setattr(command, "run_to_log", runs)
+    assert main(["challenge", "designs", "--path", "src/widget"]) == 0
+    assert set(runs.prompts) == {FABLE, JUDGE}
+    assert database.execute("SELECT kind, model FROM challenges").fetchall() == [("inventor", FABLE), ("judge", FABLE)]
 
 
 @pytest.mark.usefixtures("direction_issue")
