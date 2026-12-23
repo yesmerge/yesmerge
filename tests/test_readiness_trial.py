@@ -1,5 +1,6 @@
 import json
 import re
+import shlex
 from pathlib import Path
 
 import pytest
@@ -285,8 +286,10 @@ def test_a_probe_file_that_git_ignores_ends_the_probe_and_not_the_trial(
 
 def test_a_report_that_leaves_out_the_probe_file_gets_the_warning() -> None:
     probe = CoverageProbe(file=PROBE_FILE, outcome="left out")
-    line = probe_line(probe, Path("/my projects/widget"))
-    assert line == LEFT_OUT_LINE.format(file=PROBE_FILE, checkout="'/my projects/widget'")
+    checkout = Path("/my projects/widget")
+    line = probe_line(probe, checkout)
+    assert line == LEFT_OUT_LINE.format(file=PROBE_FILE, checkout=shlex.quote(str(checkout)))
+    assert "'" in line
 
 
 @pytest.mark.parametrize(

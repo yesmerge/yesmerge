@@ -814,6 +814,9 @@ WITH_COVERAGE = ["check tests: make test", "check coverage: diff-cover coverage.
 WITHOUT_COVERAGE = ["check tests: make test"]
 #: The probe file of the trials of `test_the_doctor_warns_on_the_coverage_probe_of_a_passed_trial`.
 PROBE_FILE = "src/yesmerge_coverage_probe.py"
+#: The primary checkout of those trials, and the text by which a warning names it on this platform.
+PROBE_CHECKOUT = Path("/project")
+QUOTED_PROBE_CHECKOUT = shlex.quote(str(PROBE_CHECKOUT))
 
 
 def trial_result(commands: list[str], passed: bool, probe: CoverageProbe | None) -> TrialResult:
@@ -846,13 +849,13 @@ def trial_result(commands: list[str], passed: bool, probe: CoverageProbe | None)
     [
         (None, None),
         (trial_result(WITH_COVERAGE, False, None), None),
-        (trial_result(WITH_COVERAGE, True, None), NO_COVERAGE_PROBE_LINE.format(checkout="/project")),
+        (trial_result(WITH_COVERAGE, True, None), NO_COVERAGE_PROBE_LINE.format(checkout=QUOTED_PROBE_CHECKOUT)),
         (trial_result(WITHOUT_COVERAGE, True, None), None),
         (trial_result(["setup step coverage: make cov", *WITHOUT_COVERAGE], True, None), None),
         (trial_result(WITH_COVERAGE, True, CoverageProbe(file=PROBE_FILE, outcome="listed")), None),
         (
             trial_result(WITH_COVERAGE, True, CoverageProbe(file=PROBE_FILE, outcome="left out")),
-            LEFT_OUT_LINE.format(file=PROBE_FILE, checkout="/project"),
+            LEFT_OUT_LINE.format(file=PROBE_FILE, checkout=QUOTED_PROBE_CHECKOUT),
         ),
         (
             trial_result(WITH_COVERAGE, True, CoverageProbe(file=None, outcome="not run", detail="no source file")),
@@ -873,4 +876,4 @@ def trial_result(commands: list[str], passed: bool, probe: CoverageProbe | None)
 def test_the_doctor_warns_on_the_coverage_probe_of_a_passed_trial(
     trial: TrialResult | None, warning: str | None
 ) -> None:
-    assert coverage_probe_lines(trial, Path("/project")) == ([] if warning is None else [warning])
+    assert coverage_probe_lines(trial, PROBE_CHECKOUT) == ([] if warning is None else [warning])
