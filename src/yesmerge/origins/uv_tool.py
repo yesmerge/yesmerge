@@ -10,7 +10,9 @@ limit, reinstall the release that was installed before, with its standards and w
 add-ons that were installed before. When `PRAGMA
 user_version` of the database moved during the install, a command of the new release migrated the
 database, and the release installed before refuses a newer database. The install then keeps the new
-release.
+release. `install_checked` returns an `InstallResult`, whose `InstallOutcome` names what the install
+left on the machine. It raises only when the install could not reach such an outcome, such as after a
+failed roll back.
 
 uv records the add-ons of the tool, each with its repository and its ref, in the receipt of the tool.
 Each install reads them there. An add-on whose ref is a branch comes at the newest commit of the
@@ -30,8 +32,10 @@ import sys
 import time
 import tomllib
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass
+from enum import StrEnum
+from functools import partial
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import parse_qsl, urlsplit
@@ -95,9 +99,34 @@ class CommandFailedError(YesMergeError):
     network."""
 
 
-class ToolUnchangedError(CommandFailedError):
-    """The uv call of an install failed. uv fetches every package before it removes one, so the tool
-    stays as it was."""
+class InstallOutcome(StrEnum):
+    """What an install left on the machine."""
+
+    #: The release of the request, which passed its setups and its probes.
+    INSTALLED = "installed"
+    #: The tool as it was: a wait before the uv call passed, such as the pause of a job.
+    WAITED = "waited"
+    #: The release before, or no release when none answered before: the uv call failed, and the tool
+    #: still answers with the release before, or no release answered before the install.
+    UNCHANGED = "unchanged"
+    #: The release before: the uv call failed after it removed part of the tool, and the install
+    #: removed the partial tool and installed the release before again.
+    REPAIRED = "repaired"
+    #: The release before: the new release failed a setup or a probe, or its uv call passed its time
+    #: limit, and the install rolled back.
+    ROLLED_BACK = "rolled back"
+    #: What the failed install left, without a roll back, after a failure as for `ROLLED_BACK`: the
+    #: database left the schema of the release before, or no release answered before.
+    KEPT = "kept"
+
+
+@dataclass(frozen=True)
+class InstallResult:
+    """The outcome of an install, and its detail for the human: what failed, and what the install did
+    after it. The detail of `INSTALLED` names the release and its add-ons."""
+
+    outcome: InstallOutcome
+    detail: str
 
 
 class ToolSource(NamedTuple):
@@ -205,61 +234,80 @@ def from_package_index() -> bool:
     return not (_SOURCE_KEYS & {*core.model_fields_set, *(core.model_extra or {})})
 
 
-def install_checked(run: Run, folder: Path, request: InstallRequest) -> bool:
+def install_checked(run: Run, folder: Path, request: InstallRequest) -> InstallResult:
     """Install the release of `request` with the add-ons of the installed tool, and run the setups and
     the probes, whose guard probe runs in `folder`. When one failed, roll back to what was installed
-    before, unless the database schema moved during the install, and return False. When the uv call
-    passed its time limit, roll back in the same way, and raise its `CommandTimedOutError` again. The
-    caller holds `MOVE_LOCK`."""
-    with install_marked():
+    before, unless the database schema moved during the install. When the uv call passed its time
+    limit, roll back in the same way. Print the detail of the result, and return the result. The caller
+    holds `MOVE_LOCK`."""
+    with install_marked(), ExitStack() as paused:
         before = _installed_tool(run)
         release = request.tag or before.tag
         if not release:
             raise YesMergeError(f"`{TOOL} version` names no installed release; install one with `uv tool install`")
-        with request.paused():
+        try:
+            paused.enter_context(request.paused())
             request.quiet()
-            try:
-                _install(run, _install_command(request.source, release, before.addons))
-            except CommandTimedOutError:
-                # uv may have rewritten part of the tool, and a passed probe cannot show that the rest of
-                # the tool works, so the install rolls back without the setups and the probes.
-                _roll_back_unless_migrated(run, before, request.source)
-                raise
-            except CommandFailedError as error:
-                raise ToolUnchangedError(f"{error}{_repaired(run, before, request, error)}") from error
-            setups = {command: run(command, None) for command in SETUPS}
-            failed = _failures(setups, probes(run, release.removeprefix("v"), folder))
-            if failed:
-                print("; ".join(failed), file=sys.stderr)
-                _roll_back_unless_migrated(run, before, request.source)
-                return False
-    print(f"installed {release} with {len(before.addons)} add-ons")
-    return True
+        except WaitPassedError as error:
+            return _printed(InstallResult(InstallOutcome.WAITED, f"installed nothing: {error}"))
+        try:
+            _install(run, _install_command(request.source, release, before.addons))
+        except CommandTimedOutError as error:
+            # uv may have rewritten part of the tool, and a passed probe cannot show that the rest of
+            # the tool works, so the install rolls back without the setups and the probes.
+            return _printed(_after(error, partial(_roll_back_unless_migrated, run, before, request.source)))
+        except CommandFailedError as error:
+            return _printed(_after(error, partial(_repaired, run, before, request)))
+        setups = {command: run(command, None) for command in SETUPS}
+        failed = _failures(setups, probes(run, release.removeprefix("v"), folder))
+        if failed:
+            return _printed(_after("; ".join(failed), partial(_roll_back_unless_migrated, run, before, request.source)))
+    return _printed(InstallResult(InstallOutcome.INSTALLED, f"installed {release} with {len(before.addons)} add-ons"))
 
 
-def _repaired(run: Run, before: _InstalledTool, request: InstallRequest, failure: CommandFailedError) -> str:  # noqa: PLR0913 -- one model of the four would serve only this call
-    """After the uv call that failed with `failure`, install the release `before` again when the tool no
-    longer answers with it, and return the sentence that says so. Return an empty text when the tool is
-    whole, or when no release was installed before. A failed repair raises `CommandFailedError`, also a
-    wait before it that passes, because the partial tool then stays. The version check, the wait and the
-    uninstall can each take 300 seconds while the tool may be partial. So the repair writes the install
-    marker again before each of them."""
+def _printed(result: InstallResult) -> InstallResult:
+    """Print the detail of `result`, on stdout for `INSTALLED` and on stderr otherwise, and return it."""
+    print(result.detail, file=sys.stdout if result.outcome is InstallOutcome.INSTALLED else sys.stderr)
+    return result
+
+
+def _after(failure: object, action: Callable[[], InstallResult]) -> InstallResult:
+    """Run `action`, which `failure` started, and return its result, whose detail names `failure` first.
+    When `action` raises, raise `YesMergeError` with `failure` in front of its message, so that the
+    cause of a failed roll back or repair stays in the message."""
+    try:
+        result = action()
+    except YesMergeError as error:
+        raise YesMergeError(f"{failure}; {error}") from error
+    return InstallResult(result.outcome, f"{failure}; {result.detail}")
+
+
+def _repaired(run: Run, before: _InstalledTool, request: InstallRequest) -> InstallResult:
+    """After a failed uv call, install the release `before` again when the tool no longer answers with
+    it. The result is `REPAIRED` then, and `UNCHANGED` when the tool is whole, or when no release was
+    installed before. A failed repair raises `CommandFailedError`, also a wait before it that passes,
+    because the partial tool then stays. The version check, the wait and the uninstall can each take 300
+    seconds while the tool may be partial. So the repair writes the install marker again before each of
+    them."""
     if not before.tag:
-        return ""
+        return InstallResult(InstallOutcome.UNCHANGED, "repaired nothing: no release answered before the install")
     install_marker().touch()
     if installed_tag(run) == before.tag:
-        return ""
+        return InstallResult(InstallOutcome.UNCHANGED, f"the tool still answers with {before.tag}")
     install_marker().touch()
     try:
         request.quiet()
     except WaitPassedError as error:
         raise CommandFailedError(
-            f"{failure}; the failed call left part of the tool, and the wait before its repair passed: {error}"
+            f"the failed call left part of the tool, and the wait before its repair passed: {error}"
         ) from error
     install_marker().touch()
     required(run, ("uv", "tool", "uninstall", TOOL_NAME))
     _install(run, _install_command(request.source, before.tag, before.addons))
-    return f"; the failed call left part of the tool, so the install removed it and installed {before.tag} again"
+    return InstallResult(
+        InstallOutcome.REPAIRED,
+        f"the failed call left part of the tool, so the install removed it and installed {before.tag} again",
+    )
 
 
 def wait_for_quiet_tool(wait_seconds: float) -> None:
@@ -423,21 +471,21 @@ def _schema_version() -> int:
         return 0
 
 
-def _roll_back_unless_migrated(run: Run, before: _InstalledTool, source: ToolSource) -> None:
-    """Roll back to the tool `before`, unless no tool answered before, or the database left the schema
-    that the tool had. The release of `before` refuses a database newer than its own schema."""
+def _roll_back_unless_migrated(run: Run, before: _InstalledTool, source: ToolSource) -> InstallResult:
+    """Roll back to the tool `before`, and return `ROLLED_BACK`. Return `KEPT` without a roll back when
+    no tool answered before, or when the database left the schema that the tool had. The release of
+    `before` refuses a database newer than its own schema."""
     if not before.tag:
-        return
+        return InstallResult(InstallOutcome.KEPT, "rolled back nothing: no release answered before the install")
     schema_after = _schema_version()
     if schema_after != before.schema:
-        print(
+        return InstallResult(
+            InstallOutcome.KEPT,
             f"kept the new release: the database moved from schema {before.schema} to {schema_after}, "
             f"which {before.tag} refuses",
-            file=sys.stderr,
         )
-        return
     _roll_back(run, before, source)
-    print(f"rolled back to {before.tag}", file=sys.stderr)
+    return InstallResult(InstallOutcome.ROLLED_BACK, f"rolled back to {before.tag}")
 
 
 def _roll_back(run: Run, before: _InstalledTool, source: ToolSource) -> None:

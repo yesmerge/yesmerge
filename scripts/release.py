@@ -50,6 +50,7 @@ from yesmerge.names import MARKETPLACE, PLUGIN_ID
 from yesmerge.origins import uv_tool
 from yesmerge.origins.launchd import gui_domain
 from yesmerge.origins.uv_tool import (
+    InstallOutcome,
     InstallRequest,
     Run,
     ToolSource,
@@ -130,12 +131,13 @@ def reinstall(run: Run, folder: Path) -> int:
 
 def _install_checked(run: Run, folder: Path, tag: str | None) -> bool:
     """Install the release `tag`, or the installed release again when `tag` is None, as
-    `install_checked` of `yesmerge.origins.uv_tool` says, and return whether it passed. The whole change
-    holds `service.MOVE_LOCK`, so that no `service install` loads a job during an install, and so that a
-    `deploy`, a `reinstall` and an upgrade at the same time do not undo each other's release."""
+    `install_checked` of `yesmerge.origins.uv_tool` says, and return whether the release passed its
+    checks. The whole change holds `service.MOVE_LOCK`, so that no `service install` loads a job during
+    an install, and so that a `deploy`, a `reinstall` and an upgrade at the same time do not undo each
+    other's release."""
     request = InstallRequest(tag=tag, source=GIT_SOURCE, paused=service.jobs_paused)
     with move_locked(service.MOVE_LOCK, service.PAUSE_WAIT_SECONDS):
-        return uv_tool.install_checked(run, folder, request)
+        return uv_tool.install_checked(run, folder, request).outcome is InstallOutcome.INSTALLED
 
 
 def _restart_dashboard(run: Run) -> None:
