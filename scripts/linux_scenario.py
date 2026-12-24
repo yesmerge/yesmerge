@@ -59,6 +59,8 @@ SAMPLE_PREFIX = "tasklist-go-linux-"
 #: The age in hours after which the sample repository of an earlier run belongs to a run that has ended:
 #: the driver's limit of 120 minutes, plus the setup before the driver, with room to spare.
 ENDED_RUN_HOURS = 3
+#: The most repositories of the test account that the deletion step reads.
+REPOSITORY_LIST_LIMIT = 1000
 #: How long the container's systemd may take to boot.
 BOOT_SECONDS = 120
 #: Waits until systemd opens its socket, which `systemctl` needs, and then until the boot ends. Right
@@ -160,7 +162,7 @@ def deletion_lines(sample: str) -> list[str]:
     return [
         'owner="$(gh api user --jq .login)"',
         f'cutoff="$(date -u -d "-{ENDED_RUN_HOURS} hours" +%Y-%m-%dT%H:%M:%SZ)"',
-        f'gh repo list "$owner" --limit 1000 --json name,createdAt --jq \'.[] | select(.name | startswith("{SAMPLE_PREFIX}"))'
+        f'gh repo list "$owner" --limit {REPOSITORY_LIST_LIMIT} --json name,createdAt --jq \'.[] | select(.name | startswith("{SAMPLE_PREFIX}"))'
         f" | select({older}) | .name' > ~/old-repositories",
         "while read -r name; do",
         '  if gh repo delete "$owner/$name" --yes 2> ~/delete-error; then echo "deleted $name";'
@@ -204,10 +206,8 @@ def checked_docker(name: str, *arguments: str, stdin: str | None = None) -> None
 
 
 def prepare(container: str, files: dict[str, str]) -> None:
-    """Start `container` from the image, wait for its systemd, and copy in the bundle of `HEAD` with its
-    tags and each token file."""
-    checked_docker("image", "build", "--quiet", "--tag", IMAGE, str(IMAGE_FOLDER))
-    checked_docker("container", "run", "--detach", "--privileged", "--cgroupns=host", "--name", container, IMAGE)
+    """Wait for the systemd of the started `container`, and copy in the bundle of `HEAD` with its tags and
+    each token file."""
     # `--wait` prints `degraded` and exits 1 when a unit failed, which leaves the scenario's units able to run.
     boot = docker("exec", container, "timeout", str(BOOT_SECONDS), "bash", "-c", BOOT_WAIT)
     if boot.stdout.strip() not in BOOTED_STATES:
@@ -252,6 +252,9 @@ def run_scenario(files: dict[str, str]) -> int:
     of failed cases. A failed removal counts as one failed case, because the container holds the tokens."""
     checked_docker("docker", "version", "--format", "{{.Server.Version}}")
     container = f"yesmerge-scenario-{random_letters()}"
+    checked_docker("image", "build", "--quiet", "--tag", IMAGE, str(IMAGE_FOLDER))
+    # The removal below runs only for a container that this run created, never for another run's container.
+    checked_docker("container", "run", "--detach", "--privileged", "--cgroupns=host", "--name", container, IMAGE)
     try:
         failed = run_steps(container, files)
     except ScenarioError as error:

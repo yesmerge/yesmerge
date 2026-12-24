@@ -95,7 +95,8 @@ standard, a skill or a prompt gives to `--label`.
   with systemd from `scripts/linux_scenario/Dockerfile` on the Mac, installs the prerequisites as a
   new user, runs the phases of `scripts/platform_check.py` and the driver on the checkout's `HEAD`,
   prints their lines and `passed` or `failed: <the number of failed cases>`, and removes the
-  container. After a pass, it deletes the sample repositories of this run and of each earlier run.
+  container. After a pass, it deletes its own sample repository and each
+  sample repository that is more than 3 hours old.
 - `scripts/scenario_driver.py`: the human's part in the four scenario issues of the Go sample on a
   test day. It files the issues, types the yes and the hold into interactive `claude` sessions when
   the gate waits for them, and prints one `pass` or `fail` line per check of the scenario.

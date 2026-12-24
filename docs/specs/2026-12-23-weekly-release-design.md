@@ -315,9 +315,16 @@ no other copy.
   the line `fail docker: <the error>`. The worker then holds the week's release as step 6 of section
   3.2 says, files no issue, and names the daemon in its completion note. The driver's own time limit,
   120 minutes by default, ends a hung scenario.
-- **Two runs at once**: The random names keep two containers and two sample repositories apart. The
-  token of the test account cannot delete a repository, so each run leaves one private repository
-  under the test account.
+- **Two runs at once**: The random names keep two containers and two sample repositories apart.
+- **Old sample repositories**: A failed run keeps its sample repository, for a look at its issues and
+  PRs. A passed run then deletes its own sample repository, and each `tasklist-go-linux-*`
+  repository that is more than 3 hours old. The 3 hours exceed the driver's limit of 120 minutes
+  plus the steps before the driver, so no deletion hits a run that still runs. The token of the test
+  account needs the scope `delete_repo` for the deletion. A repository that the token cannot delete
+  prints a `warning` line, and the run still passes.
+- **A Linux test day at the same time**: A Linux test day names its repository with the same prefix
+  `tasklist-go-linux-`. So a passed run also deletes the repository of a Linux test day that started
+  more than 3 hours earlier and still runs.
 - **Line frequency**: One run prints its lines once a week.
 
 #### 3.4 The checks of a release
