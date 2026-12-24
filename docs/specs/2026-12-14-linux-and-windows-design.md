@@ -729,8 +729,10 @@ day ago. The next macOS case downloads the image again, which took 9 minutes on 
    B on macOS and on native Windows. The scenarios need Node 22 besides Go, and run before the phase
    `uninstall`.
 6. On native Windows, the case without Git for Windows.
-7. The phase `upgrade --project <the sample>`. On native Windows, the step runs the phase in a
-   process that UAC did not elevate: a task at the run level Limited in the signed-in desktop
+7. The phase `upgrade --project <the sample>`. On native Windows, the worker first stops every
+   process of the tool, as steps 1 and 2 of the upgrade by hand of *Install a release* of
+   `docs/manual.md` say, because the phase installs the tool again. The worker then runs the phase
+   in a process that UAC did not elevate: a task at the run level Limited in the signed-in desktop
    session of the test user. SSH gives that user an elevated process, which `yesmerge upgrade`
    refuses.
 8. The phase `uninstall`.
