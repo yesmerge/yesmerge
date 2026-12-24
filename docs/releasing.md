@@ -2,8 +2,9 @@
 
 This document holds the steps of a release of YesMerge on PyPI. The worker of the week's release
 issue follows the steps of *The weekly release*. A PR that repairs a broken setup, a security problem
-or lost data follows *An urgent release*. Section 3 of
-`docs/specs/2026-12-23-weekly-release-design.md` gives the reasons for each step.
+or lost data follows *An urgent release*. A milestone, such as the alpha, waits for *The full test
+day before a milestone*. Section 3 of `docs/specs/2026-12-23-weekly-release-design.md` gives the
+reasons for each step of a release.
 
 A merge to `main` publishes nothing by itself. Only a tag `v<the version>` whose version has a
 section in `CHANGELOG.md` starts a release, as the paragraph of `docs/manual.md` that starts "A
@@ -178,3 +179,47 @@ and waits for no weekly release:
    merge.
 5. When another tag took the version, follow the rule of a taken version in the paragraph **Two runs
    at once.**
+
+## The full test day before a milestone
+
+A milestone is the alpha of #113, the launch of #120, or a release that raises the first number of
+the version, such as 1.0.0. The checks of step 5 run scenario A on Linux only. So a release can pass
+them with a defect that only another platform shows, such as the typed yes on native Windows. A
+milestone therefore goes out only after a full test day passes on the release that the milestone
+gives to users.
+
+The full test day runs the test days T10, T16, T11 and T12 of section 3.10 of
+`docs/specs/2026-12-14-linux-and-windows-design.md` again, in that order and with their steps.
+Together the four days run these scenarios:
+
+| Scenario | Platforms |
+|---|---|
+| A, the Go sample with `scripts/scenario_driver.py` | Linux, macOS, native Windows, WSL2 and the Desktop app |
+| B, the TypeScript project with planted faults, with `scripts/setup_scenario.py` | Linux, macOS and native Windows |
+| C, the project with a TypeScript part and a Python part, with `scripts/setup_scenario.py` | Linux |
+
+Take these steps for each milestone:
+
+1. File the test-day issue of the milestone with `yesmerge backlog file`. Then make the milestone's
+   issue wait for it with
+   `yesmerge backlog after <the milestone's issue> --add <the test-day issue>`. For a release that
+   raises the first number, the issue of that release waits for the test-day issue in the same way.
+2. The worker of the test-day issue checks out the tag `v<the newest release>`, which step 1 of
+   *The weekly release* finds. The worker runs each test day from that checkout, and builds the
+   wheel of the day from it.
+3. The worker posts the lines of each day on the test-day issue. It files each failure with
+   `--label escape` when a merged PR caused it, and with `--label cleanup` otherwise. Then it runs
+   `yesmerge backlog after <the test-day issue> --add <each filed issue> --blocked "<the failed cases>"`.
+4. When the runner starts the worker again, the worker checks that the newest release holds the
+   repair of each filed issue, such as with
+   `git merge-base --is-ancestor <the merge commit of the repair> v<the newest release>`. When a
+   repair is missing, the worker runs
+   `yesmerge backlog not-before <the test-day issue> "<the Monday after the next Sunday> 00:00"`,
+   because the weekly release starts on Sunday. Then the worker ends the turn with `GATE: done`.
+5. Otherwise the worker runs each test day with a failed case again, on the newest release. When a
+   case fails again, the worker goes on at step 3.
+6. The worker closes the test-day issue when every case of the four days has passed. The comment
+   that closes the issue names the release of each day.
+
+The rule accepts one risk: a weekly release after the full test day ships with the checks of step 5
+only, so the milestone can give users a version that the full test day did not run.
