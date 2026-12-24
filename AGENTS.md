@@ -22,3 +22,6 @@ When a file of your reading list is missing, stop and ask the human to run
 `yesmerge standards install`.
 
 The list of this project's building blocks is `docs/architecture.md`.
+
+A PR that repairs a broken setup, a security problem or lost data releases at once: follow the
+section *An urgent release* of `docs/releasing.md`.

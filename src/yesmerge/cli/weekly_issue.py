@@ -4,9 +4,10 @@ Sunday 06:00, a step files the week's issue once. A row of `health_cursors` hold
 the newest week whose issue the step filed or found, so that an empty answer of GitHub's list of the
 label's issues files no second issue of the week. The step builds the week's issue from the label's
 issues, open and closed. A step lists and files in the issue repository of its project, which
-`[health] issue_repos` of the machine config names. A GitHub call that fails is printed, and the next
-pass tries again. A dry run prints the issue that the step would file, and writes nothing. The module
-also holds the check that a filing in an issue repository other than the project's own goes to a
+`[health] issue_repos` of the machine config names, unless the step names another repository, as
+the release step names the project's own repository. A GitHub call that fails is printed, and the
+next pass tries again. A dry run prints the issue that the step would file, and writes nothing. The
+module also holds the check that a filing in an issue repository other than the project's own goes to a
 private repository, which the health step makes too, and the place of a moved issue and of its project,
 which the text of a moved issue names."""
 
@@ -42,6 +43,8 @@ class WeeklyIssue:
     week: ReportWeek
     #: The week's issue, built from every issue of the label, open and closed.
     item: Callable[[Sequence[ListedIssue]], BacklogItem]
+    #: The repository that holds the step's issues, or None for the issue repository of the project.
+    repo: str | None = None
 
 
 def file_weekly_issue(run: GateRun, weekly: WeeklyIssue, *, dry_run: bool) -> IssueReference | None:
@@ -49,7 +52,7 @@ def file_weekly_issue(run: GateRun, weekly: WeeklyIssue, *, dry_run: bool) -> Is
     label carries the week's title already. Return the filed issue, or None when the pass filed
     nothing. The step asks GitHub again after an empty list before it files, for a week
     that the cursor has not reached yet."""
-    repo = issue_repository(run.project)
+    repo = weekly.repo or issue_repository(run.project)
     if cursor_week(run, weekly.cursor) >= weekly.week.first:
         return None
     try:

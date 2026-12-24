@@ -187,7 +187,7 @@ def quiet_last_steps(monkeypatch: pytest.MonkeyPatch) -> None:
 
         return step
 
-    for name in ("monitor", "check_vendors", "notify_reviewer_failures"):
+    for name in ("monitor", "check_vendors", "check_release", "notify_reviewer_failures"):
         monkeypatch.setattr(runner_pass, name, printer(name))
 
 
@@ -202,7 +202,8 @@ def test_the_pass_runs_each_addon_step_after_the_core_steps_and_logs_a_failed_ad
     out = capsys.readouterr().out
     step_line = STEP_LINE.format(repository=REPO, dry_run=dry_run, has_health=False)
     core_steps = [
-        out.index(f"core step {name} ran") for name in ("monitor", "check_vendors", "notify_reviewer_failures")
+        out.index(f"core step {name} ran")
+        for name in ("monitor", "check_vendors", "check_release", "notify_reviewer_failures")
     ]
     assert [*core_steps, out.index(step_line)] == sorted([*core_steps, out.index(step_line)])
     assert "the add-ons: the add-on raising failed to load: RuntimeError: the sample cannot start" in out

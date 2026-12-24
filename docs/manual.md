@@ -250,14 +250,22 @@ installed tool stays as it was.
 
 A release on PyPI is a tag `vX.Y.Z` whose version has a section in `CHANGELOG.md`. The new version is
 the version of the newest tag with its last number raised by one, because `deploy` never makes such a
-tag. To release, move the lines of *Unreleased* into a section of the new version, and merge the
-change. Then push the tag of the new version on the merge commit. The pushed tag starts the workflow
+tag. `docs/releasing.md` holds the steps of a release. The pushed tag starts the workflow
 `.github/workflows/release.yml`. The workflow skips a tag whose version has no section in
 `CHANGELOG.md`. Otherwise it builds the wheel and the source archive, installs the wheel and checks
 its version against the tag. It then uploads both files to PyPI by trusted publishing, which needs no
 stored token. It then creates the GitHub release with the version's section of `CHANGELOG.md` as its
 notes. The workflow runs only in the public repository. When the next delivered PR changes no
 file of the package, its delivery installs the release on the maintainer's machine.
+
+The release step of the runner pass files the week's release issue, from Sunday 06:00, for each
+project whose `yesmerge.toml` holds a `[release]` section and whose runner switch is on. The issue
+has the label `release`, and its title reads `Weekly release of <the repository>, <the day>`. Its
+body tells the worker to follow the document that `[release] steps` names, such as
+`docs/releasing.md`. The step files at most one issue a week, as the vendor step does, and a failed
+filing prints one line and tries again at the next pass. The step files in the project's own
+repository, also when `[health] issue_repos` maps the project to another repository, because the
+worker opens the release PR there. YesMerge's own `yesmerge.toml` holds the section.
 
 The workflow also pushes the plugin of the release as one commit to the branch `plugin-directory`,
 unless the branch holds a newer release.

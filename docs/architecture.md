@@ -81,6 +81,9 @@ standard, a skill or a prompt gives to `--label`.
   A project's `.claude/settings.json` enables the plugin, and names its output style
   `yesmerge:yesmerge-standards`.
 - `scripts/write_plugin_styles.py`: writes the plugin's output styles from the standards.
+- `docs/releasing.md`: the steps of the weekly and of the urgent release of YesMerge on PyPI, which
+  the worker of the release issue follows. Only that worker moves the branch `release`, which points
+  at the commit of the newest release.
 - `scripts/release.py`: the `[deliver]` commands of this repository, which tag and install each
   merge on the maintainer's machine, with each add-on that the installed tool holds, and install or
   update the plugin in each project that enables it. Its command `reinstall` installs the installed
@@ -209,6 +212,7 @@ GitHub issues and labels:
 - `direction`: the issue of a direction check on one file.
 - `vendor-check`: the issue of the week's check of the AI companies whose models the project uses,
   which the vendor step files.
+- `release`: the issue of the week's release of a project, which the release step files.
 - `tier:auto` and `tier:human`: the tier of a PR, which `yesmerge tier` moves.
 
 Parent issues and plans:
@@ -342,7 +346,8 @@ in place of a new job.
      reviewer run, holds back that turn by the sampler's shortest gap, as the sampler's own row does. The pass starts a worker on each open PR that
      no session holds. While the project's backlog switch is on, the pass also starts one backlog
      issue.
-  5. The supervisor step, the health step, the vendor step and the reviewer step run. The reviewer
+  5. The supervisor step, the health step, the vendor step, the release step and the reviewer step
+     run. The reviewer
      step sends a notice when a reviewer vendor failed on more than a quarter of its runs in the
      last 24 hours.
 - `com.yesmerge.dashboard`: `yesmerge dashboard serve`, always on. Its watchdog restarts the runner
@@ -522,3 +527,6 @@ Commands that read, print or set up:
   signal `repeated-problems` of the week before.
 - vendor step: the step of the pass, after the health step, that files the weekly `vendor-check`
   issue of each project whose `yesmerge.toml` holds a `[vendors]` section.
+- release step: the step of the pass, after the vendor step, that files the weekly `release` issue of
+  each project whose `yesmerge.toml` holds a `[release]` section. Its worker follows the document
+  that `[release] steps` names, which is `docs/releasing.md` in this repository.

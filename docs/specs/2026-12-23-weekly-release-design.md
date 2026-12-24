@@ -161,8 +161,9 @@ checkout. `check_release` of `src/yesmerge/cli/release_step.py` works as `check_
   `weekly release`, in a constant beside the step, because the space keeps the row apart from the
   row of each health source.
 - The body is the prompt `release/weekly_release.md`, filled with the repository and the path of
-  `[release] steps`. The prompt tells the worker to follow that file. In a moved issue, the body adds
-  the sentences of the vendor step's moved issue.
+  `[release] steps`. The prompt tells the worker to follow that file.
+- The step lists and files in the project's own repository, also when `[health] issue_repos` maps
+  the project to another repository, because the worker opens the release PR there.
 - The step gets its label as the vendor step gets `vendor-check`.
 
 The runner pass runs the step after the vendor step, as a `_LastStep`. A last step runs only for a

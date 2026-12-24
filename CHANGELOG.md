@@ -17,6 +17,9 @@ as the notes of the GitHub release.
 
 ### Added
 
+- `[release] steps` of `yesmerge.toml` opts a project into the weekly release. From Sunday 06:00,
+  the runner pass files one issue a week with the label `release`, whose worker releases the project
+  by the steps of the named document. YesMerge releases itself by `docs/releasing.md`.
 - `yesmerge project trial` runs a coverage probe after its two rounds. The probe stages a new `.py`,
   `.ts` or `.js` source file that no test loads, runs the `tests` and the `coverage` commands, and
   warns when the coverage report leaves out the file. diff-cover skips such a file, so a PR that

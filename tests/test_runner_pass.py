@@ -137,20 +137,24 @@ def test_an_unexpected_exception_of_one_project_fails_only_that_project_and_its_
         if run.project.repo == "acme/widget":
             raise RuntimeError("the vendor step broke")
 
+    def check_release(run: GateRun, *, dry_run: bool) -> None:
+        monitored.append(f"release {run.project.repo}")
+
     def notify_reviewer_failures(run: GateRun, *, dry_run: bool) -> None:
         monitored.append(f"reviewers {run.project.repo}")
 
     monkeypatch.setattr(runner_pass, "board_facts", stops_on_acme_second)
     monkeypatch.setattr(runner_pass, "monitor", monitor)
     monkeypatch.setattr(runner_pass, "check_vendors", check_vendors)
+    monkeypatch.setattr(runner_pass, "check_release", check_release)
     monkeypatch.setattr(runner_pass, "notify_reviewer_failures", notify_reviewer_failures)
     capsys.readouterr()
     assert main(["runner", "pass"]) == 1
     out, err = capsys.readouterr()
     assert any("feature/1: launched worker 00000001 in lease 1; took " in line for line in out.splitlines())
     assert monitored == [
-        *("health acme/second", "vendors acme/second", "reviewers acme/second"),
-        *("health acme/widget", "vendors acme/widget", "reviewers acme/widget"),
+        *("health acme/second", "vendors acme/second", "release acme/second", "reviewers acme/second"),
+        *("health acme/widget", "vendors acme/widget", "release acme/widget", "reviewers acme/widget"),
     ]
     vendor_failure = f"vendors: failed: {runner_pass.UNEXPECTED_FAILURE}: RuntimeError: the vendor step broke"
     assert any(line.endswith(vendor_failure) for line in out.splitlines())
