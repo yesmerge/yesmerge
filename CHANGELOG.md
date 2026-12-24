@@ -39,43 +39,18 @@ as the notes of the GitHub release.
   Without that test, the coverage report leaves out a file that no test loads, and diff-cover skips
   that file. So a PR that adds a file without a test passed `[checks] min_changed_line_coverage`.
   *Set up a project* of the manual shows the test, and the setup guide checks for it.
-- `yesmerge project add` adds the marketplace of the branch `release`, `yesmerge/yesmerge#release`,
-  which holds the newest release, so the plugin matches the program from PyPI. The README, the setup
-  guide's sentence, the doctor and the plugin's links name the guide and the manual on `release`
-  too. `project add` keeps a marketplace `yesmerge` that a machine added earlier, which follows
-  `main`. To move such a machine to `release`, run these two commands in a folder outside every
-  project, such as your home folder:
-
-  ```bash
-  claude plugin marketplace remove yesmerge
-  claude plugin marketplace add yesmerge/yesmerge#release
-  ```
-
-  The removal uninstalls the plugin from every scope. Install the plugin of `release` again at each
-  scope where you had installed it. Take each of the three steps below that matches an install of
-  yours, also when it is your only install:
-
-  - **Project scope**: The removal keeps the key `yesmerge@yesmerge` in the `.claude/settings.json`
-    of each project, such as a project of `yesmerge project add`. Run this command in the primary
-    checkout of each project whose `.claude/settings.json` holds the key:
-
-    ```bash
-    claude plugin install yesmerge@yesmerge --scope project
-    ```
-
-  - **User scope**: When you installed the plugin at user scope, such as with
-    `/plugin install yesmerge --marketplace yesmerge/yesmerge`, run this command once, in any
-    folder:
-
-    ```bash
-    claude plugin install yesmerge@yesmerge --scope user
-    ```
-
-  - **Local scope**: Run this command in each folder where you installed the plugin at local scope:
-
-    ```bash
-    claude plugin install yesmerge@yesmerge --scope local
-    ```
+- `yesmerge project add` adds the marketplace at the release tag of the installed program, such as
+  `yesmerge/yesmerge#v0.1220.1`, so the plugin matches the program from PyPI. The README, the setup
+  guide's sentence, the doctor and the plugin's links name the guide and the manual on the branch
+  `release`, which holds the newest release.
+- When the program comes from PyPI, each session start moves the plugin to the release of the
+  program while the two differ, such as on a machine whose marketplace follows `main` or `release`.
+  It runs `yesmerge upgrade --pin` in the background, and the session says so. The pin adds the
+  marketplace again at the program's tag, and installs the plugin again at each scope where you had
+  installed it. The new plugin loads at the next session or after `/reload-plugins`. After you
+  install this release, the next session start moves a marketplace of `main` or `release` by itself.
+- A hook of the plugin that finds no program names the install of the version that the plugin needs,
+  such as `uv tool install --python 3.14 yesmerge==0.1220.1`.
 - The development cycle runs the whole test suite fewer times. An agent measures the complexity and runs
   the end-to-end check before the suite, because each of the two can change the code. Between two review
   rounds the agent runs only the test files that a fix touches, and the suite runs again after the last

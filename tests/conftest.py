@@ -261,12 +261,13 @@ def copied_migrations(migrated_template: Path, monkeypatch: pytest.MonkeyPatch) 
 
 @pytest.fixture(autouse=True)
 def installed_from_the_repository(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every verdict of the guard sees a tool installed from YesMerge's repository, and reads no record
-    of the test run's own install. A `uv run` in the same checkout reinstalls YesMerge and removes that
-    record for a moment, so a verdict that read the record would fail at random while such a `uv run`
-    runs."""
+    """Every verdict of the guard and every session start sees a tool installed from YesMerge's
+    repository, and reads no record of the test run's own install. A `uv run` in the same checkout
+    reinstalls YesMerge and removes that record for a moment, so a verdict that read the record would
+    fail at random while such a `uv run` runs. A test of the upgrade steps sets its own install."""
     monkeypatch.setattr("yesmerge.hooks.guard.installed_repository", lambda: TOOL_REPOSITORY)
     monkeypatch.setattr("yesmerge.hooks.guard.installed_from_index", lambda: False)
+    monkeypatch.setattr("yesmerge.hooks.upgrade_steps.installed_from_index", lambda: False)
 
 
 @pytest.fixture(autouse=True)

@@ -61,6 +61,7 @@ from yesmerge.cli import (
     sweep,
     tier,
     uninstall,
+    upgrade,
     usage,
     work,
     worker_token,
@@ -444,6 +445,15 @@ def add_setup_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> No
         "--purge", action="store_true", help="remove also the database, the logs and the machine config"
     )
     set_run(uninstall_parser, lambda arguments: uninstall.uninstall(arguments.yes, arguments.purge))
+    upgrade_parser = add_parser("upgrade", help="keep the Claude Code plugin at the release of the program")
+    upgrade_parser.add_argument(
+        "--pin",
+        action="store_true",
+        required=True,
+        help="move the marketplace yesmerge to the release tag of the program, and install the plugin of that "
+        "tag again at each scope where it was installed; each session start runs it while the two differ",
+    )
+    set_run(upgrade_parser, lambda _arguments: upgrade.pin())
 
 
 def add_days_report_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> None:

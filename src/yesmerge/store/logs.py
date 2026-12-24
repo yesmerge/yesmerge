@@ -31,6 +31,8 @@ VERBATIM_FIELD = "original_lines"
 
 #: The levels of a log line, as the section *Log levels* of the coding standard defines them.
 LogLevel = Literal["CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"]
+#: The log of the hooks and of the upgrade steps, `hooks-<year>-<month>.jsonl`.
+HOOK_LOG = "hooks"
 
 
 def append_log_line(log_name: str, at: datetime, level: LogLevel, fields: BaseModel) -> None:  # noqa: PLR0913

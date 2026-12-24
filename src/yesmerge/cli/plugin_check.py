@@ -10,14 +10,16 @@ from pathlib import Path, PurePosixPath
 
 from pydantic import BaseModel, Field, ValidationError
 
+from yesmerge import tool_version
 from yesmerge.claude_config import session_user_settings
-from yesmerge.cli import guard_install
+from yesmerge.cli import guard_install, service
 from yesmerge.config import load_machine_config
 from yesmerge.config.claude_settings import read_settings, write_settings
 from yesmerge.config.paths import USER_SETTINGS
 from yesmerge.domain.guard.entry import entry_is_gone
+from yesmerge.domain.plugin_source import pinned_source
 from yesmerge.models import Project, YesMergeError, validation_problems
-from yesmerge.names import PLUGIN_ID, RELEASE_BRANCH
+from yesmerge.names import PLUGIN_ID
 from yesmerge.origins import claude, git
 
 #: The settings file of a project, below its checkout, that enables the plugin.
@@ -27,6 +29,9 @@ PROJECT_SETTINGS = PurePosixPath(".claude/settings.json")
 LOCAL_SETTINGS = PurePosixPath(".claude/settings.local.json")
 #: The key of a settings file that enables plugins.
 ENABLED_PLUGINS = "enabledPlugins"
+#: How long `install` waits for `MOVE_LOCK`, which a pin holds while its `claude plugin` commands run,
+#: each for at most the 300 s of `claude.install_plugin`.
+PIN_WAIT_SECONDS = 300.0
 
 
 class _EnabledPlugins(BaseModel):
@@ -36,13 +41,15 @@ class _EnabledPlugins(BaseModel):
 
 
 def install(checkout: Path) -> None:
-    """Pass the branch `RELEASE_BRANCH` of the home repository, `[supervisor] home_repository` of the
-    machine config, to `claude.install_plugin`. That function adds the marketplace only when Claude
-    Code knows no marketplace `yesmerge` yet, and installs the plugin at project scope in the primary
-    checkout `checkout`. Says when the committed settings file does not enable the plugin yet, because
-    a worker's worktree holds only committed files."""
+    """Pass the release tag of the running program in the home repository, `[supervisor]
+    home_repository` of the machine config, to `claude.install_plugin`, as `pinned_source` says. That
+    function adds the marketplace only when Claude Code knows no marketplace `yesmerge` yet, and
+    installs the plugin at project scope in the primary checkout `checkout`. Both hold `MOVE_LOCK`, so
+    that no pin removes the marketplace between them. Says when the committed settings file does not
+    enable the plugin yet, because a worker's worktree holds only committed files."""
     machine = load_machine_config()
-    claude.install_plugin(f"{machine.supervisor.home_repository}#{RELEASE_BRANCH}", checkout)
+    with service.move_locked(service.MOVE_LOCK, PIN_WAIT_SECONDS):
+        claude.install_plugin(pinned_source(machine.supervisor.home_repository, tool_version()), checkout)
     print(f"installed the plugin {PLUGIN_ID} in {checkout}")
     if not committed_settings_enable(checkout, machine.call_timeout_seconds):
         print(f"commit {PROJECT_SETTINGS}, so that each worktree of the project enables the plugin")

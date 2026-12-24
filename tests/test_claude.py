@@ -493,8 +493,8 @@ def test_an_unreadable_plugin_list_raises_an_error_that_names_the_command(
 
 #: The command that installs the plugin at project scope.
 PLUGIN_INSTALL = ("claude", "plugin", "install", PLUGIN_ID, "--scope", "project")
-#: The command that adds the marketplace of the branch `release`.
-MARKETPLACE_ADD = ("claude", "plugin", "marketplace", "add", "acme/yesmerge#release")
+#: The command that adds the marketplace of a release tag.
+MARKETPLACE_ADD = ("claude", "plugin", "marketplace", "add", "acme/yesmerge#v0.1220.1")
 
 
 @pytest.mark.parametrize(
@@ -519,7 +519,7 @@ def test_the_plugin_install_adds_a_new_marketplace_then_installs_at_project_scop
 
     monkeypatch.setattr(claude, "has_marketplace", answer)
     monkeypatch.setattr(claude, "run", record)
-    install_plugin("acme/yesmerge#release", folder)
+    install_plugin("acme/yesmerge#v0.1220.1", folder)
     assert runs == [(command, folder) for command in expected_runs]
 
 
@@ -570,16 +570,51 @@ def test_the_plugin_rows_are_each_row_of_the_plugin(monkeypatch: pytest.MonkeyPa
     ]
 
 
-def test_the_marketplace_removal_runs_marketplace_remove(monkeypatch: pytest.MonkeyPatch) -> None:
-    runs: list[Sequence[str]] = []
+@pytest.mark.parametrize("folder", [None, Path("home")], ids=["current-folder", "named-folder"])
+def test_the_marketplace_removal_runs_marketplace_remove_in_the_folder(
+    monkeypatch: pytest.MonkeyPatch, folder: Path | None
+) -> None:
+    runs: list[tuple[Sequence[str], Path | None]] = []
 
-    def record(command: Sequence[str], timeout: float) -> str:
-        runs.append(command)
+    def record(command: Sequence[str], timeout: float, *, folder: Path | None) -> str:
+        runs.append((command, folder))
         return ""
 
     monkeypatch.setattr(claude, "run", record)
-    claude.remove_marketplace()
-    assert runs == [("claude", "plugin", "marketplace", "remove", "yesmerge")]
+    claude.remove_marketplace(folder)
+    assert runs == [(("claude", "plugin", "marketplace", "remove", "yesmerge"), folder)]
+
+
+#: The marketplace of a release tag in `claude plugin marketplace list --json`, recorded on 2026-12-24
+#: with a scratch home folder, trimmed.
+RECORDED_TAG_MARKETPLACE = (
+    '[{"name": "yesmerge", "source": "github", "repo": "yesmerge/yesmerge", "ref": "v0.1220.1", '
+    '"installLocation": "/Users/alex/.claude/plugins/marketplaces/yesmerge"}]'
+)
+
+
+@pytest.mark.parametrize(
+    ("printed", "expected"),
+    [
+        (RECORDED_TAG_MARKETPLACE, "yesmerge/yesmerge#v0.1220.1"),
+        (RECORDED_MARKETPLACE_LIST, "acme/yesmerge"),
+        (
+            '[{"name": "yesmerge", "source": "git", "url": "https://git.example/acme/yesmerge.git", "ref": "main"}]',
+            "https://git.example/acme/yesmerge.git#main",
+        ),
+        ('[{"name": "other", "repo": "acme/other"}]', None),
+    ],
+    ids=["tag", "default-branch", "git-url", "no-marketplace"],
+)
+def test_the_marketplace_s_source_is_written_as_marketplace_add_reads_it(
+    monkeypatch: pytest.MonkeyPatch, printed: str, expected: str | None
+) -> None:
+    def print_list(command: Sequence[str], timeout: float) -> str:
+        return printed
+
+    monkeypatch.setattr(claude, "run", print_list)
+    row = claude.marketplace(5)
+    assert (None if row is None else row.source()) == expected
 
 
 def test_the_plugin_row_keeps_the_folder_of_the_installed_version(

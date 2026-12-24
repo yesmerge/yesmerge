@@ -555,9 +555,9 @@ of the project, and not on a clone of the project on a second machine.
 
 The plugin `yesmerge@yesmerge` is the Claude Code plugin of `plugin/`, which carries the skills, the
 output styles and the hooks. When Claude Code knows no marketplace `yesmerge` yet, `project add`
-runs `claude plugin marketplace add` with the branch `release` of `[supervisor] home_repository` of
-the machine config, such as `yesmerge/yesmerge#release`. The marketplace then follows the branch
-`release`, which holds the newest release, so the plugin matches the program from PyPI. A machine
+runs `claude plugin marketplace add` with the release tag of the installed program in
+`[supervisor] home_repository` of the machine config, such as `yesmerge/yesmerge#v0.1220.1`. A tag
+never moves, so the plugin stays at the release of the program. A machine
 that knows the marketplace `yesmerge` keeps its source, such as the maintainer's marketplace of
 `main`. `project add` then runs `claude plugin install yesmerge@yesmerge --scope project`. Both
 commands run in the primary checkout. The install writes
@@ -569,6 +569,16 @@ lacks the key, so a launch on such a branch writes the key into the worktree's
 `project add` prints the command's error and registers no project. The `deploy` command of
 `scripts/release.py` updates the plugin in each registered project whose committed settings enable
 it.
+
+When the program comes from PyPI, each session start compares the plugin with the program. While
+the source of the marketplace `yesmerge` is not the program's release tag, or the plugin's
+`program-version` names another version, the session start runs `yesmerge upgrade --pin` in the
+background and tells you so. The pin removes the marketplace, adds it again at the program's tag,
+and installs the plugin again at each scope where it was installed, such as in each project. It runs
+in your home folder, so each project's `.claude/settings.json` keeps its key. The new plugin loads at
+the next session or after `/reload-plugins`. A pin that stopped halfway resumes at the next session
+start, from the upgrade state file `upgrade.json` beside the database. A program from git or from a
+folder, such as the maintainer's, gets no pin.
 
 Before the first worker of a new project, accept the trust prompt of Claude Code in the project's
 primary checkout. The first worker starts at the first `yesmerge runner launch`, or at the first

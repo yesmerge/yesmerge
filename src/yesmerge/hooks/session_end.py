@@ -21,11 +21,8 @@ from yesmerge.domain.session_hooks import user_entry_runs
 from yesmerge.models import YesMergeError
 from yesmerge.origins.command import CommandTimedOutError
 from yesmerge.store.connection import open_database
-from yesmerge.store.logs import LogLevel, append_log_line, log_line_text
+from yesmerge.store.logs import HOOK_LOG, LogLevel, append_log_line, log_line_text
 from yesmerge.store.work import end_lease, open_lease_of_session
-
-#: The log a failed hook writes to, `hooks-<year>-<month>.jsonl`.
-HOOK_LOG = "hooks"
 
 
 class _HookInput(BaseModel):
@@ -69,10 +66,10 @@ def logged_failure(hook: str, timeout_level: LogLevel = "ERROR") -> Generator[No
     try:
         yield
     except Exception as error:  # noqa: BLE001 - a failed hook step never holds up the session; the log keeps the error
-        _log_failure(hook, error, timeout_level if isinstance(error, CommandTimedOutError) else "ERROR")
+        log_failure(hook, error, timeout_level if isinstance(error, CommandTimedOutError) else "ERROR")
 
 
-def _log_failure(hook: str, error: Exception, level: LogLevel) -> None:
+def log_failure(hook: str, error: Exception, level: LogLevel) -> None:
     """Append the hook and the error to the month's hook log at `level`. When the log cannot be
     written, print the line to standard error instead, which Claude Code keeps in its debug log."""
     at = datetime.now(UTC)
