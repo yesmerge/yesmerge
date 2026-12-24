@@ -23,7 +23,7 @@ from yesmerge.domain.kinds import backlog_branch, backlog_issue, issue_plan_name
 from yesmerge.domain.leases import RELEASED
 from yesmerge.domain.runner import relaunches_today
 from yesmerge.domain.tiers import moving_answer, tier_state
-from yesmerge.domain.turn_end import standing_turn_end_line
+from yesmerge.domain.turn_end import approval_pr, standing_turn_end_line, turn_end_line
 from yesmerge.domain.wedge import activity_at_open, in_turn, wedge_verdict, worker_activity
 from yesmerge.models import ClaudeSession, ProcessRow, YesMergeError
 from yesmerge.models.answers import HumanAnswer
@@ -357,7 +357,7 @@ def _branch_facts(reads: _Reads, name: str, task_branch: Branch | None) -> Branc
         gate=result,
         clean_review=_clean_review(connection, item, result),
         holder=_holder(reads, open_lease, holder_turn),
-        given_back=open_lease is None and _gave_back_and_lives(reads, leases, turn),
+        works_without_lease=pull is not None and _works_without_lease(reads, leases, pull.number),
         held_since=None if open_lease is None else open_lease.started_at,
         session=session,
         worker_activity=_worker_activity(reads, session),
@@ -435,14 +435,17 @@ def _holder(reads: _Reads, lease: Lease | None, turn: LastTurn | None) -> Holder
     )
 
 
-def _gave_back_and_lives(reads: _Reads, leases: Sequence[Lease], turn: LastTurn | None) -> bool:
-    """Whether the session of the newest lease gave that lease back, and would still keep the branch as
-    its holder. `turn` is the standing turn-end line of that session."""
+def _works_without_lease(reads: _Reads, leases: Sequence[Lease], pr: int) -> bool:
+    """Whether the session of the newest lease gave that lease back, would still keep the branch as its
+    holder, and ended no turn since the lease began with `GATE: approval` of PR `pr`. The later turns of
+    the session can be about its other PR, so every turn counts, not only the last one."""
     newest = leases[-1] if leases else None
-    if newest is None or newest.end_reason != RELEASED:
+    if newest is None or newest.session_id is None or newest.end_reason != RELEASED:
         return False
-    session = _holder(reads, newest, turn)
-    return session is not None and session.keeps_the_branch
+    session = _holder(reads, newest, _turn_of(newest.session_id, reads.transcript_scan))
+    responses = reads.transcript_scan.response_texts(newest.session_id)
+    lines = [turn_end_line(response.text) or "" for response in responses if response.at >= newest.started_at]
+    return session is not None and session.keeps_the_branch and pr not in map(approval_pr, lines)
 
 
 def _worker_activity(reads: _Reads, session_id: str | None) -> WorkerActivity | None:
