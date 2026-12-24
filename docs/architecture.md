@@ -109,8 +109,11 @@ standard, a skill or a prompt gives to `--label`.
   holds a name of the maintainer's names file or the home folder. Two pre-commit hooks run the script,
   one on the staged files and one on the commit message.
 - `scripts/platform_check.py`: the check of a test day on one machine, one phase per call: a clean
-  start, the install, each hook, the scheduled jobs, the jobs after a restart, and an uninstall that
-  leaves nothing behind. It prints one `pass` or `fail` line per case.
+  start, the install, each hook, the scheduled jobs, the jobs after a restart, the pin and the
+  upgrade between two releases that it builds from the checkout, and an uninstall that leaves
+  nothing behind. It prints one `pass` or `fail` line per case.
+- `scripts/git_http.py`: a local server of git's smart HTTP protocol, from which the phase `upgrade`
+  of `scripts/platform_check.py` serves the tags of its two releases to Claude Code.
 - `scripts/linux_scenario.py`: scenario A of a release on Linux, and scenario B when the guide, the
   setup code or the checkup changed since the tag of `--since`. It starts a new Ubuntu container
   with systemd from `scripts/linux_scenario/Dockerfile` on the Mac, installs the prerequisites as a

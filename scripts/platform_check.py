@@ -7,6 +7,7 @@ from a checkout of YesMerge's repository, one phase per call:
     uv run python scripts/platform_check.py hooks --project <the checkout of the sample project>
     uv run python scripts/platform_check.py jobs
     uv run python scripts/platform_check.py after-restart
+    uv run python scripts/platform_check.py upgrade --project <the checkout of the sample project>
     uv run python scripts/platform_check.py uninstall
 
 Each phase prints one line per case, `pass <the case>: <the reason>` or `fail <the case>: <the
@@ -19,7 +20,13 @@ merge its PRs, because `yesmerge project add` sets up the project on GitHub. The
 adds the marketplace from this checkout before `yesmerge project add`, so that the phases check the
 plugin of this checkout. `--home-repository <owner>/<name>` writes `[supervisor] home_repository`
 into the new machine config. The job `platform-check` of `.github/workflows/tests.yml` passes `--ci` to `install`, which leaves out the
-scheduled jobs, because a hosted runner of GitHub ends with its job."""
+scheduled jobs, because a hosted runner of GitHub ends with its job.
+
+The phase `upgrade` replaces the installed tool with two releases that it builds from this checkout,
+and points `[supervisor] home_repository` of the machine config at a local server of their tags. So
+it runs last before `uninstall`. Like `install`, it needs `gh` signed in for `yesmerge project add`.
+It runs the pin and the upgrade as section 3.9 of
+`docs/specs/2026-12-23-plugin-program-versions-in-step-design.md` gives them."""
 
 import argparse
 import getpass
@@ -29,13 +36,16 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
+from functools import partial
 from http import HTTPStatus
 from pathlib import Path
 from typing import Literal, NamedTuple, cast
 
+import git_http
 import psutil
 from release import CLAUDE_PLUGIN, GIT_SOURCE
 
@@ -43,16 +53,23 @@ from yesmerge.claude_config import session_user_settings
 from yesmerge.cli import dashboard, job_check, service, standards, watchdog
 from yesmerge.cli.plugin_check import LOCAL_SETTINGS, PROJECT_SETTINGS
 from yesmerge.cli.uninstall import PLUGIN_FOLDERS, claude_config_folder
+from yesmerge.cli.upgrade import INDEX_SOURCE
 from yesmerge.config import MACHINE_CONFIG_PATH, load_machine_config
 from yesmerge.config.claude_settings import command_line, entry_hooks, event_entries, read_settings
+from yesmerge.config.machine_edit import text_with_value, toml_value
 from yesmerge.config.paths import SYSTEMD_USER_TIMER_STAMPS, USER_SETTINGS
 from yesmerge.domain.guard.state import MACHINE_CONFIG_FOLDER, TOOL_COMMAND
+from yesmerge.domain.plugin_source import pinned_source
+from yesmerge.entry import install_marker, installing
+from yesmerge.hooks.upgrade_steps import PROGRAM_VERSION_FILE, read_program_version
 from yesmerge.models import YesMergeError
-from yesmerge.names import TOOL_NAME
-from yesmerge.origins import claude
+from yesmerge.names import MARKETPLACE, PLUGIN_ID, TOOL_NAME
+from yesmerge.origins import claude, task_scheduler, uv_tool
+from yesmerge.origins.command import run
 from yesmerge.origins.uv_tool import TOOL_INSTALL
 from yesmerge.platform import current_platform, project_shell, uv_tool_folder
 from yesmerge.store.connection import STATE_FOLDER, database_path
+from yesmerge.store.upgrade_state import STATE_FILE_NAME, UpgradeState
 
 #: The checkout of YesMerge's repository that holds this script, from which `install` builds the wheel.
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -88,6 +105,44 @@ PLUGIN_HOOKS = Path("hooks") / "hooks.json"
 EVERY_TOOL = ("", "*")
 #: The phases that read the real database, such as the runner's heartbeat beside it.
 DATABASE_PHASES = ("jobs", "after-restart")
+#: The two releases that the phase `upgrade` builds from this checkout. It installs the first, and
+#: upgrades to the second. The package index holds neither version.
+RELEASES = ("0.0.1", "0.0.2")
+#: The variable by which hatch-vcs takes the version of a build, in place of the version of the tags.
+PRETEND_VERSION_VARIABLE = "SETUPTOOLS_SCM_PRETEND_VERSION"
+#: The variable that names a folder of packages for each uv call, beside the package index.
+FIND_LINKS_VARIABLE = "UV_FIND_LINKS"
+#: The folder of the built releases, in the temporary folder of the phase `upgrade`.
+PACKAGES_FOLDER = "packages"
+#: The bare repository of the release tags, in the temporary folder of the phase `upgrade`, which
+#: `git_http` serves.
+TAGS_REPOSITORY = "market.git"
+#: The options of each git call that commits or tags in the repository of the release tags: an author,
+#: and no signature, which would ask for a key.
+GIT_IDENTITY = (
+    "-c",
+    "user.name=platform-check",
+    "-c",
+    "user.email=platform-check@localhost",
+    "-c",
+    "commit.gpgsign=false",
+    "-c",
+    "tag.gpgsign=false",
+)
+#: The key of the machine config that names the repository of the release tags.
+HOME_REPOSITORY_KEY = ("supervisor", "home_repository")
+#: How long the phase `upgrade` waits for the pin that the session start starts, as section 3.9 says.
+PIN_WAIT_SECONDS = 300
+#: How long the phase `upgrade` waits for the end of the upgrade, as section 3.9 says.
+UPGRADE_WAIT_SECONDS = 900
+#: The pause between two reads of a wait.
+POLL_SECONDS = 1.0
+#: The pause between two reads of the install marker, which stands only during the install.
+MARKER_POLL_SECONDS = 0.2
+#: The words of `yesmerge upgrade` when it refuses the yes of a process that UAC elevated.
+ELEVATED_REFUSAL = "runs as an elevated administrator"
+#: The line of the plugin's launcher on a guard call while the install marker stands.
+UPDATING_LINE = "YesMerge is updating; retry in a minute"
 
 
 class Case(NamedTuple):
@@ -478,6 +533,311 @@ def restart_time() -> datetime:
     return max(boot, datetime.fromtimestamp(max(sign_ins), UTC))
 
 
+# The phase `upgrade`.
+
+
+class UpgradeContext(NamedTuple):
+    """What each step of the phase `upgrade` reads: the sample project, the address of the repository of
+    the release tags, and the time limit of a read of Claude Code."""
+
+    project: Path
+    home_repository: str
+    timeout: float
+
+
+def upgrade(project: Path, timeout: float) -> list[Case]:
+    """Build the two releases of `RELEASES` from this checkout, and serve the tag of each in a local
+    repository. Then install the first release, let the session start pin a plugin that a hand moved,
+    and upgrade to the second release. Stop at the first case that fails."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as name:
+        folder = Path(name)
+        packages = folder / PACKAGES_FOLDER
+        cases = [build_case(version, packages) for version in RELEASES]
+        cases.append(release_tags_case(folder))
+        if not all(case.passed for case in cases):
+            return cases
+        os.environ[FIND_LINKS_VARIABLE] = str(packages)
+        try:
+            with git_http.served(folder) as address:
+                context = UpgradeContext(project, f"{address}/{TAGS_REPOSITORY}", timeout)
+                cases.extend(until_failure(pin_steps(context)))
+                if cases[-1].passed:
+                    cases.extend(upgrade_cases(context))
+        finally:
+            del os.environ[FIND_LINKS_VARIABLE]
+    return cases
+
+
+def until_failure(steps: Sequence[Callable[[], Case]]) -> list[Case]:
+    """The case of each step, in order, up to the first that fails."""
+    cases = list[Case]()
+    for step in steps:
+        cases.append(step())
+        if not cases[-1].passed:
+            break
+    return cases
+
+
+def build_case(version: str, packages: Path) -> Case:
+    """Build the source archive of this checkout as the release `version` into `packages`, and the wheel
+    from that archive, as `install` does."""
+    os.environ[PRETEND_VERSION_VARIABLE] = version
+    try:
+        return command_case(f"build {version}", ["uv", "build", "--out-dir", str(packages)], REPOSITORY)
+    finally:
+        del os.environ[PRETEND_VERSION_VARIABLE]
+
+
+def release_tags_case(folder: Path) -> Case:
+    """Clone the HEAD of this checkout, commit the version of each release of `RELEASES` into the
+    plugin's `PROGRAM_VERSION_FILE` and tag the commit, as a release PR does. Then clone the result bare
+    into `TAGS_REPOSITORY` of `folder`."""
+    name = "release tags"
+    work = folder / "work"
+    try:
+        run(("git", "clone", "--quiet", str(REPOSITORY), str(work)), STEP_TIMEOUT_SECONDS)
+        for version in RELEASES:
+            # The bytes keep the line end LF on Windows, as the file of a release holds it.
+            (work / "plugin" / PROGRAM_VERSION_FILE).write_bytes(f"{version}\n".encode())
+            commit = ("commit", "--quiet", "--all", "--allow-empty", "--message", f"Release {version}")
+            run(("git", *GIT_IDENTITY, "-C", str(work), *commit), STEP_TIMEOUT_SECONDS)
+            run(("git", *GIT_IDENTITY, "-C", str(work), "tag", f"v{version}"), STEP_TIMEOUT_SECONDS)
+        run(("git", "clone", "--quiet", "--bare", str(work), str(folder / TAGS_REPOSITORY)), STEP_TIMEOUT_SECONDS)
+    except YesMergeError as error:
+        return Case(name, False, str(error))
+    return Case(name, True, f"tagged {', '.join(f'v{version}' for version in RELEASES)} of this checkout's HEAD")
+
+
+def pin_steps(context: UpgradeContext) -> list[Callable[[], Case]]:
+    """The steps up to the pin: install the first release from the package folder as the setup guide
+    does, add the project, move the marketplace by hand to the second release, run the session start,
+    and wait for the pin."""
+    old, new = RELEASES
+    tool = str(TOOL_COMMAND)
+    session_start = Sample("session start", "SessionStart", None, {"source": "startup"}, "allow")
+    return [
+        partial(home_repository_case, context.home_repository),
+        partial(earlier_marketplace_case, context.timeout),
+        partial(
+            command_case, f"tool install {old}", [*TOOL_INSTALL, *INDEX_SOURCE.options, f"{TOOL_NAME}=={old}"], None
+        ),
+        index_receipt_case,
+        partial(command_case, "project add", [tool, "project", "add", str(context.project)], context.project),
+        partial(pinned_case, "plugin of project add", context, old),
+        partial(hand_move_case, context),
+        partial(pinned_case, "plugin moved by hand", context, new),
+        partial(plugin_sample_case, session_start, context),
+        partial(waited_case, partial(pinned_case, "pin", context, old), PIN_WAIT_SECONDS),
+    ]
+
+
+def home_repository_case(home_repository: str) -> Case:
+    """Write `home_repository` into `[supervisor] home_repository` of the machine config, which may not
+    exist yet."""
+    text = MACHINE_CONFIG_PATH.read_text(encoding="utf-8") if MACHINE_CONFIG_PATH.exists() else ""
+    MACHINE_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    changed = text_with_value(text, HOME_REPOSITORY_KEY, toml_value(home_repository))
+    MACHINE_CONFIG_PATH.write_text(changed, encoding="utf-8")
+    return Case("home repository", True, f"wrote [supervisor] home_repository = {home_repository}")
+
+
+def earlier_marketplace_case(timeout: float) -> Case:
+    """Remove the marketplace that the phase `install` added from this checkout, because `yesmerge
+    project add` keeps a marketplace that Claude Code knows."""
+    name = "earlier marketplace"
+    try:
+        if not claude.has_marketplace(timeout):
+            return Case(name, True, f"Claude Code knows no marketplace {MARKETPLACE}")
+        claude.remove_marketplace(Path.home())
+    except YesMergeError as error:
+        return Case(name, False, str(error))
+    return Case(name, True, f"removed the marketplace {MARKETPLACE}")
+
+
+def index_receipt_case() -> Case:
+    """The case that passes when uv's receipt names no source for the tool, as after an install from a
+    package index."""
+    name = "index receipt"
+    try:
+        passed = uv_tool.from_package_index()
+    except YesMergeError as error:
+        return Case(name, False, str(error))
+    return Case(name, passed, f"{uv_tool.RECEIPT} names {'no' if passed else 'a'} source for {TOOL_NAME}")
+
+
+def pinned_case(name: str, context: UpgradeContext, version: str) -> Case:
+    """The case that passes when the marketplace's source is the tag of the release `version`, and the
+    plugin of the project names `version` in its `PROGRAM_VERSION_FILE`."""
+    try:
+        row = claude.marketplace(context.timeout)
+        named = project_plugin_version(context)
+    except YesMergeError as error:
+        return Case(name, False, str(error))
+    source = None if row is None else row.source()
+    passed = source == pinned_source(context.home_repository, version) and named == version
+    return Case(name, passed, f"the marketplace source is {source}, and the plugin of the project names {named}")
+
+
+def project_plugin_version(context: UpgradeContext) -> str | None:
+    """The version that the plugin of the project's install names, or None when the project has no
+    install. `claude plugin list` prints the installs of every project."""
+    rows = claude.plugin_rows(context.project, None, context.timeout)
+    plugin = next((row.install_path for row in rows if row.project_path == context.project), None)
+    return None if plugin is None else read_program_version(plugin)
+
+
+def hand_move_case(context: UpgradeContext) -> Case:
+    """Move the marketplace to the tag of the second release, as a human can by hand, and install the
+    plugin in the project again, because the removal of a marketplace uninstalls its plugin."""
+    name = "move by hand"
+    source = pinned_source(context.home_repository, RELEASES[1])
+    try:
+        claude.remove_marketplace(Path.home())
+        claude.add_marketplace(source, Path.home())
+        claude.install_plugin_at("project", context.project)
+    except YesMergeError as error:
+        return Case(name, False, str(error))
+    return Case(name, True, f"moved the marketplace {MARKETPLACE} to {source}, and installed {PLUGIN_ID} again")
+
+
+def plugin_sample_case(sample: Sample, context: UpgradeContext) -> Case:
+    """Run each hook of the plugin of the project that `sample` reaches, as `sample_case` judges it."""
+    sample = sample._replace(fields={**common_fields(sample, context.project), **sample.fields})
+    return sample_case(sample, plugin_entries(context.project, context.timeout), context.project)
+
+
+def waited_case(check: Callable[[], Case], seconds: float) -> Case:
+    """The case of `check`, run again after each `POLL_SECONDS` until it passes or `seconds` passed."""
+    cases = list[Case]()
+
+    def passed() -> bool:
+        cases.append(check())
+        return cases[-1].passed
+
+    polled(passed, seconds, POLL_SECONDS)
+    return cases[-1]
+
+
+def upgrade_cases(context: UpgradeContext) -> list[Case]:
+    """Run `yesmerge upgrade` to the second release, and on native Windows run its sign-in task at once.
+    While the install marker stands, check the plugin's guard. Then check the installed version, the
+    marketplace and the project's plugin. A Windows process that UAC elevated, such as the job of
+    GitHub's Windows runner, checks only that the yes is refused: a test day on win-test runs the
+    rest as a user that is not elevated."""
+    new = RELEASES[1]
+    entries = plugin_entries(context.project, context.timeout)
+    windows = current_platform() == "windows"
+    command = [str(TOOL_COMMAND), "upgrade", new, *(["--now"] if windows else [])]
+    process = subprocess.Popen(
+        command, cwd=context.project, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+    )
+    if windows and task_scheduler.elevated():
+        return [refused_case(process)]
+    cases = (sign_in_cases if windows else foreground_cases)(process, entries, context.project)
+    if not all(case.passed for case in cases):
+        return cases
+    return [*cases, version_case(new, context.timeout), pinned_case("plugin after the upgrade", context, new)]
+
+
+def foreground_cases(process: subprocess.Popen[str], entries: Sequence[HookEntry], project: Path) -> list[Case]:
+    """The guard's case while the upgrade of `process` installs, and the upgrade's exit. The exit's case
+    runs also after a failed guard case, so that the phase ends after the upgrade."""
+    updating = updating_case(entries, project, lambda: process.poll() is not None)
+    return [updating, ended_case("upgrade", process, UPGRADE_WAIT_SECONDS)]
+
+
+def sign_in_cases(process: subprocess.Popen[str], entries: Sequence[HookEntry], project: Path) -> list[Case]:
+    """The exit of the yes of `process`, which also runs the sign-in task, then the guard's case while
+    the task installs, and the task's outcome."""
+    return until_failure(
+        [
+            partial(ended_case, "upgrade yes", process, STEP_TIMEOUT_SECONDS),
+            partial(updating_case, entries, project, lambda: sign_in_outcome() is not None),
+            partial(waited_case, outcome_case, UPGRADE_WAIT_SECONDS),
+        ]
+    )
+
+
+def ended_case(name: str, process: subprocess.Popen[str], seconds: float) -> Case:
+    """The case that passes when `process` exits 0 within `seconds`. A process that runs longer is
+    killed."""
+    try:
+        output, _ = process.communicate(timeout=seconds)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        output, _ = process.communicate()
+        return Case(name, False, f"still ran after {seconds} seconds: {last_lines(output)}")
+    return Case(name, process.returncode == 0, f"exit {process.returncode}: {last_lines(output)}")
+
+
+def updating_case(entries: Sequence[HookEntry], project: Path, ended: Callable[[], bool]) -> Case:
+    """Wait until the install marker stands or `ended` says that the upgrade ended. While the marker
+    stands, the plugin's guard must refuse an allowed call with `UPDATING_LINE`."""
+    name = "guard while updating"
+    polled(lambda: installing(datetime.now(UTC)) or ended(), UPGRADE_WAIT_SECONDS, MARKER_POLL_SECONDS)
+    if not installing(datetime.now(UTC)):
+        return Case(name, False, f"the install marker {install_marker()} did not stand during the upgrade")
+    sample = Sample(name, "PreToolUse", "Bash", bash_call("ls"), "block")
+    hook_input = json.dumps({**common_fields(sample, project), **sample.fields}).encode()
+    runs = [run_hook(entry, hook_input, project) for entry in entries if reaches(entry, sample)]
+    # A marker that the install removed during the run lets the guard allow the call.
+    if not installing(datetime.now(UTC)):
+        return Case(name, False, f"the install marker {install_marker()} went away during the guard's run")
+    passed = any(run.status == BLOCK_STATUS and UPDATING_LINE in run.stderr for run in runs)
+    return Case(name, passed, "; ".join(run_text(run) for run in runs) or f"no hook entry of {TOOL_NAME} runs")
+
+
+def polled(condition: Callable[[], bool], seconds: float, pause: float) -> None:
+    """Read `condition` again after each `pause` until it holds or `seconds` passed."""
+    deadline = time.monotonic() + seconds
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(pause)
+
+
+def sign_in_outcome() -> str | None:
+    """The outcome of the Windows upgrade in the upgrade state file, or None while the file holds none.
+    The file lies beside the install marker. `state_file` of the package refuses the real database's
+    folder to the editable install of `uv run`."""
+    path = install_marker().with_name(STATE_FILE_NAME)
+    if not path.exists():
+        return None
+    outcome = UpgradeState.model_validate_json(path.read_bytes()).outcome
+    return None if outcome is None else outcome.line
+
+
+def outcome_case() -> Case:
+    """The case that passes when the sign-in task wrote its outcome and deleted itself."""
+    name = "sign-in outcome"
+    outcome = sign_in_outcome()
+    if outcome is None:
+        return Case(name, False, "the upgrade state file holds no outcome")
+    state = task_scheduler.upgrade_task_state(load_machine_config().call_timeout_seconds)
+    return Case(name, state is None, f"{outcome}; {task_text(state)}")
+
+
+def refused_case(process: subprocess.Popen[str]) -> Case:
+    """The case that passes when the yes of an elevated process, `process`, exits with
+    `ELEVATED_REFUSAL` and registers no upgrade task."""
+    ended = ended_case("elevated yes refused", process, STEP_TIMEOUT_SECONDS)
+    state = task_scheduler.upgrade_task_state(load_machine_config().call_timeout_seconds)
+    refused = not ended.passed and ELEVATED_REFUSAL in ended.reason
+    return ended._replace(passed=refused and state is None, reason=f"{ended.reason}; {task_text(state)}")
+
+
+def task_text(state: str | None) -> str:
+    """The words of the upgrade task's state, such as `Ready`, or of its absence."""
+    return "no upgrade task exists" if state is None else f"the upgrade task is {state}"
+
+
+def version_case(version: str, timeout: float) -> Case:
+    """The case that passes when the installed tool prints `version`."""
+    try:
+        printed = run((str(TOOL_COMMAND), "version"), timeout)
+    except YesMergeError as error:
+        return Case("version", False, str(error))
+    return Case("version", printed == version, f"{TOOL_NAME} version printed {printed}")
+
+
 # The phase `uninstall`.
 
 
@@ -521,6 +881,8 @@ def phase_cases(arguments: argparse.Namespace) -> list[Case]:
             return jobs(timeout, None)
         case "after-restart":
             return jobs(timeout, restart_time())
+        case "upgrade":
+            return upgrade(arguments.project.resolve(), timeout)
         case "uninstall":
             return uninstall(timeout)
         case unknown:
@@ -543,6 +905,7 @@ def parser() -> argparse.ArgumentParser:
     phases.add_parser("hooks").add_argument("--project", type=Path, required=True)
     phases.add_parser("jobs")
     phases.add_parser("after-restart")
+    phases.add_parser("upgrade").add_argument("--project", type=Path, required=True)
     phases.add_parser("uninstall")
     return command_line_parser
 

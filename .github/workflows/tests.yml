@@ -147,6 +147,14 @@ jobs:
         run: uv run python scripts/platform_check.py install --ci --project .
       - name: Run each hook of YesMerge with a sample input
         run: uv run python scripts/platform_check.py hooks --project .
+      # The phase replaces the installed tool with two releases of this checkout, and points the machine config at
+      # a local server of their tags, so it runs last before the phase uninstall. `yesmerge project add` reads the
+      # repository with the token of the workflow, as in the phase install. GitHub runs the Windows job elevated, so
+      # there the phase checks that `yesmerge upgrade` refuses the yes, and a test day on win-test runs the sign-in install.
+      - name: Install a release of this checkout, pin its plugin, and upgrade to the next release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run python scripts/platform_check.py upgrade --project .
       - name: Uninstall YesMerge, and check that nothing is left behind
         run: uv run python scripts/platform_check.py uninstall
 
