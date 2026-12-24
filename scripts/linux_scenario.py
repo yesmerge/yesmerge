@@ -57,33 +57,38 @@ USER = "yesmerge-test"
 INBOX = "~/linux-scenario"
 #: The path of the bundle of `HEAD` in the container.
 BUNDLE = "/tmp/head.bundle"
-#: How many random letters end the name of a container and of a sample repository.
+#: How many random letters end the name of a container and of a repository of a run.
 RANDOM_LETTERS = 6
 #: The start of the name of each sample repository of scenario A under the test account.
 SAMPLE_PREFIX = "tasklist-go-linux-"
 #: The start of the name of each project repository of scenario B under the test account.
 PROJECT_PREFIX = "cart-linux-"
+#: The starts of the names of the repositories that the deletion step removes.
 REPOSITORY_PREFIXES = (SAMPLE_PREFIX, PROJECT_PREFIX)
-#: The paths of the guide, the setup code and the checkup, which scenario B proves beyond scenario A: the
-#: steps of the guide that the Go sample skips, such as the readiness trial, and the checkup.
+#: The paths of the guide, of the code of each command that the guide runs, and of the checkup. Scenario B
+#: proves them on an existing project, and only B runs the readiness trial and the checkup.
 SETUP_PATHS = (
     "docs/setup.md",
     "plugin/skills/project-checkup",
     "src/yesmerge/cli/checkup_picks.py",
     "src/yesmerge/cli/doctor.py",
     "src/yesmerge/cli/init.py",
+    "src/yesmerge/cli/plugin_check.py",
     "src/yesmerge/cli/project.py",
+    "src/yesmerge/cli/project_instructions.py",
     "src/yesmerge/cli/readiness_trial.py",
     "src/yesmerge/cli/service.py",
     "src/yesmerge/cli/setup_steps.py",
     "src/yesmerge/cli/standards.py",
     "src/yesmerge/cli/worktrees_entry.py",
     "src/yesmerge/project",
+    "src/yesmerge/prompts/init",
+    "src/yesmerge/prompts/worker/checkup_issue.md",
 )
 #: The scenario file of scenario B in the clone.
 SCENARIO_B = "~/yesmerge/tests/setup_scenarios/b-typescript.toml"
-#: The age in hours after which a sample repository belongs to a run that has ended. A Linux test day
-#: uses the same prefix and fits in one working day, which is longer than a release run.
+#: The age in hours after which a repository of a run belongs to a run that has ended. A Linux test day
+#: uses the same prefixes and fits in one working day, which is longer than a release run.
 ENDED_RUN_HOURS = 24
 #: The most repositories of the test account that the deletion step reads.
 REPOSITORY_LIST_LIMIT = 1000

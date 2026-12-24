@@ -22,9 +22,9 @@ plugin of the newest release.
   asking you when `main` holds unreleased changes and its tests pass.
 - The weekly release runs scenario A in a new Linux container on your Mac, with the token files of the
   test days. Scenario B joins after #273. A failed scenario holds the week's release.
-- After a passed `uninstall`, the scenario deletes its own sample repository and each
-  `tasklist-go-linux-*` repository of the test account that is more than 24 hours old, also one of a
-  Linux test day. A scenario that fails before that step keeps its repository. The test account's
+- After a passed `uninstall`, the scenario deletes its own repositories and each
+  `tasklist-go-linux-*` and `cart-linux-*` repository of the test account that is more than 24 hours
+  old, also one of a Linux test day. A scenario that fails before that step keeps its repositories. The test account's
   token needs the scope `delete_repo`, and a repository that it cannot delete stays with a warning.
 - A repair of a broken setup, a security problem or lost data releases at once.
 - The tag goes on the commit that the scenario tested. Before the tag, YesMerge installs on Linux,
@@ -213,7 +213,7 @@ Step 7 alone names the tag target.
      `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` name a new temporary folder. Check that
      `"$UV_TOOL_BIN_DIR/yesmerge" version` prints the version of the wheel's file name, such as
      `0.1220.2.dev1+g1a2b3c4`. A missing program in that folder fails the check.
-   - Run `uv run python scripts/linux_scenario.py` as a long job.
+   - Run `uv run python scripts/linux_scenario.py --since v<the newest release>` as a long job.
 
    Each new head of the release PR, such as after a review fix, runs the three checks again.
 6. **A failed check (S7)**: File each failure as S7 says. Close the release PR without a merge, and
@@ -327,8 +327,8 @@ no other copy.
 - **Two runs at once**: The random names keep two containers and two sample repositories apart.
 - **Old sample repositories**: A run that fails before its step `delete repositories` keeps its
   sample repository, for a look at its issues and PRs. That step runs after a passed `uninstall`. It
-  deletes the run's own sample repository, and each `tasklist-go-linux-*` repository that is more
-  than 24 hours old. A Linux test day names its repository with the same prefix. The 24 hours cover a
+  deletes the run's own repositories, and each `tasklist-go-linux-*` and `cart-linux-*` repository
+  that is more than 24 hours old. A Linux test day names its repositories with the same prefixes. The 24 hours cover a
   release run, which the driver's limit of 120 minutes bounds, and a Linux test day, which fits in
   one working day. The repositories of earlier test days took at most 2 hours 21 minutes from their
   creation to their last push. A run that still runs after 24 hours, such as on a hung `gh` call,
@@ -441,9 +441,8 @@ releases at once, as the section *An urgent release* of `docs/releasing.md` says
 
 #### 3.8 Scenario B
 
-#273 builds scenario B and its driver. Step 5 of section 3.2 runs
-`scripts/linux_scenario.py --since v<the newest release>`. The script runs B after the driver of A, in
-the same container, when
+#273 builds scenario B and its driver. The option `--since` of step 5 of section 3.2 makes the script
+run B after the driver of A, in the same container, when
 `git diff --quiet v<the newest release> HEAD -- <the paths of the guide, the setup code and the checkup>`
 exits 1. The constant `SETUP_PATHS` of the script holds those paths, and a test checks that each path
 exists. B reads the guide at `HEAD` on GitHub, so that a release tests the guide that it ships.

@@ -171,7 +171,7 @@ class SinceCase(NamedTuple):
     "case",
     [
         SinceCase("docs/setup.md", "v1", "scenario B runs: the guide, the setup code or the checkup changed since v1"),
-        SinceCase("src/yesmerge/project/templates/AGENTS.md", "v1", "scenario B runs: "),
+        SinceCase("src/yesmerge/prompts/init/agents_instructions.md", "v1", "scenario B runs: "),
         SinceCase("docs/manual.md", "v1", "scenario B skipped: the guide, the setup code and the checkup are as at v1"),
         SinceCase("docs/setup.md", "v9", "fail since v9: git diff exit 128: "),
     ],
