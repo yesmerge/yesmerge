@@ -129,8 +129,8 @@ take the step before you end the turn.
 
 Invoke the `messages-to-the-human` skill before you send a decision brief, and before you end a
 turn with `GATE: approval`, `GATE: hold` or `GATE: done`. In a turn that ends with `GATE: reply`,
-put the answer in the first sentence. In a turn that asks for a step, put the step in the first
-sentence, and write no decision brief.
+put the answer in the first sentence. In a turn that asks for a step that the work waits for, put the
+step in the first sentence, and write no decision brief.
 
 ### The third failed fix
 
