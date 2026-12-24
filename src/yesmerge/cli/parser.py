@@ -1551,12 +1551,15 @@ def add_complexity_actions(complexity_parser: argparse.ArgumentParser) -> None:
     checkpoint_parser.add_argument(
         "--label", type=nonblank_text, help="the round, such as round1; a review_round needs one"
     )
+    checkpoint_parser.add_argument(
+        "--pr", type=_positive, help="the PR of the branch, for the first checkpoint after you open the PR"
+    )
     set_run(
         checkpoint_parser,
         lambda arguments: (
             complexity.retired_kind()
             if arguments.kind == complexity.RETIRED_KIND
-            else complexity.checkpoint(arguments.kind, arguments.label or "")
+            else complexity.checkpoint(arguments.kind, arguments.label or "", arguments.pr)
         ),
     )
     fix_parser = actions.add_parser("fix", help="measure one uncommitted review fix alone")

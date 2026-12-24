@@ -237,7 +237,7 @@ def test_the_budget_warning_and_a_rerun_at_the_same_head(  # noqa: PLR0913
     assert [row.kind for row in rows(database)] == ["feature"]
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith("feature recorded for feature")
-    assert lines[4].startswith("feature already recorded for feature")
+    assert lines[4].startswith("feature not recorded: a checkpoint already measured feature")
     printed = [
         "head − baseline +6 cognitive (src)",
         "⚠ head − baseline +6 cognitive — over the tier-auto budget of 4: "
@@ -440,6 +440,22 @@ def test_delta_and_report_read_the_work_item_of_the_pr_found_through_its_branch(
     assert item.pr_number == 7
 
 
+def test_a_feature_checkpoint_at_the_head_of_a_review_round_keeps_the_cost_of_the_round(  # noqa: PLR0913 -- the fixtures
+    checkout: Path, database: sqlite3.Connection, fake_github: FakeGithub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_github.add(7, "feature", "OPEN")
+    commit_the_feature(checkout)
+    assert run("checkpoint", "--kind", "feature") == 0
+    (checkout / "app" / "added.py").write_text(code(6))
+    git(checkout, "commit", "--quiet", "--all", "--message", "round 1")
+    assert run("checkpoint", "--kind", "review_round", "--label", "round1") == 0
+    assert run("checkpoint", "--kind", "feature") == 0
+    assert [row.kind for row in rows(database)] == ["feature", "review_round"]
+    capsys.readouterr()
+    assert run("report", "--pr", "7") == 0
+    assert "  review fixes     +8  (200% of the feature)" in capsys.readouterr().out.splitlines()
+
+
 def test_delta_says_when_the_pr_has_no_feature_checkpoint(
     checkout: Path, fake_github: FakeGithub, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -498,6 +514,18 @@ def give_pr_7(database: sqlite3.Connection) -> None:
     item = find_open_work_item(database, 1, "feature")
     assert item is not None
     set_pr_number(database, item, 7)
+
+
+def test_a_checkpoint_that_names_the_pr_gives_a_work_item_without_a_pr_its_number(  # noqa: PLR0913 -- the fixtures
+    checkout: Path, database: sqlite3.Connection, pull_request_7: FakeGithub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    commit_the_feature(checkout)
+    pull_request_7.head_sha = git(checkout, "rev-parse", "HEAD")
+    assert run("checkpoint", "--kind", "feature", "--pr", "7") == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "refreshed the complexity summary of #7"
+    item = find_open_work_item(database, 1, "feature")
+    assert item is not None
+    assert item.pr_number == 7
 
 
 def test_a_feature_checkpoint_of_a_work_item_with_a_pr_adds_the_summary_and_no_comment_on_the_diff(  # noqa: PLR0913

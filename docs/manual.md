@@ -2050,7 +2050,7 @@ sets its test patterns too. A file that still sets the old key `[complexity] tes
 keeps its patterns, and `yesmerge doctor --project .` warns until the key moves.
 
 ```bash
-yesmerge complexity checkpoint --kind feature                      # at a commit
+yesmerge complexity checkpoint --kind feature --pr <n>             # at a commit
 yesmerge complexity checkpoint --kind review_round --label round1  # at a commit
 yesmerge complexity fix --comment <review comment URL>             # before the fix is committed
 yesmerge complexity delta --pr <n> --json
@@ -2080,7 +2080,9 @@ files of the two rows, each against the merge base, so a new YesMerge that measu
 between the two rows moves no number.
 
 A feature or review_round checkpoint of a work item with a PR brings the PR's complexity summary
-comment up to date. `yesmerge complexity summary --pr <n>` does the same, and prints the summary.
+comment up to date. With `--pr <n>`, the checkpoint first writes the PR number onto the work item. The
+first checkpoint after you open the PR needs the flag, because the work item may hold no number yet.
+`yesmerge complexity summary --pr <n>` brings the comment up to date too, and prints the summary.
 The summary comment in the PR's conversation holds the tier, the number the gate reads, a table of
 the files whose numbers moved, and the warnings, and the tool edits it in place. A GitHub failure
 makes the command exit 1.
@@ -2122,12 +2124,13 @@ item still counts the tokens of every reviewer session, those of the stored page
   tree, and the launch writes its output to `<vendor>_launch.out` beside its other files. A kill of
   the command ends no reviewer run. The same command run again at the same head waits for each launch
   that still runs, and starts no reviewer run whose launch at that head ended. A later round run again
-  keeps the vendor whose launch at that head started. The command refuses to start before the gate's
-  check `evidence` passes at the head. That check needs a passed `yesmerge evidence run` and a passed
-  stage-D record, except on a documentation-only PR. The command skips the check in a project without
-  `[checks]`, where `yesmerge evidence run` cannot run. The same command run again skips the check when
-  it starts no reviewer run. When files of the checkout changed during a reviewer run, the command
-  names them. It then drops the findings of a Gemini run, which has no sandbox, and keeps the findings
+  keeps the vendor whose launch at that head started. The command refuses to start round 1 before
+  the gate's check `evidence` passes at the head. It refuses a later round only at a head with a failed
+  check, because the whole suite runs again only after the last round. The check `evidence` needs a
+  passed `yesmerge evidence run` and a passed stage-D record, except on a documentation-only PR. The
+  command skips the check in a project without `[checks]`, where `yesmerge evidence run` cannot run. The
+  same command run again skips the check when it starts no reviewer run. When files of the checkout
+  changed during a reviewer run, the command names them. It then drops the findings of a Gemini run, which has no sandbox, and keeps the findings
   of every other run with a warning. After round 1, the command
   writes the findings history of the vendor's newest finished run of the round before, as
   `yesmerge review transcript` writes it, beside the findings file, and passes that run's head as the
