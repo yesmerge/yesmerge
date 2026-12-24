@@ -3,8 +3,7 @@
 `upgrade` installs a release from the package index.
 
 `install_checked` installs one release while the caller holds `MOVE_LOCK` of `yesmerge.cli.service`.
-It writes the install marker of `yesmerge.entry`, stops an upgrade to a release that is not newer
-than the installed one, pauses the scheduled jobs, and installs the release with each add-on of the
+It writes the install marker of `yesmerge.entry`, pauses the scheduled jobs, and installs the release with each add-on of the
 receipt. It then installs the standards of the release with `yesmerge standards install`, and runs the
 probes of the new program. A failed setup or probe reinstalls the release that was installed before,
 with its standards and with the commits of the add-ons that were installed before. When `PRAGMA
@@ -27,23 +26,21 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, NamedTuple
+from typing import NamedTuple
 from urllib.parse import parse_qsl, urlsplit
 
 from pydantic import BaseModel
 
 from yesmerge.config.github_apps import without_app
-from yesmerge.domain.guard.state import TOOL_COMMAND, uv_tool_folder
-from yesmerge.domain.plugin_source import release_key
 from yesmerge.entry import install_marker
 from yesmerge.models import YesMergeError
 from yesmerge.models.deliveries import Probe
 from yesmerge.names import TOOL_NAME
-from yesmerge.platform import current_platform
+from yesmerge.platform import current_platform, tool_command, uv_tool_folder
 from yesmerge.store.connection import open_read_only
 from yesmerge.store.migrate import schema_version
 
-TOOL = TOOL_COMMAND
+TOOL = tool_command(current_platform())
 #: The folder of the installed tool's virtual environment.
 TOOL_FOLDER = uv_tool_folder(current_platform())
 #: The file in which uv records the requirements of the tool: the core, and each package of `--with`.
@@ -60,9 +57,6 @@ SETUPS = (STANDARDS_INSTALL,)
 HARMLESS_CALL = {"tool_name": "Bash", "tool_input": {"command": "true"}, "session_id": "release-check"}
 #: The exit code of a shell for a command whose program it cannot find.
 PROGRAM_MISSING = 127
-#: What `install_checked` did: installed the release, installed nothing because the installed release
-#: is the same or newer, or failed and rolled back or kept the new release.
-InstallOutcome = Literal["installed", "current", "failed"]
 
 
 @dataclass(frozen=True)
@@ -88,12 +82,11 @@ class ToolSource(NamedTuple):
 
 
 class InstallRequest(NamedTuple):
-    """One install: the release tag, or None for the installed release again, its source, whether only
-    a newer release than the installed one installs, and the pause of the scheduled jobs."""
+    """One install: the release tag, or None for the installed release again, its source, and the pause
+    of the scheduled jobs."""
 
     tag: str | None
     source: ToolSource
-    newer_only: bool
     paused: Callable[[], AbstractContextManager[None]]
 
 
@@ -162,18 +155,16 @@ def from_package_index() -> bool:
     return not (_SOURCE_KEYS & {*core.model_fields_set, *(core.model_extra or {})})
 
 
-def install_checked(run: Run, folder: Path, request: InstallRequest) -> InstallOutcome:
+def install_checked(run: Run, folder: Path, request: InstallRequest) -> bool:
     """Install the release of `request` with the add-ons of the installed tool, and run the setups and
     the probes, whose guard probe runs in `folder`. When one failed, roll back to what was installed
-    before, unless the database schema moved during the install. The caller holds `MOVE_LOCK`."""
+    before, unless the database schema moved during the install, and return False. The caller holds
+    `MOVE_LOCK`."""
     with install_marked():
         before = _installed_tool(run)
         release = request.tag or before.tag
         if not release:
             raise YesMergeError(f"`{TOOL} version` names no installed release; install one with `uv tool install`")
-        if request.newer_only and before.tag and _tag_key(before.tag) >= _tag_key(release):
-            print(f"{before.tag} is installed, which is not older than {release}; installed nothing")
-            return "current"
         _install(run, request._replace(tag=release), before.addons)
     setups = {command: run(command, None) for command in SETUPS}
     failed = _failures(setups, probes(run, release.removeprefix("v"), folder))
@@ -181,13 +172,9 @@ def install_checked(run: Run, folder: Path, request: InstallRequest) -> InstallO
         print("; ".join(failed), file=sys.stderr)
         if before.tag:
             _roll_back_unless_migrated(run, before, request)
-        return "failed"
+        return False
     print(f"installed {release} with {len(before.addons)} add-ons")
-    return "installed"
-
-
-def _tag_key(tag: str) -> tuple[int, ...]:
-    return release_key(tag.removeprefix("v"))
+    return True
 
 
 class _InstalledTool(NamedTuple):

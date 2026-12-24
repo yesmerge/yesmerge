@@ -14,10 +14,10 @@ import pytest
 from conftest import GUARD_RULES, TOOL_REPOSITORY
 
 from yesmerge.domain.guard import judge_call, judge_command
-from yesmerge.domain.guard.state import TOOL_COMMAND, settings_edit, uv_tool_folder
+from yesmerge.domain.guard.state import TOOL_COMMAND, settings_edit
 from yesmerge.domain.guard.verdicts import GuardContext, refuses
 from yesmerge.names import TOOL_NAME
-from yesmerge.platform import current_platform
+from yesmerge.platform import current_platform, uv_tool_folder
 
 HOME = Path.home()
 STATE = HOME / ".config" / "shop-app" / "dev_cycle"

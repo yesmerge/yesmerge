@@ -125,9 +125,9 @@ def _install_checked(run: Run, folder: Path, tag: str | None) -> bool:
     `install_checked` of `yesmerge.origins.uv_tool` says, and return whether it passed. The whole change
     holds `service.MOVE_LOCK`, so that no `service install` loads a job during an install, and so that a
     `deploy`, a `reinstall` and an upgrade at the same time do not undo each other's release."""
-    request = InstallRequest(tag=tag, source=GIT_SOURCE, newer_only=False, paused=service.jobs_paused)
+    request = InstallRequest(tag=tag, source=GIT_SOURCE, paused=service.jobs_paused)
     with move_locked(service.MOVE_LOCK, service.PAUSE_WAIT_SECONDS):
-        return uv_tool.install_checked(run, folder, request) == "installed"
+        return uv_tool.install_checked(run, folder, request)
 
 
 def _restart_dashboard(run: Run) -> None:

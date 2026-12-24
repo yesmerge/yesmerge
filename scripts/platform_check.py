@@ -46,12 +46,12 @@ from yesmerge.cli.uninstall import PLUGIN_FOLDERS, claude_config_folder
 from yesmerge.config import MACHINE_CONFIG_PATH, load_machine_config
 from yesmerge.config.claude_settings import command_line, entry_hooks, event_entries, read_settings
 from yesmerge.config.paths import SYSTEMD_USER_TIMER_STAMPS, USER_SETTINGS
-from yesmerge.domain.guard.state import MACHINE_CONFIG_FOLDER, TOOL_COMMAND, uv_tool_folder
+from yesmerge.domain.guard.state import MACHINE_CONFIG_FOLDER, TOOL_COMMAND
 from yesmerge.models import YesMergeError
 from yesmerge.names import TOOL_NAME
 from yesmerge.origins import claude
 from yesmerge.origins.uv_tool import TOOL_INSTALL
-from yesmerge.platform import current_platform, project_shell
+from yesmerge.platform import current_platform, project_shell, uv_tool_folder
 from yesmerge.store.connection import STATE_FOLDER, database_path
 
 #: The checkout of YesMerge's repository that holds this script, from which `install` builds the wheel.

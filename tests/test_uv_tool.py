@@ -1,9 +1,7 @@
-"""The install of the program as a tool of uv, in `yesmerge.origins.uv_tool`: the reading of the receipt
-and the stop of an upgrade to a release that is not newer. `tests/test_release.py` runs the install
-through the deploy, and `tests/test_upgrade.py` through `yesmerge upgrade <version>`."""
+"""The install of the program as a tool of uv, in `yesmerge.origins.uv_tool`: the reading of the
+receipt. `tests/test_release.py` runs the install through the deploy, and `tests/test_upgrade.py`
+through `yesmerge upgrade <version>`."""
 
-from collections.abc import Generator, Sequence
-from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -13,7 +11,7 @@ from yesmerge.models import YesMergeError
 from yesmerge.origins import uv_tool
 
 # The conftest replaces `from_package_index` of the module in each test, so the tests call the original.
-from yesmerge.origins.uv_tool import InstallRequest, Result, from_package_index
+from yesmerge.origins.uv_tool import from_package_index
 
 #: A receipt of the tool whose core requirement is `{core}`, as uv writes it.
 RECEIPT = """[tool]
@@ -60,31 +58,3 @@ def test_a_receipt_without_the_core_raises(receipt: Path) -> None:
     receipt.write_text('[tool]\nrequirements = [{ name = "yesmerge-alpha", git = "x" }]\n', encoding="utf-8")
     with pytest.raises(YesMergeError, match="names no requirement yesmerge"):
         from_package_index()
-
-
-class InstalledTool:
-    """A tool of the release `installed`, which records each command."""
-
-    def __init__(self, installed: str) -> None:
-        self.installed = installed
-        self.commands: list[str] = []
-
-    def __call__(self, command: Sequence[str], stdin: str | None) -> Result:
-        self.commands.append(" ".join(command))
-        return Result(0, f"{self.installed}\n") if command[-1] == "version" else Result(0, "")
-
-
-@contextmanager
-def no_pause() -> Generator[None]:
-    pytest.fail("the install paused the jobs")
-    yield
-
-
-@pytest.mark.parametrize("installed", ["0.1227.1", "0.1230.0"], ids=["same", "newer"])
-def test_an_upgrade_to_a_release_that_is_not_newer_installs_nothing(
-    receipt: Path, tmp_path: Path, installed: str
-) -> None:
-    tool = InstalledTool(installed)
-    request = InstallRequest(tag="v0.1227.1", source=INDEX, newer_only=True, paused=no_pause)
-    assert uv_tool.install_checked(tool, tmp_path, request) == "current"
-    assert not any(line.startswith("uv tool install") for line in tool.commands)

@@ -114,14 +114,9 @@ def install(version: str) -> int:
             f"yesmerge upgrade leaves it as it is"
         )
     before = tool_version()
-    request = uv_tool.InstallRequest(
-        tag=f"v{version}", source=INDEX_SOURCE, newer_only=True, paused=service.jobs_paused
-    )
     try:
         with service.move_locked(service.MOVE_LOCK, service.PAUSE_WAIT_SECONDS):
-            outcome = uv_tool.install_checked(uv_tool.run_command, Path.cwd(), request)
-            if outcome == "installed":
-                pin_steps(version)
+            outcome = _install_newer(version)
     except uv_tool.ToolInstallError as error:
         _log_outcome(_UpgradeOutcome(before=before, version=version, outcome=f"failed: {error}"), "WARNING")
         raise
@@ -131,6 +126,21 @@ def install(version: str) -> int:
     if outcome == "installed":
         print(f"upgraded {TOOL_NAME} from {before} to {version}; what's new: {notes}")
     return 1 if outcome == "failed" else 0
+
+
+def _install_newer(version: str) -> str:
+    """Install the release `version` and pin the plugin to it, and return `installed`. Return `current`
+    without an install when the installed release is `version` or newer, and `failed` when the install
+    failed. The caller holds `MOVE_LOCK`, so the installed release cannot change after its read."""
+    installed = uv_tool.installed_tag(uv_tool.run_command).removeprefix("v")
+    if installed and release_key(installed) >= release_key(version):
+        print(f"{TOOL_NAME} {installed} is installed, which is not older than {version}; installed nothing")
+        return "current"
+    request = uv_tool.InstallRequest(tag=f"v{version}", source=INDEX_SOURCE, paused=service.jobs_paused)
+    if not uv_tool.install_checked(uv_tool.run_command, Path.cwd(), request):
+        return "failed"
+    pin_steps(version)
+    return "installed"
 
 
 def _log_outcome(line: _UpgradeOutcome, level: LogLevel) -> None:
