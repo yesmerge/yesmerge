@@ -722,9 +722,10 @@ day ago. The next macOS case downloads the image again, which took 9 minutes on 
 4. The phases `install`, `hooks`, `jobs` and `after-restart`. The second install of the same wheel
    changes nothing. On native Windows, the second install takes the steps of *Install a release* of
    `docs/manual.md`, because a running job holds the tool's files.
-5. The driver of section 3.12. Then, on Linux, the driver of each setup scenario of #273, B and C,
-   `scripts/setup_scenario.py`, each on a new repository of the test account. The scenarios need
-   Node 22 besides Go, and run before the phase `uninstall`.
+5. The driver of section 3.12. Then the driver of the setup scenarios of #273,
+   `scripts/setup_scenario.py`, each on a new repository of the test account: B and C on Linux, and
+   B on macOS and on native Windows. The scenarios need Node 22 besides Go, and run before the phase
+   `uninstall`.
 6. On native Windows, the case without Git for Windows.
 7. The phase `uninstall`.
 
@@ -733,7 +734,9 @@ install of its own. Its sample's row keeps the backlog switch off, as `yesmerge 
 it, so that no runner pass starts G1 before the Desktop session does. Each test day posts the lines on its issue. The worker files each failure as a
 backlog issue, and the task closes when every case passes.
 
-After the launch of #2734, `docs/releasing.md` gives the checks of each release of YesMerge.
+`docs/releasing.md` gives the checks of each release of YesMerge. Its section *The full test day
+before a milestone* runs T10, T16, T11 and T12 again before the alpha, the launch and each release
+that raises the first number of the version.
 
 The test days also check these questions, which the documentation of Claude Code leaves open:
 
