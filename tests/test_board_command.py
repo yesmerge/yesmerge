@@ -30,7 +30,7 @@ from yesmerge.cli import main, remote_default_branch
 from yesmerge.domain.backlog import ItemText, item_body
 from yesmerge.domain.deliveries import OBSERVATION_SOURCE, production_check_title
 from yesmerge.domain.display import local_clock
-from yesmerge.domain.leases import RELEASED, SESSION_END
+from yesmerge.domain.leases import NEVER_BOUND, RELEASED, SESSION_END
 from yesmerge.domain.tiers import CHALLENGE_REASON_PREFIX, answer_reason_words
 from yesmerge.models import YesMergeError
 from yesmerge.models.answers import NewHumanAnswer
@@ -493,6 +493,38 @@ def test_a_session_that_gave_its_lease_back_keeps_its_pr_out_of_the_asks_while_i
     fake_claude.list_session("session-new", "interactive", os.getpid() if lives else None)
     assert [line.split("  ")[0] for line in asks(capsys)] == asked
     assert " human waiting " in board_row(capsys, "#2")
+
+
+def test_a_yes_that_the_session_asked_for_stays_asked_after_it_gave_its_lease_back(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
+    fake: FakeGithub,
+    database: sqlite3.Connection,
+    fake_claude: FakeClaude,
+    claude_home: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The session of T2 asked for the yes on PR #2, gave its lease back, and then waited on a job of its
+    other PR."""
+    asked, waited = (fake.now - timedelta(minutes=minutes) for minutes in (30, 5))
+    respond(claude_home, "session-new", "The brief.\n\nGATE: approval #2", asked)
+    respond(claude_home, "session-new", "Waiting.\n\nGATE: waiting for the tests of #7", waited)
+    end_lease(database, leases_of(database, 1)[-1], RELEASED, datetime.now(UTC))
+    fake_claude.list_session("session-new", "interactive", os.getpid())
+    assert [line.split("  ")[0] for line in asks(capsys)] == ["#2", "#9"]
+
+
+def test_a_failed_launch_after_a_lease_was_given_back_leaves_its_pr_among_the_asks(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
+    fake: FakeGithub,
+    database: sqlite3.Connection,
+    fake_claude: FakeClaude,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The live session of T2 gave its lease back for the runner, whose launch then failed before the
+    worker had a transcript. So the session no longer works on PR #2."""
+    end_lease(database, leases_of(database, 1)[-1], RELEASED, datetime.now(UTC))
+    launch = open_lease(database, "widget/T2", "session-failed", "runner", fake.now)
+    end_lease(database, launch, NEVER_BOUND, datetime.now(UTC))
+    fake_claude.list_session("session-new", "interactive", os.getpid())
+    assert [line.split("  ")[0] for line in asks(capsys)] == ["#2", "#9"]
 
 
 def add_parent_plan(fake: FakeGithub) -> None:

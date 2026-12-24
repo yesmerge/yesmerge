@@ -436,9 +436,9 @@ def _holder(reads: _Reads, lease: Lease | None, turn: LastTurn | None) -> Holder
 
 
 def _gave_back_and_lives(reads: _Reads, leases: Sequence[Lease], turn: LastTurn | None) -> bool:
-    """Whether the session of the newest lease with a transcript gave that lease back, and would still keep
-    the branch as its holder. `turn` is the standing turn-end line of that session."""
-    newest = newest_lease_with_transcript(leases, reads.transcript_scan)
+    """Whether the session of the newest lease gave that lease back, and would still keep the branch as
+    its holder. `turn` is the standing turn-end line of that session."""
+    newest = leases[-1] if leases else None
     if newest is None or newest.end_reason != RELEASED:
         return False
     session = _holder(reads, newest, turn)
