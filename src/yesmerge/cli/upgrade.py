@@ -71,7 +71,7 @@ def _installs() -> tuple[PluginInstall, ...]:
 
 def _resume(pin: Pin) -> None:
     """Take the steps of `pin` from the step of its record, and remove the record once every install
-    passed. A failed install keeps its place in the record, and raises after the other installs."""
+    passed."""
     machine = load_machine_config()
     if pin.step == "remove":
         # A pin killed after its removal passed finds no marketplace.
@@ -82,6 +82,14 @@ def _resume(pin: Pin) -> None:
     if pin.step == "add":
         claude.add_marketplace(source, Path.home())
         pin = _recorded(pin.model_copy(update={"step": "install"}))
+    _install_each(pin)
+    write_state(UpgradeState())
+    print(f"moved the marketplace {MARKETPLACE} to {source}, from {pin.named}")
+
+
+def _install_each(pin: Pin) -> None:
+    """Install the plugin for each install of `pin`, and drop each install that passed from the record.
+    A failed install keeps its place in the record, and raises after the other installs."""
     failures = list[str]()
     for install in pin.installs:
         try:
@@ -92,8 +100,6 @@ def _resume(pin: Pin) -> None:
         pin = _recorded(pin.model_copy(update={"installs": tuple(kept for kept in pin.installs if kept != install)}))
     if failures:
         raise YesMergeError("; ".join(failures))
-    write_state(UpgradeState())
-    print(f"moved the marketplace {MARKETPLACE} to {source}, from {pin.named}")
 
 
 def _recorded(pin: Pin) -> Pin:

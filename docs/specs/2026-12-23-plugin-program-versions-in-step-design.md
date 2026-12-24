@@ -168,6 +168,8 @@ adds no marketplace when one exists, and S5 skips the rest.
 The pin, `upgrade --pin`, takes these steps:
 
 1. When the state file holds a pin, resume it at the step that the record names, and skip step 2.
+   A pin of another version than the program's, which an upgrade of the program stopped, starts
+   again at "remove" with its installs and the installs that step 2 lists.
 2. Do nothing when `has_marketplace` finds no marketplace `yesmerge`, such as on the machine of a
    directory user. Otherwise list the installs to restore: each install of `yesmerge@yesmerge` among the rows of
    `plugin_rows`, with its scope and its project folder. `plugin_rows` lists the installs of every
