@@ -415,7 +415,8 @@ def _intake_line(facts: PullRequestFacts | None, result: GateResult | None) -> s
 
 
 def _holder(reads: _Reads, lease: Lease | None, turn: LastTurn | None) -> Holder | None:
-    """The session of the open lease, when the session list lists it. A claim that no session took has none.
+    """The session of `lease`, the open lease or one that its session gave back, when the session list
+    lists it. A claim that no session took has none.
     `turn` is the standing turn-end line of the lease's session, by `standing_turn_end_line`."""
     session = None if lease is None or lease.session_id is None else reads.sessions.get(lease.session_id)
     if session is None:
