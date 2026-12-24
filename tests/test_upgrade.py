@@ -777,12 +777,12 @@ def test_an_upgrade_whose_install_passes_its_time_limit_rolls_back_and_logs_at_e
     monkeypatch.setattr(uv_tool, "run_command", tool)
     assert main(["upgrade", NEWER]) == 1
     after_install = tool.commands[tool.commands.index(f"{INDEX_INSTALL}{NEWER}") + 1 :]
-    assert [line for line in after_install if line.startswith("uv tool") or "hook guard" in line] == [
-        f"{INDEX_INSTALL}{VERSION}"
-    ]
+    assert after_install[0] == f"{INDEX_INSTALL}{VERSION}"
     assert upgraded == []
-    assert "exited 124: the command passed its time limit of 300 s" in capsys.readouterr().err
-    assert [line["level"] for line in hook_log()] == ["ERROR"]
+    assert f"rolled back to v{VERSION}" in capsys.readouterr().err
+    (line,) = hook_log()
+    assert line["level"] == "ERROR"
+    assert str(line["outcome"]).endswith("exited 124: the command passed its time limit of 300 s")
     assert not install_marker().exists()
 
 

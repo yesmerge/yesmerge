@@ -191,9 +191,10 @@ def from_package_index() -> bool:
 
 def install_checked(run: Run, folder: Path, request: InstallRequest) -> bool:
     """Install the release of `request` with the add-ons of the installed tool, and run the setups and
-    the probes, whose guard probe runs in `folder`. When one failed, or when the uv call passed its time
-    limit, roll back to what was installed before, unless the database schema moved during the install,
-    and return False. The caller holds `MOVE_LOCK`."""
+    the probes, whose guard probe runs in `folder`. When one failed, roll back to what was installed
+    before, unless the database schema moved during the install, and return False. When the uv call
+    passed its time limit, roll back in the same way, and raise its `CommandTimedOutError` again. The
+    caller holds `MOVE_LOCK`."""
     with install_marked():
         before = _installed_tool(run)
         release = request.tag or before.tag
@@ -202,19 +203,18 @@ def install_checked(run: Run, folder: Path, request: InstallRequest) -> bool:
         with request.paused():
             try:
                 _install(run, _install_command(request.source, release, before.addons))
-            except CommandTimedOutError as error:
+            except CommandTimedOutError:
                 # uv may have rewritten part of the tool, and a passed probe cannot show that the rest of
                 # the tool works, so the install rolls back without the setups and the probes.
-                failed = [str(error)]
+                _roll_back_unless_migrated(run, before, request.source)
+                raise
             except CommandFailedError as error:
                 raise ToolUnchangedError(str(error)) from error
-            else:
-                setups = {command: run(command, None) for command in SETUPS}
-                failed = _failures(setups, probes(run, release.removeprefix("v"), folder))
+            setups = {command: run(command, None) for command in SETUPS}
+            failed = _failures(setups, probes(run, release.removeprefix("v"), folder))
             if failed:
                 print("; ".join(failed), file=sys.stderr)
-                if before.tag:
-                    _roll_back_unless_migrated(run, before, request.source)
+                _roll_back_unless_migrated(run, before, request.source)
                 return False
     print(f"installed {release} with {len(before.addons)} add-ons")
     return True
@@ -358,8 +358,10 @@ def _schema_version() -> int:
 
 
 def _roll_back_unless_migrated(run: Run, before: _InstalledTool, source: ToolSource) -> None:
-    """Roll back to the tool `before`, unless the database left the schema that the tool had. The
-    release of `before` refuses a database newer than its own schema."""
+    """Roll back to the tool `before`, unless no tool answered before, or the database left the schema
+    that the tool had. The release of `before` refuses a database newer than its own schema."""
+    if not before.tag:
+        return
     schema_after = _schema_version()
     if schema_after != before.schema:
         print(
