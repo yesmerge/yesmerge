@@ -29,8 +29,8 @@ ENTRY_POINT_GROUP = "yesmerge.addons"
 _PATH_PATTERN = r"^/"
 
 #: The named places in the core's pages where an add-on's renderer puts HTML: the end of the Tasks
-#: list, the end of a row's detail pane, the place under the chart of the Usage tab, and the place
-#: under the five score tiles of the Reviews tab.
+#: list, the place in a row's detail pane under what the row asks the human or its status, the place
+#: under the chart of the Usage tab, and the place under the five score tiles of the Reviews tab.
 type PageSlotName = Literal["tasks.rows", "tasks.detail", "usage.below_chart", "reviews.below_tiles"]
 
 

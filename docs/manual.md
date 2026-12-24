@@ -61,10 +61,7 @@ three commands of step 2.
    ```
 
 3. Install YesMerge: `uv tool install --python 3.14 yesmerge`. The tool runs on Python 3.14, and uv
-   fetches Python 3.14 when the machine has none. Keep `--python 3.14`. Without it, uv installs the
-   tool for the machine's own Python. On a machine with Python 3.12 or 3.13, such as Ubuntu 24.04,
-   uv then picks the release 0.0.0, which only reserves the name on PyPI. The install then fails
-   with `No executables are provided by package yesmerge`.
+   fetches Python 3.14 when the machine has none.
 4. Write the standards, the skills and the hook below the home folder: `yesmerge standards install`
 5. Create the long-lived token with `yesmerge config worker-token`, in a terminal of your own. The
    command runs `claude setup-token`, which opens a browser and prints the token. The command then
@@ -206,7 +203,8 @@ upgrade. A session asks at most once a day. Answer one of these:
 - "upgrade": the agent says what happens next, and runs `yesmerge upgrade <the version>`. On macOS
   and Linux the upgrade installs the release from PyPI at once, in about a minute, and then moves the
   plugin to it, as the pin below says. A session that runs a command meanwhile sees a refused call.
-  The new plugin loads at the next session or after `/reload-plugins`.
+  The new plugin loads at the next session or after `/reload-plugins`. On native Windows the upgrade
+  waits for your next Windows sign-in, as the paragraph below says.
 - "later": the agent runs `yesmerge upgrade --later`, and no session asks again for 7 days.
 - "later <days>", such as "later 30": the agent runs `yesmerge upgrade --later <days>`, and no session
   asks for that number of days.
@@ -223,10 +221,28 @@ minute", and every other hook of the plugin does nothing. A marker older than 10
 more. When `yesmerge standards install` or a probe of the new release fails, the upgrade installs
 the release before again. Each upgrade appends its outcome to the hook log.
 
-The offer does not run on native Windows yet. There, and for a program from git, install a release
-by hand. `uv tool upgrade yesmerge` installs the newest release.
+On native Windows, a running process of YesMerge holds the files of the tool, so
+`yesmerge upgrade <the version>` first checks that uv can run the release, and then registers the
+one-time task `\YesMerge\upgrade` of the Task Scheduler. At your next Windows sign-in, the task runs
+the new release from uv's cache. It stops the jobs of YesMerge, waits until no process of the tool
+runs for 5 seconds in a row, installs the release, and starts the jobs again. A session that you open
+in that minute sees refused or failed calls until the install ends. Until the sign-in, the first
+session of each day reminds you that the upgrade waits, and no session offers another release. Say
+"upgrade now" to install at once: the agent runs `yesmerge upgrade <the version> --now`, and open
+sessions see refused calls for about a minute. The next session that you open after the install tells
+you its outcome once. When a process of the tool still runs 300 seconds before the install, the task
+installs nothing and runs again at the next sign-in. When the uv call fails after it removed part of
+the tool, the task waits again for the processes of the tool, removes the tool and installs the
+release before again. When a process of the tool still runs 300 seconds after such a failed call, the
+tool stays partial, the task ends, and the next session tells you to repair the tool, as the paragraph
+on `Access is denied. (os error 5)` below says. In a terminal that runs as
+administrator, `yesmerge upgrade <the version>` refuses, because the task's own run could not delete a
+task of an administrator.
 
-On native Windows, stop every process of YesMerge before the upgrade:
+For a program from git, install a release by hand. `uv tool upgrade yesmerge` installs the newest
+release.
+
+On native Windows, stop every process of YesMerge before an upgrade by hand:
 
 1. When the scheduled jobs are installed, run `yesmerge service uninstall`.
 2. Wait until no other process of YesMerge runs. A worker of the runner can still run a review round,

@@ -1,7 +1,6 @@
 """Each install of YesMerge from PyPI that a document names asks uv for the Python that the package needs.
 
-Without `--python`, uv installs the tool for the machine's own Python. On Python 3.12 or 3.13, uv then
-picks the release 0.0.0, which only reserves the name on PyPI, and the install fails."""
+With `--python`, the install does not depend on the machine's own Python."""
 
 import re
 import tomllib
