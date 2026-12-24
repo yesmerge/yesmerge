@@ -1,23 +1,27 @@
-"""Scenario A on Linux, as section 3.3 of `docs/specs/2026-12-23-weekly-release-design.md` gives it. The
-worker of a release runs it on the maintainer's Mac, from a checkout of YesMerge:
+"""Scenario A on Linux, and scenario B when the setup changed, as sections 3.3 and 3.8 of
+`docs/specs/2026-12-23-weekly-release-design.md` give them. The worker of a release runs it on the
+maintainer's Mac, from a checkout of YesMerge:
 
-    uv run python scripts/linux_scenario.py
+    uv run python scripts/linux_scenario.py [--since v<the newest release>]
 
 The script starts a new Ubuntu container with systemd from `scripts/linux_scenario/Dockerfile`, and
 runs the checkout's `HEAD` in it as the new user `yesmerge-test`. That user installs the
 prerequisites as the manual says, then runs steps 2 to 5 and 7 of **The order of a test day.** of
-`docs/specs/2026-12-14-linux-and-windows-design.md`, without the phase `after-restart`. The script
-prints each line of the phases and the driver, then `passed` or `failed: <the number of failed
-cases>`, and exits 1 on a failed case. It stops at the first failed step, and always removes the
-container. The image stays, so that the next run builds it from Docker's cache. After every earlier
-step passed, the last step deletes the run's sample repository and each `tasklist-go-linux-*`
-repository that is more than 24 hours old. A run that fails before that step keeps its repository for a
-look.
+`docs/specs/2026-12-14-linux-and-windows-design.md`, without the phase `after-restart`, and without
+scenario C. Step 5 runs scenario B only when `--since` names a tag, and a file of `SETUP_PATHS`
+changed between the tag and `HEAD`. Scenario B then reads the guide at `HEAD` on GitHub, so push `HEAD`
+first. The script prints whether B runs, each line of the phases and the drivers, then `passed` or
+`failed: <the number of failed cases>`, and exits 1 on a failed case. It stops at the first failed step,
+and always removes the container. The image stays, so that the next run builds it from Docker's cache.
+After every earlier step passed, the last step deletes the run's repositories and each repository of
+`REPOSITORY_PREFIXES` that is more than 24 hours old. A run that fails before that step keeps its
+repositories for a look.
 
 The script reads `~/.config/yesmerge/test-account.env` and the line `CLAUDE_CODE_OAUTH_TOKEN` of
 `~/.config/yesmerge/worker.env`, and writes their values only into the container, through the input
 of `docker exec`. It prints neither value."""
 
+import argparse
 import random
 import string
 import subprocess
@@ -55,8 +59,29 @@ INBOX = "~/linux-scenario"
 BUNDLE = "/tmp/head.bundle"
 #: How many random letters end the name of a container and of a sample repository.
 RANDOM_LETTERS = 6
-#: The start of the name of each sample repository of this scenario under the test account.
+#: The start of the name of each sample repository of scenario A under the test account.
 SAMPLE_PREFIX = "tasklist-go-linux-"
+#: The start of the name of each project repository of scenario B under the test account.
+PROJECT_PREFIX = "cart-linux-"
+REPOSITORY_PREFIXES = (SAMPLE_PREFIX, PROJECT_PREFIX)
+#: The paths of the guide, the setup code and the checkup, which scenario B proves beyond scenario A: the
+#: steps of the guide that the Go sample skips, such as the readiness trial, and the checkup.
+SETUP_PATHS = (
+    "docs/setup.md",
+    "plugin/skills/project-checkup",
+    "src/yesmerge/cli/checkup_picks.py",
+    "src/yesmerge/cli/doctor.py",
+    "src/yesmerge/cli/init.py",
+    "src/yesmerge/cli/project.py",
+    "src/yesmerge/cli/readiness_trial.py",
+    "src/yesmerge/cli/service.py",
+    "src/yesmerge/cli/setup_steps.py",
+    "src/yesmerge/cli/standards.py",
+    "src/yesmerge/cli/worktrees_entry.py",
+    "src/yesmerge/project",
+)
+#: The scenario file of scenario B in the clone.
+SCENARIO_B = "~/yesmerge/tests/setup_scenarios/b-typescript.toml"
 #: The age in hours after which a sample repository belongs to a run that has ended. A Linux test day
 #: uses the same prefix and fits in one working day, which is longer than a release run.
 ENDED_RUN_HOURS = 24
@@ -96,6 +121,11 @@ PREREQUISITES = (
     f'git config --global user.name "{USER}"',
     f'git config --global user.email "{USER}@users.noreply.github.com"',
 )
+#: Node 22, which the TypeScript project of scenario B needs, as on a test day.
+NODE = (
+    "curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -",
+    "sudo apt-get install -y -q nodejs",
+)
 #: The phases of `scripts/platform_check.py`, run from the clone.
 CHECK = "cd ~/yesmerge && uv run --quiet python scripts/platform_check.py"
 #: The longest wait for the first runner pass: `stale_after()` of the watchdog while no project's runner is on.
@@ -123,10 +153,36 @@ class ScenarioError(Exception):
     """A failure before the steps, such as a missing token file. Its text is the failure line."""
 
 
-def scenario_steps(sample: str) -> list[Step]:
-    """The steps of the scenario on the sample repository `sample` of the test account."""
+def scenario_steps(sample: str, project: str | None) -> list[Step]:
+    """The steps of scenario A on the sample repository `sample` of the test account, and of scenario B on
+    the new repository `project` when `project` is not None. B runs on the machine that A set up, before
+    the phase `uninstall`, as on a test day."""
+    if project is None:
+        return [*scenario_a_steps(sample, PREREQUISITES), *closing_steps([sample])]
+    scenario_b = Step(
+        "scenario B",
+        [
+            f'uv run --quiet ~/yesmerge/scripts/setup_scenario.py {SCENARIO_B} "$(gh api user --jq .login)/{project}"'
+            ' --guide-ref "$(git -C ~/yesmerge rev-parse HEAD)"'
+        ],
+        printed=True,
+    )
+    return [*scenario_a_steps(sample, (*PREREQUISITES, *NODE)), scenario_b, *closing_steps([sample, project])]
+
+
+def closing_steps(repositories: Sequence[str]) -> list[Step]:
+    """The phase `uninstall`, then the deletion of the run's `repositories` and of the old ones."""
     return [
-        Step("prerequisites", PREREQUISITES, printed=False),
+        Step("uninstall", [f"{CHECK} uninstall"], printed=True),
+        Step("delete repositories", deletion_lines(repositories), printed=True),
+    ]
+
+
+def scenario_a_steps(sample: str, prerequisites: Sequence[str]) -> list[Step]:
+    """The steps of scenario A up to its driver, on the sample repository `sample`, after the shell lines
+    of `prerequisites`."""
+    return [
+        Step("prerequisites", prerequisites, printed=False),
         Step("clone", [f"git clone --quiet {BUNDLE} ~/yesmerge"], printed=False),
         Step("before", [f"{CHECK} before"], printed=True),
         Step(
@@ -149,21 +205,22 @@ def scenario_steps(sample: str) -> list[Step]:
         Step("first runner pass", [FIRST_PASS], printed=False),
         Step("jobs", [f"{CHECK} jobs"], printed=True),
         Step("driver", [f"uv run --quiet ~/yesmerge/scripts/scenario_driver.py ~/{sample}"], printed=True),
-        Step("uninstall", [f"{CHECK} uninstall"], printed=True),
-        Step("delete repositories", deletion_lines(sample), printed=True),
     ]
 
 
-def deletion_lines(sample: str) -> list[str]:
-    """The lines that delete, after a run in which every earlier step passed, the sample repository of
-    this run and each older sample repository of an ended run, also of a failed run. A repository that
-    the test account's token cannot delete prints a `warning` line, and the run still passes."""
+def deletion_lines(repositories: Sequence[str]) -> list[str]:
+    """The lines that delete, after a run in which every earlier step passed, the `repositories` of this
+    run and each older repository of `REPOSITORY_PREFIXES` of an ended run, also of a failed run. A
+    repository that the test account's token cannot delete prints a `warning` line, and the run still
+    passes."""
+    prefixes = " or ".join(f'startswith("{prefix}")' for prefix in REPOSITORY_PREFIXES)
+    own = "".join(f' or .name == "{name}"' for name in repositories)
     # The shell fills in `$cutoff` between two single-quoted parts of the jq filter.
-    older = f'.createdAt < "\'"$cutoff"\'" or .name == "{sample}"'
+    older = f'.createdAt < "\'"$cutoff"\'"{own}'
     return [
         'owner="$(gh api user --jq .login)"',
         f'cutoff="$(date -u -d "-{ENDED_RUN_HOURS} hours" +%Y-%m-%dT%H:%M:%SZ)"',
-        f'gh repo list "$owner" --limit {REPOSITORY_LIST_LIMIT} --json name,createdAt --jq \'.[] | select(.name | startswith("{SAMPLE_PREFIX}"))'
+        f'gh repo list "$owner" --limit {REPOSITORY_LIST_LIMIT} --json name,createdAt --jq \'.[] | select(.name | {prefixes})'
         f" | select({older}) | .name' > ~/old-repositories",
         "while read -r name; do",
         '  if gh repo delete "$owner/$name" --yes 2> ~/delete-error; then echo "deleted $name";'
@@ -248,7 +305,7 @@ def run_step(container: str, step: Step) -> int:
     return 1
 
 
-def run_scenario(files: dict[str, str]) -> int:
+def run_scenario(files: dict[str, str], with_b: bool) -> int:
     """Run the steps in a new container until a step fails, remove the container, and return the number
     of failed cases. A failed removal counts as one failed case, because the container holds the tokens."""
     checked_docker("docker", "version", "--format", "{{.Server.Version}}")
@@ -258,7 +315,7 @@ def run_scenario(files: dict[str, str]) -> int:
     checked_docker("container", "create", "--privileged", "--cgroupns=host", "--name", container, IMAGE)
     try:
         checked_docker("container", "start", container)
-        failed = run_steps(container, files)
+        failed = run_steps(container, files, with_b)
     except ScenarioError as error:
         print(error, flush=True)
         failed = 1
@@ -273,19 +330,59 @@ def run_scenario(files: dict[str, str]) -> int:
     return failed + 1
 
 
-def run_steps(container: str, files: dict[str, str]) -> int:
+def run_steps(container: str, files: dict[str, str], with_b: bool) -> int:
     """Prepare `container`, and run the steps in it until a step fails. Return the failed cases."""
     prepare(container, files)
-    sample = f"{SAMPLE_PREFIX}{datetime.now(UTC).date().isoformat()}-{random_letters()}"
-    for step in scenario_steps(sample):
+    project = repository_name(PROJECT_PREFIX) if with_b else None
+    for step in scenario_steps(repository_name(SAMPLE_PREFIX), project):
         if failed := run_step(container, step):
             return failed
     return 0
 
 
-def main() -> int:
+def repository_name(prefix: str) -> str:
+    """A new name of a repository of this run, after `prefix`."""
+    return f"{prefix}{datetime.now(UTC).date().isoformat()}-{random_letters()}"
+
+
+def setup_changed(tag: str) -> bool:
+    """Whether a file of `SETUP_PATHS` changed between `tag` and `HEAD`. A failed `git diff`, such as for a
+    tag that the checkout lacks, raises `ScenarioError`."""
+    done = subprocess.run(
+        ["git", "diff", "--quiet", tag, "HEAD", "--", *SETUP_PATHS],
+        cwd=REPOSITORY,
+        capture_output=True,
+        text=True,
+        errors="replace",
+        check=False,
+    )
+    if done.returncode not in (0, 1):
+        raise ScenarioError(f"fail since {tag}: git diff exit {done.returncode}: {last_lines(done.stderr)}")
+    return done.returncode == 1
+
+
+def with_scenario_b(tag: str | None) -> bool:
+    """Whether scenario B runs: after a change of the setup since `tag`. Print the answer when `tag` is
+    not None."""
+    if tag is None:
+        return False
+    if setup_changed(tag):
+        print(f"scenario B runs: the guide, the setup code or the checkup changed since {tag}", flush=True)
+        return True
+    print(f"scenario B skipped: the guide, the setup code and the checkup are as at {tag}", flush=True)
+    return False
+
+
+def main(arguments: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run scenario A, and scenario B after a change of the setup.")
+    parser.add_argument(
+        "--since",
+        metavar="TAG",
+        help="also run scenario B when the guide, the setup code or the checkup changed since TAG",
+    )
+    options = parser.parse_args(arguments)
     try:
-        failed = run_scenario(token_files())
+        failed = run_scenario(token_files(), with_scenario_b(options.since))
     except ScenarioError as error:
         print(error, flush=True)
         failed = 1

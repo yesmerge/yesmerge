@@ -441,11 +441,12 @@ releases at once, as the section *An urgent release* of `docs/releasing.md` says
 
 #### 3.8 Scenario B
 
-#273 builds scenario B and its driver. After #273, `scripts/linux_scenario.py --scenario B` runs B
-in the same kind of container. Step 5 of section 3.2 runs B too when
+#273 builds scenario B and its driver. Step 5 of section 3.2 runs
+`scripts/linux_scenario.py --since v<the newest release>`. The script runs B after the driver of A, in
+the same container, when
 `git diff --quiet v<the newest release> HEAD -- <the paths of the guide, the setup code and the checkup>`
-exits 1. The task of B names those paths from the code of #273. Until that task merges, a release
-runs A only.
+exits 1. The constant `SETUP_PATHS` of the script holds those paths, and a test checks that each path
+exists. B reads the guide at `HEAD` on GitHub, so that a release tests the guide that it ships.
 
 #### 3.9 What stays and what changes elsewhere
 
