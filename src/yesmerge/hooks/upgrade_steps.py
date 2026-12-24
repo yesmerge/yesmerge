@@ -145,7 +145,7 @@ def _directory_offer(version: str) -> UpgradeNotice | None:
     marketplace than `yesmerge`, such as Anthropic's directory, and that release is newer than the
     program's `version`. None outside a session of the human."""
     root = _plugin_root()
-    if root is None or root.parent.parent.name == MARKETPLACE or not _offers_here():
+    if root is None or _of_marketplace(root) or not _offers_here():
         return None
     needed = read_program_version(root)
     if needed is None or release_key(needed) <= release_key(version):
@@ -187,6 +187,12 @@ def _plugin_root() -> Path | None:
     return Path(root) if root else None
 
 
+def _of_marketplace(plugin_root: Path) -> bool:
+    """Whether the plugin at `plugin_root` comes from the marketplace `yesmerge`. The plugin cache
+    holds a plugin in `<marketplace>/<plugin>/<version>`."""
+    return plugin_root.parent.parent.name == MARKETPLACE
+
+
 def differing_plugin(version: str) -> str | None:
     """Where the plugin comes from, when Claude Code knows the marketplace `yesmerge` and the plugin
     differs from the program's `version`: the marketplace's source when it is not the program's tag,
@@ -208,8 +214,7 @@ def _differing_running_plugin(version: str) -> str | None:
     for a plugin without `PROGRAM_VERSION_FILE`: a pin to a tag without the file would install the
     same plugin, and start again at each session start."""
     root = _plugin_root()
-    # The plugin cache holds a plugin in `<marketplace>/<plugin>/<version>`.
-    if root is None or root.parent.parent.name != MARKETPLACE:
+    if root is None or not _of_marketplace(root):
         return None
     named = read_program_version(root)
     return None if named in (None, version) else f"the release {named}"

@@ -49,7 +49,15 @@ from yesmerge.models.deliveries import MERGE_SHA_VARIABLE
 from yesmerge.names import MARKETPLACE, PLUGIN_ID
 from yesmerge.origins import uv_tool
 from yesmerge.origins.launchd import gui_domain
-from yesmerge.origins.uv_tool import InstallRequest, Run, ToolSource, install_marked, probes, run_command
+from yesmerge.origins.uv_tool import (
+    InstallRequest,
+    Run,
+    ToolSource,
+    install_marked,
+    probes,
+    required,
+    run_command,
+)
 from yesmerge.store.connection import open_read_only
 from yesmerge.store.projects import list_projects
 
@@ -99,7 +107,7 @@ def deploy(run: Run, folder: Path, merge_sha: str) -> int:
         if tag is not None:
             # Also pushes a tag that an earlier run made and failed to push. Pushing a tag that origin has
             # is a no-op.
-            _required(run, ["git", "push", "origin", tag])
+            required(run, ["git", "push", "origin", tag])
             if not _install_checked(run, folder, tag):
                 return 1
     if tag is None:
@@ -131,7 +139,7 @@ def _install_checked(run: Run, folder: Path, tag: str | None) -> bool:
 
 
 def _restart_dashboard(run: Run) -> None:
-    _required(run, ["launchctl", "kickstart", "-k", f"{gui_domain()}/{DASHBOARD_LABEL}"])
+    required(run, ["launchctl", "kickstart", "-k", f"{gui_domain()}/{DASHBOARD_LABEL}"])
     print("restarted the dashboard")
 
 
@@ -139,12 +147,12 @@ def _plugin_step(run: Run) -> None:
     """Add the marketplace of the home repository and update it, then install the plugin and update it
     in the primary checkout of each registered project whose committed settings enable it. A second
     add and a second install leave what Claude Code holds as it is."""
-    _required(run, [*CLAUDE_PLUGIN, "marketplace", "add", load_machine_config().supervisor.home_repository])
-    _required(run, [*CLAUDE_PLUGIN, "marketplace", "update", MARKETPLACE])
+    required(run, [*CLAUDE_PLUGIN, "marketplace", "add", load_machine_config().supervisor.home_repository])
+    required(run, [*CLAUDE_PLUGIN, "marketplace", "update", MARKETPLACE])
     checkouts = _checkouts_that_enable_the_plugin()
     for checkout in checkouts:
         for action in ("install", "update"):
-            _required(run, ["env", "-C", str(checkout), *CLAUDE_PLUGIN, action, PLUGIN_ID, "--scope", "project"])
+            required(run, ["env", "-C", str(checkout), *CLAUDE_PLUGIN, action, PLUGIN_ID, "--scope", "project"])
     print(f"updated the marketplace {MARKETPLACE}, and the plugin in {len(checkouts)} projects that enable it")
 
 
@@ -165,9 +173,9 @@ def _checkouts_that_enable_the_plugin() -> list[Path]:
 
 def _fast_forward(run: Run, merge_sha: str) -> bool:
     """Fast-forward the checkout to the merge commit `merge_sha`, and return whether `HEAD` moved."""
-    _required(run, [*FETCH, merge_sha])
+    required(run, [*FETCH, merge_sha])
     before = _head(run)
-    _required(run, ["git", "merge", "--ff-only", merge_sha])
+    required(run, ["git", "merge", "--ff-only", merge_sha])
     head = _head(run)
     if head != merge_sha:
         raise SystemExit(
@@ -178,7 +186,7 @@ def _fast_forward(run: Run, merge_sha: str) -> bool:
 
 
 def _head(run: Run) -> str:
-    return _required(run, ["git", "rev-parse", "HEAD"]).strip()
+    return required(run, ["git", "rev-parse", "HEAD"]).strip()
 
 
 def _deploy_of_the_merge_commit(run: Run) -> int:
@@ -199,7 +207,7 @@ def _start_runner_pass(run: Run) -> None:
     job = f"{gui_domain()}/{RUNNER_LABEL}"
     if _job_description(run, job) is None:
         return
-    _required(run, ["launchctl", "kickstart", job])
+    required(run, ["launchctl", "kickstart", job])
     print(f"started a pass of {RUNNER_LABEL}")
 
 
@@ -211,7 +219,7 @@ def verify(run: Run, folder: Path) -> int:
 
 def _release_tags(run: Run, folder: Path, selector: str) -> list[str]:
     """The release tags that `git tag <selector> HEAD` lists, the highest version first."""
-    return _required(run, ["git", "-C", str(folder), "tag", selector, "HEAD", *RELEASE_TAGS]).split()
+    return required(run, ["git", "-C", str(folder), "tag", selector, "HEAD", *RELEASE_TAGS]).split()
 
 
 def _tag_of_head(run: Run, folder: Path) -> str | None:
@@ -236,11 +244,11 @@ def _tag_to_install(run: Run, folder: Path, head: str) -> str | None:
         if installed != newest:
             print(f"the package is unchanged since {newest}, and the machine holds {installed or 'no release'}")
             return newest
-        tagged = _required(run, ["git", "-C", str(folder), "rev-parse", f"{newest}^{{commit}}"]).strip()
+        tagged = required(run, ["git", "-C", str(folder), "rev-parse", f"{newest}^{{commit}}"]).strip()
         print(f"the package is unchanged since {newest} at {tagged[:12]}; nothing to install")
         return None
     tag = next_tag(newest)
-    _required(run, ["git", "-C", str(folder), "tag", tag, head])
+    required(run, ["git", "-C", str(folder), "tag", tag, head])
     print(f"tagged {head[:12]} as {tag}")
     return tag
 
@@ -254,7 +262,7 @@ def next_tag(tag: str) -> str:
 def _package_changes(run: Run, folder: Path, since: str) -> list[str]:
     """The files of the package that the commit `HEAD` of `folder` changes since the commit `since`.
     The diff reads two commits, so an uncommitted edit in `folder` changes no release."""
-    names = _required(run, ["git", "-C", str(folder), "diff", "--name-only", since, "HEAD", "--", *PACKAGE])
+    names = required(run, ["git", "-C", str(folder), "diff", "--name-only", since, "HEAD", "--", *PACKAGE])
     return names.split()
 
 
@@ -272,14 +280,15 @@ def _job_description(run: Run, job: str) -> str | None:
     return printed.stdout
 
 
-def _required(run: Run, command: Sequence[str]) -> str:
-    result = run(command, None)
-    if result.returncode != 0:
-        raise SystemExit(f"`{' '.join(command)}` exited {result.returncode}: {result.stderr.strip()}")
-    return result.stdout
-
-
 def main(arguments: Sequence[str]) -> int:
+    """Run the step that `arguments` names, and exit with the message of a `YesMergeError`."""
+    try:
+        return _run_step(arguments)
+    except YesMergeError as error:
+        raise SystemExit(str(error)) from error
+
+
+def _run_step(arguments: Sequence[str]) -> int:
     match arguments:
         case ["deploy"]:
             return deploy(run_command, Path.cwd(), _merge_sha())

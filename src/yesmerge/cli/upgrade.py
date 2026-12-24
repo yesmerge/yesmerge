@@ -117,7 +117,7 @@ def install(version: str) -> int:
     try:
         with service.move_locked(service.MOVE_LOCK, service.PAUSE_WAIT_SECONDS):
             outcome = _install_newer(version)
-    except uv_tool.ToolInstallError as error:
+    except uv_tool.CommandFailedError as error:
         _log_outcome(_UpgradeOutcome(before=before, version=version, outcome=f"failed: {error}"), "WARNING")
         raise
     notes = RELEASE_NOTES.format(repository=load_machine_config().supervisor.home_repository, version=version)

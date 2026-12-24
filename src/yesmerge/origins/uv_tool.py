@@ -69,8 +69,9 @@ class Result:
 Run = Callable[[Sequence[str], str | None], Result]
 
 
-class ToolInstallError(YesMergeError):
-    """A command of an install exited with an error, such as `uv tool install` without a network."""
+class CommandFailedError(YesMergeError):
+    """A command that `required` runs exited with an error, such as `uv tool install` without a
+    network."""
 
 
 class ToolSource(NamedTuple):
@@ -105,10 +106,10 @@ def run_command(command: Sequence[str], stdin: str | None = None) -> Result:
 
 
 def required(run: Run, command: Sequence[str]) -> str:
-    """The output of the command, which raises `ToolInstallError` when it exits with an error."""
+    """The output of the command, which raises `CommandFailedError` when it exits with an error."""
     result = run(command, None)
     if result.returncode != 0:
-        raise ToolInstallError(f"`{' '.join(command)}` exited {result.returncode}: {result.stderr.strip()}")
+        raise CommandFailedError(f"`{' '.join(command)}` exited {result.returncode}: {result.stderr.strip()}")
     return result.stdout
 
 

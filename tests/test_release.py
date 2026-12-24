@@ -374,7 +374,8 @@ def test_only_an_install_runs_without_the_github_app_of_a_worker(
 def test_a_failed_plugin_step_stops_the_deploy_and_keeps_the_new_package(checkout: Path) -> None:
     machine = FakeMachine(failing_plugin_step=True)
     with pytest.raises(
-        SystemExit, match=f"claude plugin marketplace add {HOME_REPOSITORY}` exited 1: network unreachable"
+        uv_tool.CommandFailedError,
+        match=f"claude plugin marketplace add {HOME_REPOSITORY}` exited 1: network unreachable",
     ):
         release.deploy(machine, checkout, HEAD)
     assert (installs(machine), machine.installed) == (["v0.98.0"], "0.98.0")
@@ -549,7 +550,9 @@ def test_deploy_stops_when_git_fails(checkout: Path) -> None:
     def failing_fetch(command: Sequence[str], stdin: str | None) -> Result:
         return Result(1, "", "could not read from remote")
 
-    with pytest.raises(SystemExit, match=f"--force origin {HEAD}` exited 1: could not read from remote"):
+    with pytest.raises(
+        uv_tool.CommandFailedError, match=f"--force origin {HEAD}` exited 1: could not read from remote"
+    ):
         release.deploy(failing_fetch, checkout, HEAD)
 
 
@@ -569,6 +572,17 @@ def test_main_refuses_a_deploy_without_the_merge_commit(monkeypatch: pytest.Monk
 def test_main_refuses_an_unknown_command() -> None:
     with pytest.raises(SystemExit, match="usage: release.py deploy"):
         release.main(["ship"])
+
+
+def test_main_exits_with_the_message_of_a_failed_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failed command of a step ends the script with its message, in place of a traceback."""
+
+    def failing_verify(run: release.Run, folder: Path) -> int:
+        raise uv_tool.CommandFailedError("`git fetch` exited 1: network unreachable")
+
+    monkeypatch.setattr(release, "verify", failing_verify)
+    with pytest.raises(SystemExit, match="^`git fetch` exited 1: network unreachable$"):
+        release.main(["verify"])
 
 
 def test_main_gives_the_deploy_the_merge_commit_of_its_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -602,7 +616,7 @@ def test_deploy_stops_when_the_dashboard_restart_fails(checkout: Path) -> None:
             return Result(113, "", "Could not find service")
         return machine(command, stdin)
 
-    with pytest.raises(SystemExit, match="launchctl kickstart .* exited 113: Could not find service"):
+    with pytest.raises(uv_tool.CommandFailedError, match="launchctl kickstart .* exited 113: Could not find service"):
         release.deploy(failing_restart, checkout, HEAD)
     assert installs(machine) == ["v0.98.0"]
 
@@ -663,7 +677,7 @@ def test_deploy_waits_for_a_service_install_and_pauses_nothing_while_it_holds_th
 
 def test_deploy_resumes_the_jobs_and_removes_the_install_marker_when_the_install_fails(checkout: Path) -> None:
     machine = FakeMachine(failing_tool_install={"0.98.0"})
-    with pytest.raises(uv_tool.ToolInstallError, match="exited 2: network unreachable"):
+    with pytest.raises(uv_tool.CommandFailedError, match="exited 2: network unreachable"):
         release.deploy(machine, checkout, HEAD)
     assert pause_steps(machine)[-1] == RESUME
     assert not install_marker().exists()
@@ -971,7 +985,7 @@ def test_an_addon_that_uv_cannot_fetch_leaves_the_installed_tool_as_it_was_with_
 ) -> None:
     before = (installed_addon_commit(), uv_tool.RECEIPT.read_text())
     addon_repository.rename(addon_repository.with_name("gone"))
-    with pytest.raises(uv_tool.ToolInstallError, match="uv tool install .* exited"):
+    with pytest.raises(uv_tool.CommandFailedError, match="uv tool install .* exited"):
         release.reinstall(UvMachine(), checkout)
     assert (installed_addon_commit(), uv_tool.RECEIPT.read_text()) == before
     assert uv_tool.run_command([str(uv_tool.TOOL), "version"]).stdout == "0.97.0\n"
