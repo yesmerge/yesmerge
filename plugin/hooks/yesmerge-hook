@@ -48,10 +48,10 @@ if [ ! -x "$program" ]; then
     hooks_folder=${0%[/\\]*}
     version=$(cat "$hooks_folder/../program-version" 2> /dev/null) || version=
     case "$version" in
-        "" | *[!0-9.]*) requirement=yesmerge ;;
-        *) requirement="yesmerge==$version" ;;
+        "" | *[!0-9.]*) pin= ;;
+        *) pin="==$version" ;;
     esac
-    echo "yesmerge: the program yesmerge is not on PATH or in ~/.local/bin; install it with uv tool install --python 3.14 $requirement, or turn the plugin off in the /plugin menu" >&2
+    echo "yesmerge: the program yesmerge is not on PATH or in ~/.local/bin; install it with uv tool install --python 3.14 yesmerge$pin, or turn the plugin off in the /plugin menu" >&2
     if [ "${1-}" = "guard" ]; then
         exit 2
     fi
