@@ -445,15 +445,47 @@ def add_setup_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> No
         "--purge", action="store_true", help="remove also the database, the logs and the machine config"
     )
     set_run(uninstall_parser, lambda arguments: uninstall.uninstall(arguments.yes, arguments.purge))
-    upgrade_parser = add_parser("upgrade", help="keep the Claude Code plugin at the release of the program")
-    upgrade_parser.add_argument(
+    upgrade_parser = add_parser(
+        "upgrade",
+        help="install a newer release of the program, and keep the Claude Code plugin at the program's release",
+    )
+    upgrade_modes = upgrade_parser.add_mutually_exclusive_group(required=True)
+    upgrade_modes.add_argument(
+        "version",
+        nargs="?",
+        help="install this release X.Y.Z from the package index on macOS and Linux, then move the plugin to it",
+    )
+    upgrade_modes.add_argument(
         "--pin",
         action="store_true",
-        required=True,
         help="move the marketplace yesmerge to the release tag of the program, and install the plugin of that "
         "tag again at each scope where it was installed; each session start runs it while the two differ",
     )
-    set_run(upgrade_parser, lambda _arguments: upgrade.pin())
+    upgrade_modes.add_argument(
+        "--check",
+        action="store_true",
+        help="write the newest release into the upgrade state file; the first session start of a day runs it",
+    )
+    upgrade_modes.add_argument(
+        "--later",
+        nargs="?",
+        const=upgrade.SNOOZE_DAYS,
+        type=_positive,
+        metavar="DAYS",
+        help=f"offer no new release for DAYS days, {upgrade.SNOOZE_DAYS} without a number",
+    )
+    set_run(upgrade_parser, _run_upgrade)
+
+
+def _run_upgrade(arguments: argparse.Namespace) -> int:
+    """Run the mode of `yesmerge upgrade` that the arguments name."""
+    if arguments.pin:
+        return upgrade.pin()
+    if arguments.check:
+        return upgrade.check()
+    if arguments.later is not None:
+        return upgrade.later(arguments.later)
+    return upgrade.install(arguments.version)
 
 
 def add_days_report_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> None:

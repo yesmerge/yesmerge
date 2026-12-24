@@ -1,9 +1,14 @@
 """The upgrade state file, `upgrade.json` in the folder of the database. It holds the record of a pin
-that has not ended, as `yesmerge.cli.upgrade` says. A write goes to a new file, which then replaces
-the old one, so that a reader never sees half a file."""
+that has not ended, the newest release of the daily check, and the end of a snooze of the offer, as
+`yesmerge.cli.upgrade` says. A write goes to a new file, which then replaces the old one, so that a
+reader never sees half a file.
+
+A claim is a file beside the state file that one session start of a day creates, such as
+`upgrade-offer-2026-12-24`. The operating system lets only one creation of a file pass, so only one
+session start of the day takes the step of the claim, such as the offer."""
 
 import os
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -14,6 +19,9 @@ from yesmerge.store.connection import database_path
 from yesmerge.store.logs import HOOK_LOG, append_log_line
 
 STATE_FILE_NAME = "upgrade.json"
+#: The steps that a claim of a day lets one session start take: the start of the daily check of the
+#: newest release, and the offer of that release.
+ClaimedStep = Literal["check", "offer"]
 #: The step at which a pin resumes: the removal of the marketplace, its add at the program's tag, or
 #: the install of the plugin at each recorded scope.
 PinStep = Literal["remove", "add", "install"]
@@ -39,9 +47,13 @@ class Pin(FrozenModel):
 
 
 class UpgradeState(FrozenModel):
-    """The content of the upgrade state file. Pydantic ignores a field that a later release adds."""
+    """The content of the upgrade state file: a pin that has not ended, the newest release that the
+    daily check found, such as `0.1227.1`, and the last day of a snooze of the offer. Pydantic ignores a
+    field that a later release adds."""
 
     pin: Pin | None = None
+    newest: str | None = None
+    snoozed_through: date | None = None
 
 
 class _UnreadableState(BaseModel):
@@ -70,6 +82,42 @@ def read_state() -> UpgradeState:
         line = _UnreadableState(path=str(path), error=str(error))
         append_log_line(HOOK_LOG, datetime.now(UTC), "WARNING", line)
         return UpgradeState()
+
+
+def local_day() -> date:
+    """Today in the machine's time zone, the day of a claim and of a snooze."""
+    return datetime.now(UTC).astimezone().date()
+
+
+def update_state(**changes: object) -> None:
+    """Replace the fields `changes` of the state file, and keep its other fields. The caller holds
+    `MOVE_LOCK`."""
+    write_state(read_state().model_copy(update=changes))
+
+
+def claimed(step: ClaimedStep, day: date) -> bool:
+    """Create the claim of `step` for `day`, and return whether this process created it. The first claim
+    of a day also removes the claims of `step` of the other days."""
+    path = _claim_file(step, day)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
+        return False
+    for other in path.parent.glob(f"upgrade-{step}-*"):
+        if other != path:
+            other.unlink(missing_ok=True)
+    return True
+
+
+def release_claim(step: ClaimedStep, day: date) -> None:
+    """Remove the claim of `step` for `day`, so that the next session start takes the step again, such
+    as after a check that failed."""
+    _claim_file(step, day).unlink(missing_ok=True)
+
+
+def _claim_file(step: ClaimedStep, day: date) -> Path:
+    return state_file().with_name(f"upgrade-{step}-{day.isoformat()}")
 
 
 def write_state(state: UpgradeState) -> None:

@@ -32,6 +32,12 @@ _HEADLESS_ENTRYPOINT = "sdk-"
 _TIME_FORMAT = "%H:%M:%S"
 
 
+def headless_session() -> bool:
+    """Whether the session of the hook is a headless run, such as a worker, and not a session of the
+    human."""
+    return os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith(_HEADLESS_ENTRYPOINT)
+
+
 def message_display(*, plugin: bool) -> int:
     """Print the hook's output for the batch on standard input, which Claude Code writes as UTF-8 JSON
     on every platform. The run of the plugin's hook,
@@ -40,7 +46,7 @@ def message_display(*, plugin: bool) -> int:
     hook_input = sys.stdin.buffer.read()
     if plugin and _user_entry_stamps():
         return 0
-    if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith(_HEADLESS_ENTRYPOINT):
+    if headless_session():
         return 0
     try:
         batch = json.loads(hook_input)

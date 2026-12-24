@@ -544,3 +544,29 @@ def test_a_failed_end_of_the_keeper_leaves_its_task_xml_for_a_second_removal(
     scheduler.end_fails = False
     assert main(["service", "uninstall"]) == 0
     assert service.installed_files() == []
+
+
+class PausingTaskScheduler(FakeTaskScheduler):
+    """The Task Scheduler with the disable and the enable of a task too."""
+
+    def run(self, command: Sequence[str], timeout: float) -> str:
+        match list(command):
+            case ["schtasks.exe", "/Change", "/TN", task, ("/DISABLE" | "/ENABLE") as switch]:
+                self.commands.append(f"{switch.lower().removeprefix('/')} {task}")
+                self.states[_name(task)] = "Disabled" if switch == "/DISABLE" else "Ready"
+                return ""
+            case _:
+                return super().run(command, timeout)
+
+
+def test_a_paused_job_disables_its_task_ends_its_process_and_enables_the_task_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scheduler = PausingTaskScheduler()
+    monkeypatch.setattr(task_scheduler, "run", scheduler.run)
+    runner = next(job for job in service.JOBS if job.name == "runner")
+    scheduler.states["runner"], scheduler.results["runner"] = "Running", RUNNING_NOW
+    with task_scheduler.paused(runner, 300.0, 1.0):
+        scheduler.commands.append("paused")
+    task = "\\YesMerge\\runner"
+    assert scheduler.commands == ["read", f"disable {task}", f"end {task}", "paused", f"enable {task}"]

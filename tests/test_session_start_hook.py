@@ -21,6 +21,7 @@ from yesmerge.domain import session_hooks
 from yesmerge.domain.session_hooks import entry_hook
 from yesmerge.hooks import session_start
 from yesmerge.hooks.session_start import ENVIRONMENT_FILE_VARIABLE, UNEXPORTED_APP_LINE
+from yesmerge.hooks.upgrade_steps import UpgradeNotice
 
 #: A line that the file holds before the hook runs, such as one of another hook.
 EARLIER_LINE = "export OTHER=1\n"
@@ -305,16 +306,16 @@ def test_the_line_of_the_upgrade_steps_and_the_app_s_line_share_the_one_printed_
     register_app("acme")
     monkeypatch.delenv(ENVIRONMENT_FILE_VARIABLE, raising=False)
 
-    def pin_line(*, plugin: bool) -> str:
-        return f"the pin line of plugin={plugin}"
+    def notice(*, plugin: bool) -> UpgradeNotice:
+        return UpgradeNotice(human=f"the line of plugin={plugin}", agent=f"the text of plugin={plugin}")
 
-    monkeypatch.setattr(session_start, "upgrade_steps", pin_line)
+    monkeypatch.setattr(session_start, "upgrade_steps", notice)
     unexported = UNEXPORTED_APP_LINE.format(owner="acme")
     assert json.loads(run_session_start(monkeypatch, capsys)) == {
-        "systemMessage": "the pin line of plugin=True",
+        "systemMessage": "the line of plugin=True",
         "hookSpecificOutput": {
             "hookEventName": "SessionStart",
-            "additionalContext": f"the pin line of plugin=True\n{unexported}",
+            "additionalContext": f"the text of plugin=True\n{unexported}",
         },
     }
 

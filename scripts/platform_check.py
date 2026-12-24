@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Literal, NamedTuple, cast
 
 import psutil
-from release import CLAUDE_PLUGIN, TOOL_INSTALL
+from release import CLAUDE_PLUGIN, GIT_SOURCE
 
 from yesmerge.claude_config import session_user_settings
 from yesmerge.cli import dashboard, job_check, service, standards, watchdog
@@ -50,6 +50,7 @@ from yesmerge.domain.guard.state import MACHINE_CONFIG_FOLDER, TOOL_COMMAND, uv_
 from yesmerge.models import YesMergeError
 from yesmerge.names import TOOL_NAME
 from yesmerge.origins import claude
+from yesmerge.origins.uv_tool import TOOL_INSTALL
 from yesmerge.platform import current_platform, project_shell
 from yesmerge.store.connection import STATE_FOLDER, database_path
 
@@ -233,7 +234,7 @@ def install(project: Path, home_repository: str | None, ci: bool) -> list[Case]:
         wheels = sorted(Path(folder).glob("*.whl"))
         if not build.passed or not wheels:
             return [build]
-        cases = [build, command_case("tool install", [*TOOL_INSTALL, str(wheels[-1])], REPOSITORY)]
+        cases = [build, command_case("tool install", [*TOOL_INSTALL, *GIT_SOURCE.options, str(wheels[-1])], REPOSITORY)]
     if home_repository is not None:
         cases.append(machine_config_case(home_repository))
     tool = str(TOOL_COMMAND)

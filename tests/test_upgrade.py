@@ -3,24 +3,31 @@ the plugin and the program differ, and the pin's steps, which resume from the up
 
 import io
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from contextlib import nullcontext
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
 from yesmerge.cli import main, service, upgrade
 from yesmerge.config import MachineConfig
+from yesmerge.entry import install_marker
 from yesmerge.hooks import upgrade_steps
-from yesmerge.hooks.upgrade_steps import PIN_COMMAND, PLUGIN_ROOT_VARIABLE, read_program_version
+from yesmerge.hooks.upgrade_steps import CHECK_COMMAND, PIN_COMMAND, PLUGIN_ROOT_VARIABLE, read_program_version
 from yesmerge.models import YesMergeError
-from yesmerge.origins import claude
+from yesmerge.origins import claude, github, uv_tool
+from yesmerge.origins.uv_tool import Result
 from yesmerge.store.connection import take_lock
 from yesmerge.store.upgrade_state import (
     Pin,
     PinStep,
     PluginInstall,
     UpgradeState,
+    claimed,
+    local_day,
     read_state,
+    release_claim,
     state_file,
     write_state,
 )
@@ -101,18 +108,26 @@ def fake_claude(monkeypatch: pytest.MonkeyPatch) -> FakeClaude:
     return fake
 
 
+class StartedPins(list[tuple[str, ...]]):
+    """Each pin that a session start started, and in `checks` each daily check that it started."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.checks: list[tuple[str, ...]] = []
+
+
 @pytest.fixture
-def started_pins(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
-    """The program of an installed release, from the package index, and each pin that a session start
-    started."""
-    monkeypatch.setattr(upgrade_steps, "installed_from_index", lambda: True)
+def started_pins(monkeypatch: pytest.MonkeyPatch) -> StartedPins:
+    """The program of an installed release, from the package index, and each pin and each check that a
+    session start started."""
+    monkeypatch.setattr(uv_tool, "from_package_index", lambda: True)
     monkeypatch.setattr(upgrade_steps, "tool_version", lambda: VERSION)
     monkeypatch.setattr(upgrade, "tool_version", lambda: VERSION)
-    started: list[tuple[str, ...]] = []
+    started = StartedPins()
 
     def start(command: tuple[str, ...], folder: Path, output: Path, *, purpose: object) -> None:  # noqa: PLR0913 -- the fake takes the options of `start_detached`
         assert folder == Path.home()
-        started.append(command)
+        (started.checks if command == CHECK_COMMAND else started).append(command)
 
     monkeypatch.setattr(upgrade_steps, "start_detached", start)
     return started
@@ -446,3 +461,266 @@ def test_the_plugin_s_run_leaves_a_recorded_pin_to_the_user_settings_entry(  # n
     monkeypatch.setattr(upgrade_steps, "user_entry_runs", entry_answer)
     line = session_start(monkeypatch, capsys, "--plugin")
     assert (bool(line), len(started_pins)) == (not entry_runs, int(not entry_runs))
+
+
+#: A release newer than the program of each test.
+NEWER = "0.1250.0"
+
+
+@pytest.fixture
+def session_of_the_human(monkeypatch: pytest.MonkeyPatch, fake_claude: FakeClaude) -> FakeClaude:
+    """A session that the human opens on macOS, with no plugin root and a marketplace at the program's
+    tag, so that no pin starts."""
+    monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
+    monkeypatch.delenv(PLUGIN_ROOT_VARIABLE, raising=False)
+    monkeypatch.setattr(upgrade_steps, "current_platform", lambda: "macos")
+    fake_claude.source = PINNED
+    return fake_claude
+
+
+def printed_session_start(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> dict[str, object]:
+    """Run the plugin's SessionStart hook, and return the JSON object that it printed, or an empty one."""
+    hook_input = json.dumps({"session_id": "session-1", "hook_event_name": "SessionStart", "source": "startup"})
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(hook_input.encode()), encoding="ascii"))
+    assert main(["hook", "session-start", "--plugin"]) == 0
+    out = capsys.readouterr().out
+    return json.loads(out) if out else {}
+
+
+@pytest.mark.usefixtures("session_of_the_human")
+def test_the_first_plugin_session_start_of_a_day_starts_the_check(
+    started_pins: StartedPins, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    printed_session_start(monkeypatch, capsys)
+    printed_session_start(monkeypatch, capsys)
+    assert started_pins.checks == [CHECK_COMMAND]
+    release_claim("check", local_day())
+    printed_session_start(monkeypatch, capsys)
+    assert started_pins.checks == [CHECK_COMMAND, CHECK_COMMAND]
+
+
+@pytest.mark.usefixtures("session_of_the_human")
+def test_the_user_settings_entry_starts_no_check(
+    started_pins: StartedPins, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    session_start(monkeypatch, capsys)
+    assert started_pins.checks == []
+
+
+def offer_line(new: str) -> str:
+    return f"YesMerge {new} is available (you have {VERSION}). What's new: {release_notes(new)}"
+
+
+def release_notes(version: str) -> str:
+    return f"https://github.com/{HOME_REPOSITORY}/blob/v{version}/CHANGELOG.md"
+
+
+@pytest.mark.usefixtures("session_of_the_human", "started_pins")
+def test_the_first_session_of_a_day_offers_a_newer_release_once(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_state(UpgradeState(newest=NEWER))
+    printed = printed_session_start(monkeypatch, capsys)
+    assert printed["systemMessage"] == offer_line(NEWER)
+    agent = printed["hookSpecificOutput"]["additionalContext"]  # type: ignore[index]
+    assert release_notes(NEWER) in agent
+    assert all(f"`{command}`" in agent for command in ("yesmerge upgrade --later", f"yesmerge upgrade {NEWER}"))
+    assert "about a minute" in agent
+    assert printed_session_start(monkeypatch, capsys) == {}
+
+
+@pytest.mark.usefixtures("session_of_the_human", "started_pins")
+@pytest.mark.parametrize(
+    ("newest", "snoozed_days", "entrypoint", "platform"),
+    [
+        (VERSION, None, "claude-desktop", "macos"),
+        ("0.1243.9", None, "claude-desktop", "macos"),
+        (NEWER, 0, "claude-desktop", "macos"),
+        (NEWER, None, "sdk-cli", "linux"),
+        (NEWER, None, "claude-desktop", "windows"),
+    ],
+    ids=["same-release", "older-release", "snooze-through-today", "headless-run", "native-windows"],
+)
+def test_no_offer_without_a_newer_release_during_a_snooze_in_a_headless_run_or_on_native_windows(  # noqa: PLR0913 -- the fixtures and the case
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    newest: str,
+    snoozed_days: int | None,
+    entrypoint: str,
+    platform: str,
+) -> None:
+    snoozed = None if snoozed_days is None else local_day() + timedelta(days=snoozed_days)
+    write_state(UpgradeState(newest=newest, snoozed_through=snoozed))
+    monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", entrypoint)
+    monkeypatch.setattr(upgrade_steps, "current_platform", lambda: platform)
+    assert printed_session_start(monkeypatch, capsys) == {}
+
+
+@pytest.mark.usefixtures("session_of_the_human", "started_pins")
+def test_a_snooze_that_ended_yesterday_lets_the_offer_through(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_state(UpgradeState(newest=NEWER, snoozed_through=local_day() - timedelta(days=1)))
+    assert printed_session_start(monkeypatch, capsys)["systemMessage"] == offer_line(NEWER)
+
+
+@pytest.mark.usefixtures("session_of_the_human", "started_pins")
+@pytest.mark.parametrize(("needed", "offered"), [(NEWER, True), ("0.1220.1", False)], ids=["newer", "older"])
+def test_a_plugin_of_another_marketplace_that_needs_a_newer_release_offers_it_in_each_session(  # noqa: PLR0913 -- the fixtures and the case
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], needed: str, offered: bool
+) -> None:
+    write_state(UpgradeState(snoozed_through=local_day() + timedelta(days=7)))
+    monkeypatch.setenv(PLUGIN_ROOT_VARIABLE, str(plugin_root(tmp_path, "synced", needed)))
+    printed = [printed_session_start(monkeypatch, capsys) for _session in range(2)]
+    assert [bool(each) for each in printed] == [offered, offered]
+    if offered:
+        agent = printed[1]["hookSpecificOutput"]["additionalContext"]  # type: ignore[index]
+        assert printed[1]["systemMessage"] == offer_line(NEWER)
+        assert "--later" not in agent
+        assert "can fail until the upgrade" in agent
+
+
+@pytest.mark.usefixtures("fake_claude")
+def test_the_check_writes_the_newest_release_into_the_state_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    write_state(UpgradeState(snoozed_through=local_day()))
+
+    def newest_release(repo: str, timeout: float) -> str:
+        return f"v{NEWER}"
+
+    monkeypatch.setattr(github, "newest_release", newest_release)
+    assert main(["upgrade", "--check"]) == 0
+    assert read_state() == UpgradeState(newest=NEWER, snoozed_through=local_day())
+
+
+def test_a_failed_check_gives_back_the_day_s_claim_and_logs_a_warning(
+    monkeypatch: pytest.MonkeyPatch, hook_log: HookLog
+) -> None:
+    def no_network(repo: str, timeout: float) -> str:
+        raise YesMergeError("`gh release list` exited 1: error connecting to api.github.com")
+
+    monkeypatch.setattr(github, "newest_release", no_network)
+    assert claimed("check", local_day())
+    assert main(["upgrade", "--check"]) == 1
+    assert claimed("check", local_day())
+    (line,) = hook_log()
+    assert (line["level"], line["hook"]) == ("WARNING", "upgrade-check")
+    assert read_state() == UpgradeState()
+
+
+def test_the_claim_of_a_new_day_removes_the_claims_of_the_days_before() -> None:
+    today = local_day()
+    assert claimed("offer", today - timedelta(days=1))
+    assert claimed("offer", today)
+    assert not claimed("offer", today)
+    assert [path.name for path in state_file().parent.glob("upgrade-offer-*")] == [f"upgrade-offer-{today}"]
+
+
+@pytest.mark.parametrize(("arguments", "days"), [([], 7), (["30"], 30)], ids=["default", "named-days"])
+def test_later_stops_the_offer_for_the_days_named(arguments: list[str], days: int) -> None:
+    write_state(UpgradeState(newest=NEWER))
+    assert main(["upgrade", "--later", *arguments]) == 0
+    assert read_state() == UpgradeState(newest=NEWER, snoozed_through=local_day() + timedelta(days=days))
+
+
+def test_later_refuses_less_than_one_day(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["upgrade", "--later", "0"])
+    assert "a number below one" in capsys.readouterr().err
+
+
+class UpgradedTool:
+    """The installed tool of the release `installed` and uv, for `yesmerge upgrade <version>`. A
+    release in `broken` fails the guard's probe. Each command runs in order into `commands`."""
+
+    def __init__(self, installed: str, broken: frozenset[str] = frozenset()) -> None:
+        self.installed = installed
+        self.broken = broken
+        self.commands: list[str] = []
+
+    def __call__(self, command: Sequence[str], stdin: str | None = None) -> Result:
+        line = " ".join(command)
+        self.commands.append(line)
+        if line.startswith("uv tool install"):
+            self.installed = line.rsplit("==", 1)[1]
+        if line.endswith(" version"):
+            return Result(0, f"{self.installed}\n")
+        if "hook guard --dry-run" in line:
+            return Result(0, json.dumps({"decision": "refuse" if self.installed in self.broken else "allow"}))
+        return Result(0, "")
+
+
+@pytest.fixture
+def upgraded(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """A program of the package index on macOS whose jobs pause, and each version that the pin got."""
+    monkeypatch.setattr(uv_tool, "from_package_index", lambda: True)
+    monkeypatch.setattr(upgrade, "tool_version", lambda: VERSION)
+    monkeypatch.setattr(upgrade, "current_platform", lambda: "macos")
+    monkeypatch.setattr(service, "jobs_paused", nullcontext)
+    pinned: list[str] = []
+    monkeypatch.setattr(upgrade, "pin_steps", pinned.append)
+    return pinned
+
+
+#: The install of a release from the package index, without the version.
+INDEX_INSTALL = "uv tool install --force --no-sources --python 3.14 yesmerge=="
+
+
+def test_an_upgrade_installs_the_release_from_the_package_index_and_pins_the_plugin_to_it(  # noqa: PLR0913 -- the fixtures
+    upgraded: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], hook_log: HookLog
+) -> None:
+    tool = UpgradedTool(VERSION)
+    monkeypatch.setattr(uv_tool, "run_command", tool)
+    assert main(["upgrade", NEWER]) == 0
+    assert [line for line in tool.commands if line.startswith("uv tool")] == [f"{INDEX_INSTALL}{NEWER}"]
+    assert upgraded == [NEWER]
+    assert f"upgraded yesmerge from {VERSION} to {NEWER}; what's new: {release_notes(NEWER)}" in capsys.readouterr().out
+    (line,) = hook_log()
+    assert (line["level"], line["outcome"]) == ("INFO", "installed")
+    assert not install_marker().exists()
+
+
+def test_an_upgrade_whose_probe_fails_rolls_back_and_pins_nothing(
+    upgraded: list[str], monkeypatch: pytest.MonkeyPatch, hook_log: HookLog
+) -> None:
+    tool = UpgradedTool(VERSION, broken=frozenset({NEWER}))
+    monkeypatch.setattr(uv_tool, "run_command", tool)
+    assert main(["upgrade", NEWER]) == 1
+    installs = [line for line in tool.commands if line.startswith("uv tool")]
+    assert installs == [f"{INDEX_INSTALL}{NEWER}", f"{INDEX_INSTALL}{VERSION}"]
+    assert upgraded == []
+    assert [line["level"] for line in hook_log()] == ["ERROR"]
+
+
+def test_an_upgrade_to_an_installed_release_installs_nothing(
+    upgraded: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tool = UpgradedTool(NEWER)
+    monkeypatch.setattr(uv_tool, "run_command", tool)
+    assert main(["upgrade", NEWER]) == 0
+    assert not any(line.startswith("uv tool") for line in tool.commands)
+    assert upgraded == []
+
+
+@pytest.mark.parametrize(
+    ("version", "platform", "from_index", "message"),
+    [
+        ("0.1250", "macos", True, "is no release version"),
+        (NEWER, "windows", True, "does not run on native Windows yet"),
+        (NEWER, "linux", False, "did not install yesmerge from the package index"),
+    ],
+    ids=["no-release-version", "native-windows", "program-from-git"],
+)
+def test_an_upgrade_refuses_before_it_installs(  # noqa: PLR0913 -- the fixtures and the case
+    upgraded: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    version: str,
+    platform: str,
+    from_index: bool,
+    message: str,
+) -> None:
+    monkeypatch.setattr(upgrade, "current_platform", lambda: platform)
+    monkeypatch.setattr(uv_tool, "from_package_index", lambda: from_index)
+    monkeypatch.setattr(uv_tool, "run_command", UpgradedTool(VERSION))
+    with pytest.raises(YesMergeError, match=message):
+        upgrade.install(version)
+    assert upgraded == []

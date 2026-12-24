@@ -11,6 +11,8 @@ import ctypes
 import subprocess
 import sys
 import xml.etree.ElementTree as ElementTree
+from collections.abc import Generator
+from contextlib import contextmanager
 from ctypes import wintypes
 from datetime import datetime, timedelta
 from functools import cache
@@ -389,6 +391,22 @@ def parse_task_states(output: str, command: tuple[str, ...]) -> list[_TaskState]
 def _exit_status(state: _TaskState) -> int | None:
     """The exit status of the task's last run, and None while no run has ended."""
     return None if state.last_task_result in _NO_ENDED_RUN else state.last_task_result
+
+
+@contextmanager
+def paused(job: ScheduledJob, wait_seconds: float, timeout: float) -> Generator[None]:
+    """Disable the job's task and end its running process, and enable the task again on exit. The
+    states come before the disable, because a disabled task shows the state `Disabled` also while its
+    process runs. The end of the process takes no wait, so `wait_seconds` goes unused; the parameter
+    keeps the form of `paused` of the other schedulers."""
+    del wait_seconds
+    states = _task_states(timeout)
+    run((_SCHTASKS, "/Change", "/TN", label(job.name), "/DISABLE"), timeout)
+    try:
+        _end_running(job.name, states, timeout)
+        yield
+    finally:
+        run((_SCHTASKS, "/Change", "/TN", label(job.name), "/ENABLE"), timeout)
 
 
 def restart(job_name: str, timeout: float) -> None:

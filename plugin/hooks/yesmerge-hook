@@ -14,6 +14,13 @@
 # chose the guard, so a guard that cannot run refuses. For every other hook, it exits 1, which
 # Claude Code shows and ignores.
 #
+# While an install of the program runs, the launcher runs no program: a guard call prints
+# "YesMerge is updating; retry in a minute" on standard error and exits 2, and every other hook exits 0.
+# An install runs while the file `installing` beside the database changed within the last 10 minutes.
+# The database lies in the folder of `YESMERGE_DB` when the variable is set, and in
+# `~/.local/state/yesmerge` otherwise. Both the upgrade of `yesmerge upgrade` and the deploy of
+# `scripts/release.py` write that file. uv rewrites the files of the program during the install.
+#
 # A plugin of Anthropic's directory runs in every project of its user, also in one that never chose
 # YesMerge. There, only `session-start` prints the reason, and every other hook exits 0. A project
 # chose YesMerge when the current folder, the folder in which the session started, or a folder above
@@ -36,6 +43,15 @@ has_project_file() {
     done
     return 1
 }
+
+database=${YESMERGE_DB:-${HOME-}/.local/state/yesmerge/yesmerge.db}
+if [ -n "$(find "${database%/*}/installing" -mmin -10 2> /dev/null)" ]; then
+    if [ "${1-}" = "guard" ]; then
+        echo "YesMerge is updating; retry in a minute" >&2
+        exit 2
+    fi
+    exit 0
+fi
 
 program=$(command -v yesmerge 2> /dev/null) || program="${HOME-}/.local/bin/yesmerge"
 if [ ! -x "$program" ]; then

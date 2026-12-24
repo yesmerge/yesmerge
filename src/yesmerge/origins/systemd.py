@@ -4,6 +4,8 @@ the lingering of this user, through `systemctl --user` and `loginctl`. A timed j
 timer that starts it. The dashboard is a service that systemd keeps running."""
 
 import getpass
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 from yesmerge.config import paths
@@ -16,6 +18,7 @@ from yesmerge.models.scheduled_jobs import (
     error_log_path,
     output_log_path,
     remove_existing,
+    wait_until,
 )
 from yesmerge.models.scheduled_jobs import job_name_of_this_process as job_name_of_this_process
 from yesmerge.names import TOOL_NAME
@@ -206,6 +209,27 @@ def _exit_status(service: dict[str, str]) -> int | None:
     if code == _NOT_ENDED:
         return None
     return status if code == _EXITED else -status
+
+
+@contextmanager
+def paused(job: ScheduledJob, wait_seconds: float, timeout: float) -> Generator[None]:
+    """Stop the timer of a timed job and wait until its service is inactive, or stop the service of an
+    always-on job, such as the dashboard. Start the same unit again on exit. A service that runs past
+    `wait_seconds` raises."""
+    service = _unit(job.name, "service")
+    schedule = service if job.always_on else _unit(job.name, "timer")
+    run((*_SYSTEMCTL, "stop", schedule), timeout)
+    try:
+        wait_until(lambda: _stopped(service, timeout), wait_seconds, f"the end of {service}")
+        yield
+    finally:
+        run((*_SYSTEMCTL, "start", schedule), timeout)
+
+
+def _stopped(service: str, timeout: float) -> bool:
+    """Whether the service is stopped or failed."""
+    state = run((*_SYSTEMCTL, "show", "--property=ActiveState", "--value", service), timeout)
+    return state.strip() in _STOPPED_STATES
 
 
 def restart(job_name: str, timeout: float) -> None:

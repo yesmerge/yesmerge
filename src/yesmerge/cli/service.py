@@ -5,8 +5,9 @@ WSL2 the Task Scheduler of Windows also keeps the distribution running, so that 
 while no terminal is open."""
 
 import os
+import time
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from pathlib import Path
 from typing import Protocol
 
@@ -29,13 +30,16 @@ from yesmerge.store.logs import log_folder
 from yesmerge.store.projects import registered_project
 
 #: The lock that `install` and `uninstall` hold from their first unload to their last load, and that
-#: the deploy of `scripts/release.py` holds while it installs a release.
+#: the install of a release holds, by the deploy of `scripts/release.py` or by `yesmerge upgrade`.
 MOVE_LOCK = Path.home() / ".local/state" / f".{TOOL_NAME}-move.lock"
 RUNNER_JOB_NAME = "runner"
 #: The launchd label of the scheduled runner job, which the release script restarts.
 RUNNER_LABEL = launchd.label(RUNNER_JOB_NAME)
 BACKUP_JOB_NAME = "backup"
 DASHBOARD_JOB_NAME = "dashboard"
+#: How long an install of a release waits for `MOVE_LOCK`, and, in all, for the running processes of
+#: the jobs to end.
+PAUSE_WAIT_SECONDS = 300.0
 #: The launchd label of the dashboard job, the one dashboard whose runner watchdog runs.
 DASHBOARD_LABEL = launchd.label(DASHBOARD_JOB_NAME)
 #: The system's own program folders on POSIX, which hold none of the programs the tool calls. A job's
@@ -86,6 +90,8 @@ class Scheduler(Protocol):
     def loaded_jobs(self, timeout: float) -> dict[str, LoadedJob]: ...
 
     def restart(self, job_name: str, timeout: float) -> None: ...
+
+    def paused(self, job: ScheduledJob, wait_seconds: float, timeout: float) -> AbstractContextManager[None]: ...
 
     def job_name_of_this_process(self) -> str | None: ...
 
@@ -182,6 +188,21 @@ def uninstall(definition_folder: Path | None) -> int:
         if distribution is not None:
             _print_removed(task_scheduler.stop_keeping_running(distribution, timeout))
     return 0
+
+
+@contextmanager
+def jobs_paused() -> Generator[None]:
+    """Pause each job of `JOBS` that the scheduler has loaded, with `paused` of the scheduler, and
+    resume each paused job on exit. The waits for the running processes to end take at most
+    `PAUSE_WAIT_SECONDS` in all."""
+    jobs = scheduler()
+    timeout = load_machine_config().call_timeout_seconds
+    loaded = jobs.loaded_jobs(timeout)
+    deadline = time.monotonic() + PAUSE_WAIT_SECONDS
+    with ExitStack() as stack:
+        for job in (job for job in JOBS if job.name in loaded):
+            stack.enter_context(jobs.paused(job, max(0.0, deadline - time.monotonic()), timeout))
+        yield
 
 
 def installed_files() -> list[Path]:

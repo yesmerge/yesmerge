@@ -267,7 +267,7 @@ def installed_from_the_repository(monkeypatch: pytest.MonkeyPatch) -> None:
     fail at random while such a `uv run` runs. A test of the upgrade steps sets its own install."""
     monkeypatch.setattr("yesmerge.hooks.guard.installed_repository", lambda: TOOL_REPOSITORY)
     monkeypatch.setattr("yesmerge.hooks.guard.installed_from_index", lambda: False)
-    monkeypatch.setattr("yesmerge.hooks.upgrade_steps.installed_from_index", lambda: False)
+    monkeypatch.setattr("yesmerge.origins.uv_tool.from_package_index", lambda: False)
 
 
 @pytest.fixture(autouse=True)

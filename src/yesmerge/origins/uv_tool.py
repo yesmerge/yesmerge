@@ -1,0 +1,353 @@
+"""The uv origin: the install of the program `yesmerge` as a tool of uv, which the deploy of
+`scripts/release.py` and `yesmerge upgrade` share. The deploy installs a release tag from git, and
+`upgrade` installs a release from the package index.
+
+`install_checked` installs one release while the caller holds `MOVE_LOCK` of `yesmerge.cli.service`.
+It writes the install marker of `yesmerge.entry`, stops an upgrade to a release that is not newer
+than the installed one, pauses the scheduled jobs, and installs the release with each add-on of the
+receipt. It then installs the standards of the release with `yesmerge standards install`, and runs the
+probes of the new program. A failed setup or probe reinstalls the release that was installed before,
+with its standards and with the commits of the add-ons that were installed before. When `PRAGMA
+user_version` of the database moved during the install, a command of the new release migrated the
+database, and the release installed before refuses a newer database. The install then keeps the new
+release.
+
+uv records the add-ons of the tool, each with its repository and its ref, in the receipt of the tool.
+Each install reads them there. An add-on whose ref is a branch comes at the newest commit of the
+branch. uv fetches and builds every package before it removes one, so a package that uv cannot fetch
+or build fails the install and leaves the installed tool as it was. uv fetches with the git sign-in of
+the machine's user, also when a worker runs the deploy."""
+
+import json
+import os
+import subprocess
+import sys
+import tomllib
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal, NamedTuple
+from urllib.parse import parse_qsl, urlsplit
+
+from pydantic import BaseModel
+
+from yesmerge.config.github_apps import without_app
+from yesmerge.domain.guard.state import TOOL_COMMAND, uv_tool_folder
+from yesmerge.domain.plugin_source import release_key
+from yesmerge.entry import install_marker
+from yesmerge.models import YesMergeError
+from yesmerge.models.deliveries import Probe
+from yesmerge.names import TOOL_NAME
+from yesmerge.platform import current_platform
+from yesmerge.store.connection import open_read_only
+from yesmerge.store.migrate import schema_version
+
+TOOL = TOOL_COMMAND
+#: The folder of the installed tool's virtual environment.
+TOOL_FOLDER = uv_tool_folder(current_platform())
+#: The file in which uv records the requirements of the tool: the core, and each package of `--with`.
+RECEIPT = TOOL_FOLDER / "uv-receipt.toml"
+#: The start of each install of the tool. `--no-sources` keeps an add-on from naming another release
+#: of the core in `[tool.uv.sources]`.
+TOOL_INSTALL = ("uv", "tool", "install", "--force", "--no-sources")
+#: The keys by which the receipt names a source of a requirement other than a package index.
+_SOURCE_KEYS = frozenset({"git", "path", "directory", "editable", "url"})
+STANDARDS_INSTALL = (str(TOOL), "standards", "install")
+#: The commands that set up the machine for the release just installed: its standards.
+SETUPS = (STANDARDS_INSTALL,)
+#: The hook input of a harmless command, which a working guard allows.
+HARMLESS_CALL = {"tool_name": "Bash", "tool_input": {"command": "true"}, "session_id": "release-check"}
+#: The exit code of a shell for a command whose program it cannot find.
+PROGRAM_MISSING = 127
+#: What `install_checked` did: installed the release, installed nothing because the installed release
+#: is the same or newer, or failed and rolled back or kept the new release.
+InstallOutcome = Literal["installed", "current", "failed"]
+
+
+@dataclass(frozen=True)
+class Result:
+    returncode: int
+    stdout: str
+    stderr: str = ""
+
+
+Run = Callable[[Sequence[str], str | None], Result]
+
+
+class ToolInstallError(YesMergeError):
+    """A command of an install exited with an error, such as `uv tool install` without a network."""
+
+
+class ToolSource(NamedTuple):
+    """Where an install takes a release from: the options of `uv tool install` for the source, and the
+    requirement of a release tag, such as `git+<repository>@v0.1220.1` or `yesmerge==0.1220.1`."""
+
+    options: tuple[str, ...]
+    requirement: Callable[[str], str]
+
+
+class InstallRequest(NamedTuple):
+    """One install: the release tag, or None for the installed release again, its source, whether only
+    a newer release than the installed one installs, and the pause of the scheduled jobs."""
+
+    tag: str | None
+    source: ToolSource
+    newer_only: bool
+    paused: Callable[[], AbstractContextManager[None]]
+
+
+def run_command(command: Sequence[str], stdin: str | None = None) -> Result:
+    """The exit code and the output of the command. A program that `PATH` lacks exits with
+    `PROGRAM_MISSING`, so that `required` names it. An install runs without the GitHub App of a worker,
+    because the App of this repository's owner cannot read a private repository of another owner, which
+    can hold an add-on. Every other command, such as the push of a tag, keeps the environment."""
+    is_install = tuple(command[: len(TOOL_INSTALL)]) == TOOL_INSTALL
+    environment = without_app(os.environ) if is_install else None
+    try:
+        done = subprocess.run(command, input=stdin, capture_output=True, text=True, check=False, env=environment)
+    except FileNotFoundError:
+        return Result(PROGRAM_MISSING, "", f"the program {command[0]} is not on PATH")
+    return Result(done.returncode, done.stdout, done.stderr)
+
+
+def required(run: Run, command: Sequence[str]) -> str:
+    """The output of the command, which raises `ToolInstallError` when it exits with an error."""
+    result = run(command, None)
+    if result.returncode != 0:
+        raise ToolInstallError(f"`{' '.join(command)}` exited {result.returncode}: {result.stderr.strip()}")
+    return result.stdout
+
+
+def probes(run: Run, version: str, folder: Path) -> list[Probe]:
+    """Whether the installed tool is `version`, and whether its guard allows a harmless command."""
+    installed = run([str(TOOL), "version"], None)
+    version_probe = Probe(
+        name="version",
+        passed=installed.returncode == 0 and installed.stdout.strip() == version,
+        detail=f"installed {installed.stdout.strip() or installed.stderr.strip()}, expected {version}",
+    )
+    call = json.dumps(HARMLESS_CALL | {"cwd": str(folder)})
+    verdict = run([str(TOOL), "hook", "guard", "--dry-run"], call)
+    try:
+        decision = json.loads(verdict.stdout)["decision"]
+    except json.JSONDecodeError, KeyError, TypeError:
+        decision = None
+    guard_probe = Probe(
+        name="guard",
+        passed=verdict.returncode == 0 and decision == "allow",
+        detail=f"the guard's dry run of `true` exited {verdict.returncode} with decision {decision} "
+        f"and wrote to stderr: {verdict.stderr.strip() or 'nothing'}",
+    )
+    return [version_probe, guard_probe]
+
+
+def installed_tag(run: Run) -> str:
+    """The tag of the installed release, empty when no tool answers."""
+    version = run([str(TOOL), "version"], None).stdout.strip()
+    return f"v{version}" if version else ""
+
+
+def from_package_index() -> bool:
+    """Whether uv installed the core of the tool from a package index, such as PyPI: the receipt names
+    no source for the core, such as `git` or `path`. False on a machine without the receipt, such as
+    one that runs the program from a checkout."""
+    try:
+        receipt = RECEIPT.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return False
+    core = next((requirement for requirement in _requirements(receipt) if requirement.name == TOOL_NAME), None)
+    if core is None:
+        raise YesMergeError(f"{RECEIPT} names no requirement {TOOL_NAME}")
+    return not (_SOURCE_KEYS & {*core.model_fields_set, *(core.model_extra or {})})
+
+
+def install_checked(run: Run, folder: Path, request: InstallRequest) -> InstallOutcome:
+    """Install the release of `request` with the add-ons of the installed tool, and run the setups and
+    the probes, whose guard probe runs in `folder`. When one failed, roll back to what was installed
+    before, unless the database schema moved during the install. The caller holds `MOVE_LOCK`."""
+    with install_marked():
+        before = _installed_tool(run)
+        release = request.tag or before.tag
+        if not release:
+            raise YesMergeError(f"`{TOOL} version` names no installed release; install one with `uv tool install`")
+        if request.newer_only and before.tag and _tag_key(before.tag) >= _tag_key(release):
+            print(f"{before.tag} is installed, which is not older than {release}; installed nothing")
+            return "current"
+        _install(run, request._replace(tag=release), before.addons)
+    setups = {command: run(command, None) for command in SETUPS}
+    failed = _failures(setups, probes(run, release.removeprefix("v"), folder))
+    if failed:
+        print("; ".join(failed), file=sys.stderr)
+        if before.tag:
+            _roll_back_unless_migrated(run, before, request)
+        return "failed"
+    print(f"installed {release} with {len(before.addons)} add-ons")
+    return "installed"
+
+
+def _tag_key(tag: str) -> tuple[int, ...]:
+    return release_key(tag.removeprefix("v"))
+
+
+class _InstalledTool(NamedTuple):
+    """What the machine held before an install. `tag` is the tag of the installed release, empty when no
+    tool answers. `addons` are the add-ons as the receipt names them, such as by a branch, and
+    `addon_commits` the same add-ons at their installed commits. `receipt` is the receipt's text, and
+    `schema` the database schema."""
+
+    tag: str
+    addons: list[str]
+    addon_commits: list[str]
+    receipt: str
+    schema: int
+
+
+def _installed_tool(run: Run) -> _InstalledTool:
+    tag = installed_tag(run)
+    receipt = RECEIPT.read_text(encoding="utf-8") if TOOL_FOLDER.exists() else ""
+    addons = _addons(receipt)
+    return _InstalledTool(
+        tag=tag,
+        addons=[addon.requirement() for addon in addons],
+        # Only a roll back reads the commits, and a tool that does not answer gets no roll back.
+        addon_commits=_installed_commits(run, addons) if tag else [],
+        receipt=receipt,
+        schema=_schema_version(),
+    )
+
+
+class _ReceiptRequirement(BaseModel, extra="allow"):
+    """One requirement of the receipt. uv writes the ref and the subdirectory of a git requirement into
+    the query of its URL."""
+
+    name: str
+    git: str = ""
+
+    def requirement(self) -> str:
+        """The requirement in the form that `--with` reads. Stop at a requirement with a part that this
+        form would lose, such as a version of a package index."""
+        url = urlsplit(self.git)
+        options = dict(parse_qsl(url.query))
+        ref = options.pop("rev", "")
+        subdirectory = options.pop("subdirectory", "")
+        if not self.git or options or self.model_extra:
+            raise YesMergeError(
+                f"{RECEIPT} names the add-on {self.name} in a form that an install cannot install again: "
+                f"{self.model_dump_json()}; install the add-on from a git URL with a ref"
+            )
+        repository = url._replace(query="").geturl()
+        return (
+            f"git+{repository}" + (f"@{ref}" if ref else "") + (f"#subdirectory={subdirectory}" if subdirectory else "")
+        )
+
+
+class _ReceiptTool(BaseModel):
+    requirements: list[_ReceiptRequirement]
+
+
+class _Receipt(BaseModel):
+    """The part of `RECEIPT` that the install reads."""
+
+    tool: _ReceiptTool
+
+
+def _requirements(receipt: str) -> list[_ReceiptRequirement]:
+    return _Receipt.model_validate(tomllib.loads(receipt)).tool.requirements
+
+
+def _addons(receipt: str) -> list[_ReceiptRequirement]:
+    """Each requirement of the receipt other than the core. A machine without the tool has an empty
+    receipt, and no add-on."""
+    if not receipt:
+        return []
+    return [requirement for requirement in _requirements(receipt) if requirement.name != TOOL_NAME]
+
+
+def _installed_commits(run: Run, addons: Sequence[_ReceiptRequirement]) -> list[str]:
+    """Each add-on at its installed commit, in the form that `--with` reads. `uv pip freeze` prints a
+    package from git as `<name> @ git+<repository>@<commit>#subdirectory=<folder>`."""
+    if not addons:
+        return []
+    frozen = required(run, ["uv", "pip", "freeze", "--python", str(TOOL_FOLDER)])
+    sources = dict(line.split(" @ ", 1) for line in frozen.splitlines() if " @ " in line)
+    missing = [addon.name for addon in addons if addon.name not in sources]
+    if missing:
+        raise YesMergeError(f"{RECEIPT} names add-ons that {TOOL_FOLDER} does not hold: {', '.join(missing)}")
+    return [sources[addon.name] for addon in addons]
+
+
+def _install(run: Run, request: InstallRequest, addons: Sequence[str]) -> None:
+    """Install the release tag of `request` from its source with `addons`, while the scheduled jobs
+    are paused. `uv tool install --force` rewrites the tool's files in place. A job that starts
+    meanwhile fails on a missing module, and a guard that runs meanwhile fails to import, so the caller
+    holds the install marker of `yesmerge.entry`. The pause can take minutes, so the install writes the
+    marker again before uv runs, and the marker's life counts from there."""
+    with_addons = [option for addon in addons for option in ("--with", addon)]
+    with request.paused():
+        install_marker().touch()
+        source = request.source
+        required(run, [*TOOL_INSTALL, *source.options, *with_addons, source.requirement(request.tag or "")])
+
+
+@contextmanager
+def install_marked() -> Generator[None]:
+    """Hold the install marker, so that the launcher of the plugin's hooks refuses each guard call
+    meanwhile, and the guard logs a failure meanwhile as one of the install."""
+    marker = install_marker()
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+    try:
+        yield
+    finally:
+        marker.unlink(missing_ok=True)
+
+
+def _failures(setups: Mapping[tuple[str, ...], Result], found: Sequence[Probe]) -> list[str]:
+    """What failed of the release just installed: each command of `SETUPS`, and each probe."""
+    failed = [
+        f"`{TOOL_NAME} {' '.join(command[1:])}` exited {setup.returncode}: {setup.stderr.strip()}"
+        for command, setup in setups.items()
+        if setup.returncode != 0
+    ]
+    return failed + [probe.detail for probe in found if not probe.passed]
+
+
+def _schema_version() -> int:
+    """`PRAGMA user_version` of the database, read without migrating the database. A machine without a
+    database file has schema 0, the schema of a new database."""
+    try:
+        with open_read_only() as connection:
+            return schema_version(connection)
+    except YesMergeError:
+        # `open_read_only` raises YesMergeError only for a missing database file.
+        return 0
+
+
+def _roll_back_unless_migrated(run: Run, before: _InstalledTool, request: InstallRequest) -> None:
+    """Roll back to the tool `before`, unless the database left the schema that the tool had. The
+    release of `before` refuses a database newer than its own schema."""
+    schema_after = _schema_version()
+    if schema_after != before.schema:
+        print(
+            f"kept the new release: the database moved from schema {before.schema} to {schema_after}, "
+            f"which {before.tag} refuses",
+            file=sys.stderr,
+        )
+        return
+    _roll_back(run, before, request)
+    print(f"rolled back to {before.tag}", file=sys.stderr)
+
+
+def _roll_back(run: Run, before: _InstalledTool, request: InstallRequest) -> None:
+    """Install the release installed before with the commits of its add-ons, because the newest commit of
+    an add-on's branch can be the cause of the failure. Then write the receipt of before again, so that
+    the next install follows the branch, not the commit. Run each command of `SETUPS` of that release
+    when it has the command of the standards. So the hooks call the command of that release."""
+    with install_marked():
+        _install(run, request._replace(tag=before.tag), before.addon_commits)
+        if before.addon_commits:
+            RECEIPT.write_text(before.receipt, encoding="utf-8")
+    if run([*STANDARDS_INSTALL, "--help"], None).returncode == 0:
+        for command in SETUPS:
+            required(run, command)
