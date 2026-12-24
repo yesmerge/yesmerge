@@ -295,10 +295,11 @@ The moved install of `uv_tool.py` takes the steps of `_install_checked` today, f
    An add-on from git stays, and an add-on in another form stops the install before uv runs.
 5. Run `standards install` and the probes of the new program. On a failure, roll back unless the
    database schema moved, as `_roll_back_unless_migrated` does. The rollback writes the install
-   marker again before its uv call, with a plain write of the file, so that step 7 alone removes the
+   marker again before its uv call, with a plain write of the file, so that step 6 alone removes the
    marker.
-6. For `upgrade`, run the pin's steps for the version.
-7. On every exit, resume each paused job to the state that it had before, and remove the marker.
+6. On every exit, resume each paused job to the state that it had before, and remove the marker.
+7. For `upgrade`, after an install whose probes passed, run the pin's steps for the version. The pin
+   changes only Claude Code's marketplace, so it needs neither the pause nor the marker.
 
 `upgrade <version>` on macOS and Linux runs this install in the foreground of the agent's Bash call.
 It prints the outcome with the link of the release notes, and appends one line to `HOOK_LOG`. The
