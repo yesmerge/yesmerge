@@ -238,7 +238,10 @@ def test_deploy_tags_the_next_version_of_a_package_change_installs_it_and_restar
 ) -> None:
     machine = FakeMachine()
     assert release.deploy(machine, checkout, HEAD) == 0
-    assert f"git -C {checkout} diff --name-only v0.97.0 HEAD -- src/ pyproject.toml plugin/" in machine.commands
+    assert (
+        f"git -C {checkout} diff --name-only v0.97.0 HEAD -- src/ pyproject.toml plugin/ :(exclude)plugin/program-version"
+        in machine.commands
+    )
     assert machine.tags == {"v0.97.0": BASE, "v0.98.0": HEAD}
     assert "git push origin v0.98.0" in machine.commands
     assert installs(machine) == ["v0.98.0"]
@@ -374,7 +377,11 @@ def commit_and_push(checkout: Path, path: str, text: str) -> None:
 
 def clone_with_a_package_change(tmp_path: Path, make_repository: MakeRepository) -> Path:
     """A clone whose `origin` holds the tag v0.97.0 and, on top of it, one pushed change of the package."""
-    files = {"pyproject.toml": '[project]\nname = "widget"\n', "src/widget.py": "VALUE = 1\n"}
+    files = {
+        "pyproject.toml": '[project]\nname = "widget"\n',
+        "src/widget.py": "VALUE = 1\n",
+        "plugin/program-version": "0.97.0\n",
+    }
     checkout = make_repository.cloned(tmp_path, files)
     git(checkout, "tag", "v0.97.0")
     git(checkout, "push", "--quiet", "origin", "v0.97.0")
@@ -397,6 +404,7 @@ def test_deploy_chooses_the_tag_in_a_real_repository(tmp_path: Path, make_reposi
     assert deploy_head(machine) == (0, ["v0.98.0"], ["v0.97.0", "v0.98.0"], ["v0.98.0"])
     assert deploy_head(machine) == (0, ["v0.98.0"], ["v0.97.0", "v0.98.0"], ["v0.98.0"])
     commit_and_push(checkout, "README.md", "documents only\n")
+    commit_and_push(checkout, "plugin/program-version", "0.98.1\n")
     (checkout / "src/widget.py").write_text("VALUE = 3\n")
     assert deploy_head(machine) == (0, [], ["v0.97.0", "v0.98.0"], [])
     git(checkout, "checkout", "--quiet", "--", "src/widget.py")

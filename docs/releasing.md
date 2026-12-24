@@ -2,8 +2,9 @@
 
 This document holds the steps of a release of YesMerge on PyPI. The worker of the week's release
 issue follows the steps of *The weekly release*. A PR that repairs a broken setup, a security problem
-or lost data follows *An urgent release*. Section 3 of
-`docs/specs/2026-12-23-weekly-release-design.md` gives the reasons for each step.
+or lost data follows *An urgent release*. A milestone, such as the alpha, waits for *The full test
+day before a milestone*. Section 3 of `docs/specs/2026-12-23-weekly-release-design.md` gives the
+reasons for each step of a release.
 
 A merge to `main` publishes nothing by itself. Only a tag `v<the version>` whose version has a
 section in `CHANGELOG.md` starts a release, as the paragraph of `docs/manual.md` that starts "A
@@ -37,14 +38,17 @@ Run each step in your worktree, after `git fetch origin --tags`. Issue n is the 
 3. When
    `git diff --quiet v<the newest release> <the head of step 2> -- src plugin pyproject.toml docs/setup.md docs/manual.md`
    exits 0, run `yesmerge backlog drop <n> --reason "no change since <the newest release>"`.
-4. Open the release PR at tier auto, with the tier line `Tier: auto`. Its only change is to
-   `CHANGELOG.md`:
+4. Open the release PR at tier auto, with the tier line `Tier: auto`. It changes only
+   `CHANGELOG.md` and `plugin/program-version`:
    - Add the section `## [<the next version>] - <today>` below the section `## [Unreleased]`.
    - Move into it the lines of `[Unreleased]`, and the lines of each section whose version has no
      GitHub release. Remove each section whose lines moved.
    - Leave the section of a version whose repair failed at step 1.
    - Add a line for each other change since the newest release that a user sees, such as a new
      flag. Read the changes with `git log --merges --oneline v<the newest release>..origin/main`.
+   - Write the next version into `plugin/program-version`, as one line with its line end. The file
+     names the version of the program that the plugin needs. The job `build` of `release.yml` fails
+     when the file differs from the version of the tag.
    - Write the commands of step 7 under "After the merge" of the PR body.
 5. At stage D, check the PR head in three ways. Write the last lines of each check into the stage-D
    record. Run the three checks again at each new head of the release PR, such as after a review
@@ -111,11 +115,13 @@ changes.
 
 - **Before the merge**: When `yesmerge evidence run` or `yesmerge deliver` meets a conflict in
   `CHANGELOG.md` because another release took your version, move only your own lines into the
-  section of the next free version, and go on with your PR. When the other release already holds
+  section of the next free version. Write the next free version into `plugin/program-version`, and
+  go on with your PR. When the other release already holds
   each line of a weekly worker, that worker closes the PR as step 6 does, and drops issue n.
 - **A weekly worker at step 7.1**: Push no tag, and leave your lines to the next week.
 - **An urgent worker at step 7.1**: Open a new PR at once that moves only your own lines into the
-  section of the next free version, and take it through *An urgent release*.
+  section of the next free version, and writes that version into `plugin/program-version`. Take the
+  new PR through *An urgent release*.
 
 **A version without its GitHub release.** In this paragraph, "the job `github-release` failed"
 means that the job `publish` ended with `success` and the job `github-release` with any other
@@ -167,7 +173,8 @@ The worker of the repair PR of an urgent release takes these steps beside the de
 and waits for no weekly release:
 
 1. Check and repair each version as step 1 of *The weekly release* says.
-2. Add the section of the next version to `CHANGELOG.md` in the repair PR, as step 4 says.
+2. Add the section of the next version to `CHANGELOG.md` in the repair PR, and write the next
+   version into `plugin/program-version`, as step 4 says.
 3. At stage D, build a wheel of the PR head with the next version, and install it in a new temporary
    tool folder, as step 5 does:
 
@@ -181,3 +188,47 @@ and waits for no weekly release:
    merge.
 5. When another tag took the version, follow the rule of a taken version in the paragraph **Two runs
    at once.**
+
+## The full test day before a milestone
+
+A milestone is the alpha of #113, the launch of #120, or a release that raises the first number of
+the version, such as 1.0.0. The checks of step 5 run scenario A on Linux only. So a release can pass
+them with a defect that only another platform shows, such as the typed yes on native Windows. A
+milestone therefore goes out only after a full test day passes on the release that the milestone
+gives to users.
+
+The full test day runs the test days T10, T16, T11 and T12 of section 3.10 of
+`docs/specs/2026-12-14-linux-and-windows-design.md` again, in that order and with their steps.
+Together the four days run these scenarios:
+
+| Scenario | Platforms |
+|---|---|
+| A, the Go sample with `scripts/scenario_driver.py` | Linux, macOS, native Windows, WSL2 and the Desktop app |
+| B, the TypeScript project with planted faults, with `scripts/setup_scenario.py` | Linux, macOS and native Windows |
+| C, the project with a TypeScript part and a Python part, with `scripts/setup_scenario.py` | Linux |
+
+Take these steps for each milestone:
+
+1. File the test-day issue of the milestone with `yesmerge backlog file`. Then make the milestone's
+   issue wait for it with
+   `yesmerge backlog after <the milestone's issue> --add <the test-day issue>`. For a release that
+   raises the first number, the issue of that release waits for the test-day issue in the same way.
+2. The worker of the test-day issue checks out the tag `v<the newest release>`, which step 1 of
+   *The weekly release* finds. The worker runs each test day from that checkout, and builds the
+   wheel of the day from it.
+3. The worker posts the lines of each day on the test-day issue. It files each failure with
+   `--label escape` when a merged PR caused it, and with `--label cleanup` otherwise. Then it runs
+   `yesmerge backlog after <the test-day issue> --add <each filed issue> --blocked "<the failed cases>"`.
+4. When the runner starts the worker again, the worker checks that the newest release holds the
+   repair of each filed issue, such as with
+   `git merge-base --is-ancestor <the merge commit of the repair> v<the newest release>`. When a
+   repair is missing, the worker runs
+   `yesmerge backlog not-before <the test-day issue> "<the Monday after the next Sunday> 00:00"`,
+   because the weekly release starts on Sunday. Then the worker ends the turn with `GATE: done`.
+5. Otherwise the worker runs each test day with a failed case again, on the newest release. When a
+   case fails again, the worker goes on at step 3.
+6. The worker closes the test-day issue when every case of the four days has passed. The comment
+   that closes the issue names the release of each day.
+
+The rule accepts one risk: a weekly release after the full test day ships with the checks of step 5
+only, so the milestone can give users a version that the full test day did not run.
