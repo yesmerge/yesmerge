@@ -2040,7 +2040,7 @@ sets its test patterns too. A file that still sets the old key `[complexity] tes
 keeps its patterns, and `yesmerge doctor --project .` warns until the key moves.
 
 ```bash
-yesmerge complexity checkpoint --kind feature                      # at a commit
+yesmerge complexity checkpoint --kind feature --pr <n>             # at a commit
 yesmerge complexity checkpoint --kind review_round --label round1  # at a commit
 yesmerge complexity fix --comment <review comment URL>             # before the fix is committed
 yesmerge complexity delta --pr <n> --json
@@ -2070,7 +2070,9 @@ files of the two rows, each against the merge base, so a new YesMerge that measu
 between the two rows moves no number.
 
 A feature or review_round checkpoint of a work item with a PR brings the PR's complexity summary
-comment up to date. `yesmerge complexity summary --pr <n>` does the same, and prints the summary.
+comment up to date. With `--pr <n>`, the checkpoint first writes the PR number onto the work item. The
+first checkpoint after you open the PR needs the flag, because the work item may hold no number yet.
+`yesmerge complexity summary --pr <n>` brings the comment up to date too, and prints the summary.
 The summary comment in the PR's conversation holds the tier, the number the gate reads, a table of
 the files whose numbers moved, and the warnings, and the tool edits it in place. A GitHub failure
 makes the command exit 1.

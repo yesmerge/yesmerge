@@ -29,7 +29,7 @@ from yesmerge.cli.complexity_comments import (
 from yesmerge.cli.direction_events import PULL_REQUEST_SIGNALS, PullRequestRecords, forecast_of_branch
 from yesmerge.cli.measure import Meters, measure
 from yesmerge.cli.tier_check import Worktree, compare_the_tier_with_the_diff
-from yesmerge.cli.work_items import work_item_of_branch
+from yesmerge.cli.work_items import work_item_of_branch, work_item_of_pr
 from yesmerge.config import load_machine_config
 from yesmerge.domain.approvals import standing_yes
 from yesmerge.domain.complexity import (
@@ -132,11 +132,12 @@ def retired_kind() -> int:
     return 0
 
 
-def checkpoint(kind: CheckpointKind, label: str) -> int:
+def checkpoint(kind: CheckpointKind, label: str, pr: int | None = None) -> int:
     """Measure the head, which must be a commit off the default branch, and print the delta, the
     forecast note, the alarms, whether a simplification pass over the review fixes is due and the mark of
     a high-risk PR. Then run the challenger on each event that holds no answer, and
-    exit 1 when a challenge exits 1. A rerun at the same head measures nothing again."""
+    exit 1 when a challenge exits 1. A rerun at the same head measures nothing again. With `pr`, the
+    work item of that PR first gets the PR number, because a work item without one gets no challenge."""
     if kind == "review_round" and not label:
         raise YesMergeError("a review_round checkpoint needs --label, such as round1")
     site = _site()
@@ -149,6 +150,8 @@ def checkpoint(kind: CheckpointKind, label: str) -> int:
         )
     with open_database() as connection:
         project = registered_project(connection, site.checkout)
+        if pr is not None:
+            work_item_of_pr(connection, project, pr, site.timeout)
         item = work_item_of_branch(connection, project, site.branch)
         rows = checkpoints_of(connection, item.id)
         named = " ".join(filter(None, [kind, label]))

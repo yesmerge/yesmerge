@@ -328,7 +328,7 @@ Invoke the `writing-design-specs` skill, and follow its section *B. The steps of
      change of the machine config, `~/.config/yesmerge/config.toml`, as
      `yesmerge config set <key> <value>`, without the mark `(human)`.
 6. Measure the complexity:
-   1. Push, then run `yesmerge complexity checkpoint --kind feature` from the worktree.
+   1. Push, then run `yesmerge complexity checkpoint --kind feature --pr <pr>` from the worktree.
    2. The tier-auto budget is the complexity that `[tiers] auto_max_cognitive_delta` of
       `yesmerge.toml` lets a PR at tier auto add. When the command prints that the change is over
       the tier-auto budget, run one simplification pass. Then commit, push, and run the command

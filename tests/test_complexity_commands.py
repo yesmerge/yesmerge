@@ -500,6 +500,18 @@ def give_pr_7(database: sqlite3.Connection) -> None:
     set_pr_number(database, item, 7)
 
 
+def test_a_checkpoint_that_names_the_pr_gives_a_work_item_without_a_pr_its_number(  # noqa: PLR0913 -- the fixtures
+    checkout: Path, database: sqlite3.Connection, pull_request_7: FakeGithub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    commit_the_feature(checkout)
+    pull_request_7.head_sha = git(checkout, "rev-parse", "HEAD")
+    assert run("checkpoint", "--kind", "feature", "--pr", "7") == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "refreshed the complexity summary of #7"
+    item = find_open_work_item(database, 1, "feature")
+    assert item is not None
+    assert item.pr_number == 7
+
+
 def test_a_feature_checkpoint_of_a_work_item_with_a_pr_adds_the_summary_and_no_comment_on_the_diff(  # noqa: PLR0913
     checkout: Path, database: sqlite3.Connection, pull_request_7: FakeGithub, capsys: pytest.CaptureFixture[str]
 ) -> None:
