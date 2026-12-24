@@ -279,7 +279,9 @@ the tag exists, also when the job `plugin-directory` ran before the job `github-
 
 #### 3.5 The install
 
-The moved install of `uv_tool.py` takes the steps of `_install_checked` today, for a source:
+The moved install of `uv_tool.py` takes the steps of `_install_checked` today, for a source. Steps
+3 to 6 widen the pause and the marker of today, which end after the uv call, to the probes and the
+rollback:
 
 1. Take `MOVE_LOCK`, and write the install marker.
 2. For `upgrade`, read the installed version, and stop when it is newer than the version of the
