@@ -476,17 +476,17 @@ def add_setup_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> No
         metavar="DAYS",
         help=f"offer no new release for DAYS days, {upgrade_steps.SNOOZE_DAYS} without a number",
     )
-    upgrade_parser.add_argument(
+    windows_modes = upgrade_parser.add_mutually_exclusive_group()
+    windows_modes.add_argument(
         "--now", action="store_true", help="with a version on native Windows, run the upgrade task at once"
     )
-    upgrade_parser.add_argument(
+    windows_modes.add_argument(
         "--from-cache",
-        action="store_true",
+        nargs="?",
+        const="",
+        metavar="FOLDER",
         help="with a version, install it as the upgrade task of native Windows does, from the process that uv "
-        "runs from its cache",
-    )
-    upgrade_parser.add_argument(
-        "--find-links", metavar="FOLDER", help="with --from-cache, the folder of packages for each uv call"
+        "runs from its cache; FOLDER holds packages for each uv call, as UV_FIND_LINKS does",
     )
     set_run(upgrade_parser, _run_upgrade)
 
@@ -495,11 +495,11 @@ def _run_upgrade(arguments: argparse.Namespace) -> int:
     """Run the mode of `yesmerge upgrade` that the arguments name."""
     version: str | None = arguments.version
     if version is not None:
-        if arguments.from_cache:
-            return upgrade.from_cache(version, arguments.find_links)
+        if arguments.from_cache is not None:
+            return upgrade.from_cache(version, arguments.from_cache)
         return upgrade.install(version, now=arguments.now)
-    if arguments.now or arguments.from_cache or arguments.find_links:
-        raise YesMergeError("--now, --from-cache and --find-links go only with a version")
+    if arguments.now or arguments.from_cache is not None:
+        raise YesMergeError("--now and --from-cache go only with a version")
     if arguments.pin:
         return upgrade.pin()
     if arguments.check:

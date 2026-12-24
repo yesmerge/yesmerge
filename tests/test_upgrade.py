@@ -963,7 +963,7 @@ def test_an_upgrade_on_windows_checks_the_release_registers_the_sign_in_task_and
         monkeypatch.setenv("UV_FIND_LINKS", links[1])
     assert main(["upgrade", NEWER]) == 0
     assert windows_task.checks == [(*cached_run(*links), "version")]
-    assert windows_task.command == (*cached_run(*links), "upgrade", NEWER, "--from-cache", *links)
+    assert windows_task.command == (*cached_run(*links), "upgrade", NEWER, "--from-cache", *links[1:])
     assert read_state().waiting == WaitingYes(version=NEWER, day=TODAY)
     write_state(UpgradeState())
     assert main(["upgrade", NEWER]) == 0
@@ -1010,6 +1010,12 @@ def test_the_flags_of_a_windows_upgrade_go_only_with_a_version(flag: str, capsys
     assert "go only with a version" in capsys.readouterr().err
 
 
+def test_now_and_from_cache_exclude_each_other(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["upgrade", NEWER, "--now", "--from-cache"])
+    assert "not allowed with argument" in capsys.readouterr().err
+
+
 @pytest.fixture
 def sign_in(windows_task: FakeUpgradeTask, upgraded: list[str], monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """The upgrade task of `NEWER` at a sign-in, whose yes waits, and each wait for a quiet tool."""
@@ -1050,7 +1056,7 @@ def test_the_sign_in_install_records_its_outcome_clears_the_yes_and_deletes_the_
 ) -> None:
     tool = UpgradedTool(installed, broken)
     monkeypatch.setattr(uv_tool, "run_command", tool)
-    assert main(["upgrade", NEWER, "--from-cache", "--find-links", "C:\\wheels"]) == exit_code
+    assert main(["upgrade", NEWER, "--from-cache", "C:\\wheels"]) == exit_code
     state = read_state()
     assert state.outcome is not None
     assert line in state.outcome.line
@@ -1069,7 +1075,7 @@ def test_a_sign_in_install_whose_wait_passes_keeps_the_yes_and_the_task(  # noqa
     monkeypatch.setattr(uv_tool, "run_command", tool)
     monkeypatch.setattr(uv_tool, "wait_for_quiet_tool", busy_tool)
     with pytest.raises(WaitPassedError):
-        upgrade.from_cache(NEWER, None)
+        upgrade.from_cache(NEWER, "")
     state = read_state()
     assert state.outcome is not None
     assert "It runs again at the next sign-in." in state.outcome.line
@@ -1097,7 +1103,7 @@ def test_a_sign_in_install_that_leaves_a_partial_tool_installs_the_release_befor
     tool = PartialTool(VERSION)
     monkeypatch.setattr(uv_tool, "run_command", tool)
     with pytest.raises(uv_tool.ToolUnchangedError, match=f"installed v{VERSION} again"):
-        upgrade.from_cache(NEWER, None)
+        upgrade.from_cache(NEWER, "")
     uv_calls = [line for line in tool.commands if line.startswith("uv tool")]
     assert uv_calls == [f"{INDEX_INSTALL}{NEWER}", "uv tool uninstall yesmerge", f"{INDEX_INSTALL}{VERSION}"]
     assert (tool.installed, sign_in) == (VERSION, ["wait 300", "wait 300"])

@@ -216,7 +216,8 @@ def _approve_at_sign_in(version: str, *, now: bool) -> int:
 def _register_task(version: str, timeout: float) -> None:
     """Check that uv runs `version` from its cache, which also fills the cache, then register the
     upgrade task and record the yes. A failed check registers nothing. `UV_FIND_LINKS` goes to the
-    task twice: to its `uv tool run`, and to `--from-cache`, for each uv call of the install."""
+    task twice: to its `uv tool run`, and as the folder of `--from-cache`, for each uv call of the
+    install."""
     find_links = os.environ.get("UV_FIND_LINKS")
     links = ("--find-links", find_links) if find_links else ()
     uv = shutil.which("uv")
@@ -224,7 +225,7 @@ def _register_task(version: str, timeout: float) -> None:
         raise YesMergeError("uv is not on PATH, and the upgrade task runs the release with uv")
     cached = (uv, "tool", "run", *INDEX_SOURCE.options, *links, "--from", _index_requirement(version), TOOL_NAME)
     run((*cached, "version"), uv_tool.COMMAND_TIMEOUT_SECONDS)
-    task_scheduler.install_upgrade_task((*cached, "upgrade", version, "--from-cache", *links), timeout)
+    task_scheduler.install_upgrade_task((*cached, "upgrade", version, "--from-cache", *links[1:]), timeout)
     update_state(waiting=WaitingYes(version=version, day=local_day()))
 
 
@@ -252,11 +253,11 @@ _MANUAL = "https://github.com/{repository}/blob/v{version}/docs/manual.md#instal
 _NO_RELEASE = "a release that did not answer"
 
 
-def from_cache(version: str, find_links: str | None) -> int:
+def from_cache(version: str, find_links: str) -> int:
     """Install the release `version` as the upgrade task does, from the process of that release that uv
-    runs from its cache, under `MOVE_LOCK`, and record the outcome for the next session. `find_links`
-    names the folder of packages for each uv call, as `UV_FIND_LINKS` does. Exit 1 when the install
-    failed."""
+    runs from its cache, under `MOVE_LOCK`, and record the outcome for the next session. A non-empty
+    `find_links` names the folder of packages for each uv call: it goes into `UV_FIND_LINKS` of this
+    process, which ends after the install. Exit 1 when the install failed."""
     release_key(version)
     if find_links:
         os.environ["UV_FIND_LINKS"] = find_links
