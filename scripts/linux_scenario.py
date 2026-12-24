@@ -61,6 +61,9 @@ SAMPLE_PREFIX = "tasklist-go-linux-"
 ENDED_RUN_HOURS = 3
 #: How long the container's systemd may take to boot.
 BOOT_SECONDS = 120
+#: Waits until systemd opens its socket, which `systemctl` needs, and then until the boot ends. Right
+#: after `docker run`, the socket can still be missing, and `systemctl` then fails at once.
+BOOT_WAIT = "until [ -S /run/systemd/private ]; do sleep 1; done; systemctl is-system-running --wait"
 #: The states of a booted systemd that let the scenario's units run.
 BOOTED_STATES = ("running", "degraded")
 #: The free memory in GB that a launch of a worker needs in the container.
@@ -206,7 +209,7 @@ def prepare(container: str, files: dict[str, str]) -> None:
     checked_docker("image", "build", "--quiet", "--tag", IMAGE, str(IMAGE_FOLDER))
     checked_docker("container", "run", "--detach", "--privileged", "--cgroupns=host", "--name", container, IMAGE)
     # `--wait` prints `degraded` and exits 1 when a unit failed, which leaves the scenario's units able to run.
-    boot = docker("exec", container, "timeout", str(BOOT_SECONDS), "systemctl", "is-system-running", "--wait")
+    boot = docker("exec", container, "timeout", str(BOOT_SECONDS), "bash", "-c", BOOT_WAIT)
     if boot.stdout.strip() not in BOOTED_STATES:
         raise ScenarioError(f"fail boot: exit {boot.returncode}: {last_lines(boot.stderr + boot.stdout)}")
     with tempfile.TemporaryDirectory() as folder:
