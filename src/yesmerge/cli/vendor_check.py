@@ -7,6 +7,7 @@ worker reads the vendors' pages: the local day on which the newest vendor-check 
 completed. In a moved issue, the prompt names the project's public repository and its primary
 checkout, from which the worker reads the code and files each task."""
 
+import shlex
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -14,7 +15,7 @@ from pathlib import Path
 
 from yesmerge.cli.backlog import BacklogItem
 from yesmerge.cli.gate import GateRun
-from yesmerge.cli.weekly_issue import WeeklyIssue, file_weekly_issue, moved_issue, moved_issue_text
+from yesmerge.cli.weekly_issue import WeeklyIssue, file_weekly_issue, moved_issue
 from yesmerge.config import issue_repository
 from yesmerge.domain.backlog import HUMAN_ACTION_LABEL, URGENT_LABEL
 from yesmerge.domain.health import MovedIssue, ReportWeek, report_week
@@ -76,7 +77,7 @@ class VendorCheck:
             urgent_label=URGENT_LABEL,
             notice_key=f"vendor-check:{check_day}",
             issue_repo=self.repo if self.moved is None else self.moved.issue_repo,
-            moved_issue=moved_issue_text(self.moved),
+            moved_issue=self._moved_text(),
         )
         return BacklogItem(
             title=f"Weekly vendor check of {self.repo}, {check_day}",
@@ -87,6 +88,18 @@ class VendorCheck:
             after=(),
             from_pr=None,
         )
+
+    def _moved_text(self) -> str:
+        """The sentences that close the prompt's first paragraph in a moved issue, or nothing."""
+        if self.moved is None:
+            return ""
+        moved = filled_prompt(
+            "vendors/moved_issue.md",
+            repo=self.repo,
+            issue_repo=self.moved.issue_repo,
+            checkout=shlex.quote(str(self.moved.checkout)),
+        )
+        return f" {moved.strip()}"
 
 
 def last_check_day(check_issues: Sequence[ListedIssue]) -> date | None:

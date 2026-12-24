@@ -2,16 +2,17 @@
 From Sunday 06:00, the step files the week's release issue once, as `yesmerge.cli.weekly_issue` says.
 The issue's body is the prompt `release/weekly_release.md`, and an ordinary worker of the runner
 follows it: the worker releases the project by the steps of the document that `[release] steps`
-names. In a moved issue, the prompt names the project's public repository and its primary checkout."""
+names. The step files in the project's own repository, also when `[health] issue_repos` of the machine
+config maps the project to another repository, because the worker opens the release PR in the
+project's repository and the issue describes nothing of the machine."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 from yesmerge.cli.backlog import BacklogItem
 from yesmerge.cli.gate import GateRun
-from yesmerge.cli.weekly_issue import WeeklyIssue, file_weekly_issue, moved_issue, moved_issue_text
-from yesmerge.config import issue_repository
-from yesmerge.domain.health import MovedIssue, ReportWeek, report_week
+from yesmerge.cli.weekly_issue import WeeklyIssue, file_weekly_issue
+from yesmerge.domain.health import ReportWeek, report_week
 from yesmerge.models.github import ListedIssue
 from yesmerge.project import ReleaseSection
 from yesmerge.prompts import filled_prompt
@@ -39,20 +40,19 @@ def check_release(run: GateRun, *, dry_run: bool) -> None:
         cursor=RELEASE_CURSOR,
         label=RELEASE_LABEL,
         week=week,
-        item=WeeklyRelease(run.project.repo, section, week, moved_issue(run, issue_repository(run.project))).item,
+        item=WeeklyRelease(run.project.repo, section, week).item,
+        repo=run.project.repo,
     )
     file_weekly_issue(run, weekly, dry_run=dry_run)
 
 
 @dataclass(frozen=True)
 class WeeklyRelease:
-    """The repository, the `[release]` section and the week of one project's release, and the place of
-    the release issue when the issue moved."""
+    """The repository, the `[release]` section and the week of one project's release."""
 
     repo: str
     section: ReleaseSection
     week: ReportWeek
-    moved: MovedIssue | None
 
     def item(self, _release_issues: Sequence[ListedIssue]) -> BacklogItem:
         """The backlog issue of the week's release, whose body is the prompt `release/weekly_release.md`.
@@ -61,7 +61,6 @@ class WeeklyRelease:
             "release/weekly_release.md",
             repo=self.repo,
             steps=self.section.steps.as_posix(),
-            moved_issue=moved_issue_text(self.moved),
         )
         return BacklogItem(
             title=f"Weekly release of {self.repo}, {self.week.report_day}",

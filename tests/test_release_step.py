@@ -1,7 +1,6 @@
 """The release step of the runner pass: the weekly release issue of a project whose `yesmerge.toml`
 holds a `[release]` section, and YesMerge's own opt-in. A fake stands in for GitHub."""
 
-import shlex
 import sqlite3
 from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
@@ -79,14 +78,15 @@ def test_a_dry_run_prints_the_release_it_would_file(
     assert fake_github.issues == {}
 
 
-def test_a_moved_release_issue_names_the_project_s_checkout(
+def test_a_project_mapped_to_another_issue_repository_files_its_release_issue_in_its_own_repository(
     project: tuple[sqlite3.Connection, Project], fake_github: FakeGithub
 ) -> None:
     config.MACHINE_CONFIG_PATH.write_text(f'[health.issue_repos]\n"acme/widget" = "{REPORTS}"\n')
     check_release(gate_run(project, RELEASE), dry_run=False)
-    body = fake_github.issues[1][1]
-    assert f"lives in the private repository {REPORTS}" in body
-    assert f"cd {shlex.quote(str(project[1].primary_checkout))} && yesmerge backlog file" in body
+    assert list(fake_github.issues) == [1]
+    assert {repo for _name, repo in fake_github.repository_calls} == {"acme/widget"}
+    assert "repository_is_private" not in fake_github.calls
+    assert "lives in the private repository" not in fake_github.issues[1][1]
 
 
 def test_yesmerge_s_own_release_section_names_a_file_that_exists() -> None:

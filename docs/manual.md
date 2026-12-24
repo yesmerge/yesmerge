@@ -263,8 +263,9 @@ project whose `yesmerge.toml` holds a `[release]` section and whose runner switc
 has the label `release`, and its title reads `Weekly release of <the repository>, <the day>`. Its
 body tells the worker to follow the document that `[release] steps` names, such as
 `docs/releasing.md`. The step files at most one issue a week, as the vendor step does, and a failed
-filing prints one line and tries again at the next pass. YesMerge's own `yesmerge.toml` holds the
-section.
+filing prints one line and tries again at the next pass. The step files in the project's own
+repository, also when `[health] issue_repos` maps the project to another repository, because the
+worker opens the release PR there. YesMerge's own `yesmerge.toml` holds the section.
 
 The workflow also pushes the plugin of the release as one commit to the branch `plugin-directory`,
 unless the branch holds a newer release.

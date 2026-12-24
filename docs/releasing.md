@@ -13,10 +13,11 @@ release on PyPI is a tag" says. Push such a tag only by step 7, after the merge.
 
 Run each step in your worktree, after `git fetch origin --tags`. Issue n is the release issue.
 
-1. Find the newest release, which is the tag that
-   `gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName'` prints. A draft
-   counts as no GitHub release. The next version is the newest tag of any kind, as
-   `git tag --list 'v*' --sort=-v:refname | head -1` prints it, with its last number raised by one.
+1. Find the newest release, the version of the newest GitHub release without its `v`, which
+   `gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName | ltrimstr("v")'`
+   prints. A draft counts as no GitHub release. The next version is the version of the newest tag of
+   any kind, which `git tag --list 'v*' --sort=-v:refname | head -1 | cut -c2-` prints, with its last
+   number raised by one.
    Then check each version that has a section in `CHANGELOG.md` of `origin/main`, a tag and no
    GitHub release:
    1. Find the run of its tag with
@@ -29,7 +30,7 @@ Run each step in your worktree, after `git fetch origin --tags`. Issue n is the 
       says. Then move the branch `release` to the tag as *Move the branch release* says, and find
       the newest release again.
 2. Read the newest attempt of the push run of `tests.yml` on the head of `origin/main`, with
-   `gh run list --workflow tests.yml --event push --commit <the head> --limit 1 --json databaseId,status,conclusion`.
+   `gh run list --workflow tests.yml --event push --commit <the head> --limit 1 --json databaseId,status,conclusion,url`.
    While its status is not `completed`, wait for it. On a conclusion other than `success`, run
    `yesmerge backlog drop <n> --reason "<the run's URL> ended with <the conclusion>"`. When `gh`
    fails twice in a row, drop issue n in the same way, and name the error in the reason.
@@ -90,7 +91,9 @@ Run each step in your worktree, after `git fetch origin --tags`. Issue n is the 
    8. Check that every other job of the run, such as `plugin-directory`, ended with `success`.
 
 **A failed step after the merge.** File each failure of step 7 with `--label escape` when a merged
-PR caused it, and with `--label cleanup` otherwise.
+PR caused it, and with `--label cleanup` otherwise. When the check of step 7.2 or of step 7.6 fails,
+take no later step of step 7, so that you push no tag after step 7.2 and move no branch after step
+7.6.
 
 - A job of `release.yml` that fails before `publish` ends publishes nothing, and its tag gets no
   GitHub release. The next release carries the lines of its section.
@@ -102,11 +105,14 @@ PR caused it, and with `--label cleanup` otherwise.
 
 **Two runs at once.** An urgent release and the weekly release can take the same version. The rule
 of a taken version settles each such case: the section of a version with a GitHub release never
-changes. When a tag took your version, move only your own lines into the section of the next free
-version.
+changes.
 
-- **A weekly worker**: Push no tag, and leave your lines to the next week.
-- **An urgent worker**: Open the PR of *An urgent release* at once.
+- **Before the merge**: When `yesmerge evidence run` or `yesmerge deliver` meets a conflict in
+  `CHANGELOG.md` because another release took your version, move only your own lines into the
+  section of the next free version, and go on with your PR.
+- **A weekly worker at step 7.1**: Push no tag, and leave your lines to the next week.
+- **An urgent worker at step 7.1**: Open a new PR at once that moves only your own lines into the
+  section of the next free version, and take it through *An urgent release*.
 
 **A version without its GitHub release.** In this paragraph, "the job `github-release` failed"
 means that the job `publish` ended with `success` and the job `github-release` with any other
@@ -170,5 +176,5 @@ and waits for no weekly release:
    without the scenario.
 4. Write the commands of step 7 under "After the merge" of the PR body, and take step 7 after the
    merge.
-5. When another tag took the version, open a new PR that moves the repair's lines as the rule of a
-   taken version says. Take that PR through the cycle with these steps.
+5. When another tag took the version, follow the rule of a taken version in the paragraph **Two runs
+   at once.**
