@@ -30,7 +30,7 @@ from yesmerge.cli import main, remote_default_branch
 from yesmerge.domain.backlog import ItemText, item_body
 from yesmerge.domain.deliveries import OBSERVATION_SOURCE, production_check_title
 from yesmerge.domain.display import local_clock
-from yesmerge.domain.leases import SESSION_END
+from yesmerge.domain.leases import NEVER_BOUND, RELEASED, SESSION_END
 from yesmerge.domain.tiers import CHALLENGE_REASON_PREFIX, answer_reason_words
 from yesmerge.models import YesMergeError
 from yesmerge.models.answers import NewHumanAnswer
@@ -476,6 +476,65 @@ def test_the_board_reads_a_resumed_session_whose_write_opened_a_lease_as_the_hol
     assert guard_a_write(monkeypatch, "session-new", worktree) == 0
     assert " human in review " in board_row(capsys, "#2")
     assert [line.split("  ")[0] for line in asks(capsys)] == ["#9"]
+
+
+@pytest.mark.parametrize(("lives", "asked"), [(True, ["#9"]), (False, ["#2", "#9"])])
+def test_a_session_that_gave_its_lease_back_keeps_its_pr_out_of_the_asks_while_it_lives(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
+    database: sqlite3.Connection,
+    fake_claude: FakeClaude,
+    capsys: pytest.CaptureFixture[str],
+    lives: bool,
+    asked: list[str],
+) -> None:
+    """The session of T2 last ended at `GATE: waiting`, and gave its lease back to work on another branch.
+    The runner can still resume the branch, so the row reads as waiting in both cases."""
+    lease = next(lease for lease in leases_of(database, 1) if lease.session_id == "session-new")
+    end_lease(database, lease, RELEASED, datetime.now(UTC))
+    fake_claude.list_session("session-new", "interactive", os.getpid() if lives else None)
+    assert [line.split("  ")[0] for line in asks(capsys)] == asked
+    assert " human waiting " in board_row(capsys, "#2")
+
+
+@pytest.mark.parametrize(
+    ("jobs", "asked"),
+    [
+        (["the tests of #7", "the tests of #22"], ["#2", "#9"]),
+        (["review round 2 of #2"], ["#9"]),
+        (["review round 2 of #2", "the tests of #7"], ["#9"]),
+    ],
+)
+def test_a_yes_that_the_session_asked_for_stays_asked_until_the_session_works_on_the_pr_again(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
+    fake: FakeGithub,
+    database: sqlite3.Connection,
+    fake_claude: FakeClaude,
+    claude_home: Path,
+    capsys: pytest.CaptureFixture[str],
+    jobs: list[str],
+    asked: list[str],
+) -> None:
+    """The session of T2 asked for the yes on PR #2 and gave its lease back. It then waited on a job of its
+    other PR, or first on a job of PR #2 after the human asked for changes."""
+    lines = ["GATE: approval #2", *(f"GATE: waiting for {job}" for job in jobs)]
+    for minutes, line in enumerate(lines):
+        respond(claude_home, "session-new", line, fake.now - timedelta(minutes=30 - minutes))
+    end_lease(database, leases_of(database, 1)[-1], RELEASED, datetime.now(UTC))
+    fake_claude.list_session("session-new", "interactive", os.getpid())
+    assert [line.split("  ")[0] for line in asks(capsys)] == asked
+
+
+def test_a_failed_launch_after_a_lease_was_given_back_leaves_its_pr_among_the_asks(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
+    fake: FakeGithub,
+    database: sqlite3.Connection,
+    fake_claude: FakeClaude,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The live session of T2 gave its lease back for the runner, whose launch then failed before the
+    worker had a transcript. So the session no longer works on PR #2."""
+    end_lease(database, leases_of(database, 1)[-1], RELEASED, datetime.now(UTC))
+    launch = open_lease(database, "widget/T2", "session-failed", "runner", fake.now)
+    end_lease(database, launch, NEVER_BOUND, datetime.now(UTC))
+    fake_claude.list_session("session-new", "interactive", os.getpid())
+    assert [line.split("  ")[0] for line in asks(capsys)] == ["#2", "#9"]
 
 
 def add_parent_plan(fake: FakeGithub) -> None:
