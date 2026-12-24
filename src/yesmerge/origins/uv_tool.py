@@ -241,15 +241,19 @@ def _repaired(run: Run, before: _InstalledTool, request: InstallRequest, failure
     """After the uv call that failed with `failure`, install the release `before` again when the tool no
     longer answers with it, and return the sentence that says so. Return an empty text when the tool is
     whole, or when no release was installed before. A failed repair raises `CommandFailedError`, also a
-    wait before it that passes, because the partial tool then stays."""
+    wait before it that passes, because the partial tool then stays. The failed call, the wait and the
+    uninstall can each take up to 300 seconds, so the repair writes the install marker again before the
+    wait and after it, and the marker stands while the tool is partial."""
     if not before.tag or installed_tag(run) == before.tag:
         return ""
+    install_marker().touch()
     try:
         request.quiet()
     except WaitPassedError as error:
         raise CommandFailedError(
             f"{failure}; the failed call left part of the tool, and the wait before its repair passed: {error}"
         ) from error
+    install_marker().touch()
     required(run, ("uv", "tool", "uninstall", TOOL_NAME))
     _install(run, _install_command(request.source, before.tag, before.addons))
     return f"; the failed call left part of the tool, so the install removed it and installed {before.tag} again"

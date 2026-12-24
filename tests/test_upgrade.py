@@ -6,14 +6,14 @@ import json
 import os
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from yesmerge.cli import main, service, upgrade
 from yesmerge.config import MachineConfig
-from yesmerge.entry import install_marker
+from yesmerge.entry import install_marker, installing
 from yesmerge.hooks import upgrade_steps
 from yesmerge.hooks.upgrade_steps import CHECK_COMMAND, PIN_COMMAND, PLUGIN_ROOT_VARIABLE, read_program_version
 from yesmerge.models import YesMergeError
@@ -1117,6 +1117,43 @@ def test_a_sign_in_install_that_leaves_a_partial_tool_installs_the_release_befor
     assert state.outcome is not None
     assert "docs/manual.md#install-a-release" in state.outcome.line
     assert (state.waiting, windows_task.state) == (None, None)
+
+
+def aged_marker(seconds: float) -> None:
+    """Move the write of the install marker `seconds` back, as a call that ran so long since the write."""
+    written = install_marker().stat().st_mtime
+    os.utime(install_marker(), (written - seconds, written - seconds))
+
+
+class SlowPartialTool(PartialTool):
+    """The partial tool whose failed uv call and uninstall each run up to the time limit of a command,
+    and which records at the end of the uninstall whether the install marker still stands."""
+
+    def __init__(self, installed: str) -> None:
+        super().__init__(installed)
+        self.marker_stood: list[bool] = []
+
+    def __call__(self, command: Sequence[str], stdin: str | None = None) -> Result:
+        line = " ".join(command)
+        result = super().__call__(command, stdin)
+        if line in (f"{INDEX_INSTALL}{NEWER}", "uv tool uninstall yesmerge"):
+            aged_marker(uv_tool.COMMAND_TIMEOUT_SECONDS)
+        if line == "uv tool uninstall yesmerge":
+            self.marker_stood.append(installing(datetime.now(UTC)))
+        return result
+
+
+@pytest.mark.usefixtures("sign_in")
+def test_the_install_marker_stands_through_the_slow_repair_of_a_partial_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A hook that starts during the repair runs the partial tool unless the marker stands. The failed
+    call, the wait and the uninstall each take their whole limit here, which together pass the marker's
+    life."""
+    tool = SlowPartialTool(VERSION)
+    monkeypatch.setattr(uv_tool, "run_command", tool)
+    monkeypatch.setattr(uv_tool, "wait_for_quiet_tool", aged_marker)
+    with pytest.raises(uv_tool.ToolUnchangedError, match=f"installed v{VERSION} again"):
+        upgrade.from_cache(NEWER, "")
+    assert tool.marker_stood == [True]
 
 
 def test_a_partial_tool_whose_repair_waits_in_vain_ends_the_task_with_the_manual_s_repair(  # noqa: PLR0913 -- the fixtures
