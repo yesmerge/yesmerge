@@ -1,0 +1,297 @@
+"""Scenario A on Linux, as section 3.3 of `docs/specs/2026-12-23-weekly-release-design.md` gives it. The
+worker of a release runs it on the maintainer's Mac, from a checkout of YesMerge:
+
+    uv run python scripts/linux_scenario.py
+
+The script starts a new Ubuntu container with systemd from `scripts/linux_scenario/Dockerfile`, and
+runs the checkout's `HEAD` in it as the new user `yesmerge-test`. That user installs the
+prerequisites as the manual says, then runs steps 2 to 5 and 7 of **The order of a test day.** of
+`docs/specs/2026-12-14-linux-and-windows-design.md`, without the phase `after-restart`. The script
+prints each line of the phases and the driver, then `passed` or `failed: <the number of failed
+cases>`, and exits 1 on a failed case. It stops at the first failed step, and always removes the
+container. The image stays, so that the next run builds it from Docker's cache. After every earlier
+step passed, the last step deletes the run's sample repository and each `tasklist-go-linux-*`
+repository that is more than 24 hours old. A run that fails before that step keeps its repository for a
+look.
+
+The script reads `~/.config/yesmerge/test-account.env` and the line `CLAUDE_CODE_OAUTH_TOKEN` of
+`~/.config/yesmerge/worker.env`, and writes their values only into the container, through the input
+of `docker exec`. It prints neither value."""
+
+import random
+import string
+import subprocess
+import sys
+import tempfile
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import NamedTuple
+
+from platform_check import last_lines
+
+from yesmerge.cli.watchdog import HEARTBEAT_FILE_NAME
+from yesmerge.domain.runner import PASS_INTERVAL, PASS_LAUNCH_BUDGET, PASS_TAIL
+from yesmerge.store.connection import STATE_FOLDER
+
+#: The checkout of YesMerge's repository that holds this script, whose `HEAD` the scenario runs.
+REPOSITORY = Path(__file__).resolve().parents[1]
+#: The folder of the Dockerfile of the scenario's machine.
+IMAGE_FOLDER = REPOSITORY / "scripts" / "linux_scenario"
+#: The image that the Dockerfile builds. Docker keeps it between runs.
+IMAGE = "yesmerge-linux-scenario"
+#: The program of Docker. A test names another program.
+DOCKER: tuple[str, ...] = ("docker",)
+#: The token of the test account, as `GH_TOKEN=<the token>`.
+TEST_ACCOUNT_FILE = Path.home() / ".config" / "yesmerge" / "test-account.env"
+#: The Mac's own token file, whose Claude token line the container gets, and no other line.
+WORKER_FILE = Path.home() / ".config" / "yesmerge" / "worker.env"
+CLAUDE_TOKEN_KEY = "CLAUDE_CODE_OAUTH_TOKEN="
+#: The new user of the container, whose home folder holds the clone and the sample.
+USER = "yesmerge-test"
+#: The folder in the container that holds the two token files and the bundle, readable only by `USER`.
+INBOX = "~/linux-scenario"
+#: The path of the bundle of `HEAD` in the container.
+BUNDLE = "/tmp/head.bundle"
+#: How many random letters end the name of a container and of a sample repository.
+RANDOM_LETTERS = 6
+#: The start of the name of each sample repository of this scenario under the test account.
+SAMPLE_PREFIX = "tasklist-go-linux-"
+#: The age in hours after which a sample repository belongs to a run that has ended. A Linux test day
+#: uses the same prefix and fits in one working day, which is longer than a release run.
+ENDED_RUN_HOURS = 24
+#: The most repositories of the test account that the deletion step reads.
+REPOSITORY_LIST_LIMIT = 1000
+#: How long the container's systemd may take to boot.
+BOOT_SECONDS = 120
+#: Waits until systemd opens its socket, which `systemctl` needs, and then until the boot ends. Right
+#: after `docker run`, the socket can still be missing, and `systemctl` then fails at once.
+BOOT_WAIT = "until [ -S /run/systemd/private ]; do sleep 1; done; systemctl is-system-running --wait"
+#: The states of a booted systemd that let the scenario's units run.
+BOOTED_STATES = ("running", "degraded")
+#: The free memory in GB that a launch of a worker needs in the container.
+MEMORY_FLOOR_GB = 1.0
+#: The lines that each step's shell runs first: the user's systemd and the PATH of the installed programs.
+PREAMBLE = (
+    'export XDG_RUNTIME_DIR="/run/user/$(id -u)"',
+    'export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"',
+    'export PATH="$HOME/.local/bin:/usr/local/go/bin:$PATH"',
+    "set -euo pipefail",
+)
+#: The prerequisites by the manual's route for a new user on Linux, plus Go and a git identity.
+PREREQUISITES = (
+    "sudo apt-get update -q",
+    "sudo apt-get install -y -q git",
+    "sudo mkdir -p -m 755 /etc/apt/keyrings /etc/apt/sources.list.d",
+    "curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg"
+    " | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg > /dev/null",
+    'echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg]'
+    ' https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null',
+    "sudo apt-get update -q",
+    "sudo apt-get install -y -q gh",
+    "curl -LsSf https://astral.sh/uv/install.sh | sh",
+    "curl -fsSL https://claude.ai/install.sh | bash",
+    'curl -fsSL "https://go.dev/dl/$(curl -fsSL "https://go.dev/VERSION?m=text" | head -n 1)'
+    '.linux-$(dpkg --print-architecture).tar.gz" | sudo tar -C /usr/local -xz',
+    f'git config --global user.name "{USER}"',
+    f'git config --global user.email "{USER}@users.noreply.github.com"',
+)
+#: The phases of `scripts/platform_check.py`, run from the clone.
+CHECK = "cd ~/yesmerge && uv run --quiet python scripts/platform_check.py"
+#: The longest wait for the first runner pass: `stale_after()` of the watchdog while no project's runner is on.
+FIRST_PASS_SECONDS = int((PASS_INTERVAL + PASS_LAUNCH_BUDGET + PASS_TAIL).total_seconds())
+#: The pause between two looks for the runner's heartbeat.
+FIRST_PASS_POLL_SECONDS = 10
+#: The runner's heartbeat file, which the phase `jobs` reads, in the home folder of `USER`.
+HEARTBEAT = f"~/{(STATE_FOLDER / HEARTBEAT_FILE_NAME).relative_to(Path.home()).as_posix()}"
+#: Waits until the first runner pass writes its heartbeat.
+FIRST_PASS = (
+    f"timeout {FIRST_PASS_SECONDS} bash -c 'until [ -e {HEARTBEAT} ]; do sleep {FIRST_PASS_POLL_SECONDS}; done'"
+)
+
+
+class Step(NamedTuple):
+    """One step in the container: its name, its shell lines, and whether the script prints its output.
+    A quiet step's output shows only in its failure line."""
+
+    name: str
+    lines: Sequence[str]
+    printed: bool
+
+
+class ScenarioError(Exception):
+    """A failure before the steps, such as a missing token file. Its text is the failure line."""
+
+
+def scenario_steps(sample: str) -> list[Step]:
+    """The steps of the scenario on the sample repository `sample` of the test account."""
+    return [
+        Step("prerequisites", PREREQUISITES, printed=False),
+        Step("clone", [f"git clone --quiet {BUNDLE} ~/yesmerge"], printed=False),
+        Step("before", [f"{CHECK} before"], printed=True),
+        Step(
+            "sample",
+            [
+                f"mkdir -p -m 700 ~/.config/yesmerge && install -m 600 {INBOX}/worker.env ~/.config/yesmerge/",
+                "cd ~/yesmerge && uv build --out-dir ~/wheel && uv tool install --python 3.14 ~/wheel/*.whl",
+                # The Docker VM of the Mac has less free memory than the default floor of a launch, so
+                # the container lowers the floor as the manual's section *The memory of a launch* says.
+                f"yesmerge config set memory_floor_gb {MEMORY_FLOOR_GB}",
+                f"sed -n 's/^GH_TOKEN=//p' {INBOX}/test-account.env | gh auth login --with-token",
+                "gh auth setup-git",
+                f"yesmerge sample create ~/{sample} --language go",
+                f"cd ~/{sample} && gh repo create {sample} --private --source . --push",
+            ],
+            printed=False,
+        ),
+        Step("install", [f"{CHECK} install --project ~/{sample}"], printed=True),
+        Step("hooks", [f"{CHECK} hooks --project ~/{sample}"], printed=True),
+        Step("first runner pass", [FIRST_PASS], printed=False),
+        Step("jobs", [f"{CHECK} jobs"], printed=True),
+        Step("driver", [f"uv run --quiet ~/yesmerge/scripts/scenario_driver.py ~/{sample}"], printed=True),
+        Step("uninstall", [f"{CHECK} uninstall"], printed=True),
+        Step("delete repositories", deletion_lines(sample), printed=True),
+    ]
+
+
+def deletion_lines(sample: str) -> list[str]:
+    """The lines that delete, after a run in which every earlier step passed, the sample repository of
+    this run and each older sample repository of an ended run, also of a failed run. A repository that
+    the test account's token cannot delete prints a `warning` line, and the run still passes."""
+    # The shell fills in `$cutoff` between two single-quoted parts of the jq filter.
+    older = f'.createdAt < "\'"$cutoff"\'" or .name == "{sample}"'
+    return [
+        'owner="$(gh api user --jq .login)"',
+        f'cutoff="$(date -u -d "-{ENDED_RUN_HOURS} hours" +%Y-%m-%dT%H:%M:%SZ)"',
+        f'gh repo list "$owner" --limit {REPOSITORY_LIST_LIMIT} --json name,createdAt --jq \'.[] | select(.name | startswith("{SAMPLE_PREFIX}"))'
+        f" | select({older}) | .name' > ~/old-repositories",
+        "while read -r name; do",
+        '  if gh repo delete "$owner/$name" --yes 2> ~/delete-error; then echo "deleted $name";'
+        ' else echo "warning delete $name: $(tail -n 1 ~/delete-error)"; fi',
+        "done < ~/old-repositories",
+    ]
+
+
+def token_files() -> dict[str, str]:
+    """The two token files that the container gets, by their names: the test account's file whole, and
+    the Claude token line of `WORKER_FILE`. A missing file or line raises `ScenarioError`."""
+    for path in (TEST_ACCOUNT_FILE, WORKER_FILE):
+        if not path.is_file():
+            raise ScenarioError(f"fail credentials: {path} is missing")
+    lines = WORKER_FILE.read_text(encoding="utf-8").splitlines()
+    token_line = next((line for line in lines if line.startswith(CLAUDE_TOKEN_KEY)), None)
+    if token_line is None:
+        raise ScenarioError(f"fail credentials: {WORKER_FILE} holds no line {CLAUDE_TOKEN_KEY}")
+    return {"test-account.env": TEST_ACCOUNT_FILE.read_text(encoding="utf-8"), "worker.env": f"{token_line}\n"}
+
+
+def random_letters() -> str:
+    return "".join(random.choices(string.ascii_lowercase, k=RANDOM_LETTERS))
+
+
+def docker(*arguments: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+    """Run one Docker command, and keep its output."""
+    return subprocess.run(
+        [*DOCKER, *arguments], input=stdin, capture_output=True, text=True, errors="replace", check=False
+    )
+
+
+def checked_docker(name: str, *arguments: str, stdin: str | None = None) -> None:
+    """Run one Docker command, and raise `ScenarioError` with the line of `name` when it fails."""
+    try:
+        done = docker(*arguments, stdin=stdin)
+    except OSError as error:
+        raise ScenarioError(f"fail {name}: {error}") from error
+    if done.returncode != 0:
+        raise ScenarioError(f"fail {name}: exit {done.returncode}: {last_lines(done.stderr + done.stdout)}")
+
+
+def prepare(container: str, files: dict[str, str]) -> None:
+    """Wait for the systemd of the started `container`, and copy in the bundle of `HEAD` with its tags and
+    each token file."""
+    # `--wait` prints `degraded` and exits 1 when a unit failed, which leaves the scenario's units able to run.
+    boot = docker("exec", container, "timeout", str(BOOT_SECONDS), "bash", "-c", BOOT_WAIT)
+    if boot.stdout.strip() not in BOOTED_STATES:
+        raise ScenarioError(f"fail boot: exit {boot.returncode}: {last_lines(boot.stderr + boot.stdout)}")
+    with tempfile.TemporaryDirectory() as folder:
+        bundle = Path(folder) / "head.bundle"
+        done = subprocess.run(["git", "bundle", "create", str(bundle), "HEAD", "--tags"], cwd=REPOSITORY, check=False)
+        if done.returncode != 0:
+            raise ScenarioError(f"fail bundle: git bundle exit {done.returncode}")
+        checked_docker("bundle", "cp", str(bundle), f"{container}:{BUNDLE}")
+    for name, content in files.items():
+        write = f"umask 077 && mkdir -p {INBOX} && cat > {INBOX}/{name}"
+        checked_docker(name, "exec", "--interactive", "--user", USER, container, "bash", "-c", write, stdin=content)
+
+
+def run_step(container: str, step: Step) -> int:
+    """Run `step` as `USER` in `container`, print its output when the step is printed, and return the
+    number of failed cases: each printed line that starts with `fail `, or 1 for a step that failed
+    without one."""
+    script = "\n".join([*PREAMBLE, *step.lines])
+    command = [*DOCKER, "exec", "--user", USER, "--workdir", f"/home/{USER}", container, "bash", "-c", script]
+    with subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+    ) as process:
+        output: list[str] = []
+        for line in process.stdout or ():
+            output.append(line)
+            if step.printed:
+                print(line.rstrip(), flush=True)
+    failed = sum(1 for line in output if step.printed and line.startswith("fail "))
+    if process.returncode == 0 or failed:
+        return failed
+    print(
+        f"fail {step.name}: exit {process.returncode}: {last_lines(''.join(output))}",
+        flush=True,
+    )
+    return 1
+
+
+def run_scenario(files: dict[str, str]) -> int:
+    """Run the steps in a new container until a step fails, remove the container, and return the number
+    of failed cases. A failed removal counts as one failed case, because the container holds the tokens."""
+    checked_docker("docker", "version", "--format", "{{.Server.Version}}")
+    container = f"yesmerge-scenario-{random_letters()}"
+    checked_docker("image", "build", "--quiet", "--tag", IMAGE, str(IMAGE_FOLDER))
+    # The removal below runs only for a container that this run created, never for another run's container.
+    checked_docker("container", "create", "--privileged", "--cgroupns=host", "--name", container, IMAGE)
+    try:
+        checked_docker("container", "start", container)
+        failed = run_steps(container, files)
+    except ScenarioError as error:
+        print(error, flush=True)
+        failed = 1
+    finally:
+        removal = docker("rm", "--force", container)
+    if removal.returncode == 0:
+        return failed
+    print(
+        f"fail remove {container}: exit {removal.returncode}: {last_lines(removal.stderr)}",
+        flush=True,
+    )
+    return failed + 1
+
+
+def run_steps(container: str, files: dict[str, str]) -> int:
+    """Prepare `container`, and run the steps in it until a step fails. Return the failed cases."""
+    prepare(container, files)
+    sample = f"{SAMPLE_PREFIX}{datetime.now(UTC).date().isoformat()}-{random_letters()}"
+    for step in scenario_steps(sample):
+        if failed := run_step(container, step):
+            return failed
+    return 0
+
+
+def main() -> int:
+    try:
+        failed = run_scenario(token_files())
+    except ScenarioError as error:
+        print(error, flush=True)
+        failed = 1
+    print("passed" if failed == 0 else f"failed: {failed}", flush=True)
+    return 0 if failed == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
