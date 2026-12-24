@@ -127,9 +127,9 @@ take the step before you end the turn.
 | Turn-end line | End the turn with this line when |
 |---|---|
 | `GATE: approval [#<pr>](https://github.com/<owner>/<repo>/pull/<pr>)` | you sent the approval request of that PR and wait for the human's yes |
-| `GATE: decision` | you sent a decision brief and wait for the human's answer |
+| `GATE: decision` | you sent a decision brief, or asked for a step that only the human can take and the work waits for |
 | `GATE: hold` | the human asked you to stop, to wait or to hold |
-| `GATE: reply` | you answered a message of the human, and the answer asks for no blocking decision |
+| `GATE: reply` | you answered a message of the human, and the answer asks for no blocking decision and no step that the work waits for |
 | `GATE: waiting <the job that still runs>` | a Bash call or a background subagent of this session still runs, and you can take no other step |
 | `GATE: done` | this session has nothing left to do, and no job of the task still runs |
 

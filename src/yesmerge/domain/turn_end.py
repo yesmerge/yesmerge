@@ -29,9 +29,15 @@ TURN_END_TABLE: tuple[tuple[str, str], ...] = (
         "GATE: approval [#<pr>](https://github.com/<owner>/<repo>/pull/<pr>)",
         "you sent the approval request of that PR and wait for the human's yes",
     ),
-    (DECISION_TURN_END_LINE, "you sent a decision brief and wait for the human's answer"),
+    (
+        DECISION_TURN_END_LINE,
+        "you sent a decision brief, or asked for a step that only the human can take and the work waits for",
+    ),
     (HOLD_TURN_END_LINE, "the human asked you to stop, to wait or to hold"),
-    (REPLY_TURN_END_LINE, "you answered a message of the human, and the answer asks for no blocking decision"),
+    (
+        REPLY_TURN_END_LINE,
+        "you answered a message of the human, and the answer asks for no blocking decision and no step that the work waits for",
+    ),
     (
         f"{WAITING_PREFIX}<the job that still runs>",
         "a Bash call or a background subagent of this session still runs, and you can take no other step",
