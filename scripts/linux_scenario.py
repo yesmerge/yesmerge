@@ -56,9 +56,9 @@ BUNDLE = "/tmp/head.bundle"
 RANDOM_LETTERS = 6
 #: The start of the name of each sample repository of this scenario under the test account.
 SAMPLE_PREFIX = "tasklist-go-linux-"
-#: The age in hours after which the sample repository of an earlier run belongs to a run that has ended:
-#: the driver's limit of 120 minutes, plus the setup before the driver, with room to spare.
-ENDED_RUN_HOURS = 3
+#: The age in hours after which a sample repository belongs to a run that has ended. A Linux test day
+#: uses the same prefix and fits in one working day, which is longer than a release run.
+ENDED_RUN_HOURS = 24
 #: The most repositories of the test account that the deletion step reads.
 REPOSITORY_LIST_LIMIT = 1000
 #: How long the container's systemd may take to boot.

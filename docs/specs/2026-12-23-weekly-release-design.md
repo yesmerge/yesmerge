@@ -319,15 +319,15 @@ no other copy.
 - **Old sample repositories**: A run that fails before its step `delete repositories` keeps its
   sample repository, for a look at its issues and PRs. That step runs after a passed `uninstall`. It
   deletes the run's own sample repository, and each `tasklist-go-linux-*` repository that is more
-  than 3 hours old. The 3 hours exceed the driver's limit of 120 minutes plus the steps before the
-  driver. A release run that still runs after 3 hours, such as on a hung `gh` call, can lose its
-  repository. The token of the test account needs the scope `delete_repo` for the deletion. A
+  than 24 hours old. The 24 hours cover a release run, which the driver's limit of 120 minutes
+  bounds, and a Linux test day, which fits in one working day. A run that still runs after 24 hours,
+  such as on a hung `gh` call, can lose its repository. The token of the test account needs the scope `delete_repo` for the deletion. A
   repository that the token cannot delete prints a `warning` line, and the run still passes. A
   failed read of the account or of its repository list fails the run, as a failed GitHub call of
   the driver does.
 - **A Linux test day at the same time**: A Linux test day names its repository with the same prefix
-  `tasklist-go-linux-`. So a passed run also deletes the repository of a Linux test day that started
-  more than 3 hours earlier and still runs.
+  `tasklist-go-linux-`. The 24 hours keep a passed run from deleting the repository of a test day
+  that still runs.
 - **Line frequency**: One run prints its lines once a week.
 
 #### 3.4 The checks of a release
