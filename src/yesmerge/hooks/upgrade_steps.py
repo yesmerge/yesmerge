@@ -71,10 +71,12 @@ _OFFER_TEXT = (
     "YesMerge {new} is available, and this machine has {installed}. Tell the human both versions and the "
     "link of the release notes, {notes}."
 )
+#: The days of the snooze of `yesmerge upgrade --later` without a number.
+SNOOZE_DAYS = 7
 #: The agent's text of the answers of an offer of the daily check.
 _LATER_ANSWERS = (
-    ' Ask the human whether to upgrade, with the answers "upgrade", "later", which stops the question for 7 '
-    'days, and "later <days>", such as "later 30". On "later", run `yesmerge upgrade --later`. On "later '
+    ' Ask the human whether to upgrade, with the answers "upgrade", "later", which stops the question for '
+    '{snooze_days} days, and "later <days>", such as "later 30". On "later", run `yesmerge upgrade --later`. On "later '
     '<days>", run `yesmerge upgrade --later <days>`.'
 )
 #: The agent's text of the answer of a directory offer, which has no "later".
@@ -177,7 +179,7 @@ def _offer_notice(new: str, installed: str, answers: str) -> UpgradeNotice:
     notes = RELEASE_NOTES.format(repository=load_machine_config().supervisor.home_repository, version=new)
     return UpgradeNotice(
         human=OFFER_LINE.format(new=new, installed=installed, notes=notes),
-        agent=(_OFFER_TEXT + answers).format(new=new, installed=installed, notes=notes),
+        agent=(_OFFER_TEXT + answers).format(new=new, installed=installed, notes=notes, snooze_days=SNOOZE_DAYS),
     )
 
 
