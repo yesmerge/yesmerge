@@ -48,8 +48,8 @@ GUARD_INSTALL_ERROR_RULE = "guard-error-during-install"
 #: The file beside the database that an install of the program holds until its probes and any roll
 #: back have run: the deploy of `scripts/release.py`, from the fetch of the merge commit, and
 #: `yesmerge upgrade <version>`. The launcher of the plugin's hooks refuses each guard call while
-#: the file stands. A file that a killed install left counts no more after `INSTALL_MARKER_SECONDS`,
-#: the timeout of the deploy step in `[deliver]` of `yesmerge.toml`, which ends a live install sooner.
+#: the file stands. A file that a process killed by a signal left counts no more after
+#: `INSTALL_MARKER_SECONDS`, the timeout of the deploy step in `[deliver]` of `yesmerge.toml`, which ends a live install sooner.
 INSTALL_MARKER = "installing"
 INSTALL_MARKER_SECONDS = 600
 #: The fields of a `guard-error` line of a call that the guard could not read, before its reason. A

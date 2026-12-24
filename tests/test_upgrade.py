@@ -776,6 +776,7 @@ def test_an_upgrade_whose_install_passes_its_time_limit_logs_at_error(
     with pytest.raises(YesMergeError, match="exited 124"):
         upgrade.install(NEWER)
     assert [line["level"] for line in hook_log()] == ["ERROR"]
+    assert not install_marker().exists()
 
 
 def test_an_upgrade_with_an_add_on_that_no_install_can_repeat_logs_at_error(  # noqa: PLR0913 -- the fixtures
