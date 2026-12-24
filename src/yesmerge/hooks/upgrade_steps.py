@@ -77,15 +77,15 @@ def differing_plugin(version: str) -> str | None:
 
 def _differing_running_plugin(version: str) -> str | None:
     """The release that the running plugin of the marketplace `yesmerge` names, when it is not the
-    program's `version`. None for a plugin of another marketplace, such as Anthropic's directory."""
+    program's `version`. None for a plugin of another marketplace, such as Anthropic's directory, and
+    for a plugin without `PROGRAM_VERSION_FILE`: a pin to a tag without the file would install the
+    same plugin, and start again at each session start."""
     root = Path(os.environ.get(PLUGIN_ROOT_VARIABLE, ""))
     # The plugin cache holds a plugin in `<marketplace>/<plugin>/<version>`.
     if root.parent.parent.name != MARKETPLACE:
         return None
     named = read_program_version(root)
-    if named == version:
-        return None
-    return "a release older than program-version" if named is None else f"the release {named}"
+    return None if named in (None, version) else f"the release {named}"
 
 
 def read_program_version(plugin_root: Path) -> str | None:

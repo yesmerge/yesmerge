@@ -165,7 +165,7 @@ def plugin_root(tmp_path: Path, marketplace: str, program_version: str | None) -
         (HOME_REPOSITORY, None, f"the marketplace source {HOME_REPOSITORY}"),
         ("acme/fork#v0.1244.0", None, "the marketplace source acme/fork#v0.1244.0"),
         (PINNED, ("yesmerge", "0.1220.1"), "the release 0.1220.1"),
-        (PINNED, ("yesmerge", None), "a release older than program-version"),
+        (PINNED, ("yesmerge", None), None),
         (PINNED, ("yesmerge", VERSION), None),
         (PINNED, ("synced", "0.1220.1"), None),
         (PINNED, None, None),
