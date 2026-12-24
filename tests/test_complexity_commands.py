@@ -237,7 +237,7 @@ def test_the_budget_warning_and_a_rerun_at_the_same_head(  # noqa: PLR0913
     assert [row.kind for row in rows(database)] == ["feature"]
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith("feature recorded for feature")
-    assert lines[4].startswith("feature already recorded for feature")
+    assert lines[4].startswith("feature not recorded: a checkpoint already measured feature")
     printed = [
         "head − baseline +6 cognitive (src)",
         "⚠ head − baseline +6 cognitive — over the tier-auto budget of 4: "

@@ -156,7 +156,7 @@ def checkpoint(kind: CheckpointKind, label: str, pr: int | None = None) -> int:
         rows = checkpoints_of(connection, item.id)
         named = " ".join(filter(None, [kind, label]))
         if _is_recorded(rows, (site.head_sha, kind, label)):
-            print(f"{named} already recorded for {site.branch} at {site.head_sha[:8]}")
+            print(f"{named} not recorded: a checkpoint already measured {site.branch} at {site.head_sha[:8]}")
         else:
             add_checkpoint(connection, _measure_head(site).row(item.id, kind, label))
             print(f"{named} recorded for {site.branch} at {site.head_sha[:8]}")
