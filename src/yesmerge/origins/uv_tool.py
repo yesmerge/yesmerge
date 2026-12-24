@@ -241,10 +241,13 @@ def _repaired(run: Run, before: _InstalledTool, request: InstallRequest, failure
     """After the uv call that failed with `failure`, install the release `before` again when the tool no
     longer answers with it, and return the sentence that says so. Return an empty text when the tool is
     whole, or when no release was installed before. A failed repair raises `CommandFailedError`, also a
-    wait before it that passes, because the partial tool then stays. The failed call, the wait and the
-    uninstall can each take up to 300 seconds, so the repair writes the install marker again before the
-    wait and after it, and the marker stands while the tool is partial."""
-    if not before.tag or installed_tag(run) == before.tag:
+    wait before it that passes, because the partial tool then stays. The version check, the wait and the
+    uninstall can each take 300 seconds while the tool may be partial. So the repair writes the install
+    marker again before each of them."""
+    if not before.tag:
+        return ""
+    install_marker().touch()
+    if installed_tag(run) == before.tag:
         return ""
     install_marker().touch()
     try:

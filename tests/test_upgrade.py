@@ -1126,8 +1126,9 @@ def aged_marker(seconds: float) -> None:
 
 
 class SlowPartialTool(PartialTool):
-    """The partial tool whose failed uv call and uninstall each run up to the time limit of a command,
-    and which records at the end of the uninstall whether the install marker still stands."""
+    """The partial tool whose failed uv call, version check of the partial tool, waits and uninstall
+    each run to their time limit. `marker_stood` records at the end of each such step but the failed
+    call whether the install marker still stands."""
 
     def __init__(self, installed: str) -> None:
         super().__init__(installed)
@@ -1136,24 +1137,29 @@ class SlowPartialTool(PartialTool):
     def __call__(self, command: Sequence[str], stdin: str | None = None) -> Result:
         line = " ".join(command)
         result = super().__call__(command, stdin)
-        if line in (f"{INDEX_INSTALL}{NEWER}", "uv tool uninstall yesmerge"):
+        if line == f"{INDEX_INSTALL}{NEWER}":
             aged_marker(uv_tool.COMMAND_TIMEOUT_SECONDS)
-        if line == "uv tool uninstall yesmerge":
-            self.marker_stood.append(installing(datetime.now(UTC)))
+        elif line == "uv tool uninstall yesmerge" or (line.endswith(" version") and not self.installed):
+            self.slow_step(uv_tool.COMMAND_TIMEOUT_SECONDS)
         return result
+
+    def slow_step(self, seconds: float) -> None:
+        """Age the marker by the `seconds` of a step, and record whether it still stands."""
+        aged_marker(seconds)
+        self.marker_stood.append(installing(datetime.now(UTC)))
 
 
 @pytest.mark.usefixtures("sign_in")
 def test_the_install_marker_stands_through_the_slow_repair_of_a_partial_tool(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A hook that starts during the repair runs the partial tool unless the marker stands. The failed
-    call, the wait and the uninstall each take their whole limit here, which together pass the marker's
-    life."""
+    """A hook that starts during the repair runs the partial tool unless the marker stands. Each step
+    here takes its whole limit, and any two in a row pass the marker's life. The steps are the wait
+    before the install, the version check, the second wait and the uninstall."""
     tool = SlowPartialTool(VERSION)
     monkeypatch.setattr(uv_tool, "run_command", tool)
-    monkeypatch.setattr(uv_tool, "wait_for_quiet_tool", aged_marker)
+    monkeypatch.setattr(uv_tool, "wait_for_quiet_tool", tool.slow_step)
     with pytest.raises(uv_tool.ToolUnchangedError, match=f"installed v{VERSION} again"):
         upgrade.from_cache(NEWER, "")
-    assert tool.marker_stood == [True]
+    assert tool.marker_stood == [True, True, True, True]
 
 
 def test_a_partial_tool_whose_repair_waits_in_vain_ends_the_task_with_the_manual_s_repair(  # noqa: PLR0913 -- the fixtures

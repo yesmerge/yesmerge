@@ -344,10 +344,10 @@ the 300 seconds of step 3. After a uv call of step 4 that fails, the process run
 command> version`. When it prints the version before, the tool is whole. Otherwise uv removed files,
 and the tool is partial: the process waits again for the processes to end, runs `uv tool uninstall
 yesmerge`, and installs `yesmerge==<the version before>` with the add-ons that it read in step 2, as
-*Install a release* of the manual repairs a partial tool. The failed call, the second wait and the
-uninstall can each take 300 seconds, which together pass the marker's 600 seconds. So the process
-writes the install marker again before the second wait and after it, and the marker stands while the
-tool is partial.
+*Install a release* of the manual repairs a partial tool. The failed call, the version check, the
+second wait and the uninstall can each take 300 seconds, and any two in a row reach the marker's 600
+seconds. So the process writes the install marker again before the version check, the second wait and
+the uninstall.
 
 - **The state after each exit**: After an install that ran, passed or failed, and after step 2 of
   section 3.5 found the version installed already, the process writes
