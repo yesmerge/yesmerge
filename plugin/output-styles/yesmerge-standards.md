@@ -293,7 +293,7 @@ Invoke the `writing-design-specs` skill, and follow its section *B. The steps of
      job, as *Before you add a part* says.
    - Run only the test files of what the change touches, such as
      `uv run pytest tests/test_<module>.py`. Leave the whole suite, `[checks] tests` of
-     `yesmerge.toml`, to `yesmerge evidence run` of step 6.
+     `yesmerge.toml`, to `yesmerge evidence run` at the end of stage D.
 2. Review your diff against the coding standard and the file that `[review] coding_standards`
    names. Fix each defect on a line that *Scope of a change* of the coding standard lets this PR
    change.
@@ -333,10 +333,8 @@ Invoke the `writing-design-specs` skill, and follow its section *B. The steps of
      destructive or irreversible operation with `(destructive)`, such as a `DROP TABLE`. Write a
      change of the machine config, `~/.config/yesmerge/config.toml`, as
      `yesmerge config set <key> <value>`, without the mark `(human)`.
-6. Record the evidence and the complexity:
-   1. Push, then run `yesmerge evidence run <pr>` from the worktree. The command merges the default
-      branch into your branch when the merge has no conflict, and pushes the merge. It then runs
-      the project's checks and measures the complexity of the change.
+6. Measure the complexity:
+   1. Push, then run `yesmerge complexity checkpoint --kind feature` from the worktree.
    2. The tier-auto budget is the complexity that `[tiers] auto_max_cognitive_delta` of
       `yesmerge.toml` lets a PR at tier auto add. When the command prints that the change is over
       the tier-auto budget, run one simplification pass. Then commit, push, and run the command
@@ -356,7 +354,7 @@ Skip this stage also in two other cases, and record the skip:
   `independent-review` skill.
 
 A stage-D record is one `stage_d` row at one head. The gate's check `evidence` needs one at the
-PR's head. `yesmerge evidence run` of stage C step 6 records the skip in two cases:
+PR's head. `yesmerge evidence run` records the skip in two cases:
 
 - **Only instruction files**: Every changed file is a `.md` file of a standard or a skill, and the
   PR has no stage-D record yet.
@@ -385,6 +383,11 @@ new record replaces the skip.
    the PR a screenshot of the page before and after the change.
 4. For a PR that matches item 2 of the tier-human list, "LLM prompts and model choices", post on
    the PR the prompt and one output before and after the change.
+
+**The whole suite.** After the check or its skip, run `yesmerge evidence run <pr>` from the worktree,
+also on a documentation-only PR.
+The command merges the default branch into your branch when the merge has no conflict, and pushes the
+merge. It then runs the project's checks and measures the complexity of the change.
 
 Record stage D again at each new head of the PR at which `yesmerge evidence run` records no skip,
 also after a skip.

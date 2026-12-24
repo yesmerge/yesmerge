@@ -76,12 +76,19 @@ as the notes of the GitHub release.
     ```bash
     claude plugin install yesmerge@yesmerge --scope local
     ```
+- The development cycle runs the whole test suite fewer times. An agent measures the complexity and runs
+  the end-to-end check before the suite, because each of the two can change the code. Between two review
+  rounds the agent runs only the test files that a fix touches, and the suite runs again after the last
+  round. `yesmerge review launch` therefore starts a later round without a run of the suite at the head.
+  A merge still needs a passed suite at the head.
 
 ### Fixed
 
 - The usage tables and the agent strips no longer show the work on a pull request as `design` when the
   pull request changes code and corrects a design spec. Only a pull request that changes a design spec
   and no code and no test code counts as design.
+- The review-fix alarm compares the head with the state before the review. Until now, `yesmerge
+  evidence run` wrote a new baseline at the head right before each measurement, so the alarm read +0.
 
 ## [0.1220.1] - 2026-12-23
 

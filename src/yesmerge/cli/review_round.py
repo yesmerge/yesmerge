@@ -11,8 +11,9 @@ Antigravity. Round 1 also skips the run of a vendor whose week is full, as `yesm
 says. For each skip, round 1 writes the run's launch file with the reason, which the implementer
 records with the status `skipped`. The week of a Gemini run is the week of the group of models of its
 role. A later round runs the substitute of its picked vendor when the PATH of a reviewer run does not
-find the agent CLI of the picked vendor. A launch starts no reviewer run before the gate's check
-`evidence` passes at the head, as `_refuse_without_evidence` says."""
+find the agent CLI of the picked vendor. A launch of round 1 starts no reviewer run before the gate's
+check `evidence` passes at the head, and a later round starts none at a head with a failed check, as
+`_refuse_without_evidence` says."""
 
 import shlex
 import sys
@@ -155,7 +156,7 @@ def launch(request: LaunchRequest, *, in_this_process: bool, earlier: EarlierLau
         runs = runs_of_round(request, folder, RoundVendors(round1, picked_vendor, skip))
         # The same command run again may start no run, and only wait, so it then needs no evidence.
         if any(_starts(request, run, folder) for run in runs):
-            _refuse_without_evidence(connection, project, request.pr, folder)
+            _refuse_without_evidence(connection, project, request, folder)
     started = {run.stem: _start_unless_started(request, run, folder) for run in runs}
     return _wait_for({stem: output for stem, output in started.items() if output is not None}, timeout)
 
@@ -171,16 +172,23 @@ def _keeps_the_ended_launch(request: LaunchRequest, run: RoundRun, folder: Round
     return request.vendor is None and folder.ended(run.stem)
 
 
-def _refuse_without_evidence(connection: Connection, project: Project, pr: int, folder: RoundFolder) -> None:  # noqa: PLR0913 -- a bundle of the four would serve this one call
-    """Refuse a launch before the gate's check `evidence` passes for PR `pr` at the folder's head. A check that
-    still runs or that failed can ask for an edit of the worktree while the reviewer runs read it. A
-    project without `[checks]` has no check to wait for."""
+def _refuse_without_evidence(  # noqa: PLR0913 -- a bundle of the four would serve this one call
+    connection: Connection, project: Project, request: LaunchRequest, folder: RoundFolder
+) -> None:
+    """Refuse a launch of round 1 before the gate's check `evidence` passes at the folder's head. A check that
+    still runs or that failed can ask for an edit of the worktree while the reviewer runs read it. The whole
+    suite runs again only after the last round, so refuse a later round only at a head with a failed check.
+    A project without `[checks]` has no check to wait for."""
     section = load_project_config(project.primary_checkout).checks
     if section is None:
         return
+    pr = request.pr
     item = work_item_of_pr(connection, project, pr, folder.timeout)
+    checks = evidence_at(connection, item.id, folder.head)
+    if request.review_number > 1 and all(check.passed for check in checks):
+        return
     files = _changed_files(project.repo, pr, folder.timeout)
-    outcome = gate.evidence(files, evidence_at(connection, item.id, folder.head), section)
+    outcome = gate.evidence(files, checks, section)
     if not outcome.passed:
         raise YesMergeError(
             f"a review of PR #{pr} starts only after the gate's check `evidence` passes at the head {folder.head}, "
