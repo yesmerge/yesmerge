@@ -17,6 +17,12 @@ as the notes of the GitHub release.
 
 ### Added
 
+- The first session that you open on a day offers a newer release of YesMerge, with the link of its
+  release notes, when the program comes from PyPI. Answer "upgrade", "later", which stops the
+  question for 7 days, or "later <days>". On macOS and Linux, `yesmerge upgrade <the version>` installs the release
+  at once, keeps the add-ons of the tool, pauses the scheduled jobs, and moves the plugin to the new
+  release. While an install runs, the plugin's guard refuses each call with "YesMerge is updating;
+  retry in a minute". The offer does not run on native Windows yet.
 - `[release] steps` of `yesmerge.toml` opts a project into the weekly release. From Sunday 06:00,
   the runner pass files one issue a week with the label `release`, whose worker releases the project
   by the steps of the named document. YesMerge releases itself by `docs/releasing.md`.

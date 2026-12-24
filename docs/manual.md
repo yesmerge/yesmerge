@@ -194,8 +194,37 @@ YesMerge takes the openssl of Git for Windows. On Linux, install the package `op
 
 ## Install a release
 
-`uv tool upgrade yesmerge` installs the newest release. `CHANGELOG.md` lists the changes of each
-release. YesMerge stays at version 0.x while its commands, its settings and its files still change.
+`CHANGELOG.md` lists the changes of each release. YesMerge stays at version 0.x while its commands,
+its settings and its files still change.
+
+When the program comes from PyPI, the first session start of each day runs `yesmerge upgrade --check`
+in the background, which writes the newest GitHub release into the upgrade state file `upgrade.json`
+beside the database. When that release is newer than the program, the next session that you open
+tells you the new version, your version and the link of its release notes, and asks whether to
+upgrade. A session asks at most once a day. Answer one of these:
+
+- "upgrade": the agent says what happens next, and runs `yesmerge upgrade <the version>`. On macOS
+  and Linux the upgrade installs the release from PyPI at once, in about a minute, and then moves the
+  plugin to it, as the pin below says. A session that runs a command meanwhile sees a refused call.
+  The new plugin loads at the next session or after `/reload-plugins`.
+- "later": the agent runs `yesmerge upgrade --later`, and no session asks again for 7 days.
+- "later <days>", such as "later 30": the agent runs `yesmerge upgrade --later <days>`, and no session
+  asks for that number of days.
+
+A plugin of Anthropic's directory updates itself, ahead of the program. While it needs a newer
+program, each session that you open offers that release, without "later", because a command of the
+plugin can fail until the upgrade.
+
+`yesmerge upgrade <the version>` installs nothing when the program is that release or a newer one. It
+keeps each add-on of the tool. While it installs, it holds the lock of `yesmerge service install`,
+pauses the scheduled jobs and holds the install marker `installing` beside the database. While the
+marker stands, the plugin's guard refuses each call with the line "YesMerge is updating; retry in a
+minute", and every other hook of the plugin does nothing. A marker older than 10 minutes counts no
+more. When `yesmerge standards install` or a probe of the new release fails, the upgrade installs
+the release before again. Each upgrade appends its outcome to the hook log.
+
+The offer does not run on native Windows yet. There, and for a program from git, install a release
+by hand. `uv tool upgrade yesmerge` installs the newest release.
 
 On native Windows, stop every process of YesMerge before the upgrade:
 

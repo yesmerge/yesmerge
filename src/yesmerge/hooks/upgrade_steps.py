@@ -73,9 +73,9 @@ _OFFER_TEXT = (
 )
 #: The agent's text of the answers of an offer of the daily check.
 _LATER_ANSWERS = (
-    ' Ask the human whether to upgrade, with the answers "upgrade", "later" (no question for 7 days) and '
-    '"later <days>", such as "later 30". On "later", run `yesmerge upgrade --later`. On "later <days>", run '
-    "`yesmerge upgrade --later <days>`."
+    ' Ask the human whether to upgrade, with the answers "upgrade", "later", which stops the question for 7 '
+    'days, and "later <days>", such as "later 30". On "later", run `yesmerge upgrade --later`. On "later '
+    '<days>", run `yesmerge upgrade --later <days>`.'
 )
 #: The agent's text of the answer of a directory offer, which has no "later".
 _DIRECTORY_ANSWERS = (

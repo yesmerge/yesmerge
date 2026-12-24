@@ -283,11 +283,13 @@ def _install(run: Run, request: InstallRequest, addons: Sequence[str]) -> None:
     meanwhile fails on a missing module, and a guard that runs meanwhile fails to import, so the caller
     holds the install marker of `yesmerge.entry`. The pause can take minutes, so the install writes the
     marker again before uv runs, and the marker's life counts from there."""
+    if request.tag is None:
+        raise YesMergeError("an install needs the tag of a release")
     with_addons = [option for addon in addons for option in ("--with", addon)]
     with request.paused():
         install_marker().touch()
         source = request.source
-        required(run, [*TOOL_INSTALL, *source.options, *with_addons, source.requirement(request.tag or "")])
+        required(run, [*TOOL_INSTALL, *source.options, *with_addons, source.requirement(request.tag)])
 
 
 @contextmanager
