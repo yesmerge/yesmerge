@@ -91,9 +91,8 @@ Run each step in your worktree, after `git fetch origin --tags`. Issue n is the 
    8. Check that every other job of the run, such as `plugin-directory`, ended with `success`.
 
 **A failed step after the merge.** File each failure of step 7 with `--label escape` when a merged
-PR caused it, and with `--label cleanup` otherwise. When the check of step 7.2 or of step 7.6 fails,
-take no later step of step 7, so that you push no tag after step 7.2 and move no branch after step
-7.6.
+PR caused it, and with `--label cleanup` otherwise. When the check of step 7.2 fails, take no later
+step of step 7. When the check of step 7.6 fails, skip step 7.7, the move of the branch.
 
 - A job of `release.yml` that fails before `publish` ends publishes nothing, and its tag gets no
   GitHub release. The next release carries the lines of its section.
@@ -109,7 +108,8 @@ changes.
 
 - **Before the merge**: When `yesmerge evidence run` or `yesmerge deliver` meets a conflict in
   `CHANGELOG.md` because another release took your version, move only your own lines into the
-  section of the next free version, and go on with your PR.
+  section of the next free version, and go on with your PR. When the other release already holds
+  each line of a weekly worker, that worker closes the PR as step 6 does, and drops issue n.
 - **A weekly worker at step 7.1**: Push no tag, and leave your lines to the next week.
 - **An urgent worker at step 7.1**: Open a new PR at once that moves only your own lines into the
   section of the next free version, and take it through *An urgent release*.

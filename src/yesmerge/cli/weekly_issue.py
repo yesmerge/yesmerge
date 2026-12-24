@@ -4,9 +4,10 @@ Sunday 06:00, a step files the week's issue once. A row of `health_cursors` hold
 the newest week whose issue the step filed or found, so that an empty answer of GitHub's list of the
 label's issues files no second issue of the week. The step builds the week's issue from the label's
 issues, open and closed. A step lists and files in the issue repository of its project, which
-`[health] issue_repos` of the machine config names, unless the step names another repository. A GitHub call that fails is printed, and the next
-pass tries again. A dry run prints the issue that the step would file, and writes nothing. The module
-also holds the check that a filing in an issue repository other than the project's own goes to a
+`[health] issue_repos` of the machine config names, unless the step names another repository, as
+the release step names the project's own repository. A GitHub call that fails is printed, and the
+next pass tries again. A dry run prints the issue that the step would file, and writes nothing. The
+module also holds the check that a filing in an issue repository other than the project's own goes to a
 private repository, which the health step makes too, and the place of a moved issue and of its project,
 which the text of a moved issue names."""
 
