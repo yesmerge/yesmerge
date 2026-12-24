@@ -45,7 +45,8 @@ has_project_file() {
 }
 
 database=${YESMERGE_DB:-${HOME-}/.local/state/yesmerge/yesmerge.db}
-if [ -n "$(find "${database%/*}/installing" -mmin -10 2> /dev/null)" ]; then
+# On Windows, YESMERGE_DB holds backslashes, which Git Bash does not convert.
+if [ -n "$(find "${database%[/\\]*}/installing" -mmin -10 2> /dev/null)" ]; then
     if [ "${1-}" = "guard" ]; then
         echo "YesMerge is updating; retry in a minute" >&2
         exit 2
