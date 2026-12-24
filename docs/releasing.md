@@ -110,9 +110,9 @@ of a taken version settles each such case: the section of a version with a GitHu
 changes.
 
 - **Before the merge**: When `yesmerge evidence run` or `yesmerge deliver` meets a conflict in
-  `CHANGELOG.md` or `plugin/program-version` because another release took your version, move only
-  your own lines into the section of the next free version. Write that version into
-  `plugin/program-version`, and go on with your PR. When the other release already holds
+  `CHANGELOG.md` because another release took your version, move only your own lines into the
+  section of the next free version. Write the next free version into `plugin/program-version`, and
+  go on with your PR. When the other release already holds
   each line of a weekly worker, that worker closes the PR as step 6 does, and drops issue n.
 - **A weekly worker at step 7.1**: Push no tag, and leave your lines to the next week.
 - **An urgent worker at step 7.1**: Open a new PR at once that moves only your own lines into the
