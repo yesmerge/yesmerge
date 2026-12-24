@@ -440,6 +440,22 @@ def test_delta_and_report_read_the_work_item_of_the_pr_found_through_its_branch(
     assert item.pr_number == 7
 
 
+def test_a_feature_checkpoint_at_the_head_of_a_review_round_keeps_the_cost_of_the_round(  # noqa: PLR0913 -- the fixtures
+    checkout: Path, database: sqlite3.Connection, fake_github: FakeGithub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_github.add(7, "feature", "OPEN")
+    commit_the_feature(checkout)
+    assert run("checkpoint", "--kind", "feature") == 0
+    (checkout / "app" / "added.py").write_text(code(6))
+    git(checkout, "commit", "--quiet", "--all", "--message", "round 1")
+    assert run("checkpoint", "--kind", "review_round", "--label", "round1") == 0
+    assert run("checkpoint", "--kind", "feature") == 0
+    assert [row.kind for row in rows(database)] == ["feature", "review_round"]
+    capsys.readouterr()
+    assert run("report", "--pr", "7") == 0
+    assert "  review fixes     +8  (200% of the feature)" in capsys.readouterr().out.splitlines()
+
+
 def test_delta_says_when_the_pr_has_no_feature_checkpoint(
     checkout: Path, fake_github: FakeGithub, capsys: pytest.CaptureFixture[str]
 ) -> None:

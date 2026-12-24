@@ -185,7 +185,13 @@ def _refuse_without_evidence(  # noqa: PLR0913 -- a bundle of the four would ser
     pr = request.pr
     item = work_item_of_pr(connection, project, pr, folder.timeout)
     checks = evidence_at(connection, item.id, folder.head)
-    if request.review_number > 1 and all(check.passed for check in checks):
+    if request.review_number > 1:
+        if failed := [check.check for check in checks if not check.passed]:
+            raise YesMergeError(
+                f"a later round of PR #{pr} does not start at the head {folder.head}, where a check failed: "
+                f"{', '.join(failed)}. Fix the cause, commit and push, then launch again, because the fix changes "
+                "the files that the reviewer run reads"
+            )
         return
     files = _changed_files(project.repo, pr, folder.timeout)
     outcome = gate.evidence(files, checks, section)

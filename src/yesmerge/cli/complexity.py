@@ -319,8 +319,15 @@ def _print_gate_lines(site: _Site, read_issue: Callable[[int], Issue], ladder: L
 
 
 def _is_recorded(rows: Sequence[ComplexityCheckpoint], key: tuple[str, CheckpointKind, str]) -> bool:
-    """Whether a row has the head, the kind and the label of `key`, the unique key within a work item."""
-    return any((row.head_sha, row.kind, row.label) == key for row in rows)
+    """Whether a row has the head, the kind and the label of `key`, the unique key within a work item. A
+    review_round row at the head stands for a feature row there too, because a new feature row would hide
+    every review round before it from the ladder."""
+    head_sha, kind, _ = key
+    return any(
+        (row.head_sha, row.kind, row.label) == key
+        or (kind == "feature" and (row.head_sha, row.kind) == (head_sha, "review_round"))
+        for row in rows
+    )
 
 
 def _signed(value: int | None) -> str:

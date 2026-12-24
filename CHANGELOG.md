@@ -88,7 +88,8 @@ as the notes of the GitHub release.
   pull request changes code and corrects a design spec. Only a pull request that changes a design spec
   and no code and no test code counts as design.
 - The review-fix alarm compares the head with the state before the review. Until now, `yesmerge
-  evidence run` wrote a new baseline at the head right before each measurement, so the alarm read +0.
+  evidence run` wrote a new `feature` checkpoint at the head right before each measurement, so the alarm
+  read +0. The run after the last round now keeps the measured cost of the review too.
 
 ## [0.1220.1] - 2026-12-23
 

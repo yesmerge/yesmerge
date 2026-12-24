@@ -3218,14 +3218,15 @@ def test_a_later_round_starts_without_the_whole_suite_unless_a_check_failed_at_t
 ) -> None:
     work_item_id = checked_pr(checkout)
     recorded_review(SERIOUS_FIXED)
-    pr_changes(monkeypatch, [changed("src/a.py")])
+    # The gate's check `evidence` passes a documentation-only PR whatever its results say.
+    pr_changes(monkeypatch, [changed("docs/guide.md")])
     with open_database() as connection:
         for check, passed in checks.items():
             row = passed_check(work_item_id, local_head(checkout), check).model_copy(update={"passed": passed})
             put_evidence_check(connection, row)
     assert launch(monkeypatch, FakeArm("", 0, []), None, review_number=2) == int(refused)
     assert len(launches_in_process) == int(not refused)
-    assert (REFUSED_WITHOUT_EVIDENCE in capsys.readouterr().err) is refused
+    assert ("where a check failed: tests." in capsys.readouterr().err) is refused
 
 
 @pytest.mark.parametrize(

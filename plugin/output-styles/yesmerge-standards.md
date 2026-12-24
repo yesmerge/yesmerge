@@ -333,7 +333,7 @@ Invoke the `writing-design-specs` skill, and follow its section *B. The steps of
      destructive or irreversible operation with `(destructive)`, such as a `DROP TABLE`. Write a
      change of the machine config, `~/.config/yesmerge/config.toml`, as
      `yesmerge config set <key> <value>`, without the mark `(human)`.
-6. Measure the complexity:
+6. Measure the complexity. A project without `[complexity]` in `yesmerge.toml` skips this step:
    1. Push, then run `yesmerge complexity checkpoint --kind feature --pr <pr>` from the worktree.
    2. The tier-auto budget is the complexity that `[tiers] auto_max_cognitive_delta` of
       `yesmerge.toml` lets a PR at tier auto add. When the command prints that the change is over
@@ -342,8 +342,8 @@ Invoke the `writing-design-specs` skill, and follow its section *B. The steps of
 
 ## D. End-to-end verification
 
-A documentation-only PR skips this stage and records nothing.
-Skip this stage also in two other cases, and record the skip:
+A documentation-only PR skips the check of this stage, records nothing, and goes on at
+**The whole suite.** below. Skip the check also in two other cases, and record the skip:
 
 - **Unseen change**: The change is one that no person and no program can see while the code runs,
   such as a type hint, a comment or a refactor that unit tests cover.
@@ -365,11 +365,10 @@ Record every other skip with
 `yesmerge evidence record <pr> stage_d --passed --exercised "skipped: <the reason>" --detail "<the tests that cover the change>"`.
 
 In every other case, invoke the `end-to-end-verification` skill, and run the check that the skill
-gives for this change. When the change is meant to alter an output of an LLM prompt, run the check
-also after `yesmerge evidence run` recorded the skip, and record the check at the same head. The
-new record replaces the skip.
+gives for this change.
 
-1. When the check fails, fix the code of the change, and run the check again.
+1. When the check fails, fix the code of the change, commit and push the fix, and run the check
+   again.
 2. Record the check for the gate with
    `yesmerge evidence record <pr> stage_d --passed --exercised "…" --detail "…"`, which also posts
    the check on the PR.
@@ -384,8 +383,7 @@ new record replaces the skip.
 4. For a PR that matches item 2 of the tier-human list, "LLM prompts and model choices", post on
    the PR the prompt and one output before and after the change.
 
-**The whole suite.** After the check or its skip, run `yesmerge evidence run <pr>` from the worktree,
-also on a documentation-only PR.
+**The whole suite.** After the check or its skip, run `yesmerge evidence run <pr>` from the worktree.
 The command merges the default branch into your branch when the merge has no conflict, and pushes the
 merge. It then runs the project's checks and measures the complexity of the change.
 
