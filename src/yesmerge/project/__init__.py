@@ -369,6 +369,14 @@ class VendorsSection(ConfigTable):
     pin_files: list[Path] = []
 
 
+class ReleaseSection(ConfigTable):
+    """The opt-in of the weekly release. Without the section the project gets no release step."""
+
+    #: The document of the project's release steps, relative to the repository's top folder, which the
+    #: worker of the week's release issue follows.
+    steps: Path
+
+
 def _table(value: object) -> dict[str, Any] | None:
     """The raw table of a TOML file, or None when the value is no table."""
     return cast("dict[str, Any]", value) if isinstance(value, dict) else None
@@ -376,8 +384,8 @@ def _table(value: object) -> dict[str, Any] | None:
 
 class ProjectConfig(ConfigTable):
     """The whole of `yesmerge.toml`. A table the file leaves out takes its defaults. `[checks]`,
-    `[complexity]`, `[health]` and `[vendors]` have no defaults, so each is None when the file leaves
-    it out."""
+    `[complexity]`, `[health]`, `[vendors]` and `[release]` have no defaults, so each is None when the
+    file leaves it out."""
 
     project: ProjectSection = ProjectSection()
     setup: StepsSection = StepsSection()
@@ -393,6 +401,7 @@ class ProjectConfig(ConfigTable):
     complexity: ComplexitySection | None = None
     health: HealthSection | None = None
     vendors: VendorsSection | None = None
+    release: ReleaseSection | None = None
 
     @model_validator(mode="after")
     def _merge_result_names_setup_steps(self) -> ProjectConfig:

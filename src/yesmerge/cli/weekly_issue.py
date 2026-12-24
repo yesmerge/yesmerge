@@ -8,8 +8,9 @@ issues, open and closed. A step lists and files in the issue repository of its p
 pass tries again. A dry run prints the issue that the step would file, and writes nothing. The module
 also holds the check that a filing in an issue repository other than the project's own goes to a
 private repository, which the health step makes too, and the place of a moved issue and of its project,
-which the text of a moved issue names."""
+with the sentences of a moved weekly issue that name that place."""
 
+import shlex
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -23,6 +24,7 @@ from yesmerge.models import YesMergeError
 from yesmerge.models.github import IssueReference, ListedIssue, same_repository
 from yesmerge.models.health import SourceCursor
 from yesmerge.origins import github
+from yesmerge.prompts import filled_prompt
 from yesmerge.store.health import put_cursor, source_cursor
 from yesmerge.store.transaction import write_transaction
 
@@ -86,6 +88,21 @@ def moved_issue(run: GateRun, repo: str) -> MovedIssue | None:
     if same_repository(repo, run.project.repo):
         return None
     return MovedIssue(issue_repo=repo, repo=run.project.repo, checkout=run.project.primary_checkout)
+
+
+def moved_issue_text(moved: MovedIssue | None) -> str:
+    """The sentences of the prompt `vendors/moved_issue.md` for the issue `moved`, after one space, which
+    close the first paragraph of a weekly issue's body. An issue in its project's own repository gets
+    nothing."""
+    if moved is None:
+        return ""
+    text = filled_prompt(
+        "vendors/moved_issue.md",
+        repo=moved.repo,
+        issue_repo=moved.issue_repo,
+        checkout=shlex.quote(str(moved.checkout)),
+    )
+    return f" {text.strip()}"
 
 
 def cursor_week(run: GateRun, cursor_name: str) -> date:

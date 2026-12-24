@@ -37,8 +37,8 @@ of #2726.
 - Once, you store a token of the GitHub test account on the Mac with one command, and sign the
   Azure machine's Desktop app in to your Claude account by Remote Desktop. Both stay for later
   days.
-- The scenario runs once per platform before the launch, then once per release. CI runs the
-  checks that need no model.
+- The scenario runs once per platform before the launch. `docs/releasing.md` gives the checks of each
+  release. CI runs the checks that need no model.
 - No new spend: Tart is free on a one-person Mac, and GitHub's test machines are free in the public
   repository.
 
@@ -130,7 +130,7 @@ flowchart LR
 | S17 | One driver script plays the human through the scenario: it files the issues, types each yes and each hold into an interactive Claude Code session, runs the checks, and exits with a failure status when a check fails. It runs on macOS, Linux, WSL2 and native Windows. |
 | S18 | The macOS case runs in a Tart virtual machine, and changes no launchd job, no Homebrew package, no folder of the human's home folder and no port of the human's Mac. |
 | S19 | No test machine holds a sign-in of the human's own GitHub account, and no test machine has Codex or `agy`. A test day and a release run need no step of the human. The human's steps are the two one-time steps of section 3.10, **The identities.**, and no step prints a token. |
-| S20 | Each test day in a terminal installs YesMerge and its prerequisites on a machine state that holds neither, as a new user would. T12 reuses the machine, the user and the prerequisites of T11, and installs YesMerge again. The driver runs the scenario once per platform before the launch of #2734, then once per release. |
+| S20 | Each test day in a terminal installs YesMerge and its prerequisites on a machine state that holds neither, as a new user would. T12 reuses the machine, the user and the prerequisites of T11, and installs YesMerge again. The driver runs the scenario once per platform before the launch of #2734. `docs/releasing.md` gives the checks of each release. |
 | S14 | On macOS, only three things change: the body of the time-stamp script, the wrapper of a detached run, and the doctor's platform line. The programs, the jobs, the locks, the hook entries, the signals of each kill and the paths stay. A short call and a server read now end their whole group at a timeout, and a server read also after its answer, as S4 asks. |
 
 ### 2. Parts
@@ -733,11 +733,7 @@ install of its own. Its sample's row keeps the backlog switch off, as `yesmerge 
 it, so that no runner pass starts G1 before the Desktop session does. Each test day posts the lines on its issue. The worker files each failure as a
 backlog issue, and the task closes when every case passes.
 
-After the launch of #2734, each release of YesMerge runs the steps of **The order of a test day.**
-once per platform in a terminal, before the tag that starts `.github/workflows/release.yml`, which
-publishes the release on PyPI. Each such run starts on a new machine state, as **A new user.**
-says, so it has a new repository and no data file of an earlier run. #3005 adds that run to the
-release steps.
+After the launch of #2734, `docs/releasing.md` gives the checks of each release of YesMerge.
 
 The test days also check these questions, which the documentation of Claude Code leaves open:
 

@@ -107,11 +107,13 @@ class Document:
 
 
 def _document_paths() -> list[Path]:
-    """The documents of the core's package, the prompts of each add-on, `AGENTS.md` and the architecture."""
+    """The documents of the core's package, the prompts of each add-on, `AGENTS.md`, the architecture and
+    the release steps."""
     return [
         *process_documents(_SOURCE),
         _REPOSITORY / "AGENTS.md",
         _REPOSITORY / "docs" / "architecture.md",
+        _REPOSITORY / "docs" / "releasing.md",
     ]
 
 

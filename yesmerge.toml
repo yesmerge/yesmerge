@@ -266,3 +266,7 @@ pin_files = [
     "src/yesmerge/domain/model_prices.py",
     "src/yesmerge/domain/vendors.py",
 ]
+
+[release]
+# The runner pass files one release issue a week, whose worker releases YesMerge by these steps.
+steps = "docs/releasing.md"

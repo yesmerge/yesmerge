@@ -19,9 +19,9 @@ throttled note on each backlog issue that the pause of an open direction issue h
 the notes of the board's branches that no longer wait and of the branches whose work finished,
 settles the throttled notes of the backlog branches that no pass tries, runs the supervisor step of
 `yesmerge.cli.supervisor`, and sends the launch notices. Last, the pass of a project runs the health
-step of `yesmerge.cli.health_monitor`, the vendor step of `yesmerge.cli.vendor_check`, the reviewer
-step of `yesmerge.cli.reviewer_failures` and the pass steps of each usable add-on, also when an earlier
-step of the project failed. The pass searches for the add-ons once, and logs each failed add-on once.
+step of `yesmerge.cli.health_monitor`, the vendor step of `yesmerge.cli.vendor_check`, the release step
+of `yesmerge.cli.release_step`, the reviewer step of `yesmerge.cli.reviewer_failures` and the pass
+steps of each usable add-on, also when an earlier step of the project failed. The pass searches for the add-ons once, and logs each failed add-on once.
 An exception that no step expects fails only the project of the step that raised the exception, and the error log
 keeps the exception's traceback. After every project, the pass closes each launch block that the
 pass did not hold open. A pass of the scheduled job then writes the heartbeat of
@@ -60,6 +60,7 @@ from yesmerge.cli.launch_notices import PassStart, notify_project_launches
 from yesmerge.cli.lease import naming_the_holder
 from yesmerge.cli.machine_reading import log_worker_footprints
 from yesmerge.cli.note import project_database
+from yesmerge.cli.release_step import RELEASE_SOURCE, RELEASE_STEP, check_release
 from yesmerge.cli.replacement import StuckIssue, replace_the_stuck_issue
 from yesmerge.cli.reviewer_failures import REVIEWER_SOURCE, REVIEWER_STEP, notify_reviewer_failures
 from yesmerge.cli.runner import SIGN_IN_BLOCK, Launch, LaunchRefusedError, MachineRefusalError, start
@@ -482,8 +483,8 @@ class _LastStep:
 
 def _pass_enabled_project(scope: _Scope, project: Project, runner: RunnerSection) -> None:
     """The pass of one project whose runner switch is on, which launches only while the machine
-    allows launches. The health step, the vendor step, the reviewer step and then the steps of the
-    add-ons run last, in a `finally`, so that a failure of an earlier step skips none of them."""
+    allows launches. The health step, the vendor step, the release step, the reviewer step and then the
+    steps of the add-ons run last, in a `finally`, so that a failure of an earlier step skips none of them."""
     run = new_run(scope.connection, project, cached=False)
     try:
         _launch_and_supervise(scope, run, runner)
@@ -495,6 +496,7 @@ def _pass_enabled_project(scope: _Scope, project: Project, runner: RunnerSection
         for step in (
             _LastStep("health", HEALTH_MONITOR, monitor),
             _LastStep(VENDOR_STEP, VENDOR_SOURCE, check_vendors),
+            _LastStep(RELEASE_STEP, RELEASE_SOURCE, check_release),
             _LastStep(REVIEWER_STEP, REVIEWER_SOURCE, notify_reviewer_failures),
             *addon_steps,
         ):

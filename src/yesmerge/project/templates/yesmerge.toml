@@ -141,6 +141,11 @@ steps = [
 # worker files one backlog issue for each change of the AI vendors that the project uses.
 # pin_files = ["src/app/models.py"]           # the files that pin model ids, efforts, prices and CLI versions
 
+# [release]
+# The opt-in of the weekly release: the runner pass files one release issue a week, whose worker
+# releases the project by the steps of this document.
+# steps = "docs/releasing.md"
+
 # [review]
 # models_by_round = [["first-round-model", "other-first-round-model"], ["second-round-model"]]
 # coding_standards = "docs/conventions.md"  # the project's own coding rules, read beside YesMerge's
