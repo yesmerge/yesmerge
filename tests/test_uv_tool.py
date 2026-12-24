@@ -1,13 +1,12 @@
 """The install of the program as a tool of uv, in `yesmerge.origins.uv_tool`: the reading of the
-receipt and the time limit of a command. `tests/test_release.py` runs the install through the deploy, and `tests/test_upgrade.py`
-through `yesmerge upgrade <version>`."""
+receipt and the time limit of a command. `tests/test_release.py` runs the install through the
+deploy, and `tests/test_upgrade.py` through `yesmerge upgrade <version>`."""
 
 import sys
 from pathlib import Path
 
 import pytest
 
-from yesmerge.cli import upgrade
 from yesmerge.models import YesMergeError
 from yesmerge.origins import uv_tool
 
@@ -21,7 +20,6 @@ requirements = [
     {{ name = "yesmerge-alpha", git = "https://github.com/acme/parts?rev=main" }},
 ]
 """
-INDEX = upgrade.INDEX_SOURCE
 
 
 @pytest.fixture
