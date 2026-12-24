@@ -423,7 +423,7 @@ of the release before. That guide's sentence still names the guide on `main`, an
 still adds the marketplace of `main`. The README on `main` already sends a reader to the guide on
 `release`, which matches the program on PyPI. The first weekly release after this task ends the gap.
 
-- **Failure path**: A failed `marketplace add`, such as for a fork without the branch `release`, stops
+- **Failure path**: A failed `marketplace add`, such as for a fork without the program's release tag, stops
   `project add`, which prints the error and registers no project, as today.
 - **Two runs at once**: Two `project add` runs at once can both find no marketplace and both add it.
   The second add of the same source changes nothing, as `install_plugin` says today.

@@ -76,25 +76,23 @@ def session_start(*, plugin: bool) -> int:
         upgrade_lines += filter(None, [upgrade_steps(plugin=plugin)])
     with logged_failure("session-start"):
         if not (plugin and user_entry_runs("SessionStart")):
-            agent_lines += _given_app()
+            _give_app(agent_lines)
     _print_output(upgrade_lines, [*upgrade_lines, *agent_lines])
     return 0
 
 
-def _given_app() -> list[str]:
+def _give_app(agent_lines: list[str]) -> None:
     """Give the session the App of the owner of its repository, or every App for a later folder, and
-    renew the token of each App given. The line for the agent when the session lacks the App."""
+    renew the token of each App given. Append to `agent_lines` the line for the agent when the session
+    lacks the App, before the renewal, which can raise."""
     timeout = load_machine_config().call_timeout_seconds
     owner = origin_owner(Path.cwd(), timeout)
     if owner is not None and app_folder(owner).app_file.is_file():
-        lines = _export(app_exports(os.environ, app_folder(owner).gh), owner)
+        agent_lines += _export(app_exports(os.environ, app_folder(owner).gh), owner)
         renewed_gh_folder(owner, timeout)
-        return lines
-    if owners := list(registered_apps()):
-        lines = _export(folder_exports(os.environ, owners), ", ".join(owners))
+    elif owners := list(registered_apps()):
+        agent_lines += _export(folder_exports(os.environ, owners), ", ".join(owners))
         renew_every_app(timeout)
-        return lines
-    return []
 
 
 def _print_output(human_lines: list[str], agent_lines: list[str]) -> None:

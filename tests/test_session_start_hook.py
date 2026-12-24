@@ -317,3 +317,21 @@ def test_the_line_of_the_upgrade_steps_and_the_app_s_line_share_the_one_printed_
             "additionalContext": f"the pin line of plugin=True\n{unexported}",
         },
     }
+
+
+@pytest.mark.usefixtures("session_folder")
+def test_a_session_without_the_app_reads_why_also_when_the_renewal_fails(  # noqa: PLR0913 -- the fixtures
+    register_app: Callable[[str], Path],
+    hook_log: HookLog,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    gh_folder = register_app("acme")
+    monkeypatch.delenv(ENVIRONMENT_FILE_VARIABLE, raising=False)
+    expired = time.time() - 2 * 3600
+    os.utime(gh_folder / "hosts.yml", (expired, expired))
+    (gh_folder.parent / "1.pem").unlink()
+    printed = json.loads(run_session_start(monkeypatch, capsys))
+    assert printed["hookSpecificOutput"]["additionalContext"] == UNEXPORTED_APP_LINE.format(owner="acme")
+    [failure] = hook_log()
+    assert "the GitHub App of acme got no token" in failure["error"]

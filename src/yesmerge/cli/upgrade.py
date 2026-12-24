@@ -89,11 +89,14 @@ def _resume(pin: Pin) -> None:
 
 def _install_each(pin: Pin) -> None:
     """Install the plugin for each install of `pin`, and drop each install that passed from the record.
-    A failed install keeps its place in the record, and raises after the other installs."""
+    A failed install keeps its place in the record, and raises after the other installs. An install
+    whose folder is gone, such as a project removed after the record was written, leaves the record
+    without a run, because it would fail at each later pin."""
     failures = list[str]()
     for install in pin.installs:
         try:
-            claude.install_plugin_at(install.scope, install.folder)
+            if install.folder.is_dir():
+                claude.install_plugin_at(install.scope, install.folder)
         except YesMergeError as error:
             failures.append(f"the install at {install.scope} scope in {install.folder} failed: {error}")
             continue

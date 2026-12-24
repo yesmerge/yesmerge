@@ -11,7 +11,8 @@ from pathlib import Path
 
 from yesmerge import tool_version
 from yesmerge.config import load_machine_config
-from yesmerge.domain.plugin_source import pinned_source
+from yesmerge.domain.plugin_source import RELEASE_VERSION, pinned_source
+from yesmerge.domain.session_hooks import user_entry_runs
 from yesmerge.models import YesMergeError
 from yesmerge.names import MARKETPLACE, TOOL_NAME
 from yesmerge.origins import claude
@@ -25,7 +26,7 @@ PLUGIN_ROOT_VARIABLE = "CLAUDE_PLUGIN_ROOT"
 #: The file of the plugin that names the version of the program that the plugin needs.
 PROGRAM_VERSION_FILE = "program-version"
 #: The whole text of `PROGRAM_VERSION_FILE`: one version `X.Y.Z` and its line end.
-_PROGRAM_VERSION_TEXT = re.compile(r"(\d+\.\d+\.\d+)\n")
+_PROGRAM_VERSION_TEXT = re.compile(f"({RELEASE_VERSION.pattern})\n")
 #: The pin, run by the interpreter of this program, so that the pin runs the same release.
 PIN_COMMAND = (
     sys.executable,
@@ -46,12 +47,13 @@ def upgrade_steps(*, plugin: bool) -> str | None:
     """Start the pin, and return its line, when the state file holds a pin, or when the run of the
     plugin's hook, `plugin`, finds that the plugin differs from the program, as `differing_plugin`
     says. Otherwise None. The run of the user settings entry resumes only a pin of the state file,
-    because a pin that removed the marketplace leaves no plugin to run the hook."""
+    because a pin that removed the marketplace leaves no plugin to run the hook. While that entry
+    runs, the plugin's run leaves such a pin to it, so the session shows the line once."""
     if not installed_from_index():
         return None
     version = tool_version()
     pin = read_state().pin
-    if pin is None and not plugin:
+    if (pin is None and not plugin) or (pin is not None and plugin and user_entry_runs("SessionStart")):
         return None
     named = differing_plugin(version) if pin is None else pin.named
     if named is None:

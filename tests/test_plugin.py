@@ -160,7 +160,9 @@ def test_without_the_program_the_session_start_outside_a_yesmerge_project_names_
 
 
 @pytest.mark.parametrize(
-    "program_version", [None, "0.1220.1\n0.1209.1\n", "v0.1220.1\n"], ids=["no-file", "second-line", "tag"]
+    "program_version",
+    [None, "0.1220.1\n0.1209.1\n", "v0.1220.1\n", "0.1220.1\n\n", "0.1220.1", "1..2\n", "0.1220\n"],
+    ids=["no-file", "second-line", "tag", "blank-line", "no-line-end", "empty-part", "two-parts"],
 )
 def test_without_the_program_a_plugin_without_one_version_names_the_install_of_the_newest(
     tmp_path: Path, program_version: str | None

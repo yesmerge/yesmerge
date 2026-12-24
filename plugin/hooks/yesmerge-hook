@@ -46,11 +46,12 @@ if [ ! -x "$program" ]; then
     fi
     # On Windows, $0 can hold backslashes, which Git Bash does not convert.
     hooks_folder=${0%[/\\]*}
-    version=$(cat "$hooks_folder/../program-version" 2> /dev/null) || version=
-    case "$version" in
-        "" | *[!0-9.]*) pin= ;;
-        *) pin="==$version" ;;
-    esac
+    version_file="$hooks_folder/../program-version"
+    pin=
+    # The file holds one line X.Y.Z with its line end, and nothing else.
+    if [ "$(wc -l < "$version_file" 2> /dev/null)" -eq 1 ] 2> /dev/null && grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' "$version_file"; then
+        pin="==$(cat "$version_file")"
+    fi
     echo "yesmerge: the program yesmerge is not on PATH or in ~/.local/bin; install it with uv tool install --python 3.14 yesmerge$pin, or turn the plugin off in the /plugin menu" >&2
     if [ "${1-}" = "guard" ]; then
         exit 2

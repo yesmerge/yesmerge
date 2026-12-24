@@ -410,3 +410,39 @@ def test_an_unreadable_state_file_counts_as_empty_and_logs_a_warning(
     assert main(["upgrade", "--pin"]) == 0
     [line] = hook_log()
     assert (line["level"], line["path"]) == ("WARNING", str(state_file()))
+
+
+@pytest.mark.usefixtures("started_pins")
+def test_a_recorded_install_whose_folder_is_gone_leaves_the_record(
+    fake_claude: FakeClaude, projects: tuple[Path, Path], tmp_path: Path
+) -> None:
+    """Such as a project that the human removed after an install of the pin failed."""
+    widget, _ = projects
+    fake_claude.source = PINNED
+    installs = (
+        PluginInstall(scope="project", folder=tmp_path / "removed"),
+        PluginInstall(scope="project", folder=widget),
+    )
+    write_state(UpgradeState(pin=Pin(version=VERSION, named="x", step="install", installs=installs)))
+    assert main(["upgrade", "--pin"]) == 0
+    assert fake_claude.commands == [("install", "project", str(widget))]
+    assert read_state() == UpgradeState()
+
+
+@pytest.mark.usefixtures("fake_claude")
+@pytest.mark.parametrize("entry_runs", [True, False], ids=["entry-runs", "plugin-alone"])
+def test_the_plugin_s_run_leaves_a_recorded_pin_to_the_user_settings_entry(  # noqa: PLR0913 -- the fixtures and the case
+    started_pins: list[tuple[str, ...]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    entry_runs: bool,
+) -> None:
+    """One session start runs both, and the session shows the pin line once."""
+    write_state(UpgradeState(pin=Pin(version=VERSION, named="x", step="add", installs=())))
+
+    def entry_answer(_event: str) -> bool:
+        return entry_runs
+
+    monkeypatch.setattr(upgrade_steps, "user_entry_runs", entry_answer)
+    line = session_start(monkeypatch, capsys, "--plugin")
+    assert (bool(line), len(started_pins)) == (not entry_runs, int(not entry_runs))

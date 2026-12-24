@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ValidationError
 
 from yesmerge.models import FrozenModel
-from yesmerge.store.connection import chosen_database_path
+from yesmerge.store.connection import database_path
 from yesmerge.store.logs import HOOK_LOG, append_log_line
 
 STATE_FILE_NAME = "upgrade.json"
@@ -53,8 +53,9 @@ class _UnreadableState(BaseModel):
 
 
 def state_file() -> Path:
-    """The upgrade state file, in the folder of the database that `YESMERGE_DB` chooses."""
-    return chosen_database_path().parent / STATE_FILE_NAME
+    """The upgrade state file, beside the database file of `database_path`, which refuses the live
+    database to an editable install."""
+    return database_path().parent / STATE_FILE_NAME
 
 
 def read_state() -> UpgradeState:
