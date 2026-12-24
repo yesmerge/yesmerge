@@ -201,8 +201,6 @@ table.tasks tr.detail-row > td { padding: 0; border-bottom: 2px solid var(--blue
 tr.detail-row #detail-pane { position: static; max-height: none; overflow: visible; border: none; border-radius: 0; }
 tr.detail-row.tree-hidden { display: none; }
 .detail-strip { overflow-x: auto; }
-/* A click on a block shows its facts only on the Usage tab. */
-.detail-strip svg.strip .block { cursor: default; }
 .detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .detail-close {
   border: none; background: transparent; cursor: pointer; font-size: 20px; line-height: 1;
@@ -678,7 +676,8 @@ svg.strip text { font-size: 10px; fill: var(--grey); }
 svg.strip .level { stroke: var(--grey); stroke-opacity: 0.45; stroke-dasharray: 1 3; }
 svg.strip .base, svg.strip .tick { stroke: var(--grey); }
 svg.strip .fold-mark { fill: none; stroke: var(--grey); }
-svg.strip .block { cursor: pointer; stroke: var(--bg); stroke-width: 0.5; }
+svg.strip .block, svg.strip .outline { cursor: pointer; }
+svg.strip .block { stroke: var(--bg); stroke-width: 0.5; }
 svg.strip .block.worker { stroke: var(--fg); stroke-width: 1; }
 svg.strip .block.run-outline, svg.strip .outline, svg.strip .wait { fill: var(--bg); fill-opacity: 0.01; stroke-width: 1.3; }
 svg.strip .outline-background { stroke-dasharray: 1.5 1.5; }
