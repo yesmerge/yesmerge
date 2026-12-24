@@ -1934,3 +1934,23 @@ def test_the_branches_query_reads_the_newest_pull_requests_of_each_branch() -> N
     query = github._branches_query(2)  # pyright: ignore[reportPrivateUsage]
     assert query.count(f"last: {github.BRANCH_PULL_REQUESTS}") == 2
     assert "first:" not in query
+
+
+@pytest.mark.parametrize(("printed", "expected"), [("v0.1227.1\n", "v0.1227.1"), ("", None)], ids=["release", "none"])
+def test_the_newest_release_is_the_tag_of_the_newest_release_that_is_no_draft(
+    monkeypatch: pytest.MonkeyPatch, printed: str, expected: str | None
+) -> None:
+    commands: list[list[str]] = []
+
+    def answered(command: list[str], timeout: float, *, environment: Mapping[str, str] | None = None) -> str:
+        commands.append(command)
+        return printed
+
+    monkeypatch.setattr(github, "run", answered)
+    if expected is None:
+        with pytest.raises(YesMergeError, match="yesmerge/yesmerge has no release that is no draft"):
+            github.newest_release("yesmerge/yesmerge", CALL_TIMEOUT)
+    else:
+        assert github.newest_release("yesmerge/yesmerge", CALL_TIMEOUT) == expected
+    assert commands[0][:3] == ["gh", "release", "list"]
+    assert "--exclude-drafts" in commands[0]

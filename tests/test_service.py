@@ -2,7 +2,8 @@
 launchd, and the LaunchAgents folder is the test's own, from the autouse fixture `no_launchd`."""
 
 import plistlib
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ from platform_marks import only_on_posix
 from yesmerge.cli import main, service
 from yesmerge.config import paths
 from yesmerge.models import YesMergeError
+from yesmerge.models.scheduled_jobs import LoadedJob, ScheduledJob
 from yesmerge.origins import launchd
 from yesmerge.store.connection import open_database, take_lock
 from yesmerge.store.projects import add_project
@@ -297,3 +299,34 @@ def write_definition_files(job_names: Sequence[str]) -> None:
         path = jobs.definition_files(name, jobs.definition_folder())[0]
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
+
+
+class PausingScheduler:
+    """A scheduler that has loaded the jobs `loaded`, and records each pause, its wait, and its end."""
+
+    def __init__(self, loaded: set[str]) -> None:
+        self.loaded = loaded
+        self.steps: list[str] = []
+
+    def loaded_jobs(self, timeout: float) -> dict[str, LoadedJob]:
+        return {name: LoadedJob(running=False, last_exit_status=0) for name in self.loaded}
+
+    @contextmanager
+    def paused(self, job: ScheduledJob, wait_seconds: float, timeout: float) -> Generator[None]:
+        assert 0 < wait_seconds <= service.PAUSE_WAIT_SECONDS
+        self.steps.append(f"pause {job.name}")
+        try:
+            yield
+        finally:
+            self.steps.append(f"resume {job.name}")
+
+
+def test_the_pause_of_the_jobs_pauses_each_loaded_job_and_resumes_them_in_the_reverse_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = PausingScheduler({"runner", "dashboard"})
+    monkeypatch.setattr(service, "scheduler", lambda: fake)
+    with pytest.raises(RuntimeError, match="the install failed"), service.jobs_paused():
+        fake.steps.append("install")
+        raise RuntimeError("the install failed")
+    assert fake.steps == ["pause dashboard", "pause runner", "install", "resume runner", "resume dashboard"]

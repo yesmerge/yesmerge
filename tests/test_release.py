@@ -1,5 +1,6 @@
-"""The `[deliver]` commands of this repository in `scripts/release.py`, over a fake of git, uv, launchctl
-and the installed tool. The tests of the add-ons that end in `with_real_uv` run uv itself."""
+"""The `[deliver]` commands of this repository in `scripts/release.py`, over a fake of git, uv, launchctl,
+the pause of the scheduled jobs and the installed tool. The tests of the add-ons that end in
+`with_real_uv` run uv itself."""
 
 import json
 import os
@@ -7,22 +8,24 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import closing
+from collections.abc import Callable, Generator, Iterator, Sequence
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 import release
 from conftest import MakeRepository, git
 from platform_marks import only_on_posix
-from release import Result
 
 from yesmerge.cli import service
 from yesmerge.config import MachineConfig
 from yesmerge.config.github_apps import app_variables, apps_folder
 from yesmerge.entry import install_marker
 from yesmerge.models import YesMergeError
+from yesmerge.origins import uv_tool
+from yesmerge.origins.uv_tool import Result
 from yesmerge.store.connection import open_database, open_read_only, take_lock
 from yesmerge.store.migrate import schema_version
 from yesmerge.store.projects import add_project
@@ -48,9 +51,30 @@ GUI_DOMAIN = "gui/501"
 DASHBOARD_RESTART = f"launchctl kickstart -k {GUI_DOMAIN}/{release.DASHBOARD_LABEL}"
 
 
+#: The lines that the fake pause of the scheduled jobs records.
+PAUSE = "pause the jobs"
+RESUME = "resume the jobs"
+
+
 @pytest.fixture(autouse=True)
 def fixed_gui_domain(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(release, "gui_domain", lambda: GUI_DOMAIN)
+
+
+@pytest.fixture(autouse=True)
+def recorded_pause(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pause of the scheduled jobs records its start and its end among the commands of the newest
+    fake machine. The tests of `paused` of each scheduler show the pause itself."""
+
+    @contextmanager
+    def paused() -> Generator[None]:
+        FakeMachine.newest.record((PAUSE,))
+        try:
+            yield
+        finally:
+            FakeMachine.newest.record((RESUME,))
+
+    monkeypatch.setattr(service, "jobs_paused", paused)
 
 
 def schema() -> int:
@@ -72,11 +96,12 @@ class FakeMachine:
     """The installed version, the tags that exist with the commit each names, and each command run.
     `HEAD` reaches every tag. An install that the tests mark broken leaves a tool whose guard fails. A
     release that the tests mark so lacks the command `standards install`, or fails the command.
-    `package_changes` are the files of the package that `git diff` names. `runner_states`
-    are the states that `launchctl print` gives the runner's job in turn, the last one from then on, and
-    None when launchd holds no runner job. `runner_lingers` counts the prints after `launchctl bootout`
-    that still show the job. A release in `failing_tool_install` fails its install. The guard of a
-    release in `migrating` raises the schema of the test's database by one."""
+    `package_changes` are the files of the package that `git diff` names. `runner_job` says whether
+    launchd holds the runner's job. A release in `failing_tool_install` fails its install. The guard of
+    a release in `migrating` raises the schema of the test's database by one."""
+
+    #: The machine that a test made last, whose commands the fake pause of the jobs records.
+    newest: ClassVar[FakeMachine]
 
     installed: str = "0.97.0"
     tags: dict[str, str] = field(default_factory=lambda: {"v0.97.0": BASE})
@@ -86,9 +111,7 @@ class FakeMachine:
     failing_standards_install: set[str] = field(default_factory=set[str])
     failing_tool_install: set[str] = field(default_factory=set[str])
     migrating: set[str] = field(default_factory=set[str])
-    runner_states: list[str] | None = field(default_factory=lambda: ["not running"])
-    runner_lingers: int = 0
-    runner_unloaded: bool = False
+    runner_job: bool = True
     commands: list[str] = field(default_factory=list[str])
     #: The commands that ran while the install marker stood.
     marked_commands: list[str] = field(default_factory=list[str])
@@ -96,8 +119,11 @@ class FakeMachine:
     #: Whether each `claude plugin` command fails.
     failing_plugin_step: bool = False
 
+    def __post_init__(self) -> None:
+        FakeMachine.newest = self
+
     def __call__(self, command: Sequence[str], stdin: str | None) -> Result:
-        line = self._record(command)
+        line = self.record(command)
         if line.startswith("git "):
             return self._git(command, line)
         if " ".join(release.CLAUDE_PLUGIN) in line and self.failing_plugin_step:
@@ -122,7 +148,7 @@ class FakeMachine:
             return Result(1, "", "yesmerge: a skill path exists")
         return Result(0, "")
 
-    def _record(self, command: Sequence[str]) -> str:
+    def record(self, command: Sequence[str]) -> str:
         """Record the command's line, also as one that ran under the install marker when the marker
         stands, and return the line."""
         line = " ".join(command)
@@ -154,19 +180,11 @@ class FakeMachine:
         return Result(0, "")
 
     def _launchctl(self, command: Sequence[str]) -> Result:
-        if command[1] == "print":
-            return self._runner_description()
-        if command[1] in ("bootout", "bootstrap"):
-            self.runner_unloaded = command[1] == "bootout"
-        return Result(0, "")
-
-    def _runner_description(self) -> Result:
-        if self.runner_states is None or (self.runner_unloaded and not self.runner_lingers):
+        if command[1] == "print" and not self.runner_job:
             return Result(release.NO_SUCH_JOB, "", "Could not find service")
-        if self.runner_unloaded:
-            self.runner_lingers -= 1
-        state = self.runner_states.pop(0) if len(self.runner_states) > 1 else self.runner_states[0]
-        return Result(0, f"{release.RUNNER_LABEL} = {{\n\tpath = {RUNNER_PLIST}\n\tstate = {state}\n}}\n")
+        if command[1] == "print":
+            return Result(0, f"{release.RUNNER_LABEL} = {{\n\tpath = {RUNNER_PLIST}\n\tstate = not running\n}}\n")
+        return Result(0, "")
 
     @staticmethod
     def _listed(tags: list[str]) -> Result:
@@ -198,7 +216,7 @@ class BehindMachine(FakeMachine):
 
     def __call__(self, command: Sequence[str], stdin: str | None) -> Result:
         if tuple(command) == release.DEPLOY_OF_HEAD:
-            self._record(command)
+            self.record(command)
             return self.deployed
         return super().__call__(command, stdin)
 
@@ -223,7 +241,7 @@ def installs(machine: FakeMachine) -> list[str]:
 def steps(machine: FakeMachine) -> list[str]:
     """Each install of a release and of its standards, in the order they ran."""
     return [
-        line.rsplit("@", 1)[1] if line.startswith("uv tool install") else line.removeprefix(f"{release.TOOL} ")
+        line.rsplit("@", 1)[1] if line.startswith("uv tool install") else line.removeprefix(f"{uv_tool.TOOL} ")
         for line in machine.commands
         if line.startswith("uv tool install") or line.endswith("yesmerge standards install")
     ]
@@ -332,8 +350,8 @@ def test_deploy_installs_the_plugin_in_no_project_on_a_machine_without_a_databas
 
 def test_a_program_that_path_lacks_exits_with_the_code_of_a_missing_program(tmp_path: Path) -> None:
     missing = str(tmp_path / "claude")
-    assert release.run_command([missing, "plugin"]) == Result(
-        release.PROGRAM_MISSING, "", f"the program {missing} is not on PATH"
+    assert uv_tool.run_command([missing, "plugin"]) == Result(
+        uv_tool.PROGRAM_MISSING, "", f"the program {missing} is not on PATH"
     )
 
 
@@ -349,14 +367,15 @@ def test_only_an_install_runs_without_the_github_app_of_a_worker(
     gh_folder = apps_folder() / "acme/gh"
     for name, value in app_variables(gh_folder).items():
         monkeypatch.setenv(name, value)
-    assert release.run_command([*release.TOOL_INSTALL, "git+x"]).stdout == "none none\n"
-    assert release.run_command(["uv", "run"]).stdout == f"{gh_folder} {os.environ['GIT_CONFIG_COUNT']}\n"
+    assert uv_tool.run_command([*uv_tool.TOOL_INSTALL, "git+x"]).stdout == "none none\n"
+    assert uv_tool.run_command(["uv", "run"]).stdout == f"{gh_folder} {os.environ['GIT_CONFIG_COUNT']}\n"
 
 
 def test_a_failed_plugin_step_stops_the_deploy_and_keeps_the_new_package(checkout: Path) -> None:
     machine = FakeMachine(failing_plugin_step=True)
     with pytest.raises(
-        SystemExit, match=f"claude plugin marketplace add {HOME_REPOSITORY}` exited 1: network unreachable"
+        uv_tool.CommandFailedError,
+        match=f"claude plugin marketplace add {HOME_REPOSITORY}` exited 1: network unreachable",
     ):
         release.deploy(machine, checkout, HEAD)
     assert (installs(machine), machine.installed) == (["v0.98.0"], "0.98.0")
@@ -524,14 +543,16 @@ def test_deploy_installs_the_standards_of_the_release_before_it_restarts_the_das
     machine = FakeMachine()
     assert release.deploy(machine, checkout, HEAD) == 0
     assert steps(machine) == ["v0.98.0", "standards install"]
-    assert machine.commands.index(f"{release.TOOL} standards install") < machine.commands.index(DASHBOARD_RESTART)
+    assert machine.commands.index(f"{uv_tool.TOOL} standards install") < machine.commands.index(DASHBOARD_RESTART)
 
 
 def test_deploy_stops_when_git_fails(checkout: Path) -> None:
     def failing_fetch(command: Sequence[str], stdin: str | None) -> Result:
         return Result(1, "", "could not read from remote")
 
-    with pytest.raises(SystemExit, match=f"--force origin {HEAD}` exited 1: could not read from remote"):
+    with pytest.raises(
+        uv_tool.CommandFailedError, match=f"--force origin {HEAD}` exited 1: could not read from remote"
+    ):
         release.deploy(failing_fetch, checkout, HEAD)
 
 
@@ -551,6 +572,17 @@ def test_main_refuses_a_deploy_without_the_merge_commit(monkeypatch: pytest.Monk
 def test_main_refuses_an_unknown_command() -> None:
     with pytest.raises(SystemExit, match="usage: release.py deploy"):
         release.main(["ship"])
+
+
+def test_main_exits_with_the_message_of_a_failed_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failed command of a step ends the script with its message, in place of a traceback."""
+
+    def failing_verify(run: release.Run, folder: Path) -> int:
+        raise uv_tool.CommandFailedError("`git fetch` exited 1: network unreachable")
+
+    monkeypatch.setattr(release, "verify", failing_verify)
+    with pytest.raises(SystemExit, match="^`git fetch` exited 1: network unreachable$"):
+        release.main(["verify"])
 
 
 def test_main_gives_the_deploy_the_merge_commit_of_its_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -584,7 +616,7 @@ def test_deploy_stops_when_the_dashboard_restart_fails(checkout: Path) -> None:
             return Result(113, "", "Could not find service")
         return machine(command, stdin)
 
-    with pytest.raises(SystemExit, match="launchctl kickstart .* exited 113: Could not find service"):
+    with pytest.raises(uv_tool.CommandFailedError, match="launchctl kickstart .* exited 113: Could not find service"):
         release.deploy(failing_restart, checkout, HEAD)
     assert installs(machine) == ["v0.98.0"]
 
@@ -599,34 +631,22 @@ def test_verify_expects_the_version_of_the_newest_tag_of_head(
     assert probes[0]["detail"] == "installed 0.97.0, expected 0.98.0"
 
 
-def runner_steps(machine: FakeMachine) -> list[str]:
-    """Each unload and load of the runner's job and each install of a release, in the order they ran."""
-    return [
-        line
-        for line in machine.commands
-        if line.startswith(("launchctl bootout", "launchctl bootstrap", "uv tool install"))
-    ]
+def pause_steps(machine: FakeMachine) -> list[str]:
+    """Each pause and resume of the scheduled jobs and each install of a release, in the order they ran."""
+    return [line for line in machine.commands if line in (PAUSE, RESUME) or line.startswith("uv tool install")]
 
 
-def test_deploy_unloads_the_runner_job_for_each_install_and_loads_it_again(checkout: Path) -> None:
+def test_deploy_keeps_the_jobs_paused_through_the_probes_and_the_roll_back(checkout: Path) -> None:
     machine = FakeMachine(broken={"0.98.0"})
     assert release.deploy(machine, checkout, HEAD) == 1
-    unload = f"launchctl bootout {GUI_DOMAIN}/{release.RUNNER_LABEL}"
-    load = f"launchctl bootstrap {GUI_DOMAIN} {RUNNER_PLIST}"
-    assert runner_steps(machine) == [
-        unload,
-        f"{INSTALL}v0.98.0",
-        load,
-        unload,
-        f"{INSTALL}v0.97.0",
-        load,
-    ]
+    assert pause_steps(machine) == [PAUSE, f"{INSTALL}v0.98.0", f"{INSTALL}v0.97.0", RESUME]
+    paused = machine.commands[machine.commands.index(PAUSE) : machine.commands.index(RESUME)]
+    assert any("hook guard" in line for line in paused)
 
 
-def test_deploy_installs_without_unloading_on_a_machine_without_a_runner_job(checkout: Path) -> None:
-    machine = FakeMachine(runner_states=None)
+def test_deploy_starts_no_runner_pass_on_a_machine_without_a_runner_job(checkout: Path) -> None:
+    machine = FakeMachine(runner_job=False)
     assert release.deploy(machine, checkout, HEAD) == 0
-    assert runner_steps(machine) == [f"{INSTALL}v0.98.0"]
     assert not any(line.startswith(f"launchctl kickstart {GUI_DOMAIN}/") for line in machine.commands)
 
 
@@ -645,32 +665,30 @@ def test_deploy_starts_a_runner_pass_after_it_restarts_the_dashboard(
     assert capsys.readouterr().out.splitlines()[-1] == f"started a pass of {release.RUNNER_LABEL}"
 
 
-def test_deploy_waits_for_a_service_install_and_unloads_nothing_while_it_holds_the_lock(
+def test_deploy_waits_for_a_service_install_and_pauses_nothing_while_it_holds_the_lock(
     checkout: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(release, "RUNNER_PASS_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(service, "PAUSE_WAIT_SECONDS", 0.2)
     machine = FakeMachine()
     with service.MOVE_LOCK.open("a") as handle:
         take_lock(handle, 0)
         with pytest.raises(YesMergeError, match=f"another run holds {service.MOVE_LOCK} after 0.2 s"):
             release.deploy(machine, checkout, HEAD)
-    assert not any(line.startswith(("launchctl bootout", "uv tool install")) for line in machine.commands)
+    assert not any(line == PAUSE or line.startswith("uv tool install") for line in machine.commands)
 
 
-def test_deploy_loads_the_runner_job_again_and_removes_the_install_marker_when_the_install_fails(
-    checkout: Path,
-) -> None:
+def test_deploy_resumes_the_jobs_and_removes_the_install_marker_when_the_install_fails(checkout: Path) -> None:
     machine = FakeMachine(failing_tool_install={"0.98.0"})
-    with pytest.raises(SystemExit, match="exited 2: network unreachable"):
+    with pytest.raises(uv_tool.CommandFailedError, match="exited 2: network unreachable"):
         release.deploy(machine, checkout, HEAD)
-    assert runner_steps(machine)[-1] == f"launchctl bootstrap {GUI_DOMAIN} {RUNNER_PLIST}"
+    assert pause_steps(machine)[-1] == RESUME
     assert not install_marker().exists()
 
 
-def test_deploy_holds_the_install_marker_from_the_fast_forward_through_the_install(checkout: Path) -> None:
+def test_deploy_holds_the_install_marker_from_the_fast_forward_through_the_probes(checkout: Path) -> None:
     """The guard logs a failure under the marker as one of the install. The release installed before
     may refuse the `yesmerge.toml` of the fast-forward, as it once refused `[health]` without
-    `reports_dir`. The setups and the probes run after the marker."""
+    `reports_dir`."""
     machine = FakeMachine()
     assert release.deploy(machine, checkout, HEAD) == 0
     marked = machine.marked_commands
@@ -678,7 +696,8 @@ def test_deploy_holds_the_install_marker_from_the_fast_forward_through_the_insta
     assert f"git merge --ff-only {HEAD}" in marked
     assert installs(machine) == ["v0.98.0"]
     assert any(line.startswith("uv tool install") for line in marked)
-    assert not any("standards install" in line or "hook guard" in line for line in marked)
+    assert any("standards install" in line for line in marked)
+    assert any("hook guard" in line for line in marked)
     assert not install_marker().exists()
 
 
@@ -690,54 +709,6 @@ def test_deploy_holds_the_install_marker_through_the_install_of_a_roll_back(chec
         "v0.97.0",
     ]
     assert not install_marker().exists()
-
-
-@pytest.fixture
-def no_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
-    def skip(seconds: float) -> None:
-        pass
-
-    monkeypatch.setattr(release.time, "sleep", skip)
-
-
-@pytest.mark.usefixtures("no_sleep")
-def test_deploy_waits_for_a_running_runner_pass_before_it_unloads_the_job(checkout: Path) -> None:
-    machine = FakeMachine(runner_states=["running", "running", "not running"])
-    assert release.deploy(machine, checkout, HEAD) == 0
-    launchctl = [line.split()[1] for line in machine.commands if line.startswith("launchctl")]
-    assert launchctl[: launchctl.index("bootout") + 1] == ["print", "print", "print", "bootout"]
-
-
-@pytest.mark.usefixtures("no_sleep")
-def test_deploy_installs_only_after_launchd_drops_the_runner_job(checkout: Path) -> None:
-    machine = FakeMachine(runner_lingers=2)
-    assert release.deploy(machine, checkout, HEAD) == 0
-    bootout = next(index for index, line in enumerate(machine.commands) if line.startswith("launchctl bootout"))
-    install = next(index for index, line in enumerate(machine.commands) if line.startswith("uv tool install"))
-    assert [line.split()[1] for line in machine.commands[bootout + 1 : install]] == ["print"] * 3
-
-
-def test_deploy_stops_without_unloading_when_a_runner_pass_outlasts_the_wait(
-    checkout: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(release, "RUNNER_PASS_WAIT_SECONDS", 0.0)
-    machine = FakeMachine(runner_states=["running"])
-    with pytest.raises(SystemExit, match="still says, after 0 seconds"):
-        release.deploy(machine, checkout, HEAD)
-    assert runner_steps(machine) == []
-
-
-def test_deploy_stops_when_launchctl_print_fails_for_another_reason(checkout: Path) -> None:
-    machine = FakeMachine()
-
-    def failing_print(command: Sequence[str], stdin: str | None) -> Result:
-        if command[:2] == ["launchctl", "print"]:
-            return Result(5, "", "Bad request")
-        return machine(command, stdin)
-
-    with pytest.raises(SystemExit, match="exited 5: Bad request"):
-        release.deploy(failing_print, checkout, HEAD)
-    assert installs(machine) == []
 
 
 ADDON_REPOSITORY = "https://github.com/acme/parts"
@@ -772,9 +743,9 @@ yesmerge-beta @ {COMMITS[1]}
 @pytest.fixture
 def tool_folder() -> Iterator[Path]:
     """The folder of the installed tool below the test's home folder, empty, and removed after the test."""
-    release.TOOL_FOLDER.mkdir(parents=True)
-    yield release.TOOL_FOLDER
-    shutil.rmtree(release.TOOL_FOLDER)
+    uv_tool.TOOL_FOLDER.mkdir(parents=True)
+    yield uv_tool.TOOL_FOLDER
+    shutil.rmtree(uv_tool.TOOL_FOLDER)
 
 
 @dataclass
@@ -787,7 +758,7 @@ class AddonMachine(FakeMachine):
     def __call__(self, command: Sequence[str], stdin: str | None) -> Result:
         done = super().__call__(command, stdin)
         if command[:3] == ["uv", "tool", "install"] and done.returncode == 0:
-            release.RECEIPT.write_text(f"the receipt of {self.installed}")
+            uv_tool.RECEIPT.write_text(f"the receipt of {self.installed}")
         if command[:3] == ["uv", "pip", "freeze"]:
             return Result(0, self.frozen)
         return done
@@ -800,7 +771,7 @@ def install_lines(machine: FakeMachine) -> list[str]:
 def test_deploy_installs_the_addons_of_the_receipt_with_the_new_release(
     checkout: Path, tool_folder: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    release.RECEIPT.write_text(RECEIPT)
+    uv_tool.RECEIPT.write_text(RECEIPT)
     machine = AddonMachine()
     assert release.deploy(machine, checkout, HEAD) == 0
     assert install_lines(machine) == [f"{INSTALL_OPTIONS} {FOLLOWED} git+{release.REPOSITORY}@v0.98.0"]
@@ -810,12 +781,12 @@ def test_deploy_installs_the_addons_of_the_receipt_with_the_new_release(
 def test_a_roll_back_installs_the_commits_of_the_addons_and_keeps_the_refs_in_the_receipt(
     checkout: Path, tool_folder: Path
 ) -> None:
-    release.RECEIPT.write_text(RECEIPT)
+    uv_tool.RECEIPT.write_text(RECEIPT)
     machine = AddonMachine(broken={"0.98.0"})
     assert release.deploy(machine, checkout, HEAD) == 1
     at_commits = " ".join(f"--with {commit}" for commit in COMMITS)
     assert install_lines(machine)[1:] == [f"{INSTALL_OPTIONS} {at_commits} git+{release.REPOSITORY}@v0.97.0"]
-    assert release.RECEIPT.read_text() == RECEIPT
+    assert uv_tool.RECEIPT.read_text() == RECEIPT
 
 
 @pytest.mark.parametrize(
@@ -838,9 +809,9 @@ def test_a_roll_back_installs_the_commits_of_the_addons_and_keeps_the_refs_in_th
 def test_deploy_installs_nothing_when_it_cannot_keep_each_addon(  # noqa: PLR0913 -- the fixtures and the case
     checkout: Path, tool_folder: Path, receipt: str, frozen: str, message: str
 ) -> None:
-    release.RECEIPT.write_text(receipt)
+    uv_tool.RECEIPT.write_text(receipt)
     machine = AddonMachine(frozen=frozen)
-    with pytest.raises(SystemExit, match=message):
+    with pytest.raises(YesMergeError, match=message):
         release.deploy(machine, checkout, HEAD)
     assert install_lines(machine) == []
 
@@ -848,7 +819,7 @@ def test_deploy_installs_nothing_when_it_cannot_keep_each_addon(  # noqa: PLR091
 def test_reinstall_installs_the_installed_release_again_and_restarts_the_dashboard(
     checkout: Path, tool_folder: Path
 ) -> None:
-    release.RECEIPT.write_text(RECEIPT)
+    uv_tool.RECEIPT.write_text(RECEIPT)
     machine = AddonMachine()
     assert release.reinstall(machine, checkout) == 0
     install = f"{INSTALL_OPTIONS} {FOLLOWED} git+{release.REPOSITORY}@v0.97.0"
@@ -868,7 +839,7 @@ def test_reinstall_rolls_back_and_restarts_nothing_when_a_probe_fails(checkout: 
 
 def test_reinstall_stops_on_a_machine_without_the_tool(checkout: Path) -> None:
     machine = FakeMachine(installed="")
-    with pytest.raises(SystemExit, match="names no installed release"):
+    with pytest.raises(YesMergeError, match="names no installed release"):
         release.reinstall(machine, checkout)
     assert installs(machine) == []
 
@@ -877,7 +848,7 @@ def test_reinstall_reads_the_installed_release_only_under_the_lock(
     checkout: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A deploy that ends while a reinstall waits can install a newer release, which the reinstall keeps."""
-    monkeypatch.setattr(release, "RUNNER_PASS_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(service, "PAUSE_WAIT_SECONDS", 0.2)
     machine = FakeMachine()
     with service.MOVE_LOCK.open("a") as handle:
         take_lock(handle, 0)
@@ -946,9 +917,9 @@ class UvMachine(FakeMachine):
         raise AssertionError(f"the fake ran {line}")
 
     def __call__(self, command: Sequence[str], stdin: str | None) -> Result:
-        if command[0] in ("uv", str(release.TOOL)):
-            self._record(command)
-            return release.run_command(command, stdin)
+        if command[0] in ("uv", str(uv_tool.TOOL)):
+            self.record(command)
+            return uv_tool.run_command(command, stdin)
         return super().__call__(command, stdin)
 
 
@@ -966,20 +937,22 @@ def addon_repository(
     commit_all(addons)
     git(addons, "checkout", "--quiet", "-b", "feat/new")
     monkeypatch.setattr(release, "REPOSITORY", core.as_uri())
-    monkeypatch.setenv("UV_TOOL_DIR", str(release.TOOL_FOLDER.parent))
-    monkeypatch.setenv("UV_TOOL_BIN_DIR", str(release.TOOL.parent))
+    monkeypatch.setenv("UV_TOOL_DIR", str(uv_tool.TOOL_FOLDER.parent))
+    monkeypatch.setenv("UV_TOOL_BIN_DIR", str(uv_tool.TOOL.parent))
     monkeypatch.setenv("UV_PYTHON", sys.executable)
     addon = f"git+{addons.as_uri()}@feat/new#subdirectory=addons/alpha"
-    installed = release.run_command([*release.TOOL_INSTALL, "--with", addon, f"git+{core.as_uri()}@v0.97.0"])
+    installed = uv_tool.run_command(
+        [*uv_tool.TOOL_INSTALL, *release.GIT_SOURCE.options, "--with", addon, f"git+{core.as_uri()}@v0.97.0"]
+    )
     assert installed.returncode == 0, installed.stderr
     yield addons
-    shutil.rmtree(release.TOOL_FOLDER)
-    release.TOOL.unlink()
+    shutil.rmtree(uv_tool.TOOL_FOLDER)
+    uv_tool.TOOL.unlink()
 
 
 def installed_addon_commit() -> str:
     """The commit of the installed add-on, as the real uv prints it."""
-    frozen = release.run_command(["uv", "pip", "freeze", "--python", str(release.TOOL_FOLDER)]).stdout
+    frozen = uv_tool.run_command(["uv", "pip", "freeze", "--python", str(uv_tool.TOOL_FOLDER)]).stdout
     addon = next(line for line in frozen.splitlines() if line.startswith("yesmerge-alpha @ "))
     return addon.rsplit("@", 1)[1].split("#")[0]
 
@@ -1013,9 +986,9 @@ def test_a_roll_back_returns_to_the_commit_before_and_the_next_install_follows_t
 def test_an_addon_that_uv_cannot_fetch_leaves_the_installed_tool_as_it_was_with_real_uv(
     addon_repository: Path, checkout: Path
 ) -> None:
-    before = (installed_addon_commit(), release.RECEIPT.read_text())
+    before = (installed_addon_commit(), uv_tool.RECEIPT.read_text())
     addon_repository.rename(addon_repository.with_name("gone"))
-    with pytest.raises(SystemExit, match="uv tool install .* exited"):
+    with pytest.raises(uv_tool.CommandFailedError, match="uv tool install .* exited"):
         release.reinstall(UvMachine(), checkout)
-    assert (installed_addon_commit(), release.RECEIPT.read_text()) == before
-    assert release.run_command([str(release.TOOL), "version"]).stdout == "0.97.0\n"
+    assert (installed_addon_commit(), uv_tool.RECEIPT.read_text()) == before
+    assert uv_tool.run_command([str(uv_tool.TOOL), "version"]).stdout == "0.97.0\n"

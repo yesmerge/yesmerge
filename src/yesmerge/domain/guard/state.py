@@ -13,7 +13,6 @@ plugin or its marketplace.
 A rule refuses a command when a wrong run cannot be undone, or weakens the guard or the approval of
 the human. Every other rule warns."""
 
-import os
 import re
 import tomllib
 from collections.abc import Mapping
@@ -24,7 +23,7 @@ from yesmerge.config.paths import GITHUB_APPS_FOLDER_NAME, TRANSCRIPTS, USER_SET
 from yesmerge.domain.guard.paths import literal_prefix, program_name, resolve
 from yesmerge.domain.guard.verdicts import GUARD_STATE_RULE, GuardContext, RuleText, Verdict, refuse, warn
 from yesmerge.names import PLUGIN_ID, TOOL_NAME
-from yesmerge.platform import Platform, current_platform
+from yesmerge.platform import current_platform, tool_command, uv_tool_folder
 from yesmerge.store.connection import DEFAULT_DATABASE_PATH, STATE_FOLDER
 
 HOME = Path.home()
@@ -34,21 +33,6 @@ MACHINE_CONFIG_FOLDER = HOME / ".config" / TOOL_NAME
 _MACHINE_CONFIG = MACHINE_CONFIG_FOLDER / "config.toml"
 #: The folder of the GitHub Apps' keys and tokens, each path of which is a tool state path.
 _GITHUB_APPS_FOLDER = MACHINE_CONFIG_FOLDER / GITHUB_APPS_FOLDER_NAME
-
-
-def uv_tool_folder(platform: Platform) -> Path:
-    """The folder where uv installs the tool: below `~/.local/share` on POSIX, and below the folder that
-    `APPDATA` names on Windows, where `uv tool dir` prints `%APPDATA%\\uv\\tools`."""
-    if platform == "windows":
-        return Path(os.environ.get("APPDATA") or HOME / "AppData" / "Roaming") / "uv/tools" / TOOL_NAME
-    return HOME / ".local/share/uv/tools" / TOOL_NAME
-
-
-def tool_command(platform: Platform) -> Path:
-    """The installed tool's command, in `~/.local/bin` on every platform, as the program `yesmerge.exe`
-    on Windows."""
-    return HOME / ".local/bin" / (f"{TOOL_NAME}.exe" if platform == "windows" else TOOL_NAME)
-
 
 #: The database folder and the tool's install, each path of which is a tool state path.
 _TOOL_FOLDERS = (STATE_FOLDER, uv_tool_folder(current_platform()))

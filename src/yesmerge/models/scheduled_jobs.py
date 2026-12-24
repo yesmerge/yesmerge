@@ -2,13 +2,19 @@
 that the jobs share, and the state of a loaded job."""
 
 import os
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from yesmerge.models import YesMergeError
+
 #: The variable that names the job of a process that systemd or the Task Scheduler starts, such as
 #: `runner`. launchd names the job through its own variable instead.
 JOB_NAME_VARIABLE = "YESMERGE_JOB"
+#: How often `wait_until` tests its condition.
+_POLL_SECONDS = 1.0
 
 
 class ScheduledJob(BaseModel):
@@ -92,3 +98,18 @@ def job_name_of_this_process() -> str | None:
     """The name of the job of YesMerge that systemd or the Task Scheduler started this process for, or
     None outside such a job."""
     return os.environ.get(JOB_NAME_VARIABLE)
+
+
+class WaitPassedError(YesMergeError):
+    """A wait of `wait_until` passed its limit, such as for a runner pass that still runs."""
+
+
+def wait_until(settled: Callable[[], bool], wait_seconds: float, waited_for: str) -> None:
+    """Return once `settled` holds, tested every second for at most `wait_seconds`. Raise
+    `WaitPassedError` that names `waited_for`, such as "the end of the runner's process", when the wait
+    passes."""
+    deadline = time.monotonic() + wait_seconds
+    while not settled():
+        if time.monotonic() >= deadline:
+            raise WaitPassedError(f"{waited_for} did not come within {wait_seconds:g} seconds")
+        time.sleep(_POLL_SECONDS)

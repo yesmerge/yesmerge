@@ -4,8 +4,18 @@ release tag of the version in the home repository. A tag never moves, so neither
 
 import re
 
+from yesmerge.models import YesMergeError
+
 #: A version of a release, such as `0.1220.1`, which the tag `v0.1220.1` names.
 RELEASE_VERSION = re.compile(r"\d+\.\d+\.\d+")
+
+
+def release_key(version: str) -> tuple[int, ...]:
+    """The numbers of the release `version`, such as `(0, 1220, 1)`, by which releases sort. A version
+    that is no release, such as `0.1244.1.dev3+g1a2b3c4`, raises `YesMergeError`."""
+    if not RELEASE_VERSION.fullmatch(version):
+        raise YesMergeError(f"{version!r} is no release version X.Y.Z")
+    return tuple(int(number) for number in version.split("."))
 
 
 def pinned_source(home_repository: str, version: str) -> str:

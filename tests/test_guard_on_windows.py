@@ -13,9 +13,9 @@ from yesmerge.domain.guard import guard_matcher, judge_command
 from yesmerge.domain.guard import paths as guard_paths
 from yesmerge.domain.guard.entry import entry_problem, guard_entry_hook
 from yesmerge.domain.guard.paths import program_name, windows_form
-from yesmerge.domain.guard.state import HOME, TOOL_COMMAND, settings_edit, tool_command, uv_tool_folder
+from yesmerge.domain.guard.state import HOME, TOOL_COMMAND, settings_edit
 from yesmerge.domain.guard.verdicts import GuardContext
-from yesmerge.platform import Platform
+from yesmerge.platform import Platform, tool_command, uv_tool_folder
 
 #: The guard's entry of today, in the shell form, which an install on Windows rewrites.
 SHELL_FORM_HOOK = {"type": "command", "command": f'"{TOOL_COMMAND}" hook guard', "timeout": 15}

@@ -266,6 +266,16 @@ def repository_name(repo: str, timeout: float) -> str:
     return _read(["gh", "repo", "view", repo, "--json", "nameWithOwner", "--jq", ".nameWithOwner"], str, timeout)
 
 
+def newest_release(repo: str, timeout: float) -> str:
+    """The tag of the newest release of `repo` that is no draft, such as `v0.1227.1`. Raises when
+    `repo` has no such release."""
+    command = ["gh", "release", "list", "--repo", repo, "--exclude-drafts", "--limit", "1"]
+    tag = _read([*command, "--json", "tagName", "--jq", ".[].tagName"], str, timeout).strip()
+    if not tag:
+        raise YesMergeError(f"{repo} has no release that is no draft")
+    return tag
+
+
 #: The check of the one account that every gh call of YesMerge uses, the active account of
 #: github.com. Without the two flags, gh also fails on an expired token of an inactive account or of
 #: another host.

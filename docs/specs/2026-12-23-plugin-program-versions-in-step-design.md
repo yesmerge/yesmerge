@@ -279,7 +279,9 @@ the tag exists, also when the job `plugin-directory` ran before the job `github-
 
 #### 3.5 The install
 
-The moved install of `uv_tool.py` takes the steps of `_install_checked` today, for a source:
+The moved install of `uv_tool.py` takes the steps of `_install_checked` today, for a source. Steps
+3 to 6 widen the pause and the marker of today, which end after the uv call, to the probes and the
+rollback:
 
 1. Take `MOVE_LOCK`, and write the install marker.
 2. For `upgrade`, read the installed version, and stop when it is newer than the version of the
@@ -295,10 +297,11 @@ The moved install of `uv_tool.py` takes the steps of `_install_checked` today, f
    An add-on from git stays, and an add-on in another form stops the install before uv runs.
 5. Run `standards install` and the probes of the new program. On a failure, roll back unless the
    database schema moved, as `_roll_back_unless_migrated` does. The rollback writes the install
-   marker again before its uv call, with a plain write of the file, so that step 7 alone removes the
+   marker again before its uv call, with a plain write of the file, so that step 6 alone removes the
    marker.
-6. For `upgrade`, run the pin's steps for the version.
-7. On every exit, resume each paused job to the state that it had before, and remove the marker.
+6. On every exit, resume each paused job to the state that it had before, and remove the marker.
+7. For `upgrade`, after an install whose probes passed, run the pin's steps for the version. The pin
+   changes only Claude Code's marketplace, so it needs neither the pause nor the marker.
 
 `upgrade <version>` on macOS and Linux runs this install in the foreground of the agent's Bash call.
 It prints the outcome with the link of the release notes, and appends one line to `HOOK_LOG`. The
@@ -307,9 +310,13 @@ running tool.
 
 - **Failure path**: uv answers with an error when PyPI does not serve the version, when the network
   is down, or when uv is missing. uv fetches every package before it removes one, so the tool stays
-  as it was, and `upgrade` prints the error at WARNING. A failed step 5 logs at ERROR. Each `claude`
-  and `uv` call has the time limit of 300 s that `install_plugin` uses. A killed install leaves the
-  marker, which counts no more after `INSTALL_MARKER_SECONDS`, 600 seconds.
+  as it was, and `upgrade` prints the error at WARNING. A failed step 5 logs at ERROR. Each `uv`
+  call of the install, and each `claude` call of the pin that changes the marketplace or the plugin,
+  has the time limit of 300 s that `install_plugin` uses. The reads of the pin keep
+  `call_timeout_seconds` of the machine config. A uv call that passes its time limit logs at ERROR,
+  because uv may have rewritten part of the tool, and step 6 removes the marker. A process that a
+  signal kills during the install, such as at the timeout of the deploy step, logs nothing and
+  leaves the marker, which counts no more after `INSTALL_MARKER_SECONDS`, 600 seconds.
 - **Two runs at once (S16)**: The lock lets one upgrade, one deploy or one `yesmerge service`
   install run. Step 2 stops a second upgrade of the same version.
 

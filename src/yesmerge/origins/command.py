@@ -474,8 +474,9 @@ def log_detached_end(arguments: Sequence[str]) -> None:
 
 
 class CommandTimedOutError(YesMergeError):
-    """A command of `run`, `run_unstripped`, `run_allowing_exits`, `answer_or_none` or `run_until` that did not
-    finish within its timeout, and that this process killed."""
+    """A command of `run`, `run_unstripped`, `run_allowing_exits`, `answer_or_none`, `run_until` or
+    `yesmerge.origins.uv_tool.required` that did not finish within its timeout, and that this process
+    killed."""
 
 
 class RunTimedOutError(YesMergeError):

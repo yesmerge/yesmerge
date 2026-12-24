@@ -106,6 +106,7 @@ STARTERS_OF_NO_AGENT_CLI = {
     ): "it starts the wrapper whose `_shell_status` starts the command",
     ("project/commands.py", "run_step"): "it runs a step of the project's `yesmerge.toml` in the project's shell",
     ("origins/claude_setup_token.py", "setup_token_run"): "it starts only `claude setup-token`, which keeps the token",
+    ("origins/uv_tool.py", "run_command"): "it starts only uv and the installed program `yesmerge`",
 }
 #: The functions of `subprocess` and of `os` that start a process.
 SUBPROCESS_STARTS = frozenset({"Popen", "run", "call", "check_call", "check_output", "getoutput", "getstatusoutput"})

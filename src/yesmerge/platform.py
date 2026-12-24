@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 from yesmerge.models import YesMergeError
+from yesmerge.names import TOOL_NAME
 
 #: The programs that the tool calls, which the PATH of the doctor and of each scheduled job must find.
 REQUIRED_PROGRAMS = ("git", "gh", "claude", "uv")
@@ -120,3 +121,17 @@ def long_path(path: Path) -> Path:
     if absolute.startswith(_WINDOWS_NETWORK_PREFIX):
         return Path(_WINDOWS_LONG_NETWORK_PREFIX + absolute.removeprefix(_WINDOWS_NETWORK_PREFIX))
     return Path(WINDOWS_LONG_PATH_PREFIX + absolute)
+
+
+def uv_tool_folder(platform: Platform) -> Path:
+    """The folder where uv installs the tool: below `~/.local/share` on POSIX, and below the folder that
+    `APPDATA` names on Windows, where `uv tool dir` prints `%APPDATA%\\uv\\tools`."""
+    if platform == "windows":
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "uv/tools" / TOOL_NAME
+    return Path.home() / ".local/share/uv/tools" / TOOL_NAME
+
+
+def tool_command(platform: Platform) -> Path:
+    """The installed tool's command, in `~/.local/bin` on every platform, as the program `yesmerge.exe`
+    on Windows."""
+    return Path.home() / ".local/bin" / (f"{TOOL_NAME}.exe" if platform == "windows" else TOOL_NAME)

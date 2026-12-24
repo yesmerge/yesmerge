@@ -14,7 +14,7 @@ from platform_marks import only_on_posix
 
 from yesmerge.cli import doctor, main, service
 from yesmerge.cli.job_check import job_reports
-from yesmerge.models import YesMergeError
+from yesmerge.models import YesMergeError, scheduled_jobs
 from yesmerge.models.scheduled_jobs import JOB_NAME_VARIABLE, JobSettings, LoadedJob, ScheduledJob
 from yesmerge.origins import systemd
 from yesmerge.store.connection import open_database
@@ -503,3 +503,90 @@ def test_the_job_check_names_a_job_by_its_systemd_service(monkeypatch: pytest.Mo
     assert job_reports(loaded, None, datetime.now(UTC)) == [
         ("ERROR", "systemd has not loaded the job yesmerge-dashboard, so the runner's watchdog does not run either")
     ]
+
+
+#: The jobs of `yesmerge service install` by their names.
+JOBS = {job.name: job for job in service.JOBS}
+
+
+class PausingSystemctl(FakeSystemctl):
+    """systemd with the commands of a pause too: the stop and the start of a unit, and the read of the
+    state of one service."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        #: The reads of the state of an active service that still show it active, as a running process
+        #: of a timed job that the stop of its timer leaves running.
+        self.active_reads = 0
+
+    def run(self, command: Sequence[str], timeout: float) -> str:
+        match list(command):
+            case ["systemctl", "--user", "show", "--property=ActiveState", "--value", unit]:
+                self.commands.append(f"state {unit}")
+                if unit in self.active and self.active_reads:
+                    self.active_reads -= 1
+                    return "active\n"
+                self.active.discard(unit)
+                return "inactive\n"
+            case ["systemctl", "--user", ("stop" | "start") as action, unit]:
+                self.commands.append(f"{action} {unit}")
+                return ""
+            case _:
+                return super().run(command, timeout)
+
+
+@pytest.fixture
+def pausing_systemctl(monkeypatch: pytest.MonkeyPatch) -> PausingSystemctl:
+    fake = PausingSystemctl()
+    monkeypatch.setattr(systemd, "run", fake.run)
+    monkeypatch.setattr(scheduled_jobs, "_POLL_SECONDS", 0.0)
+    return fake
+
+
+@pytest.mark.parametrize(
+    ("job_name", "active_reads", "expected"),
+    [
+        (
+            "runner",
+            2,
+            [
+                "stop yesmerge-runner.timer",
+                *["state yesmerge-runner.service"] * 3,
+                "paused",
+                "start yesmerge-runner.timer",
+            ],
+        ),
+        (
+            "dashboard",
+            0,
+            [
+                "stop yesmerge-dashboard.service",
+                "state yesmerge-dashboard.service",
+                "paused",
+                "start yesmerge-dashboard.service",
+            ],
+        ),
+    ],
+    ids=["timed-job-whose-service-runs", "always-on-dashboard"],
+)
+def test_a_paused_job_stops_its_schedule_until_its_service_ends_and_starts_it_again(  # noqa: PLR0913 -- the fixture and the case
+    pausing_systemctl: PausingSystemctl, job_name: str, active_reads: int, expected: list[str]
+) -> None:
+    systemctl = pausing_systemctl
+    systemctl.active.add(f"yesmerge-{job_name}.service")
+    systemctl.active_reads = active_reads
+    with systemd.paused(JOBS[job_name], 10.0, 1.0):
+        systemctl.commands.append("paused")
+    assert systemctl.commands == expected
+
+
+def test_a_service_that_outlasts_the_wait_starts_its_timer_again(pausing_systemctl: PausingSystemctl) -> None:
+    systemctl = pausing_systemctl
+    systemctl.active.add("yesmerge-runner.service")
+    systemctl.active_reads = 1
+    with (
+        pytest.raises(YesMergeError, match="the end of yesmerge-runner.service did not come within 0 seconds"),
+        systemd.paused(JOBS["runner"], 0.0, 1.0),
+    ):
+        pytest.fail("the pause held")
+    assert systemctl.commands[-1] == "start yesmerge-runner.timer"

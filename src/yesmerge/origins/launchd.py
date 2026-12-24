@@ -5,6 +5,8 @@ jobs loaded in this user's domain, and the loading, unloading and restart of a j
 import os
 import plistlib
 import time
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 from yesmerge.config import paths
@@ -16,6 +18,7 @@ from yesmerge.models.scheduled_jobs import (
     error_log_path,
     output_log_path,
     remove_existing,
+    wait_until,
 )
 from yesmerge.names import TOOL_NAME
 from yesmerge.origins.command import run, unreadable
@@ -94,6 +97,26 @@ def remove(job_name: str, timeout: float) -> list[Path]:
     """Unload the job, then remove its property list from `definition_folder`. Return the removed files."""
     _unload(label(job_name), timeout)
     return remove_existing(definition_files(job_name, definition_folder()))
+
+
+@contextmanager
+def paused(job: ScheduledJob, wait_seconds: float, timeout: float) -> Generator[None]:
+    """Unload the loaded job, after its running process ends, and load it again from its property list
+    on exit. An always-on job, such as the dashboard, has a process that never ends, so the unload ends
+    it. A process that runs past `wait_seconds` raises, and the job stays loaded."""
+    if not job.always_on:
+        wait_until(lambda: not _runs(job.name, timeout), wait_seconds, f"the end of the process of {label(job.name)}")
+    _unload(label(job.name), timeout)
+    try:
+        yield
+    finally:
+        bootstrap(definition_files(job.name, definition_folder())[0], timeout)
+
+
+def _runs(job_name: str, timeout: float) -> bool:
+    """Whether a process of the job runs now."""
+    loaded = loaded_jobs(timeout).get(job_name)
+    return loaded is not None and loaded.running
 
 
 def _unload(job_label: str, timeout: float) -> None:

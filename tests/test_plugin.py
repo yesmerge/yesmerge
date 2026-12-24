@@ -76,22 +76,24 @@ def write_program(folder: Path, name: str) -> None:
 
 @dataclass(frozen=True)
 class Machine:
-    """What the launcher sees: the home folder, the `PATH`, the current folder and, when Claude Code
-    names it, the folder in which the session started."""
+    """What the launcher sees: the home folder, the `PATH`, the current folder, when Claude Code
+    names it, the folder in which the session started, and the database that `YESMERGE_DB` names."""
 
     home: Path
     path: str
     folder: Path
     start_folder: Path | None = None
+    database: Path | None = None
 
 
 def launch(machine: Machine, *arguments: str, launcher: Path = LAUNCHER) -> subprocess.CompletedProcess[str]:
     """Run `launcher` with `arguments` on `machine`. On Windows, Git Bash runs the launcher, and the
     fake programs, which are shell scripts, as Claude Code runs a hook."""
     start = {} if machine.start_folder is None else {"CLAUDE_PROJECT_DIR": str(machine.start_folder)}
+    database = {} if machine.database is None else {"YESMERGE_DB": str(machine.database)}
     return subprocess.run(
         shell_script_command(launcher, *arguments),
-        env={"HOME": str(machine.home), "PATH": machine.path} | start,
+        env={"HOME": str(machine.home), "PATH": machine.path} | start | database,
         cwd=machine.folder,
         input="{}",
         capture_output=True,
@@ -113,6 +115,39 @@ def test_the_launcher_runs_the_installed_program_when_path_finds_none(tmp_path: 
     write_program(tmp_path / ".local" / "bin", "installed")
     launched = launch(Machine(tmp_path, shell_tools_path(), tmp_path), "session-end")
     assert (launched.returncode, launched.stdout) == (0, "installed hook session-end\n")
+
+
+#: The line of a guard call while an install of the program runs.
+UPDATING_LINE = "YesMerge is updating; retry in a minute\n"
+
+
+def write_install_marker(database: Path, age_minutes: float) -> None:
+    """Write the install marker beside `database`, changed `age_minutes` ago."""
+    marker = database.parent / "installing"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+    changed = marker.stat().st_mtime - age_minutes * 60
+    os.utime(marker, (changed, changed))
+
+
+@pytest.mark.parametrize(("hook", "status", "stderr"), [("guard", 2, UPDATING_LINE), ("session-start", 0, "")])
+@pytest.mark.parametrize("named_database", [False, True])
+def test_while_the_install_marker_stands_the_guard_refuses_and_every_other_hook_does_nothing(  # noqa: PLR0913 -- the fixture and the cases
+    tmp_path: Path, hook: str, status: int, stderr: str, named_database: bool
+) -> None:
+    write_program(tmp_path / ".local" / "bin", "installed")
+    database = tmp_path / "other" / "yesmerge.db" if named_database else tmp_path / ".local/state/yesmerge/yesmerge.db"
+    write_install_marker(database, 1)
+    machine = Machine(tmp_path, shell_tools_path(), tmp_path, database=database if named_database else None)
+    launched = launch(machine, hook, "--plugin")
+    assert (launched.returncode, launched.stdout, launched.stderr) == (status, "", stderr)
+
+
+def test_an_install_marker_older_than_ten_minutes_counts_no_more(tmp_path: Path) -> None:
+    write_program(tmp_path / ".local" / "bin", "installed")
+    write_install_marker(tmp_path / ".local/state/yesmerge/yesmerge.db", 11)
+    launched = launch(Machine(tmp_path, shell_tools_path(), tmp_path), "guard", "--plugin")
+    assert (launched.returncode, launched.stdout) == (0, "installed hook guard --plugin\n")
 
 
 @pytest.fixture

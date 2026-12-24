@@ -20,9 +20,9 @@ such as a worker. When Claude Code names no such file, or the hook cannot write 
 `SessionStart` entry, as `yesmerge.domain.session_hooks` says.
 
 Before the App, each run takes the upgrade steps of `yesmerge.hooks.upgrade_steps`, also a run that
-steps aside. The hook prints at most one JSON object: the line of the upgrade steps goes into
-`systemMessage` for the human, and each line for the agent into `additionalContext`, which Claude Code
-adds to the session's context."""
+steps aside. The hook prints at most one JSON object: the line of the upgrade steps for the human goes
+into `systemMessage`, and each text for the agent into `additionalContext`, which Claude Code adds to
+the session's context."""
 
 import json
 import os
@@ -70,14 +70,16 @@ def session_start(*, plugin: bool) -> int:
     for a later folder, renew the token of each App given, print the lines for the human and the agent,
     and return 0 whatever happened. The run of the plugin's hook, `plugin`, gives no App while the user
     settings file runs the hook."""
-    upgrade_lines = list[str]()
+    human_lines = list[str]()
     agent_lines = list[str]()
     with logged_failure("session-start"):
-        upgrade_lines += filter(None, [upgrade_steps(plugin=plugin)])
+        if notice := upgrade_steps(plugin=plugin):
+            human_lines.append(notice.human)
+            agent_lines.append(notice.agent)
     with logged_failure("session-start"):
         if not (plugin and user_entry_runs("SessionStart")):
             _give_app(agent_lines)
-    _print_output(upgrade_lines, [*upgrade_lines, *agent_lines])
+    _print_output(human_lines, agent_lines)
     return 0
 
 

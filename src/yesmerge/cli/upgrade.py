@@ -1,4 +1,18 @@
-"""`yesmerge upgrade --pin`, the pin. It moves the marketplace `yesmerge` of Claude Code to the release
+"""`yesmerge upgrade`: the daily check of the newest release, the snooze of its offer, the install of a
+release that the human approved, and the pin of the plugin to the program.
+
+`yesmerge upgrade --check` writes the newest release of the home repository into the upgrade state
+file, for the offer of the session start of `yesmerge.hooks.upgrade_steps`. A check that fails gives
+back the claim of the day, so that the next session start starts the check again.
+
+`yesmerge upgrade --later [<days>]` stops the offer for 7 days, or for `<days>` days.
+
+`yesmerge upgrade <version>` installs the release `<version>` from the package index on macOS and
+Linux, as `install_checked` of `yesmerge.origins.uv_tool` says, and then pins the plugin to it. It
+installs no release that is not newer than the installed one. The process imports each module that it
+needs before uv runs, because uv rewrites the files of the running tool.
+
+`yesmerge upgrade --pin`, the pin, moves the marketplace `yesmerge` of Claude Code to the release
 tag of the running program, `<home_repository>#v<version>`, and installs the plugin of that tag again
 at each scope where the plugin was installed. The pin needs no yes of the human, because the program
 does not change.
@@ -10,21 +24,152 @@ that a kill or a failure stopped resumes at the step of its record, at the next 
 pin runs its `claude` commands in the home folder, outside every project, so that the removal leaves
 the settings file of each project as it is."""
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+
+from pydantic import BaseModel
 
 from yesmerge import tool_version
 from yesmerge.cli import service
 from yesmerge.config import load_machine_config
-from yesmerge.domain.plugin_source import pinned_source
+from yesmerge.domain.plugin_source import pinned_source, release_key
 from yesmerge.hooks.session_end import log_failure
-from yesmerge.hooks.upgrade_steps import differing_plugin
+from yesmerge.hooks.upgrade_steps import RELEASE_NOTES, differing_plugin
 from yesmerge.models import YesMergeError
-from yesmerge.names import MARKETPLACE, PLUGIN_ID
-from yesmerge.origins import claude
-from yesmerge.store.upgrade_state import Pin, PluginInstall, UpgradeState, read_state, write_state
+from yesmerge.models.scheduled_jobs import WaitPassedError
+from yesmerge.names import MARKETPLACE, PLUGIN_ID, TOOL_NAME
+from yesmerge.origins import claude, github, uv_tool
+from yesmerge.platform import current_platform
+from yesmerge.store.logs import HOOK_LOG, LogLevel, append_log_line
+from yesmerge.store.upgrade_state import Pin, PluginInstall, local_day, read_state, release_claim, update_state
 
 #: The name of the pin in the hook log.
 PIN_LOG_NAME = "upgrade-pin"
+#: The name of the daily check in the hook log.
+CHECK_LOG_NAME = "upgrade-check"
+
+
+def _index_requirement(tag: str) -> str:
+    """The release of the tag `tag` from the package index, such as `yesmerge==0.1227.1`."""
+    return f"{TOOL_NAME}=={tag.removeprefix('v')}"
+
+
+#: The release of the package index that `upgrade <version>` installs. The install runs the Python of
+#: the setup guide.
+INDEX_SOURCE = uv_tool.ToolSource(options=("--python", "3.14"), requirement=_index_requirement)
+
+
+class _UpgradeOutcome(BaseModel):
+    """The line of `upgrade <version>` in the hook log: the installed version before, the version asked
+    for, and the outcome, such as `installed`."""
+
+    hook: str = "upgrade"
+    before: str
+    version: str
+    outcome: str
+
+
+def check() -> int:
+    """Write the newest release of the home repository into the state file. A failure gives back the
+    day's claim of the check, logs a WARNING, because the next session start checks again, and exits
+    1."""
+    machine = load_machine_config()
+    try:
+        tag = github.newest_release(machine.supervisor.home_repository, machine.call_timeout_seconds)
+        newest = tag.removeprefix("v")
+        release_key(newest)
+        with service.move_locked(service.MOVE_LOCK, machine.call_timeout_seconds):
+            update_state(newest=newest)
+    except YesMergeError as error:
+        release_claim("check", local_day())
+        log_failure(CHECK_LOG_NAME, error, "WARNING")
+        return 1
+    print(f"the newest release is {newest}")
+    return 0
+
+
+def later(days: int) -> int:
+    """Stop the offer of a new release for `days` days from today."""
+    through = local_day() + timedelta(days=days)
+    with service.move_locked(service.MOVE_LOCK, load_machine_config().call_timeout_seconds):
+        update_state(snoozed_through=through)
+    print(f"YesMerge offers no new release through {through}")
+    return 0
+
+
+def install(version: str) -> int:
+    """Install the release `version` from the package index, and pin the plugin to it, under
+    `MOVE_LOCK`. Print the outcome with the link of the release notes, and append it to the hook log.
+    Exit 1 when the install failed."""
+    release_key(version)
+    if current_platform() == "windows":
+        raise YesMergeError(
+            "yesmerge upgrade does not run on native Windows yet; install the release as *Install a release* "
+            "of the manual says"
+        )
+    if not uv_tool.from_package_index():
+        raise YesMergeError(
+            f"uv did not install {TOOL_NAME} from the package index, such as from a git checkout, so "
+            f"yesmerge upgrade leaves it as it is"
+        )
+    line = _UpgradeOutcome(before=tool_version(), version=version, outcome="failed")
+    try:
+        with service.move_locked(service.MOVE_LOCK, service.PAUSE_WAIT_SECONDS):
+            _install_newer(line)
+    except YesMergeError as error:
+        _log_failure(line, error)
+        raise
+    notes = RELEASE_NOTES.format(repository=load_machine_config().supervisor.home_repository, version=version)
+    level, exit_code, printed = _OUTCOMES[line.outcome]
+    _log_outcome(line, level)
+    print(printed.format(tool=TOOL_NAME, before=line.before, version=version, notes=notes))
+    return exit_code
+
+
+#: The outcome of `_install_newer`: its level in the hook log, the exit code of `upgrade <version>`,
+#: and the line that it prints.
+_OUTCOMES: dict[str, tuple[LogLevel, int, str]] = {
+    "installed": ("INFO", 0, "upgraded {tool} from {before} to {version}; what's new: {notes}"),
+    "current": ("INFO", 0, "{tool} {before} is not older than {version}; installed nothing"),
+    "failed": ("ERROR", 1, "the upgrade of {tool} from {before} to {version} failed, as the lines above say"),
+}
+
+
+def _install_newer(line: _UpgradeOutcome) -> None:
+    """Install the release `version` of `line` and pin the plugin to it. Write into `line` the installed
+    release before, and the outcome: `installed`, `current` without an install when the installed release
+    is `version` or newer, or `failed` when the install failed. The caller holds `MOVE_LOCK`, so the
+    installed release cannot change after its read."""
+    installed = uv_tool.installed_tag(uv_tool.run_command).removeprefix("v")
+    line.before = installed or line.before
+    if installed and release_key(installed) >= release_key(line.version):
+        line.outcome = "current"
+        return
+    request = uv_tool.InstallRequest(tag=f"v{line.version}", source=INDEX_SOURCE, paused=service.jobs_paused)
+    if uv_tool.install_checked(uv_tool.run_command, Path.cwd(), request):
+        line.outcome = "installed"
+        pin_steps(line.version)
+
+
+#: The failures that a later upgrade repairs: a failed uv call of the install, which leaves the tool
+#: as it was, a lock that another run held, and a job's process that ran past the wait of the pause.
+_REPAIRED_LATER = (uv_tool.ToolUnchangedError, service.MoveLockHeldError, WaitPassedError)
+
+
+def _log_failure(line: _UpgradeOutcome, error: YesMergeError) -> None:
+    """Append the failure that ended the upgrade to the hook log: at WARNING a failure of
+    `_REPAIRED_LATER`, and at ERROR every other failure, such as of the roll back. A failure after the
+    install, such as of the pin, leaves the new release installed."""
+    if line.outcome == "installed":
+        outcome, level = f"installed, and then failed: {error}", "ERROR"
+    else:
+        outcome, level = f"failed: {error}", "WARNING" if isinstance(error, _REPAIRED_LATER) else "ERROR"
+    _log_outcome(line.model_copy(update={"outcome": outcome}), level)
+
+
+def _log_outcome(line: _UpgradeOutcome, level: LogLevel) -> None:
+    """Append the outcome of `upgrade <version>` to the hook log at `level`."""
+    append_log_line(HOOK_LOG, datetime.now(UTC), level, line)
 
 
 def pin() -> int:
@@ -80,7 +225,7 @@ def _resume(pin: Pin) -> None:
         claude.add_marketplace(source, Path.home())
         pin = _recorded(pin.model_copy(update={"step": "install"}))
     _install_each(pin)
-    write_state(UpgradeState())
+    update_state(pin=None)
     print(f"moved the marketplace {MARKETPLACE} to {source}, from {pin.named}")
 
 
@@ -104,5 +249,5 @@ def _install_each(pin: Pin) -> None:
 
 def _recorded(pin: Pin) -> Pin:
     """Write `pin` into the state file, and return it."""
-    write_state(UpgradeState(pin=pin))
+    update_state(pin=pin)
     return pin
