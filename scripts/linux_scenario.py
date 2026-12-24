@@ -254,8 +254,9 @@ def run_scenario(files: dict[str, str]) -> int:
     container = f"yesmerge-scenario-{random_letters()}"
     checked_docker("image", "build", "--quiet", "--tag", IMAGE, str(IMAGE_FOLDER))
     # The removal below runs only for a container that this run created, never for another run's container.
-    checked_docker("container", "run", "--detach", "--privileged", "--cgroupns=host", "--name", container, IMAGE)
+    checked_docker("container", "create", "--privileged", "--cgroupns=host", "--name", container, IMAGE)
     try:
+        checked_docker("container", "start", container)
         failed = run_steps(container, files)
     except ScenarioError as error:
         print(error, flush=True)

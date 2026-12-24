@@ -231,8 +231,8 @@ def test_main_stops_at_the_first_failure(
     assert summary == "failed: 1"
     calls = [call["arguments"] for call in logged_calls(log)]
     assert not any(case.not_called in call for call in calls)
-    removed = calls[-1].startswith("rm --force yesmerge-scenario-")
-    assert removed == (case.answer[0] not in ("version", "build"))
+    removal_attempted = calls[-1].startswith("rm --force yesmerge-scenario-")
+    assert removal_attempted == (case.answer[0] not in ("version", "build"))
 
 
 @pytest.mark.usefixtures("token_folder")

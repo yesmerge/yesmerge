@@ -641,8 +641,9 @@ only the user `yesmerge-test` and the Desktop app with its sign-in. The worker i
 or a release run:
 
 - **GitHub**: The human signs in on github.com as the test account of #3002, and creates a classic
-  token with the scopes `repo`, `read:org` and `gist`, without an end date.
-  `gh auth login --with-token` needs the three scopes. The human writes the token into `~/.config/yesmerge/test-account.env` on the
+  token with the scopes `repo`, `read:org`, `gist` and `delete_repo`, without an end date.
+  `gh auth login --with-token` needs the first three scopes. The release scenario on Linux needs
+  `delete_repo` to delete old sample repositories. The human writes the token into `~/.config/yesmerge/test-account.env` on the
   Mac, with a command that shows no token on the screen. Each test day copies the file to the
   machine with `scp`, and signs `gh` in with `gh auth login --with-token`. It creates a new private
   repository of the Go sample under the account, named by the platform, the date and six random
