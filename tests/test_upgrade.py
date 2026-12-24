@@ -755,7 +755,7 @@ def test_an_upgrade_logs_the_failure_that_ends_it(  # noqa: PLR0913 -- the fixtu
     assert line["level"] == level
     outcome = str(line["outcome"])
     assert outcome.startswith("failed: `")
-    assert outcome.endswith(f"{failing.rsplit('/', 1)[-1]}` exited 2: network unreachable")
+    assert outcome.endswith(f" {failing.split(' ', 1)[1]}` exited 2: network unreachable")
 
 
 class KilledInstall(UpgradedTool):
