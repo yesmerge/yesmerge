@@ -30,7 +30,7 @@ from yesmerge.cli import main, remote_default_branch
 from yesmerge.domain.backlog import ItemText, item_body
 from yesmerge.domain.deliveries import OBSERVATION_SOURCE, production_check_title
 from yesmerge.domain.display import local_clock
-from yesmerge.domain.leases import SESSION_END
+from yesmerge.domain.leases import RELEASED, SESSION_END
 from yesmerge.domain.tiers import CHALLENGE_REASON_PREFIX, answer_reason_words
 from yesmerge.models import YesMergeError
 from yesmerge.models.answers import NewHumanAnswer
@@ -476,6 +476,23 @@ def test_the_board_reads_a_resumed_session_whose_write_opened_a_lease_as_the_hol
     assert guard_a_write(monkeypatch, "session-new", worktree) == 0
     assert " human in review " in board_row(capsys, "#2")
     assert [line.split("  ")[0] for line in asks(capsys)] == ["#9"]
+
+
+@pytest.mark.parametrize(("lives", "asked"), [(True, ["#9"]), (False, ["#2", "#9"])])
+def test_a_session_that_gave_its_lease_back_keeps_its_pr_out_of_the_asks_while_it_lives(  # noqa: PLR0913
+    database: sqlite3.Connection,
+    fake_claude: FakeClaude,
+    capsys: pytest.CaptureFixture[str],
+    lives: bool,
+    asked: list[str],
+) -> None:
+    """The session of T2 last ended at `GATE: waiting`, and gave its lease back to work on another branch.
+    The runner can still resume the branch, so the row reads as waiting in both cases."""
+    lease = next(lease for lease in leases_of(database, 1) if lease.session_id == "session-new")
+    end_lease(database, lease, RELEASED, datetime.now(UTC))
+    fake_claude.list_session("session-new", "interactive", os.getpid() if lives else None)
+    assert [line.split("  ")[0] for line in asks(capsys)] == asked
+    assert " human waiting " in board_row(capsys, "#2")
 
 
 def add_parent_plan(fake: FakeGithub) -> None:
