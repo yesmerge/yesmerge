@@ -4,6 +4,7 @@ the pause of the scheduled jobs and the installed tool. The tests of the add-ons
 
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -677,10 +678,12 @@ def test_deploy_waits_for_a_service_install_and_pauses_nothing_while_it_holds_th
     assert not any(line == PAUSE or line.startswith("uv tool install") for line in machine.commands)
 
 
-def test_deploy_resumes_the_jobs_and_removes_the_install_marker_when_the_install_fails(checkout: Path) -> None:
+def test_deploy_resumes_the_jobs_and_removes_the_install_marker_when_the_install_fails(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     machine = FakeMachine(failing_tool_install={"0.98.0"})
-    with pytest.raises(uv_tool.CommandFailedError, match="exited 2: network unreachable"):
-        release.deploy(machine, checkout, HEAD)
+    assert release.deploy(machine, checkout, HEAD) == 1
+    assert "exited 2: network unreachable" in capsys.readouterr().err
     assert pause_steps(machine)[-1] == RESUME
     assert not install_marker().exists()
 
@@ -984,11 +987,11 @@ def test_a_roll_back_returns_to_the_commit_before_and_the_next_install_follows_t
 
 
 def test_an_addon_that_uv_cannot_fetch_leaves_the_installed_tool_as_it_was_with_real_uv(
-    addon_repository: Path, checkout: Path
+    addon_repository: Path, checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     before = (installed_addon_commit(), uv_tool.RECEIPT.read_text())
     addon_repository.rename(addon_repository.with_name("gone"))
-    with pytest.raises(uv_tool.CommandFailedError, match="uv tool install .* exited"):
-        release.reinstall(UvMachine(), checkout)
+    assert release.reinstall(UvMachine(), checkout) == 1
+    assert re.search(r"uv tool install .* exited", capsys.readouterr().err)
     assert (installed_addon_commit(), uv_tool.RECEIPT.read_text()) == before
     assert uv_tool.run_command([str(uv_tool.TOOL), "version"]).stdout == "0.97.0\n"

@@ -47,7 +47,6 @@ from yesmerge.domain.plugin_source import pinned_source, release_key
 from yesmerge.hooks.session_end import log_failure
 from yesmerge.hooks.upgrade_steps import RELEASE_NOTES, differing_plugin
 from yesmerge.models import YesMergeError
-from yesmerge.models.scheduled_jobs import WaitPassedError
 from yesmerge.names import MARKETPLACE, PLUGIN_ID, TOOL_NAME
 from yesmerge.origins import claude, github, task_scheduler, uv_tool
 from yesmerge.origins.command import run
@@ -82,12 +81,13 @@ INDEX_SOURCE = uv_tool.ToolSource(options=("--python", "3.14"), requirement=_ind
 
 class _UpgradeOutcome(BaseModel):
     """The line of `upgrade <version>` in the hook log: the installed version before, the version asked
-    for, and the outcome, such as `installed`."""
+    for, the outcome, such as `installed`, and the detail of the install's result."""
 
     hook: str = "upgrade"
     before: str
     version: str
     outcome: str
+    detail: str = ""
 
 
 def check() -> int:
@@ -145,35 +145,43 @@ def install(version: str, *, now: bool = False) -> int:
     return exit_code
 
 
+#: The line that `upgrade <version>` prints after an install whose result is not `INSTALLED`.
+_FAILED_LINE = "the upgrade of {tool} from {before} to {version} failed, as the lines above say"
 #: The outcome of `_install_newer`: its level in the hook log, the exit code of `upgrade <version>`,
-#: and the line that it prints.
+#: and the line that it prints. The outcomes at WARNING come from a wait or a failed uv call, which a
+#: later upgrade can pass. The outcomes at ERROR come from a release that failed its checks, or from a
+#: uv call that passed its time limit.
 _OUTCOMES: dict[str, tuple[LogLevel, int, str]] = {
-    "installed": ("INFO", 0, "upgraded {tool} from {before} to {version}; what's new: {notes}"),
+    uv_tool.InstallOutcome.INSTALLED: ("INFO", 0, "upgraded {tool} from {before} to {version}; what's new: {notes}"),
     "current": ("INFO", 0, "{tool} {before} is not older than {version}; installed nothing"),
-    "failed": ("ERROR", 1, "the upgrade of {tool} from {before} to {version} failed, as the lines above say"),
+    uv_tool.InstallOutcome.WAITED: ("WARNING", 1, _FAILED_LINE),
+    uv_tool.InstallOutcome.UNCHANGED: ("WARNING", 1, _FAILED_LINE),
+    uv_tool.InstallOutcome.REPAIRED: ("WARNING", 1, _FAILED_LINE),
+    uv_tool.InstallOutcome.ROLLED_BACK: ("ERROR", 1, _FAILED_LINE),
+    uv_tool.InstallOutcome.KEPT: ("ERROR", 1, _FAILED_LINE),
 }
 
 
 def _install_newer(line: _UpgradeOutcome, quiet: Callable[[], None] = uv_tool.no_wait) -> None:
     """Install the release `version` of `line` and pin the plugin to it. Write into `line` the installed
-    release before, and the outcome: `installed`, `current` without an install when the installed release
-    is `version` or newer, or `failed` when the install failed. `quiet` waits before the install's uv
-    call and before the repair of a partial tool. The
-    caller holds `MOVE_LOCK`, so the installed release cannot change after its read."""
+    release before, and the outcome: `current` without an install when the installed release is
+    `version` or newer, and otherwise the outcome and the detail of the install's result. `quiet` waits
+    before the install's uv call and before the repair of a partial tool. The caller holds `MOVE_LOCK`,
+    so the installed release cannot change after its read."""
     installed = uv_tool.installed_tag(uv_tool.run_command).removeprefix("v")
     line.before = installed or line.before
     if installed and release_key(installed) >= release_key(line.version):
         line.outcome = "current"
         return
     request = uv_tool.InstallRequest(f"v{line.version}", INDEX_SOURCE, service.jobs_paused, quiet)
-    if uv_tool.install_checked(uv_tool.run_command, Path.cwd(), request):
-        line.outcome = "installed"
+    result = uv_tool.install_checked(uv_tool.run_command, Path.cwd(), request)
+    line.outcome, line.detail = result.outcome.value, result.detail
+    if result.outcome is uv_tool.InstallOutcome.INSTALLED:
         pin_steps(line.version)
 
 
-#: The failures that a later upgrade repairs: a failed uv call of the install, which leaves the tool
-#: as it was, a lock that another run held, and a job's process that ran past the wait of the pause.
-_REPAIRED_LATER = (uv_tool.ToolUnchangedError, service.MoveLockHeldError, WaitPassedError)
+#: The failure that a later upgrade repairs: a lock that another run held.
+_REPAIRED_LATER = (service.MoveLockHeldError,)
 
 
 def _log_failure(line: _UpgradeOutcome, error: YesMergeError) -> None:
@@ -248,17 +256,15 @@ def _run_task_now(timeout: float) -> None:
 _SIGN_IN_LINES = {
     "installed": "YesMerge upgraded from {before} to {version} at the Windows sign-in. What's new: {notes}",
     "current": "YesMerge {before} is not older than {version}, so the Windows sign-in installed nothing",
-    "failed": "The upgrade of YesMerge from {before} to {version} at the Windows sign-in failed: {error}. Install "
-    "the release as the section Install a release of the manual says: {manual}",
 }
+#: The outcome of a Windows upgrade for the next session, for each other outcome of `_install_newer`.
+_SIGN_IN_FAILED = (
+    "The upgrade of YesMerge from {before} to {version} at the Windows sign-in failed: {error}. Install "
+    "the release as the section Install a release of the manual says: {manual}"
+)
 #: The end of the outcome of an install whose move of the plugin failed. The pin's record stays, so the
 #: next session start resumes the pin.
 _PIN_FAILED = " The move of the plugin to {version} failed, and the next session start tries again: {error}"
-#: The failure of a sign-in install whose new release failed `standards install` or a probe.
-_CHECK_FAILED = (
-    "the new release failed `yesmerge standards install` or a probe, and the install rolled it back unless a "
-    "command of the new release migrated the database"
-)
 #: The section of the manual that repairs a failed upgrade, at the tag of the release `{version}`.
 _MANUAL = "https://github.com/{repository}/blob/v{version}/docs/manual.md#install-a-release"
 #: The installed release before a sign-in install that no tool answered.
@@ -287,20 +293,19 @@ def from_cache(version: str, find_links: str) -> int:
 
 def _install_at_sign_in(line: _UpgradeOutcome) -> None:
     """Install the release of `line` once no process of the tool runs, record the outcome, clear the
-    yes and delete the task. Only a passed wait before the install keeps the yes and the task for the
-    next sign-in. A passed wait before the repair of a partial tool ends the task as a failed install."""
+    yes and delete the task. Only the outcome `WAITED`, a passed wait before the install, keeps the yes
+    and the task for the next sign-in."""
     quiet = partial(uv_tool.wait_for_quiet_tool, service.PAUSE_WAIT_SECONDS)
     try:
         _install_newer(line, quiet)
-    except WaitPassedError as error:
-        waited = f"The upgrade of YesMerge to {line.version} installed nothing at the Windows sign-in: {error}. "
-        update_state(outcome=_outcome(waited + "It runs again at the next sign-in."))
-        raise
     except YesMergeError as error:
         _end_task(_sign_in_line(line, str(error)) + _pin_failure(line, error))
         raise
-    # Each outcome without an exception ends here; `_CHECK_FAILED` shows only in the outcome `failed`.
-    _end_task(_sign_in_line(line, _CHECK_FAILED))
+    if line.outcome == uv_tool.InstallOutcome.WAITED:
+        waited = f"The upgrade of YesMerge to {line.version} at the Windows sign-in {line.detail}. "
+        update_state(outcome=_outcome(waited + "It runs again at the next sign-in."))
+        return
+    _end_task(_sign_in_line(line, line.detail))
 
 
 def _pin_failure(line: _UpgradeOutcome, error: YesMergeError) -> str:
@@ -312,7 +317,7 @@ def _pin_failure(line: _UpgradeOutcome, error: YesMergeError) -> str:
 def _sign_in_line(line: _UpgradeOutcome, error: str) -> str:
     """The line for the human of the outcome of `line`, with `error` when the install failed."""
     repository = load_machine_config().supervisor.home_repository
-    return _SIGN_IN_LINES[line.outcome].format(
+    return _SIGN_IN_LINES.get(line.outcome, _SIGN_IN_FAILED).format(
         before=line.before,
         version=line.version,
         error=error,
