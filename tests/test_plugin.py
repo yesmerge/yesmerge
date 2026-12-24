@@ -85,12 +85,12 @@ class Machine:
     start_folder: Path | None = None
 
 
-def launch(machine: Machine, *arguments: str) -> subprocess.CompletedProcess[str]:
-    """Run the launcher with `arguments` on `machine`. On Windows, Git Bash runs the launcher, and the
+def launch(machine: Machine, *arguments: str, launcher: Path = LAUNCHER) -> subprocess.CompletedProcess[str]:
+    """Run `launcher` with `arguments` on `machine`. On Windows, Git Bash runs the launcher, and the
     fake programs, which are shell scripts, as Claude Code runs a hook."""
     start = {} if machine.start_folder is None else {"CLAUDE_PROJECT_DIR": str(machine.start_folder)}
     return subprocess.run(
-        shell_script_command(LAUNCHER, *arguments),
+        shell_script_command(launcher, *arguments),
         env={"HOME": str(machine.home), "PATH": machine.path} | start,
         cwd=machine.folder,
         input="{}",
@@ -152,8 +152,29 @@ def test_without_the_program_a_hook_outside_a_yesmerge_project_does_nothing(tmp_
 
 
 def test_without_the_program_the_session_start_outside_a_yesmerge_project_names_the_install(tmp_path: Path) -> None:
+    """The install names the version that the plugin needs."""
+    version = (PLUGIN / "program-version").read_text(encoding="utf-8").strip()
     launched = launch(Machine(tmp_path, shell_tools_path(), tmp_path, start_folder=tmp_path), "session-start")
-    assert (launched.returncode, "uv tool install --python 3.14 yesmerge" in launched.stderr) == (1, True)
+    assert launched.returncode == 1
+    assert f"uv tool install --python 3.14 yesmerge=={version}, or turn" in launched.stderr
+
+
+@pytest.mark.parametrize(
+    "program_version", [None, "0.1220.1\n0.1209.1\n", "v0.1220.1\n"], ids=["no-file", "second-line", "tag"]
+)
+def test_without_the_program_a_plugin_without_one_version_names_the_install_of_the_newest(
+    tmp_path: Path, program_version: str | None
+) -> None:
+    """Such as a plugin of a release before `program-version`."""
+    plugin = tmp_path / "plugin"
+    (plugin / "hooks").mkdir(parents=True)
+    launcher = plugin / "hooks" / LAUNCHER.name
+    launcher.write_bytes(LAUNCHER.read_bytes())
+    if program_version is not None:
+        (plugin / "program-version").write_text(program_version, encoding="utf-8", newline="\n")
+    machine = Machine(tmp_path, shell_tools_path(), tmp_path, start_folder=tmp_path)
+    launched = launch(machine, "session-start", launcher=launcher)
+    assert (launched.returncode, "uv tool install --python 3.14 yesmerge, or turn" in launched.stderr) == (1, True)
 
 
 def test_the_message_display_hook_runs_the_program_s_plugin_run(tmp_path: Path) -> None:

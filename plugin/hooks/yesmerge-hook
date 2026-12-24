@@ -7,7 +7,9 @@
 # A session that the Dock starts has a short `PATH`, so the second place keeps the install of
 # `scripts/release.py` working. Each hook runs `yesmerge hook <the arguments>`.
 #
-# When neither place holds the program, the launcher prints the reason on standard error. For
+# When neither place holds the program, the launcher prints the reason on standard error, with the
+# install of the version that `program-version` of the plugin names. A file that holds anything but
+# one version, such as a second line, gives the install of the newest version. For
 # `guard`, it exits 2, so Claude Code refuses the call and shows the reason to the model: the project
 # chose the guard, so a guard that cannot run refuses. For every other hook, it exits 1, which
 # Claude Code shows and ignores.
@@ -42,7 +44,14 @@ if [ ! -x "$program" ]; then
     if [ "${1-}" != "session-start" ] && ! has_project_file "$(pwd)" && ! has_project_file "${CLAUDE_PROJECT_DIR-}"; then
         exit 0
     fi
-    echo "yesmerge: the program yesmerge is not on PATH or in ~/.local/bin; install it with uv tool install --python 3.14 yesmerge, or turn the plugin off in the /plugin menu" >&2
+    # On Windows, $0 can hold backslashes, which Git Bash does not convert.
+    hooks_folder=${0%[/\\]*}
+    version=$(cat "$hooks_folder/../program-version" 2> /dev/null) || version=
+    case "$version" in
+        "" | *[!0-9.]*) requirement=yesmerge ;;
+        *) requirement="yesmerge==$version" ;;
+    esac
+    echo "yesmerge: the program yesmerge is not on PATH or in ~/.local/bin; install it with uv tool install --python 3.14 $requirement, or turn the plugin off in the /plugin menu" >&2
     if [ "${1-}" = "guard" ]; then
         exit 2
     fi

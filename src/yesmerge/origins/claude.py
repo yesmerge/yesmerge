@@ -108,14 +108,25 @@ class PluginRow(FrozenModel):
     install_path: Path | None = Field(default=None, validation_alias="installPath")
 
 
-class _Marketplace(FrozenModel):
+class Marketplace(FrozenModel):
     """One row of `claude plugin marketplace list --json`. Pydantic ignores the other fields."""
 
     name: str
+    #: The repository of a marketplace from GitHub, such as `yesmerge/yesmerge`.
+    repo: str | None = None
+    #: The address of a marketplace from another git host or from a folder.
+    url: str | None = None
+    #: The branch or the tag after `#` in the source of `claude plugin marketplace add`.
+    ref: str | None = None
+
+    def source(self) -> str:
+        """The source as `claude plugin marketplace add` reads it, such as `yesmerge/yesmerge#v0.1220.1`."""
+        address = self.repo or self.url or self.name
+        return address if self.ref is None else f"{address}#{self.ref}"
 
 
 _PLUGIN_ROWS = TypeAdapter(list[PluginRow])
-_MARKETPLACES = TypeAdapter(list[_Marketplace])
+_MARKETPLACES = TypeAdapter(list[Marketplace])
 #: Lists each marketplace that Claude Code knows.
 _MARKETPLACE_LIST = (*_PLUGIN_COMMAND, "marketplace", "list", "--json")
 
@@ -184,37 +195,53 @@ def plugin_rows(folder: Path, environment: Mapping[str, str] | None, timeout: fl
 
 
 def has_marketplace(timeout: float) -> bool:
-    """Whether Claude Code knows the marketplace `MARKETPLACE`. A missing `claude`, a non-zero exit and
-    output that is no JSON list of marketplaces each raise `YesMergeError`."""
+    """Whether Claude Code knows the marketplace `MARKETPLACE`, as `marketplace` reads it."""
+    return marketplace(timeout) is not None
+
+
+def marketplace(timeout: float) -> Marketplace | None:
+    """The row of the marketplace `MARKETPLACE`, or None when Claude Code does not know it. A missing
+    `claude`, a non-zero exit and output that is no JSON list of marketplaces each raise
+    `YesMergeError`."""
     printed = run(_MARKETPLACE_LIST, timeout)
     try:
         marketplaces = _MARKETPLACES.validate_json(printed)
     except ValidationError as error:
         raise unreadable(_MARKETPLACE_LIST, str(error)) from error
-    return any(marketplace.name == MARKETPLACE for marketplace in marketplaces)
+    return next((row for row in marketplaces if row.name == MARKETPLACE), None)
 
 
-def remove_marketplace() -> None:
+def remove_marketplace(folder: Path | None = None) -> None:
     """Remove the marketplace `MARKETPLACE`, which uninstalls its plugin from every scope. Claude Code
-    drops the plugin's key only from the settings files of the folder in which the removal runs. The
-    plugin cache keeps the plugin's folder. A non-zero exit raises `YesMergeError`."""
-    run((*_PLUGIN_COMMAND, "marketplace", "remove", MARKETPLACE), _PLUGIN_INSTALL_TIMEOUT_SECONDS)
+    drops the plugin's key only from the settings files of the folder in which the removal runs,
+    `folder` or the current folder. The plugin cache keeps the plugin's folder. A non-zero exit raises
+    `YesMergeError`."""
+    run((*_PLUGIN_COMMAND, "marketplace", "remove", MARKETPLACE), _PLUGIN_INSTALL_TIMEOUT_SECONDS, folder=folder)
+
+
+def add_marketplace(marketplace_source: str, folder: Path) -> None:
+    """Add the marketplace from `marketplace_source`, such as `owner/repo#v0.1220.1` on GitHub, in
+    `folder`. A second add of the same source changes nothing and exits 0. A non-zero exit raises
+    `YesMergeError` with what the command printed on standard error."""
+    run((*_PLUGIN_COMMAND, "marketplace", "add", marketplace_source), _PLUGIN_INSTALL_TIMEOUT_SECONDS, folder=folder)
+
+
+def install_plugin_at(scope: str, folder: Path) -> None:
+    """Install the plugin at `scope`, such as `project`, in `folder`. An install at the scope `project`
+    writes the plugin's key into the folder's `.claude/settings.json`. A second install changes nothing
+    and exits 0. A non-zero exit raises `YesMergeError` with what the command printed on standard
+    error."""
+    run((*_PLUGIN_COMMAND, "install", PLUGIN_ID, "--scope", scope), _PLUGIN_INSTALL_TIMEOUT_SECONDS, folder=folder)
 
 
 def install_plugin(marketplace_source: str, folder: Path) -> None:
-    """Add the marketplace from `marketplace_source`, such as `owner/repo#release` on GitHub, when
+    """Add the marketplace from `marketplace_source`, such as `owner/repo#v0.1220.1` on GitHub, when
     Claude Code knows no marketplace `MARKETPLACE` yet. Then install the plugin at project scope in
-    `folder`, which writes the plugin's key into the folder's `.claude/settings.json`. A known
-    marketplace keeps its source, such as the marketplace of `main` on the maintainer's machine. A
-    second run of each command changes nothing and exits 0. A non-zero exit raises `YesMergeError`
-    with what the command printed on standard error."""
+    `folder`. A known marketplace keeps its source, such as the marketplace of `main` on the
+    maintainer's machine."""
     if not has_marketplace(_PLUGIN_INSTALL_TIMEOUT_SECONDS):
-        run(
-            (*_PLUGIN_COMMAND, "marketplace", "add", marketplace_source),
-            _PLUGIN_INSTALL_TIMEOUT_SECONDS,
-            folder=folder,
-        )
-    run((*_PLUGIN_COMMAND, "install", PLUGIN_ID, "--scope", "project"), _PLUGIN_INSTALL_TIMEOUT_SECONDS, folder=folder)
+        add_marketplace(marketplace_source, folder)
+    install_plugin_at("project", folder)
 
 
 def is_alive(session_id: str, timeout: float) -> bool:

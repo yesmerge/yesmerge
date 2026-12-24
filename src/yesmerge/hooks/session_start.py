@@ -14,12 +14,17 @@ because the next Bash command does not wait for its hook. A `git -C <the checkou
 outside the repository still signs in as the human, and it writes no comment.
 
 The hook writes nothing when this machine has no App, and when the session already runs with the App,
-such as a worker. When Claude Code names no such file, or the hook cannot write it, the hook prints
-`UNEXPORTED_APP_LINE`. Claude Code adds the standard output of the hook to the session's context, so the
-agent reads the line. A failed step appends its error to the month's hook log, and the hook still exits
+such as a worker. When Claude Code names no such file, or the hook cannot write it, the hook gives the agent
+`UNEXPORTED_APP_LINE`. A failed step appends its error to the month's hook log, and the hook still exits
 0. The run of the plugin's hook steps aside while the session's user settings file holds the
-`SessionStart` entry, as `yesmerge.domain.session_hooks` says."""
+`SessionStart` entry, as `yesmerge.domain.session_hooks` says.
 
+Before the App, each run takes the upgrade steps of `yesmerge.hooks.upgrade_steps`, also a run that
+steps aside. The hook prints at most one JSON object: the line of the upgrade steps goes into
+`systemMessage` for the human, and each line for the agent into `additionalContext`, which Claude Code
+adds to the session's context."""
+
+import json
 import os
 import shlex
 from collections.abc import Iterable, Mapping
@@ -29,6 +34,7 @@ from yesmerge.config import load_machine_config
 from yesmerge.config.github_apps import GH_TOKEN_VARIABLES, app_folder, app_variables, registered_apps
 from yesmerge.domain.session_hooks import user_entry_runs
 from yesmerge.hooks.session_end import logged_failure
+from yesmerge.hooks.upgrade_steps import upgrade_steps
 from yesmerge.origins.git import origin_owner
 from yesmerge.origins.github_app_token import renew_every_app, renewed_gh_folder
 
@@ -60,21 +66,48 @@ UNEXPORTED_APP_LINE = (
 
 
 def session_start(*, plugin: bool) -> int:
-    """Give the session the App of the owner of its repository, or every App for a later folder, renew
-    the token of each App given, and return 0 whatever happened. The run of the plugin's hook, `plugin`,
-    does nothing while the user settings file runs the hook."""
+    """Take the upgrade steps, give the session the App of the owner of its repository, or every App
+    for a later folder, renew the token of each App given, print the lines for the human and the agent,
+    and return 0 whatever happened. The run of the plugin's hook, `plugin`, gives no App while the user
+    settings file runs the hook."""
+    upgrade_lines = list[str]()
+    agent_lines = list[str]()
     with logged_failure("session-start"):
-        if plugin and user_entry_runs("SessionStart"):
-            return 0
-        timeout = load_machine_config().call_timeout_seconds
-        owner = origin_owner(Path.cwd(), timeout)
-        if owner is not None and app_folder(owner).app_file.is_file():
-            _export(app_exports(os.environ, app_folder(owner).gh), owner)
-            renewed_gh_folder(owner, timeout)
-        elif owners := list(registered_apps()):
-            _export(folder_exports(os.environ, owners), ", ".join(owners))
-            renew_every_app(timeout)
+        upgrade_lines += filter(None, [upgrade_steps(plugin=plugin)])
+    with logged_failure("session-start"):
+        if not (plugin and user_entry_runs("SessionStart")):
+            agent_lines += _given_app()
+    _print_output(upgrade_lines, [*upgrade_lines, *agent_lines])
     return 0
+
+
+def _given_app() -> list[str]:
+    """Give the session the App of the owner of its repository, or every App for a later folder, and
+    renew the token of each App given. The line for the agent when the session lacks the App."""
+    timeout = load_machine_config().call_timeout_seconds
+    owner = origin_owner(Path.cwd(), timeout)
+    if owner is not None and app_folder(owner).app_file.is_file():
+        lines = _export(app_exports(os.environ, app_folder(owner).gh), owner)
+        renewed_gh_folder(owner, timeout)
+        return lines
+    if owners := list(registered_apps()):
+        lines = _export(folder_exports(os.environ, owners), ", ".join(owners))
+        renew_every_app(timeout)
+        return lines
+    return []
+
+
+def _print_output(human_lines: list[str], agent_lines: list[str]) -> None:
+    """Print the one JSON object of the hook, with `human_lines` in `systemMessage` and `agent_lines`
+    in `additionalContext`. Without a line, print nothing."""
+    if not agent_lines:
+        return
+    output: dict[str, object] = {
+        "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(agent_lines)}
+    }
+    if human_lines:
+        output["systemMessage"] = "\n".join(human_lines)
+    print(json.dumps(output))
 
 
 def app_exports(environment: Mapping[str, str], gh_folder: Path) -> list[str]:
@@ -107,10 +140,12 @@ def folder_exports(environment: Mapping[str, str], owners: Iterable[str]) -> lis
     return [_PICK_APP.format(cases="\n".join(cases)), *_PICK_APP_CALLS] if cases else []
 
 
-def _export(lines: list[str], owners: str) -> None:
-    """Give the session `lines`, or print for the agent that the session lacks the App of `owners`."""
+def _export(lines: list[str], owners: str) -> list[str]:
+    """Give the session `lines`, or return the line for the agent that the session lacks the App of
+    `owners`."""
     if lines and not _exported(lines):
-        print(UNEXPORTED_APP_LINE.format(owner=owners))
+        return [UNEXPORTED_APP_LINE.format(owner=owners)]
+    return []
 
 
 def _exported(lines: list[str]) -> bool:

@@ -19,6 +19,7 @@ from yesmerge.cli import main
 from yesmerge.config.github_apps import GH_FOLDER_VARIABLE, app_variables
 from yesmerge.domain import session_hooks
 from yesmerge.domain.session_hooks import entry_hook
+from yesmerge.hooks import session_start
 from yesmerge.hooks.session_start import ENVIRONMENT_FILE_VARIABLE, UNEXPORTED_APP_LINE
 
 #: A line that the file holds before the hook runs, such as one of another hook.
@@ -242,7 +243,12 @@ def test_a_session_that_the_hook_cannot_give_the_app_reads_why_in_its_context(  
         monkeypatch.delenv(ENVIRONMENT_FILE_VARIABLE)
     else:
         monkeypatch.setenv(ENVIRONMENT_FILE_VARIABLE, str(tmp_path / "missing-folder" / "env.sh"))
-    assert run_session_start(monkeypatch, capsys) == f"{UNEXPORTED_APP_LINE.format(owner='acme')}\n"
+    assert json.loads(run_session_start(monkeypatch, capsys)) == {
+        "hookSpecificOutput": {
+            "hookEventName": "SessionStart",
+            "additionalContext": UNEXPORTED_APP_LINE.format(owner="acme"),
+        }
+    }
     errors = [failure["error"].splitlines()[-1].split(":")[0] for failure in hook_log()]
     assert errors == ([] if file_case == "not-named" else ["FileNotFoundError"])
     assert APP_TOKEN not in json.dumps(hook_log())
@@ -288,3 +294,26 @@ def test_the_plugin_run_steps_aside_while_the_user_settings_file_runs_the_hook( 
     (claude_config / "settings.json").write_text(json.dumps({"hooks": entry}))
     assert run_session_start(monkeypatch, capsys) == ""
     assert environment_file.read_text(encoding="utf-8") == EARLIER_LINE
+
+
+@pytest.mark.usefixtures("session_folder")
+def test_the_line_of_the_upgrade_steps_and_the_app_s_line_share_the_one_printed_object(
+    register_app: Callable[[str], Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Claude Code reads one JSON object of a hook's output. Only the line of the upgrade steps is for
+    the human too."""
+    register_app("acme")
+    monkeypatch.delenv(ENVIRONMENT_FILE_VARIABLE, raising=False)
+
+    def pin_line(*, plugin: bool) -> str:
+        return f"the pin line of plugin={plugin}"
+
+    monkeypatch.setattr(session_start, "upgrade_steps", pin_line)
+    unexported = UNEXPORTED_APP_LINE.format(owner="acme")
+    assert json.loads(run_session_start(monkeypatch, capsys)) == {
+        "systemMessage": "the pin line of plugin=True",
+        "hookSpecificOutput": {
+            "hookEventName": "SessionStart",
+            "additionalContext": f"the pin line of plugin=True\n{unexported}",
+        },
+    }

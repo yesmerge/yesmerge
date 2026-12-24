@@ -79,7 +79,13 @@ standard, a skill or a prompt gives to `--label`.
   `.claude-plugin/marketplace.json` makes this repository the marketplace `yesmerge`. The package's
   `skills` folder and its `message_display_hook.sh` are links into `plugin/`.
   A project's `.claude/settings.json` enables the plugin, and names its output style
-  `yesmerge:yesmerge-standards`.
+  `yesmerge:yesmerge-standards`. `plugin/program-version` names the version of the program that the
+  plugin needs.
+- The pin, in `src/yesmerge/cli/upgrade.py`: it moves the marketplace `yesmerge` to the release tag
+  of the installed program, and installs the plugin of that tag again at each scope. The
+  SessionStart hook starts it, from `src/yesmerge/hooks/upgrade_steps.py`, while the plugin and a
+  program from PyPI differ. The upgrade state file `upgrade.json` beside the database, of
+  `src/yesmerge/store/upgrade_state.py`, keeps a pin that has not ended.
 - `scripts/write_plugin_styles.py`: writes the plugin's output styles from the standards.
 - `docs/releasing.md`: the steps of the weekly and of the urgent release of YesMerge on PyPI, which
   the worker of the release issue follows. Only that worker moves the branch `release`, which points
@@ -497,6 +503,8 @@ Commands that read, print or set up:
   the markdown link of a named place of the instructions.
 - `yesmerge uninstall`: lists what YesMerge wrote on the machine, and removes it with `--yes`. Only
   the human runs `yesmerge uninstall --yes`.
+- `yesmerge upgrade`: `--pin` moves the marketplace `yesmerge` to the release tag of the program,
+  and installs the plugin of that tag again at each scope where it was installed.
 
 ## Terms
 
