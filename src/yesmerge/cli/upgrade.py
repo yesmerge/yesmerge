@@ -117,8 +117,8 @@ def install(version: str) -> int:
     try:
         with service.move_locked(service.MOVE_LOCK, service.PAUSE_WAIT_SECONDS):
             _install_newer(line)
-    except uv_tool.CommandFailedError as error:
-        _log_outcome(line.model_copy(update={"outcome": f"failed: {error}"}), "WARNING")
+    except YesMergeError as error:
+        _log_failure(line, error)
         raise
     notes = RELEASE_NOTES.format(repository=load_machine_config().supervisor.home_repository, version=version)
     level, exit_code, printed = _OUTCOMES[line.outcome]
@@ -150,6 +150,19 @@ def _install_newer(line: _UpgradeOutcome) -> None:
     if uv_tool.install_checked(uv_tool.run_command, Path.cwd(), request):
         line.outcome = "installed"
         pin_steps(line.version)
+
+
+def _log_failure(line: _UpgradeOutcome, error: YesMergeError) -> None:
+    """Append the failure that ended the upgrade to the hook log. A failure after the install, such as
+    of the pin, leaves the new release installed. A failure that left the installed release as it was,
+    such as a network failure of uv, logs at WARNING, because a later upgrade repairs it. Every other
+    failure logs at ERROR, such as a failed roll back."""
+    if line.outcome == "installed":
+        outcome, level = f"installed, and then failed: {error}", "ERROR"
+    else:
+        unchanged = uv_tool.installed_tag(uv_tool.run_command).removeprefix("v") == line.before
+        outcome, level = f"failed: {error}", "WARNING" if unchanged else "ERROR"
+    _log_outcome(line.model_copy(update={"outcome": outcome}), level)
 
 
 def _log_outcome(line: _UpgradeOutcome, level: LogLevel) -> None:
