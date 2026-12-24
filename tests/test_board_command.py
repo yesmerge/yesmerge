@@ -479,7 +479,7 @@ def test_the_board_reads_a_resumed_session_whose_write_opened_a_lease_as_the_hol
 
 
 @pytest.mark.parametrize(("lives", "asked"), [(True, ["#9"]), (False, ["#2", "#9"])])
-def test_a_session_that_gave_its_lease_back_keeps_its_pr_out_of_the_asks_while_it_lives(  # noqa: PLR0913
+def test_a_session_that_gave_its_lease_back_keeps_its_pr_out_of_the_asks_while_it_lives(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
     database: sqlite3.Connection,
     fake_claude: FakeClaude,
     capsys: pytest.CaptureFixture[str],
