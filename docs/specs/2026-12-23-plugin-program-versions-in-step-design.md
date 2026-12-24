@@ -98,7 +98,7 @@ changes. To install now, say "upgrade now": open sessions then see refused calls
 | S4 | Each run of the SessionStart hook, of the plugin and of the user settings entry, runs the steps of section 3.3 in a step of its own, before the export of the GitHub App and before the plugin's run steps aside for the user settings entry. |
 | S5 | The steps of S4 do nothing when the program does not come from the package index by uv, such as on the maintainer's machine. |
 | S6 | `yesmerge project add` adds the marketplace `yesmerge` at `<home_repository>#v<the program's version>`, the release tag of the running program. |
-| S7 | When Claude Code knows the marketplace `yesmerge`, and its source is not the program's tag or its plugin names another version, the hook starts `yesmerge upgrade --pin` as a detached process. The pin moves the marketplace to the program's tag and installs that plugin in each registered project that enables it. No yes is needed, because the program does not change. |
+| S7 | When Claude Code knows the marketplace `yesmerge`, and its source is not the program's tag or its plugin names another version, the hook starts `yesmerge upgrade --pin` as a detached process. The pin moves the marketplace to the program's tag. It then installs that plugin again for each install of `yesmerge@yesmerge` that `plugin_rows` lists, at the install's scope, such as a user install made by hand. No yes is needed, because the program does not change. |
 | S8 | On the first session start of a day, the hook starts `yesmerge upgrade --check` as a detached process. The check writes the newest non-draft GitHub release of `home_repository` into the upgrade state file. |
 | S9 | The first interactive session of a day that finds in the state file a release newer than the program offers it, with the agent's text of section 3.4. It offers nothing while a snooze runs or while a yes waits. While a Windows yes waits, the first interactive session of each day after the day of the yes reminds the human that the upgrade waits for the next sign-in. |
 | S10 | A plugin of another marketplace, such as Anthropic's directory, whose version is newer than the program's, gets the offer of its own version in each interactive session while no yes waits, without the daily limit, the snooze and the answer "later". A plugin of another marketplace that is older than the program gets nothing. |
@@ -170,8 +170,12 @@ The pin, `upgrade --pin`, takes these steps:
 1. When the state file holds a pin, resume it at the step that the record names, and skip step 2.
 2. Do nothing when `has_marketplace` finds no marketplace `yesmerge`, such as on the machine of a
    directory user. Otherwise list the installs to restore: each install of `yesmerge@yesmerge` among the rows of
-   `plugin_rows`, with its scope and its project folder. Write the pin, its
-   version and its installs into the state file, at the step "remove".
+   `plugin_rows`, with its scope and its project folder. `plugin_rows` lists the installs of every
+   folder and every scope, also a user install outside the registered projects. Leave out each
+   project or local install whose folder no longer exists: Claude Code keeps the row of a removed
+   folder, as 7 of the 11 rows on the maintainer's machine showed on 2026-12-24, and step 5 would
+   fail on it at each session start. Write the pin, its version and its installs into the state
+   file, at the step "remove".
 3. **remove**: Run `claude plugin marketplace remove yesmerge`, and move the record to "add". When
    `has_marketplace` finds no marketplace `yesmerge`, skip the removal, because a killed pin can
    leave the record at this step after the removal passed.
@@ -362,8 +366,9 @@ maintainer's machine sees the line of S14 during a deploy too.
 | a guide user, after a release | the first session of the next day, after the check, offers it |
 | a guide user ran `uv tool upgrade` | the program moved, so step 2 of section 3.3 pins the plugin to it |
 | a guide user moved the marketplace to `#release` by hand | its source is no tag, so step 2 pins it back |
+| a human installed `yesmerge@yesmerge` at user scope by hand, then installed a newer program with `uv tool install --force` | a session start in any folder, also outside the registered projects, finds the marketplace at the old tag; the pin installs the plugin again at user scope in the home folder |
 | a directory user, after a release | the directory updates the plugin; step 3 offers its version in each session; the upgrade's pin does nothing, because no marketplace `yesmerge` exists |
-| a directory user ran `uv tool upgrade` | the plugin is older; a newer program keeps each command of the older plugin, and the directory brings the plugin up |
+| a directory user ran `uv tool upgrade` | the plugin is older; a newer program keeps each command of the older plugin, and the directory brings the plugin up. The pin leaves the directory's copy `yesmerge@synced` as it is, because `plugin_rows` lists only `yesmerge@yesmerge` and no step runs `claude plugin update` |
 | the first release with this change | the program lacks the steps, so the user installs the release by hand, as its section of `CHANGELOG.md` says. The next session pins the marketplace at `#release` to the tag. |
 | two projects hold two versions of the plugin | the pin installs the program's version in each |
 | no network at the check | the check logs a WARNING and deletes its claim; the next session start tries again |
