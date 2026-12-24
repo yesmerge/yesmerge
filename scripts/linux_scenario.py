@@ -65,8 +65,9 @@ SAMPLE_PREFIX = "tasklist-go-linux-"
 PROJECT_PREFIX = "cart-linux-"
 #: The starts of the names of the repositories that the deletion step removes.
 REPOSITORY_PREFIXES = (SAMPLE_PREFIX, PROJECT_PREFIX)
-#: The paths of the guide, of the code of each command that the guide runs, and of the checkup. Scenario B
-#: proves them on an existing project, and only B runs the readiness trial and the checkup.
+#: The paths of the guide, of the code of its setup commands, such as `yesmerge init` and `yesmerge project
+#: trial`, and of the checkup. The list leaves out a command that other flows run too, such as `yesmerge
+#: backlog file`. Only scenario B runs the readiness trial and the checkup, on an existing project.
 SETUP_PATHS = (
     "docs/setup.md",
     "plugin/skills/project-checkup",
