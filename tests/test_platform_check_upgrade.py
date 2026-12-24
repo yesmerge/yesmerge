@@ -535,6 +535,7 @@ def test_the_upgrade_on_windows_runs_the_task_waits_for_its_outcome_and_checks_t
     monkeypatch.setattr(platform_check, "TOOL_COMMAND", python_program(tmp_path, "yesmerge", task))
     background = subprocess.Popen([sys.executable, "-c", later])
     monkeypatch.setattr(platform_check, "current_platform", lambda: "windows")
+    monkeypatch.setattr(platform_check.task_scheduler, "elevated", lambda: False)
     monkeypatch.setattr(platform_check, "plugin_entries", hooks_of(updating_guard))
     monkeypatch.setattr(platform_check.task_scheduler, "upgrade_task_state", task_state(None))
     monkeypatch.setattr(platform_check, "version_case", passed_version)
@@ -553,24 +554,62 @@ def test_the_upgrade_on_windows_runs_the_task_waits_for_its_outcome_and_checks_t
         "plugin after the upgrade",
     ]
     assert cases[0].reason == "exit 0: installs at your next Windows sign-in ['upgrade', '0.0.2', '--now']"
-    assert cases[2].reason == "YesMerge upgraded from 0.0.1 to 0.0.2; the upgrade task is deleted"
+    assert cases[2].reason == "YesMerge upgraded from 0.0.1 to 0.0.2; no upgrade task exists"
 
 
-def test_a_refused_yes_on_windows_ends_the_upgrade(  # noqa: PLR0913 -- pytest passes each fixture
+def test_a_failed_yes_on_windows_ends_the_upgrade(  # noqa: PLR0913 -- pytest passes each fixture
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     context: UpgradeContext,
     database_folder: Path,
     updating_guard: list[HookEntry],
 ) -> None:
-    refused = "import sys; print('runs as an elevated administrator'); sys.exit(1)"
-    monkeypatch.setattr(platform_check, "TOOL_COMMAND", python_program(tmp_path, "yesmerge", refused))
+    failed = "import sys; print('no version of yesmerge==0.0.2'); sys.exit(1)"
+    monkeypatch.setattr(platform_check, "TOOL_COMMAND", python_program(tmp_path, "yesmerge", failed))
     monkeypatch.setattr(platform_check, "current_platform", lambda: "windows")
+    monkeypatch.setattr(platform_check.task_scheduler, "elevated", lambda: False)
     monkeypatch.setattr(platform_check, "plugin_entries", hooks_of(updating_guard))
 
     assert platform_check.upgrade_cases(context) == [
-        Case("upgrade yes", False, "exit 1: runs as an elevated administrator")
+        Case("upgrade yes", False, "exit 1: no version of yesmerge==0.0.2")
     ]
+
+
+@pytest.mark.parametrize(
+    ("program", "task", "expected"),
+    [
+        (
+            "import sys; print('runs as an elevated administrator'); sys.exit(1)",
+            None,
+            Case("elevated yes refused", True, "exit 1: runs as an elevated administrator; no upgrade task exists"),
+        ),
+        (
+            "print('installs 0.0.2 at your next Windows sign-in')",
+            "Ready",
+            Case(
+                "elevated yes refused",
+                False,
+                "exit 0: installs 0.0.2 at your next Windows sign-in; the upgrade task is Ready",
+            ),
+        ),
+    ],
+)
+def test_an_elevated_process_on_windows_checks_only_the_refusal_of_its_yes(  # noqa: PLR0913 -- pytest passes each fixture and each parameter
+    program: str,
+    task: str | None,
+    expected: Case,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    context: UpgradeContext,
+) -> None:
+    """GitHub's Windows runner runs elevated, so a test day on win-test runs the sign-in install."""
+    monkeypatch.setattr(platform_check, "TOOL_COMMAND", python_program(tmp_path, "yesmerge", program))
+    monkeypatch.setattr(platform_check, "current_platform", lambda: "windows")
+    monkeypatch.setattr(platform_check.task_scheduler, "elevated", lambda: True)
+    monkeypatch.setattr(platform_check.task_scheduler, "upgrade_task_state", task_state(task))
+    monkeypatch.setattr(platform_check, "plugin_entries", hooks_of([]))
+
+    assert platform_check.upgrade_cases(context) == [expected]
 
 
 def test_an_upgrade_that_runs_too_long_is_killed(tmp_path: Path) -> None:
@@ -595,12 +634,12 @@ def test_an_upgrade_that_runs_too_long_is_killed(tmp_path: Path) -> None:
         (
             UpgradeState(outcome=SignInOutcome(id="1", line="upgraded")),
             "Running",
-            Case("sign-in outcome", False, "upgraded; the upgrade task Running"),
+            Case("sign-in outcome", False, "upgraded; the upgrade task is Running"),
         ),
         (
             UpgradeState(outcome=SignInOutcome(id="1", line="upgraded")),
             None,
-            Case("sign-in outcome", True, "upgraded; the upgrade task is deleted"),
+            Case("sign-in outcome", True, "upgraded; no upgrade task exists"),
         ),
     ],
 )

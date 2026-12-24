@@ -410,7 +410,10 @@ The phase `upgrade` of `scripts/platform_check.py` tests the code of the checkou
 6. Check that `yesmerge version` prints `0.0.2`, that the marketplace's source names `v0.0.2`, and
    that the project's plugin names `0.0.2`.
 
-The job `platform-check` of `tests.yml` runs the phase on the three platforms.
+The job `platform-check` of `tests.yml` runs the phase on the three platforms. GitHub runs its
+Windows job in a process that UAC elevated, which `yesmerge upgrade` refuses. There, step 5 checks
+that refusal and that no task exists, and steps 5 and 6 run on win-test, as a user that is not
+elevated, at each Windows test day. The human chose this split on PR #400.
 
 ### 4. Size forecast
 

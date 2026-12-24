@@ -139,6 +139,8 @@ UPGRADE_WAIT_SECONDS = 900
 POLL_SECONDS = 1.0
 #: The pause between two reads of the install marker, which stands only during the install.
 MARKER_POLL_SECONDS = 0.2
+#: The words of `yesmerge upgrade` when it refuses the yes of a process that UAC elevated.
+ELEVATED_REFUSAL = "runs as an elevated administrator"
 #: The line of the plugin's launcher on a guard call while the install marker stands.
 UPDATING_LINE = "YesMerge is updating; retry in a minute"
 
@@ -716,7 +718,9 @@ def waited_case(check: Callable[[], Case], seconds: float) -> Case:
 def upgrade_cases(context: UpgradeContext) -> list[Case]:
     """Run `yesmerge upgrade` to the second release, and on native Windows run its sign-in task at once.
     While the install marker stands, check the plugin's guard. Then check the installed version, the
-    marketplace and the project's plugin."""
+    marketplace and the project's plugin. A Windows process that UAC elevated, such as the job of
+    GitHub's Windows runner, checks only that the yes is refused: a test day on win-test runs the
+    rest as a user that is not elevated."""
     new = RELEASES[1]
     entries = plugin_entries(context.project, context.timeout)
     windows = current_platform() == "windows"
@@ -724,6 +728,8 @@ def upgrade_cases(context: UpgradeContext) -> list[Case]:
     process = subprocess.Popen(
         command, cwd=context.project, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
     )
+    if windows and task_scheduler.elevated():
+        return [refused_case(process)]
     cases = (sign_in_cases if windows else foreground_cases)(process, entries, context.project)
     if not all(case.passed for case in cases):
         return cases
@@ -803,7 +809,21 @@ def outcome_case() -> Case:
     if outcome is None:
         return Case(name, False, "the upgrade state file holds no outcome")
     state = task_scheduler.upgrade_task_state(load_machine_config().call_timeout_seconds)
-    return Case(name, state is None, f"{outcome}; the upgrade task {'is deleted' if state is None else state}")
+    return Case(name, state is None, f"{outcome}; {task_text(state)}")
+
+
+def refused_case(process: subprocess.Popen[str]) -> Case:
+    """The case that passes when the yes of an elevated process, `process`, exits with
+    `ELEVATED_REFUSAL` and registers no upgrade task."""
+    ended = ended_case("elevated yes refused", process, STEP_TIMEOUT_SECONDS)
+    state = task_scheduler.upgrade_task_state(load_machine_config().call_timeout_seconds)
+    refused = not ended.passed and ELEVATED_REFUSAL in ended.reason
+    return ended._replace(passed=refused and state is None, reason=f"{ended.reason}; {task_text(state)}")
+
+
+def task_text(state: str | None) -> str:
+    """The words of the upgrade task's state, such as `Ready`, or of its absence."""
+    return "no upgrade task exists" if state is None else f"the upgrade task is {state}"
 
 
 def version_case(version: str, timeout: float) -> Case:
