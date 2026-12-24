@@ -393,8 +393,8 @@ links of section 3.6 work at once.
 
 Claude Code turns auto-update off by default for a third-party marketplace, such as one added at
 the branch `release`. So a move of the branch updates the plugin only on a machine that turned
-auto-update on. Section 3.5 of `docs/specs/2026-12-23-plugin-program-versions-in-step-design.md`
-turns it on in `yesmerge project add`.
+auto-update on. Section 3.2 of `docs/specs/2026-12-23-plugin-program-versions-in-step-design.md`
+replaces the branch with the release tag of the installed program, and its task T2 changes S12.
 
 Until the first release after this task, the branch `release` holds the guide and the `project add`
 of the release before. That guide's sentence still names the guide on `main`, and its `project add`
