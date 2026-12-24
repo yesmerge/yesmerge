@@ -32,14 +32,15 @@ plugin of the newest release.
 - A new branch `release` always points at the commit of the newest release. After each release,
   the worker pushes the branch forward to that commit. The guide's links, the README and the
   plugin's links read the branch, so a user reads the guide of the program that PyPI serves, not
-  of `main`. `yesmerge project add` installs the plugin from the branch too.
+  of `main`. `yesmerge project add` installs the plugin of the program's release tag.
 - The release workflow uploads to PyPI first and creates the GitHub release page last. When that
   last step fails, the worker creates the page itself from the files that the workflow built. The
   next release reads the pages to learn which versions are out, so a missing page would make it
   treat the version as unreleased.
 - Your machine keeps the plugin of `main`, because your program also comes from `main`. A user who
-  installed the plugin before this change also follows `main`. The release notes tell that user to
-  switch once to `yesmerge/yesmerge#release`.
+  installed the plugin before this change also follows `main`. Once that user installs a release
+  with the pin of `docs/specs/2026-12-23-plugin-program-versions-in-step-design.md`, the next
+  session start moves the marketplace to the program's tag.
 
 ### Architecture
 
@@ -54,7 +55,7 @@ flowchart LR
   R --> D[branch plugin-directory]
   W -->|after the GitHub release: forward only| B[branch release]
   B --> G[the guide and the manual of a user]
-  B --> L[marketplace yesmerge/yesmerge#release]
+  P --> L[marketplace at the program's tag, yesmerge/yesmerge#vX.Y.Z]
 ```
 
 ### New parts
@@ -113,7 +114,7 @@ The plugin README's lines for a user who installs only the plugin:
 | S9 | After the merge, the worker pushes the tag of the version on the target. Its production check reads the run of `release.yml`, the GitHub release, and the branch `release`. |
 | S10 | Once the GitHub release of the tag exists, created by `release.yml` or by the repair of S17, the worker of the release moves the branch `release` to the commit of the tag, only forward. A release older than the branch's commit leaves the branch as it is. |
 | S11 | The guide's sentence in `README.md` and `docs/setup.md`, the links to the guide and the manual in `README.md` and `plugin/README.md`, and `documentationUrl` and `privacyPolicyUrl` of `plugin/.claude-plugin/plugin.json` name the branch `release`. |
-| S12 | `yesmerge project add` adds the marketplace `<[supervisor] home_repository>#release`. It adds no marketplace when the machine has the marketplace `yesmerge` already. |
+| S12 | `yesmerge project add` adds the marketplace `<[supervisor] home_repository>#v<the program's version>`, as S6 of `docs/specs/2026-12-23-plugin-program-versions-in-step-design.md` says. It adds no marketplace when the machine has the marketplace `yesmerge` already. |
 | S13 | The phase `install` of `scripts/platform_check.py` adds the marketplace from the checkout of YesMerge before `yesmerge project add`, so that CI and the scenario test the plugin of that checkout. |
 | S14 | A PR that repairs a broken setup, a security problem or lost data adds the section of its release, and pushes the tag after the merge, as S8 and S9 say. Its stage D checks the repaired step on the wheel of the PR head, and checks the head as S5 says, without the scenario. |
 | S15 | The maintainer's machine keeps the marketplace of `main`. |
@@ -142,7 +143,7 @@ The plugin README's lines for a user who installs only the plugin:
 | `~/.config/yesmerge/test-account.env` and the line `CLAUDE_CODE_OAUTH_TOKEN` of `~/.config/yesmerge/worker.env` | reuses | the identities of section 3.10 of the platform spec |
 | the branch `release` | adds | S10 |
 | the branch `plugin-directory` and its job | keeps | Anthropic's plugin directory reads only that branch |
-| `install` of `src/yesmerge/cli/plugin_check.py` | changes: passes the branch | S12 |
+| `install` of `src/yesmerge/cli/plugin_check.py` | changes: passes the program's release tag | S12 |
 | `install_plugin` and `has_marketplace` of `src/yesmerge/origins/claude.py` | changes `install_plugin`, reuses `has_marketplace` | S12 |
 | `_plugin_step` of `scripts/release.py` | keeps | S15 |
 | `src/yesmerge/names.py` | adds `RELEASE_BRANCH` | one place for the branch's name |
@@ -396,30 +397,33 @@ links of section 3.6 work at once.
 #### 3.6 The guide and the plugin follow the release
 
 - `src/yesmerge/names.py` gains `RELEASE_BRANCH = "release"`.
-- `install` of `src/yesmerge/cli/plugin_check.py` passes `<home_repository>#release` to
-  `install_plugin`. `install_plugin` adds the marketplace only when `has_marketplace` answers no.
+- `install` of `src/yesmerge/cli/plugin_check.py` passes `<home_repository>#v<the program's version>`
+  to `install_plugin`. `install_plugin` adds the marketplace only when `has_marketplace` answers no.
   The maintainer's machine has the marketplace of `main` already, so S15 needs no other change.
 - The phase `install` of `scripts/platform_check.py` runs `claude plugin marketplace add <the
   checkout of YesMerge>` before `yesmerge project add`.
 - The links of S11 name `blob/release/`. `supportUrl` keeps the issues of the repository. The plugin
   README gives the two lines of the head's *Examples*. `docs/manual.md` says that the marketplace
-  follows `release`.
+  stays at the program's release tag.
 - The task tests, on a scratch home folder, how a machine with the marketplace of `main` moves to
   `#release` and keeps each project's plugin key. It writes those steps under **Changed** of
   *Unreleased* in `CHANGELOG.md`. `claude plugin marketplace remove` uninstalls the plugin from every
-  scope, so the steps must restore the key.
+  scope, so the steps must restore the key. The pin now takes those steps at a session start, and
+  `CHANGELOG.md` names the pin in their place.
 
 Claude Code turns auto-update off by default for a third-party marketplace, such as one added at
 the branch `release`. So a move of the branch updates the plugin only on a machine that turned
 auto-update on. Section 3.2 of `docs/specs/2026-12-23-plugin-program-versions-in-step-design.md`
-replaces the branch with the release tag of the installed program, and its task T2 changes S12.
+replaces the branch with the release tag of the installed program, and its pin moves a marketplace
+at `#release`, such as one that a user added by the plugin README, to that tag at the next session
+start.
 
 Until the first release after this task, the branch `release` holds the guide and the `project add`
 of the release before. That guide's sentence still names the guide on `main`, and its `project add`
 still adds the marketplace of `main`. The README on `main` already sends a reader to the guide on
 `release`, which matches the program on PyPI. The first weekly release after this task ends the gap.
 
-- **Failure path**: A failed `marketplace add`, such as for a fork without the branch `release`, stops
+- **Failure path**: A failed `marketplace add`, such as for a fork without the program's release tag, stops
   `project add`, which prints the error and registers no project, as today.
 - **Two runs at once**: Two `project add` runs at once can both find no marketplace and both add it.
   The second add of the same source changes nothing, as `install_plugin` says today.

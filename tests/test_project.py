@@ -6,7 +6,7 @@ from typing import get_args
 import pytest
 from conftest import FakeGithub, FakePlugin, MakeRepository, git
 
-from yesmerge.cli import main
+from yesmerge.cli import main, plugin_check, service
 from yesmerge.cli.project import PROJECT_LABELS
 from yesmerge.cli.project_instructions import NO_CHECKS_LINE
 from yesmerge.config import MachineConfig
@@ -14,7 +14,7 @@ from yesmerge.models import ProjectSettings
 from yesmerge.models.github import TIER_LABEL_PREFIX, Label
 from yesmerge.models.tier_changes import Tier
 from yesmerge.names import PLUGIN_ID
-from yesmerge.store.connection import open_database
+from yesmerge.store.connection import open_database, take_lock
 from yesmerge.store.projects import project_settings
 
 #: The maker of a repository whose primary checkout holds a valid `yesmerge.toml`.
@@ -314,11 +314,32 @@ def test_a_checkout_registered_for_another_repository_is_refused(
     assert "conflicts" in capsys.readouterr().err
 
 
-def test_the_add_installs_the_plugin_from_the_release_branch_of_the_home_repository_in_the_primary_checkout(
-    widget: Path, fake_plugin: FakePlugin
+@pytest.mark.parametrize(
+    ("version", "ref"),
+    [("0.1220.1", "#v0.1220.1"), ("0.1244.1.dev3+g1a2b3c4", "")],
+    ids=["release", "checkout-build"],
+)
+def test_the_add_installs_the_plugin_of_the_program_s_release_tag_in_the_primary_checkout(  # noqa: PLR0913 -- the fixtures and the case
+    widget: Path, fake_plugin: FakePlugin, monkeypatch: pytest.MonkeyPatch, version: str, ref: str
 ) -> None:
+    """A program built from a checkout has no tag, so it gets the default branch of the home
+    repository."""
+    monkeypatch.setattr(plugin_check, "tool_version", lambda: version)
     assert main(["project", "add", str(widget)]) == 0
-    assert fake_plugin.installs == [(f"{MachineConfig().supervisor.home_repository}#release", widget)]
+    assert fake_plugin.installs == [(f"{MachineConfig().supervisor.home_repository}{ref}", widget)]
+
+
+def test_the_add_waits_for_a_pin_that_holds_the_move_lock(  # noqa: PLR0913 -- the fixtures and the case
+    widget: Path, fake_plugin: FakePlugin, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A pin removes the marketplace while it holds the lock, so an install meanwhile would find no
+    marketplace, add it again at the tag, and leave the pin's next step to fail."""
+    monkeypatch.setattr(plugin_check, "PIN_WAIT_SECONDS", 0.2)
+    with service.MOVE_LOCK.open("a") as handle:
+        take_lock(handle, 0)
+        assert main(["project", "add", str(widget)]) == 1
+    assert f"another run holds {service.MOVE_LOCK} after 0.2 s" in capsys.readouterr().err
+    assert fake_plugin.installs == []
 
 
 def test_a_checkout_whose_committed_settings_enable_the_plugin_gets_no_commit_line(

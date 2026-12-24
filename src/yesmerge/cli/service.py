@@ -210,17 +210,21 @@ def _print_removed(removed: list[Path]) -> None:
         print(f"removed {path}")
 
 
+class MoveLockHeldError(YesMergeError):
+    """Another run holds `MOVE_LOCK` past the wait of `move_locked`."""
+
+
 @contextmanager
 def move_locked(lock: Path, timeout: float) -> Generator[None]:
     """Hold the lock `MOVE_LOCK` until the block ends, so that no
     second install or uninstall and no install of a release runs meanwhile. A lock not taken
-    within `timeout` seconds raises, and a `timeout` of 0 tries once."""
+    within `timeout` seconds raises `MoveLockHeldError`, and a `timeout` of 0 tries once."""
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a", encoding="utf-8") as handle:
         try:
             take_lock(handle, timeout)
         except DatabaseOperationalError as error:
-            raise YesMergeError(
+            raise MoveLockHeldError(
                 f"another run holds {lock} after {timeout:g} s; run the command again when it ends"
             ) from error
         yield
