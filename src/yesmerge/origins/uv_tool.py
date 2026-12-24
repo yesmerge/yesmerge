@@ -43,7 +43,7 @@ from yesmerge.config.github_apps import without_app
 from yesmerge.entry import install_marker
 from yesmerge.models import YesMergeError
 from yesmerge.models.deliveries import Probe
-from yesmerge.models.scheduled_jobs import wait_until
+from yesmerge.models.scheduled_jobs import WaitPassedError, wait_until
 from yesmerge.names import TOOL_NAME
 from yesmerge.origins.command import CommandTimedOutError
 from yesmerge.platform import current_platform, tool_command, uv_tool_folder
@@ -114,8 +114,8 @@ def no_wait() -> None:
 
 class InstallRequest(NamedTuple):
     """One install: the release tag, or None for the installed release again, its source, the pause
-    of the scheduled jobs, and the wait before each uv call that rewrites the tool, such as
-    `wait_for_quiet_tool`."""
+    of the scheduled jobs, and the wait before the install's uv call and before the repair of a partial
+    tool, such as `wait_for_quiet_tool`. The roll back after a failed probe takes no such wait."""
 
     tag: str | None
     source: ToolSource
@@ -226,7 +226,7 @@ def install_checked(run: Run, folder: Path, request: InstallRequest) -> bool:
                 _roll_back_unless_migrated(run, before, request.source)
                 raise
             except CommandFailedError as error:
-                raise ToolUnchangedError(f"{error}{_repaired(run, before, request)}") from error
+                raise ToolUnchangedError(f"{error}{_repaired(run, before, request, error)}") from error
             setups = {command: run(command, None) for command in SETUPS}
             failed = _failures(setups, probes(run, release.removeprefix("v"), folder))
             if failed:
@@ -237,13 +237,19 @@ def install_checked(run: Run, folder: Path, request: InstallRequest) -> bool:
     return True
 
 
-def _repaired(run: Run, before: _InstalledTool, request: InstallRequest) -> str:
-    """After a uv call that failed, install the release `before` again when the tool no longer answers
-    with it, and return the sentence that says so. Return an empty text when the tool is whole, or when
-    no release was installed before. A failed repair raises."""
+def _repaired(run: Run, before: _InstalledTool, request: InstallRequest, failure: CommandFailedError) -> str:  # noqa: PLR0913 -- one model of the four would serve only this call
+    """After the uv call that failed with `failure`, install the release `before` again when the tool no
+    longer answers with it, and return the sentence that says so. Return an empty text when the tool is
+    whole, or when no release was installed before. A failed repair raises `CommandFailedError`, also a
+    wait before it that passes, because the partial tool then stays."""
     if not before.tag or installed_tag(run) == before.tag:
         return ""
-    request.quiet()
+    try:
+        request.quiet()
+    except WaitPassedError as error:
+        raise CommandFailedError(
+            f"{failure}; the failed call left part of the tool, and the wait before its repair passed: {error}"
+        ) from error
     required(run, ("uv", "tool", "uninstall", TOOL_NAME))
     _install(run, _install_command(request.source, before.tag, before.addons))
     return f"; the failed call left part of the tool, so the install removed it and installed {before.tag} again"

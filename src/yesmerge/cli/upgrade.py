@@ -32,7 +32,6 @@ pin runs its `claude` commands in the home folder, outside every project, so tha
 the settings file of each project as it is."""
 
 import os
-import shutil
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -52,7 +51,7 @@ from yesmerge.models.scheduled_jobs import WaitPassedError
 from yesmerge.names import MARKETPLACE, PLUGIN_ID, TOOL_NAME
 from yesmerge.origins import claude, github, task_scheduler, uv_tool
 from yesmerge.origins.command import run
-from yesmerge.platform import current_platform
+from yesmerge.platform import current_platform, program_on_path
 from yesmerge.store.logs import HOOK_LOG, LogLevel, append_log_line
 from yesmerge.store.upgrade_state import (
     Pin,
@@ -158,7 +157,8 @@ _OUTCOMES: dict[str, tuple[LogLevel, int, str]] = {
 def _install_newer(line: _UpgradeOutcome, quiet: Callable[[], None] = uv_tool.no_wait) -> None:
     """Install the release `version` of `line` and pin the plugin to it. Write into `line` the installed
     release before, and the outcome: `installed`, `current` without an install when the installed release
-    is `version` or newer, or `failed` when the install failed. `quiet` waits before each uv call. The
+    is `version` or newer, or `failed` when the install failed. `quiet` waits before the install's uv
+    call and before the repair of a partial tool. The
     caller holds `MOVE_LOCK`, so the installed release cannot change after its read."""
     installed = uv_tool.installed_tag(uv_tool.run_command).removeprefix("v")
     line.before = installed or line.before
@@ -220,7 +220,7 @@ def _register_task(version: str, timeout: float) -> None:
     install."""
     find_links = os.environ.get("UV_FIND_LINKS")
     links = ("--find-links", find_links) if find_links else ()
-    uv = shutil.which("uv")
+    uv = program_on_path("uv")
     if uv is None:
         raise YesMergeError("uv is not on PATH, and the upgrade task runs the release with uv")
     cached = (uv, "tool", "run", *INDEX_SOURCE.options, *links, "--from", _index_requirement(version), TOOL_NAME)
@@ -245,8 +245,14 @@ _SIGN_IN_LINES = {
     "failed": "The upgrade of YesMerge from {before} to {version} at the Windows sign-in failed: {error}. Install "
     "the release as the section Install a release of the manual says: {manual}",
 }
+#: The end of the outcome of an install whose move of the plugin failed. The pin's record stays, so the
+#: next session start resumes the pin.
+_PIN_FAILED = " The move of the plugin to {version} failed, and the next session start tries again: {error}"
 #: The failure of a sign-in install whose new release failed `standards install` or a probe.
-_CHECK_FAILED = "the new release failed `yesmerge standards install` or a probe, and the install rolled it back"
+_CHECK_FAILED = (
+    "the new release failed `yesmerge standards install` or a probe, and the install rolled it back unless a "
+    "command of the new release migrated the database"
+)
 #: The section of the manual that repairs a failed upgrade, at the tag of the release `{version}`.
 _MANUAL = "https://github.com/{repository}/blob/v{version}/docs/manual.md#install-a-release"
 #: The installed release before a sign-in install that no tool answered.
@@ -285,9 +291,10 @@ def _install_at_sign_in(line: _UpgradeOutcome) -> None:
         update_state(outcome=_outcome(waited + "It runs again at the next sign-in."))
         raise
     except YesMergeError as error:
-        _end_task(_sign_in_line(line, str(error)))
+        pin_failed = _PIN_FAILED.format(version=line.version, error=error) if line.outcome == "installed" else ""
+        _end_task(_sign_in_line(line, str(error)) + pin_failed)
         raise
-    # Without an exception, only a failed check of the new release fails the install.
+    # Each outcome without an exception ends here; `_CHECK_FAILED` shows only in the outcome `failed`.
     _end_task(_sign_in_line(line, _CHECK_FAILED))
 
 

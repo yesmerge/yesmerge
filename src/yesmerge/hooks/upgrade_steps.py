@@ -196,7 +196,7 @@ def _offer(version: str, state: UpgradeState) -> UpgradeNotice | None:
     if headless_session():
         return None
     if state.waiting is not None:
-        return _reminder(version, state.waiting)
+        return _reminder(state.waiting)
     newest = state.newest
     if newest is None or release_key(newest) <= release_key(version):
         return None
@@ -206,13 +206,11 @@ def _offer(version: str, state: UpgradeState) -> UpgradeNotice | None:
     return _offer_notice(newest, version, _LATER_ANSWERS + _upgrade_answer())
 
 
-def _reminder(version: str, waiting: WaitingYes) -> UpgradeNotice | None:
+def _reminder(waiting: WaitingYes) -> UpgradeNotice | None:
     """The reminder of the Windows upgrade of `waiting`, from the day after the yes on, when this
-    session start claims the day's offer. None when the program's `version` is not older than the
-    release of the yes, such as after an install by hand."""
+    session start claims the day's offer."""
     today = local_day()
-    newer = release_key(waiting.version) > release_key(version)
-    if waiting.day >= today or not newer or not claimed("offer", today):
+    if waiting.day >= today or not claimed("offer", today):
         return None
     return UpgradeNotice(
         human=REMINDER_LINE.format(new=waiting.version), agent=_REMINDER_TEXT.format(new=waiting.version)

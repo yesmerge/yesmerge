@@ -4,6 +4,7 @@ deploy, and `tests/test_upgrade.py` through `yesmerge upgrade <version>`."""
 
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -140,3 +141,23 @@ def test_the_wait_for_a_quiet_tool_passes_its_limit_while_a_program_of_the_tool_
     monkeypatch.setattr(psutil, "process_iter", Processes([str(tool_folder / "Scripts" / "yesmerge-job.exe")]))
     with pytest.raises(WaitPassedError, match="without a process of"):
         uv_tool.wait_for_quiet_tool(0)
+
+
+def test_a_process_of_the_tool_starts_the_quiet_seconds_again(
+    tool_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A process at second 3 moves the end of the wait from second 5 to second 8, with a clock that each
+    poll of one second moves on."""
+    clock = [0.0]
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    monkeypatch.setattr(uv_tool, "QUIET_SECONDS", 5.0)
+    monkeypatch.setattr(scheduled_jobs, "_POLL_SECONDS", 1.0)
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(time, "sleep", sleep)
+    guard = str(tool_folder / "Scripts" / "python.exe")
+    monkeypatch.setattr(psutil, "process_iter", Processes([guard], [], [], [guard], []))
+    uv_tool.wait_for_quiet_tool(60)
+    assert clock[0] == 8.0

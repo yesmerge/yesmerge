@@ -4,7 +4,6 @@ the plugin and the program differ, and the pin's steps, which resume from the up
 import io
 import json
 import os
-import shutil
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from datetime import date, timedelta
@@ -951,7 +950,7 @@ def windows_task(monkeypatch: pytest.MonkeyPatch) -> FakeUpgradeTask:
     fake = FakeUpgradeTask()
     monkeypatch.setattr(uv_tool, "from_package_index", lambda: True)
     monkeypatch.setattr(upgrade, "current_platform", lambda: "windows")
-    monkeypatch.setattr(shutil, "which", which_uv)
+    monkeypatch.setattr(upgrade, "program_on_path", which_uv)
     monkeypatch.setattr(upgrade, "run", fake.run)
     monkeypatch.setattr(task_scheduler, "upgrade_task_state", fake.read_state)
     monkeypatch.setattr(task_scheduler, "install_upgrade_task", fake.install)
@@ -1117,4 +1116,50 @@ def test_a_sign_in_install_that_leaves_a_partial_tool_installs_the_release_befor
     state = read_state()
     assert state.outcome is not None
     assert "docs/manual.md#install-a-release" in state.outcome.line
+    assert (state.waiting, windows_task.state) == (None, None)
+
+
+def test_a_partial_tool_whose_repair_waits_in_vain_ends_the_task_with_the_manual_s_repair(  # noqa: PLR0913 -- the fixtures
+    sign_in: list[str], windows_task: FakeUpgradeTask, monkeypatch: pytest.MonkeyPatch, hook_log: HookLog
+) -> None:
+    """A process of the tool that runs on after the failed uv call keeps the partial tool, so the outcome
+    names the repair of the manual, and no later sign-in runs the task again."""
+    waits = iter([None])
+
+    def second_wait_passes(seconds: float) -> None:
+        if next(waits, "passed") == "passed":
+            raise WaitPassedError(f"the quiet tool did not come within {seconds:g} seconds")
+
+    tool = PartialTool(VERSION)
+    monkeypatch.setattr(uv_tool, "run_command", tool)
+    monkeypatch.setattr(uv_tool, "wait_for_quiet_tool", second_wait_passes)
+    with pytest.raises(
+        uv_tool.CommandFailedError,
+        match=r"Access is denied\. \(os error 5\); the failed call left part of the tool, and the wait before its repair passed",
+    ):
+        upgrade.from_cache(NEWER, "")
+    assert "uv tool uninstall yesmerge" not in tool.commands
+    state = read_state()
+    assert state.outcome is not None
+    assert "docs/manual.md#install-a-release" in state.outcome.line
+    assert (state.waiting, windows_task.state) == (None, None)
+    assert [line["level"] for line in hook_log()] == ["ERROR"]
+
+
+def test_a_sign_in_install_whose_pin_fails_names_the_failure_in_the_outcome(
+    sign_in: list[str], windows_task: FakeUpgradeTask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failing_pin(version: str) -> None:
+        raise YesMergeError("`claude plugin install` exited 1")
+
+    monkeypatch.setattr(uv_tool, "run_command", UpgradedTool(VERSION))
+    monkeypatch.setattr(upgrade, "pin_steps", failing_pin)
+    with pytest.raises(YesMergeError):
+        upgrade.from_cache(NEWER, "")
+    state = read_state()
+    assert state.outcome is not None
+    assert state.outcome.line.startswith(f"YesMerge upgraded from {VERSION} to {NEWER} at the Windows sign-in.")
+    assert state.outcome.line.endswith(
+        f"The move of the plugin to {NEWER} failed, and the next session start tries again: `claude plugin install` exited 1"
+    )
     assert (state.waiting, windows_task.state) == (None, None)
