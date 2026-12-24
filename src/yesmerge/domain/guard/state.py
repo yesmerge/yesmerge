@@ -34,7 +34,7 @@ _MACHINE_CONFIG = MACHINE_CONFIG_FOLDER / "config.toml"
 #: The folder of the GitHub Apps' keys and tokens, each path of which is a tool state path.
 _GITHUB_APPS_FOLDER = MACHINE_CONFIG_FOLDER / GITHUB_APPS_FOLDER_NAME
 
-
+#: The database folder and the tool's install, each path of which is a tool state path.
 _TOOL_FOLDERS = (STATE_FOLDER, uv_tool_folder(current_platform()))
 #: The folders of the tool's own state, whose deletion `guard-state` refuses.
 _STATE_FOLDERS = (*_TOOL_FOLDERS, MACHINE_CONFIG_FOLDER)

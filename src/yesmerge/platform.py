@@ -135,6 +135,3 @@ def tool_command(platform: Platform) -> Path:
     """The installed tool's command, in `~/.local/bin` on every platform, as the program `yesmerge.exe`
     on Windows."""
     return Path.home() / ".local/bin" / (f"{TOOL_NAME}.exe" if platform == "windows" else TOOL_NAME)
-
-
-#: The database folder and the tool's install, each path of which is a tool state path.
