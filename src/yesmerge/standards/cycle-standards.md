@@ -127,9 +127,10 @@ take the step before you end the turn.
 | `GATE: waiting <the job that still runs>` | a Bash call or a background subagent of this session still runs, and you can take no other step |
 | `GATE: done` | this session has nothing left to do, and no job of the task still runs |
 
-Invoke the `messages-to-the-human` skill before you end a turn with `GATE: approval`,
-`GATE: decision`, `GATE: hold` or `GATE: done`. In a turn that ends with `GATE: reply`, put the
-answer in the first sentence.
+Invoke the `messages-to-the-human` skill before you send a decision brief, and before you end a
+turn with `GATE: approval`, `GATE: hold` or `GATE: done`. In a turn that ends with `GATE: reply`,
+put the answer in the first sentence. In a turn that asks for a step, put the step in the first
+sentence, and write no decision brief.
 
 ### The third failed fix
 
@@ -144,7 +145,7 @@ A failed fix is a change that you made to cure a failure, after which the failur
 
 ### An answer for a worker
 
-When the human answers, in your session, a decision brief that a worker wrote:
+When the human answers, in your session, a worker's turn that ended with `GATE: decision`:
 
 1. Post the human's answer on the worker's PR, or on the worker's issue when the worker has no
    PR, with `yesmerge answer <the PR or the issue> --quote "<the human's whole message>"`. Give the
