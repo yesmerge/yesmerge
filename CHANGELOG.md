@@ -77,6 +77,12 @@ as the notes of the GitHub release.
     claude plugin install yesmerge@yesmerge --scope local
     ```
 
+### Fixed
+
+- The usage tables and the agent strips no longer show the work on a pull request as `design` when the
+  pull request changes code and corrects a design spec. Only a pull request that changes a design spec
+  and no code, no test code and no configuration file counts as design.
+
 ## [0.1220.1] - 2026-12-23
 
 ### Added

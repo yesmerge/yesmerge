@@ -1618,10 +1618,11 @@ the item of the session's lease at the response's time. Without such a lease, th
 the item open at that time of the branch whose worktree folder holds the response's folder.
 
 The phase of a response names the part of the cycle that spent its tokens. A design item is a work
-item whose pull request adds or changes a file in `[project] specs_dir`, as the stored copy of the
-pull request's files names them. A response of a review session is in `design review` for a design
-item and in `review` otherwise. Any other response of a work item takes the first phase below whose
-start its time reached.
+item whose pull request adds or changes a file in `[project] specs_dir` and changes no code, no test
+code and no configuration file, as the stored copy of the pull request's files names them. A pull
+request that changes code and corrects a design spec is no design item. A response of a review
+session is in `design review` for a design item and in `review` otherwise. Any other response of a
+work item takes the first phase below whose start its time reached.
 
 1. `delivery` from the merge of the item's delivery until that delivery closed.
 2. `unassigned` after the merged delivery closed.
