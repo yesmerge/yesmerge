@@ -5,7 +5,7 @@ import io
 import json
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -25,7 +25,6 @@ from yesmerge.store.upgrade_state import (
     PluginInstall,
     UpgradeState,
     claimed,
-    local_day,
     read_state,
     release_claim,
     state_file,
@@ -39,6 +38,14 @@ HOME_REPOSITORY = MachineConfig().supervisor.home_repository
 PINNED = f"{HOME_REPOSITORY}#v{VERSION}"
 
 HookLog = Callable[[], list[dict[str, str]]]
+#: The local day of each test, so that a run that passes midnight claims no second day.
+TODAY = date(2026, 12, 24)
+
+
+@pytest.fixture(autouse=True)
+def fixed_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    for module in (upgrade_steps, upgrade):
+        monkeypatch.setattr(module, "local_day", lambda: TODAY)
 
 
 def unread_marketplace(_timeout: float) -> claude.Marketplace | None:
@@ -494,7 +501,7 @@ def test_the_first_plugin_session_start_of_a_day_starts_the_check(
     printed_session_start(monkeypatch, capsys)
     printed_session_start(monkeypatch, capsys)
     assert started_pins.checks == [CHECK_COMMAND]
-    release_claim("check", local_day())
+    release_claim("check", TODAY)
     printed_session_start(monkeypatch, capsys)
     assert started_pins.checks == [CHECK_COMMAND, CHECK_COMMAND]
 
@@ -549,7 +556,7 @@ def test_no_offer_without_a_newer_release_during_a_snooze_in_a_headless_run_or_o
     entrypoint: str,
     platform: str,
 ) -> None:
-    snoozed = None if snoozed_days is None else local_day() + timedelta(days=snoozed_days)
+    snoozed = None if snoozed_days is None else TODAY + timedelta(days=snoozed_days)
     write_state(UpgradeState(newest=newest, snoozed_through=snoozed))
     monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", entrypoint)
     monkeypatch.setattr(upgrade_steps, "current_platform", lambda: platform)
@@ -560,7 +567,7 @@ def test_no_offer_without_a_newer_release_during_a_snooze_in_a_headless_run_or_o
 def test_a_snooze_that_ended_yesterday_lets_the_offer_through(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    write_state(UpgradeState(newest=NEWER, snoozed_through=local_day() - timedelta(days=1)))
+    write_state(UpgradeState(newest=NEWER, snoozed_through=TODAY - timedelta(days=1)))
     assert printed_session_start(monkeypatch, capsys)["systemMessage"] == offer_line(NEWER)
 
 
@@ -569,7 +576,7 @@ def test_a_snooze_that_ended_yesterday_lets_the_offer_through(
 def test_a_plugin_of_another_marketplace_that_needs_a_newer_release_offers_it_in_each_session(  # noqa: PLR0913 -- the fixtures and the case
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], needed: str, offered: bool
 ) -> None:
-    write_state(UpgradeState(snoozed_through=local_day() + timedelta(days=7)))
+    write_state(UpgradeState(snoozed_through=TODAY + timedelta(days=7)))
     monkeypatch.setenv(PLUGIN_ROOT_VARIABLE, str(plugin_root(tmp_path, "synced", needed)))
     printed = [printed_session_start(monkeypatch, capsys) for _session in range(2)]
     assert [bool(each) for each in printed] == [offered, offered]
@@ -582,14 +589,14 @@ def test_a_plugin_of_another_marketplace_that_needs_a_newer_release_offers_it_in
 
 @pytest.mark.usefixtures("fake_claude")
 def test_the_check_writes_the_newest_release_into_the_state_file(monkeypatch: pytest.MonkeyPatch) -> None:
-    write_state(UpgradeState(snoozed_through=local_day()))
+    write_state(UpgradeState(snoozed_through=TODAY))
 
     def newest_release(repo: str, timeout: float) -> str:
         return f"v{NEWER}"
 
     monkeypatch.setattr(github, "newest_release", newest_release)
     assert main(["upgrade", "--check"]) == 0
-    assert read_state() == UpgradeState(newest=NEWER, snoozed_through=local_day())
+    assert read_state() == UpgradeState(newest=NEWER, snoozed_through=TODAY)
 
 
 def test_a_failed_check_gives_back_the_day_s_claim_and_logs_a_warning(
@@ -599,16 +606,16 @@ def test_a_failed_check_gives_back_the_day_s_claim_and_logs_a_warning(
         raise YesMergeError("`gh release list` exited 1: error connecting to api.github.com")
 
     monkeypatch.setattr(github, "newest_release", no_network)
-    assert claimed("check", local_day())
+    assert claimed("check", TODAY)
     assert main(["upgrade", "--check"]) == 1
-    assert claimed("check", local_day())
+    assert claimed("check", TODAY)
     (line,) = hook_log()
     assert (line["level"], line["hook"]) == ("WARNING", "upgrade-check")
     assert read_state() == UpgradeState()
 
 
 def test_the_claim_of_a_new_day_removes_the_claims_of_the_days_before() -> None:
-    today = local_day()
+    today = TODAY
     assert claimed("offer", today - timedelta(days=1))
     assert claimed("offer", today)
     assert not claimed("offer", today)
@@ -619,7 +626,7 @@ def test_the_claim_of_a_new_day_removes_the_claims_of_the_days_before() -> None:
 def test_later_stops_the_offer_for_the_days_named(arguments: list[str], days: int) -> None:
     write_state(UpgradeState(newest=NEWER))
     assert main(["upgrade", "--later", *arguments]) == 0
-    assert read_state() == UpgradeState(newest=NEWER, snoozed_through=local_day() + timedelta(days=days))
+    assert read_state() == UpgradeState(newest=NEWER, snoozed_through=TODAY + timedelta(days=days))
 
 
 def test_later_refuses_less_than_one_day(capsys: pytest.CaptureFixture[str]) -> None:
