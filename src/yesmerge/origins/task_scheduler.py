@@ -318,6 +318,14 @@ def install_upgrade_task(command: tuple[str, ...], timeout: float) -> None:
         _register(job, str(task_file), timeout)
 
 
+def elevated() -> bool:
+    """Whether this process runs with the token of an administrator that UAC elevated. A task that such a
+    process registers belongs to the group Administrators, so the task's own run, with the user's
+    limited token, cannot delete it."""
+    assert sys.platform == "win32", "UAC exists only on Windows"
+    return bool(ctypes.windll.shell32.IsUserAnAdmin())
+
+
 def upgrade_task_state(timeout: float) -> str | None:
     """The state of the upgrade task, such as `Ready` or `Running`, or None when no such task exists."""
     state = _task_states(timeout).get(UPGRADE_TASK)

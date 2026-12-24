@@ -235,7 +235,9 @@ session of each day reminds you that the upgrade waits, and no session offers an
 sessions see refused calls for about a minute. The next session that you open after the install tells
 you its outcome once. When a process of the tool still runs after 300 seconds, the task installs
 nothing and runs again at the next sign-in. When the uv call fails after it removed part of the tool,
-the task removes the tool and installs the release before again.
+the task removes the tool and installs the release before again. In a terminal that runs as
+administrator, `yesmerge upgrade <the version>` refuses, because the task's own run could not delete a
+task of an administrator.
 
 For a program from git, install a release by hand. `uv tool upgrade yesmerge` installs the newest
 release.

@@ -908,6 +908,8 @@ class FakeUpgradeTask:
         self.command: tuple[str, ...] = ()
         self.checks: list[tuple[str, ...]] = []
         self.check_fails = False
+        #: The process runs as an elevated administrator.
+        self.as_administrator = False
 
     def run(self, command: tuple[str, ...], _timeout: float) -> str:
         self.checks.append(command)
@@ -927,6 +929,9 @@ class FakeUpgradeTask:
     def read_state(self, _timeout: float) -> str | None:
         return self.state
 
+    def elevated(self) -> bool:
+        return self.as_administrator
+
 
 def which_uv(program: str) -> str | None:
     """The path of uv, the one program on the PATH of the tests on Windows."""
@@ -945,6 +950,7 @@ def windows_task(monkeypatch: pytest.MonkeyPatch) -> FakeUpgradeTask:
     monkeypatch.setattr(task_scheduler, "install_upgrade_task", fake.install)
     monkeypatch.setattr(task_scheduler, "start_upgrade_task", fake.start)
     monkeypatch.setattr(task_scheduler, "delete_upgrade_task", fake.delete)
+    monkeypatch.setattr(task_scheduler, "elevated", fake.elevated)
     monkeypatch.delenv("UV_FIND_LINKS", raising=False)
     return fake
 
@@ -971,6 +977,17 @@ def test_an_upgrade_on_windows_whose_check_fails_registers_nothing(
     assert main(["upgrade", NEWER]) == 1
     assert (windows_task.state, read_state().waiting) == (None, None)
     assert f"no version {NEWER} of yesmerge" in capsys.readouterr().err
+
+
+def test_an_upgrade_on_windows_from_an_elevated_process_registers_nothing(
+    windows_task: FakeUpgradeTask, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The task's own run, with the limited token of the sign-in, could not delete a task of an
+    administrator, and would run again at each sign-in."""
+    windows_task.as_administrator = True
+    assert main(["upgrade", NEWER, "--now"]) == 1
+    assert (windows_task.checks, windows_task.state, read_state().waiting) == ([], None, None)
+    assert "in a terminal that is not elevated" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

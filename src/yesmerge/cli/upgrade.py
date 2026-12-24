@@ -194,7 +194,13 @@ def _log_outcome(line: _UpgradeOutcome, level: LogLevel) -> None:
 
 def _approve_at_sign_in(version: str, *, now: bool) -> int:
     """Register the upgrade task of `version` and record the yes, under `MOVE_LOCK`, unless the task
-    exists already. Then run the task at once when `now` asks for it."""
+    exists already. Then run the task at once when `now` asks for it. An elevated process registers
+    nothing, because the task's run could not delete the task, and would run again at each sign-in."""
+    if task_scheduler.elevated():
+        raise YesMergeError(
+            f"this process runs as an elevated administrator; run `yesmerge upgrade {version}` in a terminal "
+            "that is not elevated, because the upgrade task cannot delete itself otherwise"
+        )
     timeout = load_machine_config().call_timeout_seconds
     with service.move_locked(service.MOVE_LOCK, timeout):
         if task_scheduler.upgrade_task_state(timeout) is None:
