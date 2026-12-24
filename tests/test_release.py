@@ -636,12 +636,10 @@ def pause_steps(machine: FakeMachine) -> list[str]:
     return [line for line in machine.commands if line in (PAUSE, RESUME) or line.startswith("uv tool install")]
 
 
-def test_deploy_keeps_the_jobs_paused_through_the_probes_and_the_roll_back(checkout: Path) -> None:
+def test_deploy_pauses_the_jobs_for_each_install_and_resumes_them(checkout: Path) -> None:
     machine = FakeMachine(broken={"0.98.0"})
     assert release.deploy(machine, checkout, HEAD) == 1
-    assert pause_steps(machine) == [PAUSE, f"{INSTALL}v0.98.0", f"{INSTALL}v0.97.0", RESUME]
-    paused = machine.commands[machine.commands.index(PAUSE) : machine.commands.index(RESUME)]
-    assert any("hook guard" in line for line in paused)
+    assert pause_steps(machine) == [PAUSE, f"{INSTALL}v0.98.0", RESUME, PAUSE, f"{INSTALL}v0.97.0", RESUME]
 
 
 def test_deploy_starts_no_runner_pass_on_a_machine_without_a_runner_job(checkout: Path) -> None:
@@ -685,10 +683,10 @@ def test_deploy_resumes_the_jobs_and_removes_the_install_marker_when_the_install
     assert not install_marker().exists()
 
 
-def test_deploy_holds_the_install_marker_from_the_fast_forward_through_the_probes(checkout: Path) -> None:
+def test_deploy_holds_the_install_marker_from_the_fast_forward_through_the_install(checkout: Path) -> None:
     """The guard logs a failure under the marker as one of the install. The release installed before
     may refuse the `yesmerge.toml` of the fast-forward, as it once refused `[health]` without
-    `reports_dir`."""
+    `reports_dir`. The setups and the probes run after the marker."""
     machine = FakeMachine()
     assert release.deploy(machine, checkout, HEAD) == 0
     marked = machine.marked_commands
@@ -696,8 +694,7 @@ def test_deploy_holds_the_install_marker_from_the_fast_forward_through_the_probe
     assert f"git merge --ff-only {HEAD}" in marked
     assert installs(machine) == ["v0.98.0"]
     assert any(line.startswith("uv tool install") for line in marked)
-    assert any("standards install" in line for line in marked)
-    assert any("hook guard" in line for line in marked)
+    assert not any("standards install" in line or "hook guard" in line for line in marked)
     assert not install_marker().exists()
 
 

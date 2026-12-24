@@ -184,15 +184,14 @@ def install_checked(run: Run, folder: Path, request: InstallRequest) -> bool:
         release = request.tag or before.tag
         if not release:
             raise YesMergeError(f"`{TOOL} version` names no installed release; install one with `uv tool install`")
-        with request.paused():
-            _install(run, _install_command(request.source, release, before.addons))
-            setups = {command: run(command, None) for command in SETUPS}
-            failed = _failures(setups, probes(run, release.removeprefix("v"), folder))
-            if failed:
-                print("; ".join(failed), file=sys.stderr)
-                if before.tag:
-                    _roll_back_unless_migrated(run, before, request.source)
-                return False
+        _install(run, request, _install_command(request.source, release, before.addons))
+    setups = {command: run(command, None) for command in SETUPS}
+    failed = _failures(setups, probes(run, release.removeprefix("v"), folder))
+    if failed:
+        print("; ".join(failed), file=sys.stderr)
+        if before.tag:
+            _roll_back_unless_migrated(run, before, request)
+        return False
     print(f"installed {release} with {len(before.addons)} add-ons")
     return True
 
@@ -284,14 +283,15 @@ def _installed_commits(run: Run, addons: Sequence[_ReceiptRequirement]) -> list[
     return [sources[addon.name] for addon in addons]
 
 
-def _install(run: Run, command: Sequence[str]) -> None:
-    """Run the install `command`. `uv tool install --force` rewrites the tool's files in place. A job
-    that starts meanwhile fails on a missing module, and a guard that runs meanwhile fails to import,
-    so the caller pauses the scheduled jobs and holds the install marker of `yesmerge.entry`. The pause
-    can take minutes, so the install writes the marker again before uv runs, and the marker's life
-    counts from there."""
-    install_marker().touch()
-    required(run, command)
+def _install(run: Run, request: InstallRequest, command: Sequence[str]) -> None:
+    """Run the install `command` while the scheduled jobs of `request` are paused. `uv tool install
+    --force` rewrites the tool's files in place. A job that starts meanwhile fails on a missing module,
+    and a guard that runs meanwhile fails to import, so the caller holds the install marker of
+    `yesmerge.entry`. The pause can take minutes, so the install writes the marker again before uv
+    runs, and the marker's life counts from there."""
+    with request.paused():
+        install_marker().touch()
+        required(run, command)
 
 
 def _install_command(source: ToolSource, tag: str, addons: Sequence[str]) -> list[str]:
@@ -334,7 +334,7 @@ def _schema_version() -> int:
         return 0
 
 
-def _roll_back_unless_migrated(run: Run, before: _InstalledTool, source: ToolSource) -> None:
+def _roll_back_unless_migrated(run: Run, before: _InstalledTool, request: InstallRequest) -> None:
     """Roll back to the tool `before`, unless the database left the schema that the tool had. The
     release of `before` refuses a database newer than its own schema."""
     schema_after = _schema_version()
@@ -345,19 +345,19 @@ def _roll_back_unless_migrated(run: Run, before: _InstalledTool, source: ToolSou
             file=sys.stderr,
         )
         return
-    _roll_back(run, before, source)
+    _roll_back(run, before, request)
     print(f"rolled back to {before.tag}", file=sys.stderr)
 
 
-def _roll_back(run: Run, before: _InstalledTool, source: ToolSource) -> None:
+def _roll_back(run: Run, before: _InstalledTool, request: InstallRequest) -> None:
     """Install the release installed before with the commits of its add-ons, because the newest commit of
     an add-on's branch can be the cause of the failure. Then write the receipt of before again, so that
     the next install follows the branch, not the commit. Run each command of `SETUPS` of that release
-    when it has the command of the standards. So the hooks call the command of that release. The caller
-    keeps the jobs paused and the marker in place."""
-    _install(run, _install_command(source, before.tag, before.addon_commits))
-    if before.addon_commits:
-        RECEIPT.write_text(before.receipt, encoding="utf-8")
+    when it has the command of the standards. So the hooks call the command of that release."""
+    with install_marked():
+        _install(run, request, _install_command(request.source, before.tag, before.addon_commits))
+        if before.addon_commits:
+            RECEIPT.write_text(before.receipt, encoding="utf-8")
     if run([*STANDARDS_INSTALL, "--help"], None).returncode == 0:
         for command in SETUPS:
             required(run, command)
