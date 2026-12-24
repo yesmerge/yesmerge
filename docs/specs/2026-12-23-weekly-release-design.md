@@ -22,9 +22,10 @@ plugin of the newest release.
   asking you when `main` holds unreleased changes and its tests pass.
 - The weekly release runs scenario A in a new Linux container on your Mac, with the token files of the
   test days. Scenario B joins after #273. A failed scenario holds the week's release.
-- A passed scenario deletes its own sample repository and each `tasklist-go-linux-*` repository of
-  the test account that is more than 24 hours old, also one of a Linux test day. A failed scenario
-  keeps its repository. The test account's token needs the scope `delete_repo` for the deletion.
+- After a passed `uninstall`, the scenario deletes its own sample repository and each
+  `tasklist-go-linux-*` repository of the test account that is more than 24 hours old, also one of a
+  Linux test day. A scenario that fails before that step keeps its repository. The test account's
+  token needs the scope `delete_repo`, and a repository that it cannot delete stays with a warning.
 - A repair of a broken setup, a security problem or lost data releases at once.
 - The tag goes on the commit that the scenario tested. Before the tag, YesMerge installs on Linux,
   macOS and Windows, and a test checks each command of the guide.
@@ -306,13 +307,14 @@ steps:
    - Create the sample's repository under the test account, named `tasklist-go-linux-<the date>-<six
      random letters>`.
    - Run the phase `install` with the marketplace of the clone (S13).
-5. Print each line of the phases and the driver, then one line `passed` or `failed: <the number of
-   failed cases>`. Exit 1 when a case fails. Stop at the first failed phase. After a passed
+5. Print each line of the phases and the driver. Stop at the first failed phase. After a passed
    `uninstall`, the step `delete repositories` prints one line `deleted <name>` or
    `warning delete <name>: <the error>` per repository, as the bullet **Old sample repositories**
    says.
-6. Remove the container with `docker rm --force`, also after a failure. Keep the image, so that the
-   next week builds it from Docker's cache.
+6. Remove the container with `docker rm --force`, also after a failure. A failed removal counts as
+   one failed case. Keep the image, so that the next week builds it from Docker's cache.
+7. Print one last line `passed` or `failed: <the number of failed cases>`. Exit 1 when a case
+   fails.
 
 The token values reach the container, as they reached the machine of each test day. The script makes
 no other copy.
