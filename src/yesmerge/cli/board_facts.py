@@ -4,6 +4,7 @@ PR, the local worktrees, the rows of the database, the session list with the pro
 transcripts.
 The gathering writes only the cached GitHub copies."""
 
+import re
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -20,9 +21,10 @@ from yesmerge.domain.board import asks_before_a_pull_request, runs_as_a_worker
 from yesmerge.domain.deliveries import OBSERVATION_SOURCE, open_after_the_merge, production_check_title
 from yesmerge.domain.intake import first_line
 from yesmerge.domain.kinds import backlog_branch, backlog_issue, issue_plan_name
+from yesmerge.domain.leases import RELEASED
 from yesmerge.domain.runner import relaunches_today
 from yesmerge.domain.tiers import moving_answer, tier_state
-from yesmerge.domain.turn_end import standing_turn_end_line
+from yesmerge.domain.turn_end import approval_pr, standing_turn_end_line, turn_end_line
 from yesmerge.domain.wedge import activity_at_open, in_turn, wedge_verdict, worker_activity
 from yesmerge.models import ClaudeSession, ProcessRow, YesMergeError
 from yesmerge.models.answers import HumanAnswer
@@ -356,6 +358,7 @@ def _branch_facts(reads: _Reads, name: str, task_branch: Branch | None) -> Branc
         gate=result,
         clean_review=_clean_review(connection, item, result),
         holder=_holder(reads, open_lease, holder_turn),
+        works_without_lease=pull is not None and _works_without_lease(reads, leases, pull.number),
         held_since=None if open_lease is None else open_lease.started_at,
         session=session,
         worker_activity=_worker_activity(reads, session),
@@ -413,7 +416,8 @@ def _intake_line(facts: PullRequestFacts | None, result: GateResult | None) -> s
 
 
 def _holder(reads: _Reads, lease: Lease | None, turn: LastTurn | None) -> Holder | None:
-    """The session of the open lease, when the session list lists it. A claim that no session took has none.
+    """The session of `lease`, the open lease or one that its session gave back, when the session list
+    lists it. A claim that no session took has none.
     `turn` is the standing turn-end line of the lease's session, by `standing_turn_end_line`."""
     session = None if lease is None or lease.session_id is None else reads.sessions.get(lease.session_id)
     if session is None:
@@ -431,6 +435,21 @@ def _holder(reads: _Reads, lease: Lease | None, turn: LastTurn | None) -> Holder
         in_turn=alive and in_turn(session),
         wedge=wedge_verdict(session, progress, table, now, project_markers=markers),
     )
+
+
+def _works_without_lease(reads: _Reads, leases: Sequence[Lease], pr: int) -> bool:
+    """Whether the session of the newest lease gave that lease back, would still keep the branch as its
+    holder, and does not wait for the yes on PR `pr`. The session's later turns can be about its other PR,
+    so the newest turn-end line that names PR `pr` says whether the session waits for the yes. A PR of
+    another repository with the same number reads as PR `pr`."""
+    newest = leases[-1] if leases else None
+    if newest is None or newest.session_id is None or newest.end_reason != RELEASED:
+        return False
+    session = _holder(reads, newest, _turn_of(newest.session_id, reads.transcript_scan))
+    responses = reads.transcript_scan.response_texts(newest.session_id)
+    lines = [turn_end_line(response.text) or "" for response in responses if response.at >= newest.started_at]
+    newest_of_the_pr = next((line for line in reversed(lines) if re.search(rf"#{pr}\b", line)), "")
+    return session is not None and session.keeps_the_branch and approval_pr(newest_of_the_pr) != pr
 
 
 def _worker_activity(reads: _Reads, session_id: str | None) -> WorkerActivity | None:

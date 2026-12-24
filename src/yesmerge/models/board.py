@@ -140,6 +140,10 @@ class BranchFacts(FrozenModel):
     #: A clean review covers the open PR's head. A review read that failed gives False.
     clean_review: bool = False
     holder: Holder | None = None
+    #: The session of the branch's newest lease gave that lease back with `yesmerge lease end`, would
+    #: still keep the branch by `Holder.keeps_the_branch`, and has not asked for the yes on the open PR.
+    #: A session holds one lease, so a session that builds two PRs gives back the lease of one of them.
+    works_without_lease: bool = False
     #: When the open lease began. None without an open lease.
     held_since: AwareDatetime | None = None
     #: The session of the newest lease whose session has a transcript.

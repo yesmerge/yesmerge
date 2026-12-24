@@ -61,10 +61,7 @@ three commands of step 2.
    ```
 
 3. Install YesMerge: `uv tool install --python 3.14 yesmerge`. The tool runs on Python 3.14, and uv
-   fetches Python 3.14 when the machine has none. Keep `--python 3.14`. Without it, uv installs the
-   tool for the machine's own Python. On a machine with Python 3.12 or 3.13, such as Ubuntu 24.04,
-   uv then picks the release 0.0.0, which only reserves the name on PyPI. The install then fails
-   with `No executables are provided by package yesmerge`.
+   fetches Python 3.14 when the machine has none.
 4. Write the standards, the skills and the hook below the home folder: `yesmerge standards install`
 5. Create the long-lived token with `yesmerge config worker-token`, in a terminal of your own. The
    command runs `claude setup-token`, which opens a browser and prints the token. The command then

@@ -157,6 +157,26 @@ def test_a_pr_that_wants_only_the_yes_asks_no_yes_while_its_session_still_works(
     assert {key_of(item) for item in items_of(facts)} == {"pr:4", "pr:5", "pr:6"}
 
 
+def test_a_pr_whose_session_works_without_a_lease_asks_no_yes_before_it_is_ready() -> None:
+    """Escape test: one session built PR 390 and a PR of another repository, and a session holds one lease.
+    So the session gave back the lease of PR 390. The dashboard showed Approve the implementation before
+    the first review round."""
+    stage_e = {"gate": gate(0, "ci_jobs", approval="want-of-yes", tier="human"), "works_without_lease": True}
+    ready = {"gate": gate(0, approval="want-of-yes", tier="human"), "clean_review": True, "works_without_lease": True}
+    facts = facts_of(
+        {
+            "pr/1": tiered("human", last_turn=turn("GATE: waiting review round 1 of #1"), **stage_e),
+            "pr/2": tiered("human", **stage_e),
+            "pr/3": tiered("human", last_turn=turn("GATE: approval #9"), **stage_e),
+            "pr/4": tiered("human", last_turn=turn("GATE: approval #9"), **ready),
+            "pr/5": tiered("human", approvals=(approval("hold"),), **stage_e),
+            "pr/6": tiered("human", **(stage_e | {"works_without_lease": False})),
+        }
+    )
+    assert {row.pr for row in inbox(facts, board(facts)).waiting_for_human} == {4, 5, 6}
+    assert {key_of(item) for item in items_of(facts)} == {"pr:4", "pr:5", "pr:6"}
+
+
 def test_a_later_pr_that_wants_only_the_yes_asks_for_it_while_its_row_shows_the_open_delivery() -> None:
     """The row of each branch shows the delivery of #7, which waits for its production check. A live
     session keeps `pr/9` and `pr/11` after a turn that ended at `GATE: done`, and drives `pr/10`. The

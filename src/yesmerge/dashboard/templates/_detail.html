@@ -1,7 +1,7 @@
 {# The one detail pane of a row of the Tasks tab. It holds what a row cannot: every item that asks the
-   human about the branch, or the row's status when nothing asks, the times, the issue's own lines, the
-   brief, the failing checks with their details, the last turn-end line, the worker's last lines, every
-   action that applies to the row, and the page slot `tasks.detail` of the add-ons.
+   human about the branch, or the row's status when nothing asks, the page slot `tasks.detail` of the
+   add-ons, the times, the issue's own lines, the brief, the failing checks with their details, the last
+   turn-end line, the worker's last lines, and every action that applies to the row.
    Every top-level element carries its own `data-part` name, so a new reading replaces only the parts
    whose HTML changed. #}
 {% from "_open_session.html" import open_session_attributes -%}
@@ -41,6 +41,8 @@
     {% if row.worker %} · worker <span class="worker color-{{ row.worker.color }}" data-hint="{{ row.worker.title }}">{{ row.worker.label }}</span>{% endif %}</p>
 </section>
 {% endif %}
+
+{% if addon_slot %}<div class="detail-block" data-part="addons">{{ addon_slot }}</div>{% endif %}
 
 <section class="detail-block" data-part="times">
   <h4>Times</h4>
@@ -138,4 +140,3 @@
   </div>
   {% endif %}
 </div>
-{% if addon_slot %}<div class="detail-block" data-part="addons">{{ addon_slot }}</div>{% endif %}
