@@ -11,5 +11,4 @@ item 9 of the tier-human list: a disagreement between two sources that survives 
 stage A step 3: Run `cd <the path that the command printed>`.
 stage B step 6: Invoke the `independent-review` skill, and run stage E,
 stage C step 4: Commit, push and open the PR.
-stage C step 6: Record the evidence and the complexity:
 stage G step 3: Close the delivery as the bullet below that
