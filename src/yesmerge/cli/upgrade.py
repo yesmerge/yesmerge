@@ -192,6 +192,13 @@ def _log_outcome(line: _UpgradeOutcome, level: LogLevel) -> None:
     append_log_line(HOOK_LOG, datetime.now(UTC), level, line)
 
 
+#: The line of a Windows yes, by whether an upgrade task waited already.
+_YES_LINES = {
+    False: "{tool} installs {version} at your next Windows sign-in",
+    True: "an upgrade of {tool} waits for the next Windows sign-in already",
+}
+
+
 def _approve_at_sign_in(version: str, *, now: bool) -> int:
     """Register the upgrade task of `version` and record the yes, under `MOVE_LOCK`, unless the task
     exists already. Then run the task at once when `now` asks for it. An elevated process registers
@@ -203,11 +210,10 @@ def _approve_at_sign_in(version: str, *, now: bool) -> int:
         )
     timeout = load_machine_config().call_timeout_seconds
     with service.move_locked(service.MOVE_LOCK, timeout):
-        if task_scheduler.upgrade_task_state(timeout) is None:
+        waits = task_scheduler.upgrade_task_state(timeout) is not None
+        if not waits:
             _register_task(version, timeout)
-            print(f"{TOOL_NAME} installs {version} at your next Windows sign-in")
-        else:
-            print(f"an upgrade of {TOOL_NAME} waits for the next Windows sign-in already")
+        print(_YES_LINES[waits].format(tool=TOOL_NAME, version=version))
     if now:
         _run_task_now(timeout)
     return 0
@@ -291,11 +297,16 @@ def _install_at_sign_in(line: _UpgradeOutcome) -> None:
         update_state(outcome=_outcome(waited + "It runs again at the next sign-in."))
         raise
     except YesMergeError as error:
-        pin_failed = _PIN_FAILED.format(version=line.version, error=error) if line.outcome == "installed" else ""
-        _end_task(_sign_in_line(line, str(error)) + pin_failed)
+        _end_task(_sign_in_line(line, str(error)) + _pin_failure(line, error))
         raise
     # Each outcome without an exception ends here; `_CHECK_FAILED` shows only in the outcome `failed`.
     _end_task(_sign_in_line(line, _CHECK_FAILED))
+
+
+def _pin_failure(line: _UpgradeOutcome, error: YesMergeError) -> str:
+    """The end of the outcome when `error` came after the install of `line`, from the move of the
+    plugin, and an empty text otherwise."""
+    return _PIN_FAILED.format(version=line.version, error=error) if line.outcome == "installed" else ""
 
 
 def _sign_in_line(line: _UpgradeOutcome, error: str) -> str:
