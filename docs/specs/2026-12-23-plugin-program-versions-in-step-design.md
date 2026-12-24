@@ -127,9 +127,9 @@ changes. To install now, say "upgrade now": open sessions then see refused calls
 | `_install_checked`, `probes`, `_roll_back_unless_migrated`, `install_marked` and the receipt reading of `scripts/release.py` | move into `src/yesmerge/origins/uv_tool.py`, with the install source as a parameter | S12 and S16. The deploy passes `git+<repository>@<tag>`, and `upgrade` passes `yesmerge==<version>`. The moved steps keep the lock, the marker, the add-ons, `standards install`, the probes and the rollback. |
 | `job_unloaded` of `scripts/release.py` | becomes `paused` of each scheduler origin, beside `loaded_jobs`, with a method of the same name in `Scheduler` of `src/yesmerge/cli/service.py` | the install pauses each loaded job on every platform. launchd unloads and loads the job, systemd stops and starts the unit, and the Task Scheduler ends, disables and enables the task. |
 | `MOVE_LOCK` and `move_locked` of `src/yesmerge/cli/service.py` | reuses | S16 |
-| the update part of `_plugin_step`, and `_checkouts_that_enable_the_plugin`, of `scripts/release.py` | moves into `src/yesmerge/cli/plugin_check.py` | S7 installs the plugin in the same projects |
+| `plugin_rows` of `src/yesmerge/origins/claude.py` | reuses | S7 lists each install of the plugin, with its scope and its folder, from its rows |
 | `install_plugin` and `has_marketplace` of `src/yesmerge/origins/claude.py`, and `install` of `src/yesmerge/cli/plugin_check.py` | changes `install_plugin` and `install`: the tag in place of `#release`; reuses `has_marketplace` | S6, S7 |
-| `install` and `restart` of `src/yesmerge/origins/task_scheduler.py` | reuses, with a task that has one logon trigger | S12 on Windows |
+| `_write_task` and `_register` of `src/yesmerge/origins/task_scheduler.py` | reuses in the new `install_upgrade_task`, with a uv action and one logon trigger | S12 on Windows. `install` writes the action of a service job and a repeated trigger. |
 | `INSTALL_MARKER` and `INSTALL_MARKER_SECONDS` of `src/yesmerge/entry.py` | reuses | S14. The marker already means "an install of the tool runs". |
 | `plugin/hooks/yesmerge-hook` | changes: the marker check and the missing-program line | S14, S17 |
 | `append_log_line` of `src/yesmerge/store/logs.py`, with `HOOK_LOG` | reuses | the outcome lines of `upgrade` |
@@ -169,10 +169,12 @@ The pin, `upgrade --pin`, takes these steps:
 
 1. When the state file holds a pin, resume it at the step that the record names, and skip step 2.
 2. Do nothing when `has_marketplace` finds no marketplace `yesmerge`, such as on the machine of a
-   directory user. Otherwise list the installs to restore: each install of `yesmerge@yesmerge` that
-   `claude plugin list --json` reports, with its scope and its project folder. Write the pin, its
+   directory user. Otherwise list the installs to restore: each install of `yesmerge@yesmerge` among the rows of
+   `plugin_rows`, with its scope and its project folder. Write the pin, its
    version and its installs into the state file, at the step "remove".
-3. **remove**: Run `claude plugin marketplace remove yesmerge`, and move the record to "add".
+3. **remove**: Run `claude plugin marketplace remove yesmerge`, and move the record to "add". When
+   `has_marketplace` finds no marketplace `yesmerge`, skip the removal, because a killed pin can
+   leave the record at this step after the removal passed.
    Claude Code has no command that changes the source of a marketplace, and the removal uninstalls
    the plugin from every scope.
 4. **add**: Run `claude plugin marketplace add <home_repository>#v<version>`, and move the record to
@@ -279,7 +281,9 @@ The moved install of `uv_tool.py` takes the steps of `_install_checked` today, f
    `uv tool install --python 3.14 --force <the source> --with <each add-on of the receipt>`.
    An add-on from git stays, and an add-on in another form stops the install before uv runs.
 5. Run `standards install` and the probes of the new program. On a failure, roll back unless the
-   database schema moved, as `_roll_back_unless_migrated` does.
+   database schema moved, as `_roll_back_unless_migrated` does. The rollback writes the install
+   marker again before its uv call, with a plain write of the file, so that step 7 alone removes the
+   marker.
 6. For `upgrade`, run the pin's steps for the version.
 7. On every exit, resume each paused job to the state that it had before, and remove the marker.
 
