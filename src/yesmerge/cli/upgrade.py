@@ -121,11 +121,19 @@ def install(version: str) -> int:
         _log_outcome(_UpgradeOutcome(before=before, version=version, outcome=f"failed: {error}"), "WARNING")
         raise
     notes = RELEASE_NOTES.format(repository=load_machine_config().supervisor.home_repository, version=version)
-    line = _UpgradeOutcome(before=before, version=version, outcome=outcome)
-    _log_outcome(line, "ERROR" if outcome == "failed" else "INFO")
-    if outcome == "installed":
-        print(f"upgraded {TOOL_NAME} from {before} to {version}; what's new: {notes}")
-    return 1 if outcome == "failed" else 0
+    level, exit_code, printed = _OUTCOMES[outcome]
+    _log_outcome(_UpgradeOutcome(before=before, version=version, outcome=outcome), level)
+    print(printed.format(tool=TOOL_NAME, before=before, version=version, notes=notes))
+    return exit_code
+
+
+#: The outcome of `_install_newer`: its level in the hook log, the exit code of `upgrade <version>`,
+#: and the line that it prints.
+_OUTCOMES: dict[str, tuple[LogLevel, int, str]] = {
+    "installed": ("INFO", 0, "upgraded {tool} from {before} to {version}; what's new: {notes}"),
+    "current": ("INFO", 0, "{tool} {before} is not older than {version}; installed nothing"),
+    "failed": ("ERROR", 1, "the upgrade of {tool} from {before} to {version} failed, as the lines above say"),
+}
 
 
 def _install_newer(version: str) -> str:
@@ -134,7 +142,6 @@ def _install_newer(version: str) -> str:
     failed. The caller holds `MOVE_LOCK`, so the installed release cannot change after its read."""
     installed = uv_tool.installed_tag(uv_tool.run_command).removeprefix("v")
     if installed and release_key(installed) >= release_key(version):
-        print(f"{TOOL_NAME} {installed} is installed, which is not older than {version}; installed nothing")
         return "current"
     request = uv_tool.InstallRequest(tag=f"v{version}", source=INDEX_SOURCE, paused=service.jobs_paused)
     if not uv_tool.install_checked(uv_tool.run_command, Path.cwd(), request):

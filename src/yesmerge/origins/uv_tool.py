@@ -144,7 +144,9 @@ def installed_tag(run: Run) -> str:
 def from_package_index() -> bool:
     """Whether uv installed the core of the tool from a package index, such as PyPI: the receipt names
     no source for the core, such as `git` or `path`. False on a machine without the receipt, such as
-    one that runs the program from a checkout."""
+    one that runs the program from a checkout. `installed_from_index` of `yesmerge.store.connection`
+    answers for the running distribution, which pip can also install from PyPI. An upgrade needs the
+    receipt, because only uv's tool takes `uv tool install`."""
     try:
         receipt = RECEIPT.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -165,7 +167,7 @@ def install_checked(run: Run, folder: Path, request: InstallRequest) -> bool:
         release = request.tag or before.tag
         if not release:
             raise YesMergeError(f"`{TOOL} version` names no installed release; install one with `uv tool install`")
-        _install(run, request._replace(tag=release), before.addons)
+        _install(run, request, _install_command(request.source, release, before.addons))
     setups = {command: run(command, None) for command in SETUPS}
     failed = _failures(setups, probes(run, release.removeprefix("v"), folder))
     if failed:
@@ -264,19 +266,21 @@ def _installed_commits(run: Run, addons: Sequence[_ReceiptRequirement]) -> list[
     return [sources[addon.name] for addon in addons]
 
 
-def _install(run: Run, request: InstallRequest, addons: Sequence[str]) -> None:
-    """Install the release tag of `request` from its source with `addons`, while the scheduled jobs
-    are paused. `uv tool install --force` rewrites the tool's files in place. A job that starts
-    meanwhile fails on a missing module, and a guard that runs meanwhile fails to import, so the caller
-    holds the install marker of `yesmerge.entry`. The pause can take minutes, so the install writes the
-    marker again before uv runs, and the marker's life counts from there."""
-    if request.tag is None:
-        raise YesMergeError("an install needs the tag of a release")
-    with_addons = [option for addon in addons for option in ("--with", addon)]
+def _install(run: Run, request: InstallRequest, command: Sequence[str]) -> None:
+    """Run the install `command` while the scheduled jobs of `request` are paused. `uv tool install
+    --force` rewrites the tool's files in place. A job that starts meanwhile fails on a missing module,
+    and a guard that runs meanwhile fails to import, so the caller holds the install marker of
+    `yesmerge.entry`. The pause can take minutes, so the install writes the marker again before uv
+    runs, and the marker's life counts from there."""
     with request.paused():
         install_marker().touch()
-        source = request.source
-        required(run, [*TOOL_INSTALL, *source.options, *with_addons, source.requirement(request.tag)])
+        required(run, command)
+
+
+def _install_command(source: ToolSource, tag: str, addons: Sequence[str]) -> list[str]:
+    """The `uv tool install` of the release `tag` from `source` with `addons`."""
+    with_addons = [option for addon in addons for option in ("--with", addon)]
+    return [*TOOL_INSTALL, *source.options, *with_addons, source.requirement(tag)]
 
 
 @contextmanager
@@ -334,7 +338,7 @@ def _roll_back(run: Run, before: _InstalledTool, request: InstallRequest) -> Non
     the next install follows the branch, not the commit. Run each command of `SETUPS` of that release
     when it has the command of the standards. So the hooks call the command of that release."""
     with install_marked():
-        _install(run, request._replace(tag=before.tag), before.addon_commits)
+        _install(run, request, _install_command(request.source, before.tag, before.addon_commits))
         if before.addon_commits:
             RECEIPT.write_text(before.receipt, encoding="utf-8")
     if run([*STANDARDS_INSTALL, "--help"], None).returncode == 0:
