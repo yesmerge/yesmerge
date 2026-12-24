@@ -5,8 +5,9 @@
 `install_checked` installs one release while the caller holds `MOVE_LOCK` of `yesmerge.cli.service`.
 It writes the install marker of `yesmerge.entry`, pauses the scheduled jobs, and installs the release with each add-on of the
 receipt. It then installs the standards of the release with `yesmerge standards install`, and runs the
-probes of the new program. A failed setup or probe reinstalls the release that was installed before,
-with its standards and with the commits of the add-ons that were installed before. When `PRAGMA
+probes of the new program. A failed setup or probe, and a uv call of the install that passed its time
+limit, reinstall the release that was installed before, with its standards and with the commits of the
+add-ons that were installed before. When `PRAGMA
 user_version` of the database moved during the install, a command of the new release migrated the
 database, and the release installed before refuses a newer database. The install then keeps the new
 release.
@@ -190,9 +191,9 @@ def from_package_index() -> bool:
 
 def install_checked(run: Run, folder: Path, request: InstallRequest) -> bool:
     """Install the release of `request` with the add-ons of the installed tool, and run the setups and
-    the probes, whose guard probe runs in `folder`. When one failed, roll back to what was installed
-    before, unless the database schema moved during the install, and return False. The caller holds
-    `MOVE_LOCK`."""
+    the probes, whose guard probe runs in `folder`. When one failed, or when the uv call passed its time
+    limit, roll back to what was installed before, unless the database schema moved during the install,
+    and return False. The caller holds `MOVE_LOCK`."""
     with install_marked():
         before = _installed_tool(run)
         release = request.tag or before.tag
@@ -201,10 +202,15 @@ def install_checked(run: Run, folder: Path, request: InstallRequest) -> bool:
         with request.paused():
             try:
                 _install(run, _install_command(request.source, release, before.addons))
+            except CommandTimedOutError as error:
+                # uv may have rewritten part of the tool, and a passed probe cannot show that the rest of
+                # the tool works, so the install rolls back without the setups and the probes.
+                failed = [str(error)]
             except CommandFailedError as error:
                 raise ToolUnchangedError(str(error)) from error
-            setups = {command: run(command, None) for command in SETUPS}
-            failed = _failures(setups, probes(run, release.removeprefix("v"), folder))
+            else:
+                setups = {command: run(command, None) for command in SETUPS}
+                failed = _failures(setups, probes(run, release.removeprefix("v"), folder))
             if failed:
                 print("; ".join(failed), file=sys.stderr)
                 if before.tag:

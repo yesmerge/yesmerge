@@ -759,22 +759,29 @@ def test_an_upgrade_logs_the_failure_that_ends_it(  # noqa: PLR0913 -- the fixtu
 
 
 class KilledInstall(UpgradedTool):
-    """The tool of `UpgradedTool` whose uv call passes its time limit, after which uv may have
-    rewritten part of the tool."""
+    """The tool of `UpgradedTool` whose uv call of `NEWER` passes its time limit, after uv rewrote the
+    version of the tool, so that the probes of `NEWER` would pass."""
 
     def __call__(self, command: Sequence[str], stdin: str | None = None) -> Result:
-        if " ".join(command).startswith(INDEX_INSTALL):
-            self.commands.append(" ".join(command))
+        result = super().__call__(command, stdin)
+        if " ".join(command) == f"{INDEX_INSTALL}{NEWER}":
             return Result(uv_tool.TIMED_OUT, "", "the command passed its time limit of 300 s")
-        return super().__call__(command, stdin)
+        return result
 
 
-def test_an_upgrade_whose_install_passes_its_time_limit_logs_at_error(
-    upgraded: list[str], monkeypatch: pytest.MonkeyPatch, hook_log: HookLog
+def test_an_upgrade_whose_install_passes_its_time_limit_rolls_back_and_logs_at_error(  # noqa: PLR0913 -- the fixtures
+    upgraded: list[str], monkeypatch: pytest.MonkeyPatch, hook_log: HookLog, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(uv_tool, "run_command", KilledInstall(VERSION))
-    with pytest.raises(YesMergeError, match="exited 124"):
-        upgrade.install(NEWER)
+    """uv may have rewritten part of the tool, so the install rolls back without the probes."""
+    tool = KilledInstall(VERSION)
+    monkeypatch.setattr(uv_tool, "run_command", tool)
+    assert main(["upgrade", NEWER]) == 1
+    after_install = tool.commands[tool.commands.index(f"{INDEX_INSTALL}{NEWER}") + 1 :]
+    assert [line for line in after_install if line.startswith("uv tool") or "hook guard" in line] == [
+        f"{INDEX_INSTALL}{VERSION}"
+    ]
+    assert upgraded == []
+    assert "exited 124: the command passed its time limit of 300 s" in capsys.readouterr().err
     assert [line["level"] for line in hook_log()] == ["ERROR"]
     assert not install_marker().exists()
 
