@@ -313,8 +313,9 @@ running tool.
   as it was, and `upgrade` prints the error at WARNING. A failed step 5 logs at ERROR. Each `uv`
   call of the install, and each `claude` call of the pin that changes the marketplace or the plugin,
   has the time limit of 300 s that `install_plugin` uses. The reads of the pin keep
-  `call_timeout_seconds` of the machine config. A uv call that passes its time limit logs at ERROR,
-  because uv may have rewritten part of the tool, and step 6 removes the marker. A process that a
+  `call_timeout_seconds` of the machine config. A uv call of step 4 that passes its time limit
+  logs at ERROR, because uv may have rewritten part of the tool. The install then skips the setups
+  and the probes of step 5, and rolls back as after a failed step 5. Step 6 removes the marker. A process that a
   signal kills during the install, such as at the timeout of the deploy step, logs nothing and
   leaves the marker, which counts no more after `INSTALL_MARKER_SECONDS`, 600 seconds.
 - **Two runs at once (S16)**: The lock lets one upgrade, one deploy or one `yesmerge service`
