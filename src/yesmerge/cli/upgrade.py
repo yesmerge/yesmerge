@@ -287,8 +287,8 @@ def from_cache(version: str, find_links: str) -> int:
 
 def _install_at_sign_in(line: _UpgradeOutcome) -> None:
     """Install the release of `line` once no process of the tool runs, record the outcome, clear the
-    yes and delete the task. A wait that passes installs nothing, and keeps the yes and the task for
-    the next sign-in."""
+    yes and delete the task. Only a passed wait before the install keeps the yes and the task for the
+    next sign-in. A passed wait before the repair of a partial tool ends the task as a failed install."""
     quiet = partial(uv_tool.wait_for_quiet_tool, service.PAUSE_WAIT_SECONDS)
     try:
         _install_newer(line, quiet)
