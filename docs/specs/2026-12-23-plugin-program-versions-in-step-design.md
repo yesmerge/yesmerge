@@ -310,8 +310,10 @@ running tool.
 
 - **Failure path**: uv answers with an error when PyPI does not serve the version, when the network
   is down, or when uv is missing. uv fetches every package before it removes one, so the tool stays
-  as it was, and `upgrade` prints the error at WARNING. A failed step 5 logs at ERROR. Each `claude`
-  and `uv` call of the install and of the pin has the time limit of 300 s that `install_plugin` uses.
+  as it was, and `upgrade` prints the error at WARNING. A failed step 5 logs at ERROR. Each `uv`
+  call of the install, and each `claude` call of the pin that changes the marketplace or the plugin,
+  has the time limit of 300 s that `install_plugin` uses. The reads of the pin keep
+  `call_timeout_seconds` of the machine config.
   A killed install logs at ERROR, because uv may have rewritten part of the tool, and leaves the
   marker, which counts no more after `INSTALL_MARKER_SECONDS`, 600 seconds.
 - **Two runs at once (S16)**: The lock lets one upgrade, one deploy or one `yesmerge service`
