@@ -61,12 +61,9 @@ def pin_steps(version: str) -> None:
 
 def _installs() -> tuple[PluginInstall, ...]:
     """Each install of the plugin that `plugin_rows` lists, at its scope, in its project folder, or in
-    the home folder for the scope `user`. The list leaves out a project or a local install whose folder
-    is gone: Claude Code keeps the row of a removed folder, and its install would fail at each session
-    start."""
+    the home folder for the scope `user`."""
     rows = claude.plugin_rows(Path.home(), None, load_machine_config().call_timeout_seconds)
-    installs = (PluginInstall(scope=row.scope, folder=row.project_path or Path.home()) for row in rows)
-    return tuple(dict.fromkeys(install for install in installs if install.folder.is_dir()))
+    return tuple(dict.fromkeys(PluginInstall(scope=row.scope, folder=row.project_path or Path.home()) for row in rows))
 
 
 def _resume(pin: Pin) -> None:
@@ -90,8 +87,8 @@ def _resume(pin: Pin) -> None:
 def _install_each(pin: Pin) -> None:
     """Install the plugin for each install of `pin`, and drop each install that passed from the record.
     A failed install keeps its place in the record, and raises after the other installs. An install
-    whose folder is gone, such as a project removed after the record was written, leaves the record
-    without a run, because it would fail at each later pin."""
+    whose folder is gone leaves the record without a run: Claude Code keeps the row of a removed
+    folder, and its install would fail at each later pin."""
     failures = list[str]()
     for install in pin.installs:
         try:

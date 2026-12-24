@@ -173,11 +173,8 @@ The pin, `upgrade --pin`, takes these steps:
 2. Do nothing when `has_marketplace` finds no marketplace `yesmerge`, such as on the machine of a
    directory user. Otherwise list the installs to restore: each install of `yesmerge@yesmerge` among the rows of
    `plugin_rows`, with its scope and its project folder. `plugin_rows` lists the installs of every
-   folder and every scope, also a user install outside the registered projects. Leave out each
-   project or local install whose folder no longer exists: Claude Code keeps the row of a removed
-   folder, as 7 of the 11 rows on the maintainer's machine showed on 2026-12-24, and step 5 would
-   fail on it at each session start. Write the pin, its version and its installs into the state
-   file, at the step "remove".
+   folder and every scope, also a user install outside the registered projects. Write the pin, its
+   version and its installs into the state file, at the step "remove".
 3. **remove**: Run `claude plugin marketplace remove yesmerge`, and move the record to "add". When
    `has_marketplace` finds no marketplace `yesmerge`, skip the removal, because a killed pin can
    leave the record at this step after the removal passed.
@@ -187,7 +184,10 @@ The pin, `upgrade --pin`, takes these steps:
    "install".
 5. **install**: Run `claude plugin install yesmerge@yesmerge --scope <the scope>` for each install
    that the record still holds, in its project folder for a project or a local install, and in the
-   home folder for a user install. Remove each install that passed.
+   home folder for a user install. Remove each install that passed. Remove without a run each
+   project or local install whose folder no longer exists: Claude Code keeps the row of a removed
+   folder, as 7 of the 11 rows on the maintainer's machine showed on 2026-12-24, and its install
+   would fail at each session start.
 6. Remove the pin from the state file when no install is left.
 
 A pin resumes at the step of its record, so it runs step 3 only until the record moves to "add",
@@ -215,8 +215,11 @@ T2 first checks on a scratch home folder that these steps keep `enabledPlugins` 
 block. `upgrade_steps` returns at once in each case of S5: the receipt of the tool names a source for
 the core, such as `git` or `path`, or the machine has no receipt.
 
-The run of the user settings entry takes only step 2, from the state file. The plugin's run takes
-step 4 always, and the other steps in order, until the first that prints:
+The run of the user settings entry takes only step 2, from the state file. While the user settings
+file holds that entry and the state file holds a pin, the plugin's run leaves the pin to the
+entry's run, so the session shows the pin line once. The plugin's run then takes no step that
+prints, and still takes step 4. Otherwise the plugin's run takes step 4 always, and the other steps in order, until the first that
+prints:
 
 1. **Outcome (S15)**: In an interactive session, when the claim of the outcome succeeds, print the
    outcome.
