@@ -264,7 +264,7 @@ page that the page's poll replaces:
 | Page slot | Place | Context |
 |---|---|---|
 | `tasks.rows` | the end of the Tasks list | the rows of the shown projects, before the filters of the list |
-| `tasks.detail` | the end of a row's detail pane | that row |
+| `tasks.detail` | a row's detail pane, under what the row asks the human or its status | that row |
 | `usage.below_chart` | under the chart of the Usage tab | the week, the day or the dragged period |
 | `reviews.below_tiles` | under the five score tiles | the project and the category |
 
