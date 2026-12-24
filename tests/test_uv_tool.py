@@ -4,11 +4,15 @@ deploy, and `tests/test_upgrade.py` through `yesmerge upgrade <version>`."""
 
 import subprocess
 import sys
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
+import psutil
 import pytest
 
-from yesmerge.models import YesMergeError
+from yesmerge.models import YesMergeError, scheduled_jobs
+from yesmerge.models.scheduled_jobs import WaitPassedError
 from yesmerge.origins import uv_tool
 from yesmerge.origins.command import CommandTimedOutError
 
@@ -92,3 +96,68 @@ def test_only_a_run_of_a_whole_program_runs_without_the_time_limit(
     monkeypatch.setattr(subprocess, "run", recorded_run)
     uv_tool.run_command(command)
     assert timeouts == [timeout]
+
+
+class Processes:
+    """The processes of the machine at each read, from the first list of `reads` on, and the last list
+    for each later read."""
+
+    def __init__(self, *reads: list[str]) -> None:
+        self.reads = list(reads)
+        self.count = 0
+
+    def __call__(self, attributes: list[str], ad_value: str) -> list[SimpleNamespace]:
+        assert (attributes, ad_value) == (["exe"], "")
+        self.count += 1
+        programs = self.reads.pop(0) if len(self.reads) > 1 else self.reads[0]
+        return [SimpleNamespace(info={"exe": program}) for program in programs]
+
+
+@pytest.fixture
+def tool_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The tool's folder, a quiet time of 0 s, and a wait that tests again at once."""
+    folder = tmp_path / "uv" / "tools" / "yesmerge"
+    monkeypatch.setattr(uv_tool, "TOOL_FOLDER", folder)
+    monkeypatch.setattr(uv_tool, "QUIET_SECONDS", 0.0)
+    monkeypatch.setattr(scheduled_jobs, "_POLL_SECONDS", 0.0)
+    return folder
+
+
+def test_the_wait_for_a_quiet_tool_ends_when_no_program_of_the_tool_runs(
+    tool_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A process without a readable program, and a program outside the tool's folder, such as the
+    release of uv's cache, do not hold the tool's files."""
+    guard = str(tool_folder / "Scripts" / "python.exe")
+    processes = Processes([guard, ""], [guard], ["", str(tool_folder.parent / "cache" / "yesmerge.exe")])
+    monkeypatch.setattr(psutil, "process_iter", processes)
+    uv_tool.wait_for_quiet_tool(5)
+    assert processes.count == 3
+
+
+def test_the_wait_for_a_quiet_tool_passes_its_limit_while_a_program_of_the_tool_runs(
+    tool_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(psutil, "process_iter", Processes([str(tool_folder / "Scripts" / "yesmerge-job.exe")]))
+    with pytest.raises(WaitPassedError, match="without a process of"):
+        uv_tool.wait_for_quiet_tool(0)
+
+
+def test_a_process_of_the_tool_starts_the_quiet_seconds_again(
+    tool_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A process at second 3 moves the end of the wait from second 5 to second 8, with a clock that each
+    poll of one second moves on."""
+    clock = [0.0]
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    monkeypatch.setattr(uv_tool, "QUIET_SECONDS", 5.0)
+    monkeypatch.setattr(scheduled_jobs, "_POLL_SECONDS", 1.0)
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(time, "sleep", sleep)
+    guard = str(tool_folder / "Scripts" / "python.exe")
+    monkeypatch.setattr(psutil, "process_iter", Processes([guard], [], [], [guard], []))
+    uv_tool.wait_for_quiet_tool(60)
+    assert clock[0] == 8.0
