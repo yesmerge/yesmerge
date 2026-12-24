@@ -92,8 +92,9 @@ RUNNER_PASS_WAIT_SECONDS = 300.0
 JOB_UNLOAD_WAIT_SECONDS = 10.0
 RUNNER_POLL_SECONDS = 1.0
 #: The paths whose files the installed tool is built from. A change there needs a new version. The
-#: package's `skills` folder and its `message_display_hook.sh` are links into `plugin/`.
-PACKAGE = ("src/", "pyproject.toml", "plugin/")
+#: package's `skills` folder and its `message_display_hook.sh` are links into `plugin/`. The release PR
+#: writes `plugin/program-version`, which the tool does not hold, so a change of that file needs no tag.
+PACKAGE = ("src/", "pyproject.toml", "plugin/", ":(exclude)plugin/program-version")
 #: The `git tag` options that list the release tags `vX.Y.Z`, the highest version first.
 RELEASE_TAGS = ("--list", "v[0-9]*", "--sort=-v:refname")
 #: The fetch of the tags of `origin`, which also takes the commit that follows it on the command line.

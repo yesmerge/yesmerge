@@ -57,6 +57,8 @@ jobs:
           test -f "dist/yesmerge-${version}.tar.gz"
           uv tool install "dist/yesmerge-${version}-py3-none-any.whl"
           test "$("$(uv tool dir --bin)/yesmerge" version)" = "$version"
+          # The plugin names in plugin/program-version the version of the program that it needs.
+          test "$(cat plugin/program-version)" = "$version"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
