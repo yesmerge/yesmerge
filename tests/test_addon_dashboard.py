@@ -124,6 +124,9 @@ def test_an_addon_adds_its_tab_its_routes_its_script_and_its_page_slots(installe
     assert 'data-slot="tasks.rows"' in fragment
     pane = client.get("/api/detail/widget/T2", params={"repository": REPO}).text
     assert 'data-slot="tasks.detail">project=acme/widget week=0 category= period= rows=acme/widget:widget/T2<' in pane
+    parts = re.findall(r'data-part="([^"]+)"', pane)
+    assert parts[parts.index("addons") - 1] in ("ask", "state")
+    assert parts.index("addons") < parts.index("times")
     assert 'data-slot="usage.below_chart">project= week=0 category= period= rows=<' in client.get("/usage").text
     reviews = client.get("/reviews", params={"category": "code"}).text
     assert 'data-slot="reviews.below_tiles">project= week=0 category=code period= rows=<' in reviews
