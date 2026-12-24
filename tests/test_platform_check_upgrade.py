@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 
 import platform_check
@@ -20,16 +21,18 @@ UPDATING_HOOK = "import sys\nprint('YesMerge is updating; retry in a minute', fi
 
 #: The file that the fake guard touches at each run, in the folder of the test.
 GUARDED = "guarded"
+#: The file that a read of the install marker touches after the fake guard ran, in the folder of the test.
+RECHECKED = "rechecked"
 #: The longest wait of a fake upgrade for the run of the guard.
 GUARD_WAIT_SECONDS = 60
 
 
 def guard_wait(tmp_path: Path) -> str:
-    """The lines of a fake upgrade that wait until the fake guard ran, so that the marker stands
-    through the guard's run."""
+    """The lines of a fake upgrade that wait until the phase read the install marker after the fake
+    guard ran, so that the marker stands through the guard's run and its recheck."""
     return (
         f"deadline = time.monotonic() + {GUARD_WAIT_SECONDS}\n"
-        f"while not pathlib.Path({str(tmp_path / GUARDED)!r}).exists() and time.monotonic() < deadline:\n"
+        f"while not pathlib.Path({str(tmp_path / RECHECKED)!r}).exists() and time.monotonic() < deadline:\n"
         "    time.sleep(0.05)\n"
     )
 
@@ -463,9 +466,19 @@ def python_program(tmp_path: Path, name: str, text: str) -> Path:
 
 
 @pytest.fixture
-def updating_guard(tmp_path: Path) -> list[HookEntry]:
+def updating_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[HookEntry]:
     """The plugin's guard as it answers while the install marker stands. Each run touches `GUARDED` of
-    `tmp_path`, for which a fake upgrade waits before it deletes the marker."""
+    `tmp_path`, and each later read of the marker touches `RECHECKED`, for which a fake upgrade waits
+    before it deletes the marker."""
+    read_marker = platform_check.installing
+
+    def installing(at: datetime) -> bool:
+        standing = read_marker(at)
+        if (tmp_path / GUARDED).exists():
+            (tmp_path / RECHECKED).touch()
+        return standing
+
+    monkeypatch.setattr(platform_check, "installing", installing)
     hook = tmp_path / "guard.py"
     hook.write_text(
         f"import pathlib\npathlib.Path({str(tmp_path / GUARDED)!r}).touch()\n{UPDATING_HOOK}", encoding="utf-8"
