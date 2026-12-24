@@ -4,6 +4,7 @@ PR, the local worktrees, the rows of the database, the session list with the pro
 transcripts.
 The gathering writes only the cached GitHub copies."""
 
+import re
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -438,15 +439,17 @@ def _holder(reads: _Reads, lease: Lease | None, turn: LastTurn | None) -> Holder
 
 def _works_without_lease(reads: _Reads, leases: Sequence[Lease], pr: int) -> bool:
     """Whether the session of the newest lease gave that lease back, would still keep the branch as its
-    holder, and ended no turn since the lease began with `GATE: approval` of PR `pr`. The later turns of
-    the session can be about its other PR, so every turn counts, not only the last one."""
+    holder, and does not wait for the yes on PR `pr`. The session's later turns can be about its other PR,
+    so the newest turn-end line that names PR `pr` says whether the session waits for the yes. A PR of
+    another repository with the same number reads as PR `pr`."""
     newest = leases[-1] if leases else None
     if newest is None or newest.session_id is None or newest.end_reason != RELEASED:
         return False
     session = _holder(reads, newest, _turn_of(newest.session_id, reads.transcript_scan))
     responses = reads.transcript_scan.response_texts(newest.session_id)
     lines = [turn_end_line(response.text) or "" for response in responses if response.at >= newest.started_at]
-    return session is not None and session.keeps_the_branch and pr not in map(approval_pr, lines)
+    newest_of_the_pr = next((line for line in reversed(lines) if re.search(rf"#{pr}\b", line)), "")
+    return session is not None and session.keeps_the_branch and approval_pr(newest_of_the_pr) != pr
 
 
 def _worker_activity(reads: _Reads, session_id: str | None) -> WorkerActivity | None:

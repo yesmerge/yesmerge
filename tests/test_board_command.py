@@ -495,21 +495,31 @@ def test_a_session_that_gave_its_lease_back_keeps_its_pr_out_of_the_asks_while_i
     assert " human waiting " in board_row(capsys, "#2")
 
 
-def test_a_yes_that_the_session_asked_for_stays_asked_after_it_gave_its_lease_back(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
+@pytest.mark.parametrize(
+    ("jobs", "asked"),
+    [
+        (["the tests of #7", "the tests of #22"], ["#2", "#9"]),
+        (["review round 2 of #2"], ["#9"]),
+        (["review round 2 of #2", "the tests of #7"], ["#9"]),
+    ],
+)
+def test_a_yes_that_the_session_asked_for_stays_asked_until_the_session_works_on_the_pr_again(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
     fake: FakeGithub,
     database: sqlite3.Connection,
     fake_claude: FakeClaude,
     claude_home: Path,
     capsys: pytest.CaptureFixture[str],
+    jobs: list[str],
+    asked: list[str],
 ) -> None:
-    """The session of T2 asked for the yes on PR #2, gave its lease back, and then waited on a job of its
-    other PR."""
-    asked, waited = (fake.now - timedelta(minutes=minutes) for minutes in (30, 5))
-    respond(claude_home, "session-new", "The brief.\n\nGATE: approval #2", asked)
-    respond(claude_home, "session-new", "Waiting.\n\nGATE: waiting for the tests of #7", waited)
+    """The session of T2 asked for the yes on PR #2 and gave its lease back. It then waited on a job of its
+    other PR, or first on a job of PR #2 after the human asked for changes."""
+    lines = ["GATE: approval #2", *(f"GATE: waiting for {job}" for job in jobs)]
+    for minutes, line in enumerate(lines):
+        respond(claude_home, "session-new", line, fake.now - timedelta(minutes=30 - minutes))
     end_lease(database, leases_of(database, 1)[-1], RELEASED, datetime.now(UTC))
     fake_claude.list_session("session-new", "interactive", os.getpid())
-    assert [line.split("  ")[0] for line in asks(capsys)] == ["#2", "#9"]
+    assert [line.split("  ")[0] for line in asks(capsys)] == asked
 
 
 def test_a_failed_launch_after_a_lease_was_given_back_leaves_its_pr_among_the_asks(  # noqa: PLR0913 -- pytest gives each fixture by its parameter name, so one object cannot carry them
