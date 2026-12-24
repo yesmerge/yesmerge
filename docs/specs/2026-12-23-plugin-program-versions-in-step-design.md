@@ -396,8 +396,9 @@ The phase `upgrade` of `scripts/platform_check.py` tests the code of the checkou
    later step.
 2. Make a local git repository of the checkout's marketplace, with the tags `v0.0.1` and `v0.0.2`,
    whose `plugin/program-version` names `0.0.1` and `0.0.2`, and set `home_repository` of the machine
-   config to it. When Claude Code refuses a local
-   repository with a tag after `#`, stop with a decision brief.
+   config to it. Claude Code refuses a local path and a `file://` address with a tag after `#`, so
+   `scripts/git_http.py` serves the repository on a local `http://` address, which T5 found that
+   Claude Code takes.
 3. Install `yesmerge==0.0.1`, check that its receipt names no source for the core, and run
    `yesmerge project add` on a scratch project.
 4. Move the marketplace to `#v0.0.2` by hand, run the plugin's SessionStart hook, wait for the

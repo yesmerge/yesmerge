@@ -677,12 +677,8 @@ def project_plugin_version(context: UpgradeContext) -> str | None:
     """The version that the plugin of the project's install names, or None when the project has no
     install. `claude plugin list` prints the installs of every project."""
     rows = claude.plugin_rows(context.project, None, context.timeout)
-    paths = [
-        row.install_path
-        for row in rows
-        if row.project_path is not None and row.project_path.resolve() == context.project
-    ]
-    return None if not paths or paths[0] is None else read_program_version(paths[0])
+    plugin = next((row.install_path for row in rows if row.project_path == context.project), None)
+    return None if plugin is None else read_program_version(plugin)
 
 
 def hand_move_case(context: UpgradeContext) -> Case:
@@ -726,17 +722,29 @@ def upgrade_cases(context: UpgradeContext) -> list[Case]:
     process = subprocess.Popen(
         command, cwd=context.project, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
     )
-    if windows:
-        cases = [ended_case("upgrade yes", process, STEP_TIMEOUT_SECONDS)]
-        if cases[0].passed:
-            cases.append(updating_case(entries, context.project, lambda: sign_in_outcome() is not None))
-            cases.append(waited_case(outcome_case, UPGRADE_WAIT_SECONDS))
-    else:
-        cases = [updating_case(entries, context.project, lambda: process.poll() is not None)]
-        cases.append(ended_case("upgrade", process, UPGRADE_WAIT_SECONDS))
+    cases = (sign_in_cases if windows else foreground_cases)(process, entries, context.project)
     if not all(case.passed for case in cases):
         return cases
     return [*cases, version_case(new, context.timeout), pinned_case("plugin after the upgrade", context, new)]
+
+
+def foreground_cases(process: subprocess.Popen[str], entries: Sequence[HookEntry], project: Path) -> list[Case]:
+    """The guard's case while the upgrade of `process` installs, and the upgrade's exit. The exit's case
+    runs also after a failed guard case, so that the phase ends after the upgrade."""
+    updating = updating_case(entries, project, lambda: process.poll() is not None)
+    return [updating, ended_case("upgrade", process, UPGRADE_WAIT_SECONDS)]
+
+
+def sign_in_cases(process: subprocess.Popen[str], entries: Sequence[HookEntry], project: Path) -> list[Case]:
+    """The exit of the yes of `process`, which also runs the sign-in task, then the guard's case while
+    the task installs, and the task's outcome."""
+    return until_failure(
+        [
+            partial(ended_case, "upgrade yes", process, STEP_TIMEOUT_SECONDS),
+            partial(updating_case, entries, project, lambda: sign_in_outcome() is not None),
+            partial(waited_case, outcome_case, UPGRADE_WAIT_SECONDS),
+        ]
+    )
 
 
 def ended_case(name: str, process: subprocess.Popen[str], seconds: float) -> Case:
@@ -755,16 +763,21 @@ def updating_case(entries: Sequence[HookEntry], project: Path, ended: Callable[[
     """Wait until the install marker stands or `ended` says that the upgrade ended. While the marker
     stands, the plugin's guard must refuse an allowed call with `UPDATING_LINE`."""
     name = "guard while updating"
-    deadline = time.monotonic() + UPGRADE_WAIT_SECONDS
-    while not installing(datetime.now(UTC)):
-        if ended() or time.monotonic() >= deadline:
-            return Case(name, False, f"the install marker {install_marker()} did not stand during the upgrade")
-        time.sleep(MARKER_POLL_SECONDS)
+    polled(lambda: installing(datetime.now(UTC)) or ended(), UPGRADE_WAIT_SECONDS)
+    if not installing(datetime.now(UTC)):
+        return Case(name, False, f"the install marker {install_marker()} did not stand during the upgrade")
     sample = Sample(name, "PreToolUse", "Bash", bash_call("ls"), "block")
     hook_input = json.dumps({**common_fields(sample, project), **sample.fields}).encode()
     runs = [run_hook(entry, hook_input, project) for entry in entries if reaches(entry, sample)]
     passed = any(run.status == BLOCK_STATUS and UPDATING_LINE in run.stderr for run in runs)
     return Case(name, passed, "; ".join(run_text(run) for run in runs) or f"no hook entry of {TOOL_NAME} runs")
+
+
+def polled(condition: Callable[[], bool], seconds: float) -> None:
+    """Read `condition` again after each `MARKER_POLL_SECONDS` until it holds or `seconds` passed."""
+    deadline = time.monotonic() + seconds
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(MARKER_POLL_SECONDS)
 
 
 def sign_in_outcome() -> str | None:

@@ -5,6 +5,8 @@ takes an `http://` address, which it clones shallow, and git's dumb HTTP protoco
 clone. So this server hands each request to `git http-backend`, which speaks the smart protocol,
 without the web server that git's documentation names."""
 
+import http.client
+import io
 import os
 import subprocess
 import threading
@@ -20,11 +22,10 @@ from pathlib import Path
 LOOPBACK = "127.0.0.1"
 #: How long one run of `git http-backend` may take.
 BACKEND_TIMEOUT_SECONDS = 120
-#: The line end of the headers of a CGI answer, and the blank line that ends them.
+#: The blank line that ends the headers of a CGI answer.
 _HEADER_END = b"\r\n\r\n"
-_LINE_END = "\r\n"
 #: The header of a CGI answer that holds the HTTP status, such as `404 Not Found`.
-_STATUS_HEADER = "status"
+_STATUS_HEADER = "Status"
 
 
 class _BackendHandler(BaseHTTPRequestHandler):
@@ -82,15 +83,10 @@ def cgi_answer(output: bytes) -> tuple[int, list[tuple[str, str]], bytes]:
     """The HTTP status, the headers and the body of the CGI answer `output`. An answer without the
     header `Status` has the status 200."""
     head, _, payload = output.partition(_HEADER_END)
-    status = HTTPStatus.OK.value
-    headers = list[tuple[str, str]]()
-    for line in head.decode("ascii").split(_LINE_END):
-        name, _, value = line.partition(":")
-        if name.lower() == _STATUS_HEADER:
-            status = int(value.split()[0])
-        elif name:
-            headers.append((name, value.strip()))
-    return status, headers, payload
+    headers = http.client.parse_headers(io.BytesIO(head + _HEADER_END))
+    status = int(headers.get(_STATUS_HEADER, str(HTTPStatus.OK.value)).split()[0])
+    others = [(name, value) for name, value in headers.items() if name.lower() != _STATUS_HEADER.lower()]
+    return status, others, payload
 
 
 @contextmanager
