@@ -61,8 +61,8 @@ INDEX_SOURCE = uv_tool.ToolSource(options=("--python", "3.14"), requirement=_ind
 
 
 class _UpgradeOutcome(BaseModel):
-    """The line of `upgrade <version>` in the hook log: the version before, the version asked for, and
-    the outcome, such as `installed`."""
+    """The line of `upgrade <version>` in the hook log: the installed version before, the version asked
+    for, and the outcome, such as `installed`."""
 
     hook: str = "upgrade"
     before: str
@@ -113,17 +113,17 @@ def install(version: str) -> int:
             f"uv did not install {TOOL_NAME} from the package index, such as from a git checkout, so "
             f"yesmerge upgrade leaves it as it is"
         )
-    before = tool_version()
+    line = _UpgradeOutcome(before=tool_version(), version=version, outcome="failed")
     try:
         with service.move_locked(service.MOVE_LOCK, service.PAUSE_WAIT_SECONDS):
-            outcome = _install_newer(version)
+            _install_newer(line)
     except uv_tool.CommandFailedError as error:
-        _log_outcome(_UpgradeOutcome(before=before, version=version, outcome=f"failed: {error}"), "WARNING")
+        _log_outcome(line.model_copy(update={"outcome": f"failed: {error}"}), "WARNING")
         raise
     notes = RELEASE_NOTES.format(repository=load_machine_config().supervisor.home_repository, version=version)
-    level, exit_code, printed = _OUTCOMES[outcome]
-    _log_outcome(_UpgradeOutcome(before=before, version=version, outcome=outcome), level)
-    print(printed.format(tool=TOOL_NAME, before=before, version=version, notes=notes))
+    level, exit_code, printed = _OUTCOMES[line.outcome]
+    _log_outcome(line, level)
+    print(printed.format(tool=TOOL_NAME, before=line.before, version=version, notes=notes))
     return exit_code
 
 
@@ -136,18 +136,20 @@ _OUTCOMES: dict[str, tuple[LogLevel, int, str]] = {
 }
 
 
-def _install_newer(version: str) -> str:
-    """Install the release `version` and pin the plugin to it, and return `installed`. Return `current`
-    without an install when the installed release is `version` or newer, and `failed` when the install
-    failed. The caller holds `MOVE_LOCK`, so the installed release cannot change after its read."""
+def _install_newer(line: _UpgradeOutcome) -> None:
+    """Install the release `version` of `line` and pin the plugin to it. Write into `line` the installed
+    release before, and the outcome: `installed`, `current` without an install when the installed release
+    is `version` or newer, or `failed` when the install failed. The caller holds `MOVE_LOCK`, so the
+    installed release cannot change after its read."""
     installed = uv_tool.installed_tag(uv_tool.run_command).removeprefix("v")
-    if installed and release_key(installed) >= release_key(version):
-        return "current"
-    request = uv_tool.InstallRequest(tag=f"v{version}", source=INDEX_SOURCE, paused=service.jobs_paused)
-    if not uv_tool.install_checked(uv_tool.run_command, Path.cwd(), request):
-        return "failed"
-    pin_steps(version)
-    return "installed"
+    line.before = installed or line.before
+    if installed and release_key(installed) >= release_key(line.version):
+        line.outcome = "current"
+        return
+    request = uv_tool.InstallRequest(tag=f"v{line.version}", source=INDEX_SOURCE, paused=service.jobs_paused)
+    if uv_tool.install_checked(uv_tool.run_command, Path.cwd(), request):
+        line.outcome = "installed"
+        pin_steps(line.version)
 
 
 def _log_outcome(line: _UpgradeOutcome, level: LogLevel) -> None:

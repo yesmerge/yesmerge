@@ -691,14 +691,19 @@ def test_an_upgrade_whose_probe_fails_rolls_back_and_pins_nothing(
     assert [line["level"] for line in hook_log()] == ["ERROR"]
 
 
-def test_an_upgrade_to_an_installed_release_installs_nothing(
-    upgraded: list[str], monkeypatch: pytest.MonkeyPatch
+def test_an_upgrade_to_an_installed_release_installs_nothing_and_names_that_release(  # noqa: PLR0913 -- the fixtures
+    upgraded: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], hook_log: HookLog
 ) -> None:
+    """Another upgrade installed `NEWER` while this one waited for the lock, so the running program is
+    older than the installed tool."""
     tool = UpgradedTool(NEWER)
     monkeypatch.setattr(uv_tool, "run_command", tool)
     assert main(["upgrade", NEWER]) == 0
     assert not any(line.startswith("uv tool") for line in tool.commands)
     assert upgraded == []
+    assert f"yesmerge {NEWER} is not older than {NEWER}; installed nothing" in capsys.readouterr().out
+    (line,) = hook_log()
+    assert (line["before"], line["outcome"]) == (NEWER, "current")
 
 
 @pytest.mark.parametrize(
