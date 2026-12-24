@@ -557,11 +557,14 @@ def upgrade(project: Path, timeout: float) -> list[Case]:
         if not all(case.passed for case in cases):
             return cases
         os.environ[FIND_LINKS_VARIABLE] = str(packages)
-        with git_http.served(folder) as address:
-            context = UpgradeContext(project, f"{address}/{TAGS_REPOSITORY}", timeout)
-            cases.extend(until_failure(pin_steps(context)))
-            if cases[-1].passed:
-                cases.extend(upgrade_cases(context))
+        try:
+            with git_http.served(folder) as address:
+                context = UpgradeContext(project, f"{address}/{TAGS_REPOSITORY}", timeout)
+                cases.extend(until_failure(pin_steps(context)))
+                if cases[-1].passed:
+                    cases.extend(upgrade_cases(context))
+        finally:
+            del os.environ[FIND_LINKS_VARIABLE]
     return cases
 
 

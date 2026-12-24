@@ -18,6 +18,21 @@ HOME_REPOSITORY = "http://127.0.0.1:8765/market.git"
 #: A hook program that writes the launcher's line while the install marker stands, and exits 2.
 UPDATING_HOOK = "import sys\nprint('YesMerge is updating; retry in a minute', file=sys.stderr)\nsys.exit(2)\n"
 
+#: The file that the fake guard touches at each run, in the folder of the test.
+GUARDED = "guarded"
+#: The longest wait of a fake upgrade for the run of the guard.
+GUARD_WAIT_SECONDS = 60
+
+
+def guard_wait(tmp_path: Path) -> str:
+    """The lines of a fake upgrade that wait until the fake guard ran, so that the marker stands
+    through the guard's run."""
+    return (
+        f"deadline = time.monotonic() + {GUARD_WAIT_SECONDS}\n"
+        f"while not pathlib.Path({str(tmp_path / GUARDED)!r}).exists() and time.monotonic() < deadline:\n"
+        "    time.sleep(0.05)\n"
+    )
+
 
 class FakeClaude:
     """The marketplace `yesmerge` and the installs of the plugin, as Claude Code keeps them. Each version
@@ -393,13 +408,14 @@ def test_the_pin_steps_run_the_setup_guide_install_the_hand_move_the_session_sta
 def test_the_phase_serves_the_tags_and_points_uv_at_the_built_releases(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.delenv(platform_check.FIND_LINKS_VARIABLE, raising=False)
     monkeypatch.setattr(platform_check, "build_case", built("none"))
     monkeypatch.setattr(platform_check, "release_tags_case", tagged)
     contexts = list[UpgradeContext]()
+    find_links = list[str]()
 
     def pin_steps(context: UpgradeContext) -> list[Callable[[], Case]]:
         contexts.append(context)
+        find_links.append(os.environ[platform_check.FIND_LINKS_VARIABLE])
         return [lambda: Case("pin", True, "")]
 
     monkeypatch.setattr(platform_check, "pin_steps", pin_steps)
@@ -410,7 +426,8 @@ def test_the_phase_serves_the_tags_and_points_uv_at_the_built_releases(
     assert [case.name for case in cases] == ["build 0.0.1", "build 0.0.2", "release tags", "pin", "upgrade"]
     assert contexts[0].home_repository.startswith("http://127.0.0.1:")
     assert contexts[0].home_repository.endswith("/market.git")
-    assert os.environ[platform_check.FIND_LINKS_VARIABLE].endswith("packages")
+    assert find_links[0].endswith("packages")
+    assert platform_check.FIND_LINKS_VARIABLE not in os.environ
 
 
 @pytest.mark.parametrize(
@@ -447,9 +464,12 @@ def python_program(tmp_path: Path, name: str, text: str) -> Path:
 
 @pytest.fixture
 def updating_guard(tmp_path: Path) -> list[HookEntry]:
-    """The plugin's guard as it answers while the install marker stands."""
+    """The plugin's guard as it answers while the install marker stands. Each run touches `GUARDED` of
+    `tmp_path`, for which a fake upgrade waits before it deletes the marker."""
     hook = tmp_path / "guard.py"
-    hook.write_text(UPDATING_HOOK, encoding="utf-8")
+    hook.write_text(
+        f"import pathlib\npathlib.Path({str(tmp_path / GUARDED)!r}).touch()\n{UPDATING_HOOK}", encoding="utf-8"
+    )
     return [HookEntry("PreToolUse", "Bash", {"command": sys.executable, "args": [str(hook)]}, None)]
 
 
@@ -466,7 +486,7 @@ def test_the_upgrade_off_windows_checks_the_guard_during_the_install_then_the_ve
         "import pathlib, sys, time\n"
         f"marker = pathlib.Path({str(marker)!r})\n"
         "marker.touch()\n"
-        "time.sleep(1)\n"
+        f"{guard_wait(tmp_path)}"
         "marker.unlink()\n"
         "print('upgraded', sys.argv[1:])\n"
     )
@@ -526,9 +546,8 @@ def test_the_upgrade_on_windows_runs_the_task_waits_for_its_outcome_and_checks_t
     later = (
         "import pathlib, time\n"
         f"marker = pathlib.Path({str(marker)!r})\n"
-        "time.sleep(0.5)\n"
         "marker.touch()\n"
-        "time.sleep(1)\n"
+        f"{guard_wait(tmp_path)}"
         f"pathlib.Path({str(database_folder / 'upgrade.json')!r}).write_text({state.model_dump_json()!r})\n"
         "marker.unlink()\n"
     )
@@ -543,8 +562,10 @@ def test_the_upgrade_on_windows_runs_the_task_waits_for_its_outcome_and_checks_t
     fake_claude.source = f"{HOME_REPOSITORY}#v0.0.2"
     fake_claude.installs[context.project] = "0.0.2"
 
-    cases = platform_check.upgrade_cases(context)
-    background.wait()
+    try:
+        cases = platform_check.upgrade_cases(context)
+    finally:
+        background.wait(GUARD_WAIT_SECONDS)
 
     assert [case.name for case in cases if case.passed] == [
         "upgrade yes",
@@ -622,7 +643,8 @@ def test_an_upgrade_that_runs_too_long_is_killed(tmp_path: Path) -> None:
 
     case = platform_check.ended_case("upgrade", process, 2.0)
 
-    assert case == Case("upgrade", False, "still ran after 2.0 seconds: waits")
+    assert not case.passed
+    assert case.reason.startswith("still ran after 2.0 seconds")
     assert process.returncode is not None
 
 

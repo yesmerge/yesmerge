@@ -398,15 +398,16 @@ The phase `upgrade` of `scripts/platform_check.py` tests the code of the checkou
    `SETUPTOOLS_SCM_PRETEND_VERSION`, into a new folder. Set `UV_FIND_LINKS` to that folder for each
    later step.
 2. Make a local git repository of the checkout's marketplace, with the tags `v0.0.1` and `v0.0.2`,
-   whose `plugin/program-version` names `0.0.1` and `0.0.2`, and set `home_repository` of the machine
-   config to it. Claude Code refuses a local path and a `file://` address with a tag after `#`, so
-   `scripts/git_http.py` serves the repository on a local `http://` address, which T5 found that
-   Claude Code takes.
+   whose `plugin/program-version` names `0.0.1` and `0.0.2`. Claude Code refuses a local path and a
+   `file://` address with a tag after `#`. So `scripts/git_http.py` serves the repository on a local
+   `http://` address, which Claude Code takes. Set `home_repository` of the machine config to that
+   address.
 3. Install `yesmerge==0.0.1`, check that its receipt names no source for the core, and run
-   `yesmerge project add` on a scratch project.
+   `yesmerge project add` on the project of `--project`, the sample project of the earlier phases.
+   `project add` needs a GitHub repository whose labels `gh` can edit.
 4. Move the marketplace to `#v0.0.2` by hand, run the plugin's SessionStart hook, wait for the
    detached pin for at most 300 seconds, and check that the marketplace names `v0.0.1` again and
-   that the scratch project's plugin names `0.0.1`.
+   that the project's plugin names `0.0.1`.
 5. Run `yesmerge upgrade 0.0.2`. On native Windows, add `--now`. While the task holds the marker,
    run the plugin's guard on an allowed call, and check that it exits 2 with the line of S14. Then
    wait for the outcome in the state file for at most 900 seconds.
@@ -414,9 +415,10 @@ The phase `upgrade` of `scripts/platform_check.py` tests the code of the checkou
    that the project's plugin names `0.0.2`.
 
 The job `platform-check` of `tests.yml` runs the phase on the three platforms. GitHub runs its
-Windows job in a process that UAC elevated, which `yesmerge upgrade` refuses. There, step 5 checks
-that refusal and that no task exists, and steps 5 and 6 run on win-test, as a user that is not
-elevated, at each Windows test day. The human chose this split on PR #400.
+Windows job in a process that UAC elevated, which `yesmerge upgrade` refuses. So that job checks
+in step 5 only the refusal, and that no upgrade task exists. Each Windows test day runs steps 5 and
+6 in a process that is not elevated, as step 7 of **The order of a test day.** in
+`docs/specs/2026-12-14-linux-and-windows-design.md` says. The human chose this split on PR #400.
 
 ### 4. Size forecast
 

@@ -563,6 +563,7 @@ the reason. It takes one phase per call:
 | `hooks` | each hook entry of YesMerge that a session of the project runs, run as Claude Code runs it, with a sample hook input. The entries are those of the installed plugin's `hooks.json` and those of the settings files that run YesMerge. A sample passes as Claude Code reads the answers of all its hooks: one exit 2 blocks the call, and an allowed call needs exit 0 from every hook. The guard refuses a `git push --force` and allows `ls`; Stop, SessionEnd and the time stamp answer. On native Windows, the guard also refuses a PowerShell call. |
 | `jobs` | `job_reports` of `cli/job_check.py` over the scheduler's `loaded_jobs()` reports nothing; when `JOBS` holds the runner, the heartbeat of the runner pass is not stale by `stale_after` of `cli/watchdog.py`; the dashboard answers on its port |
 | `after-restart` | the `jobs` phase again after a restart of the machine, with each heartbeat that the phase `jobs` checks written after the boot, and on Windows after the sign-in |
+| `upgrade` | the pin of the plugin and `yesmerge upgrade` between two releases built from the checkout, on the project that `--project` names: section 3.9 of `docs/specs/2026-12-23-plugin-program-versions-in-step-design.md` |
 | `uninstall` | the uninstall command of #2727; then none of the places of `before` exists, and the YesMerge keys of the user settings file equal their snapshot |
 
 `uv run` installs the checkout as an editable install, which may not open the real database. So the
@@ -587,7 +588,7 @@ session.
 
 **The phases in CI.** T17 adds the job `platform-check` to `.github/workflows/tests.yml`, beside the
 suite, on the same runners as the suite and under the same owner condition. The job runs the phases
-`before`, `install`, `hooks` and `uninstall`, and does not call the phases `jobs` and
+`before`, `install`, `hooks`, `upgrade` and `uninstall`, and does not call the phases `jobs` and
 `after-restart`. A hosted runner ends with its job, so no scheduled job could run a second pass,
 and no restart can happen. The test days check the jobs.
 
@@ -715,7 +716,7 @@ day ago. The next macOS case downloads the image again, which took 9 minutes on 
    2026-12-20 (#127). The skip saves time: on 2026-12-20, the suite took 76 minutes on native
    Windows (#96), and the CI jobs `tests` of Windows take about 15 minutes. The skip accepts one
    risk: a failure that only the machine of the test day shows, and not the machine of GitHub,
-   passes unseen. Steps 2 to 7 run on each machine, also after the skip.
+   passes unseen. Steps 2 to 8 run on each machine, also after the skip.
 2. The phase `before`.
 3. The worker installs the built wheel with `uv tool install`, writes the Go sample with
    `yesmerge sample create --language go`, and pushes it to a new repository of the test account
@@ -728,7 +729,11 @@ day ago. The next macOS case downloads the image again, which took 9 minutes on 
    B on macOS and on native Windows. The scenarios need Node 22 besides Go, and run before the phase
    `uninstall`.
 6. On native Windows, the case without Git for Windows.
-7. The phase `uninstall`.
+7. The phase `upgrade --project <the sample>`. On native Windows, the step runs the phase in a
+   process that UAC did not elevate: a task at the run level Limited in the signed-in desktop
+   session of the test user. SSH gives that user an elevated process, which `yesmerge upgrade`
+   refuses.
+8. The phase `uninstall`.
 
 T12 runs `before`, steps 3 and 4 up to `hooks`, its three prompts per case, and `uninstall`, on an
 install of its own. Its sample's row keeps the backlog switch off, as `yesmerge project add` writes
