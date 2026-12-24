@@ -273,10 +273,9 @@ def wait_for_quiet_tool(wait_seconds: float) -> None:
 
 def _tool_processes_run() -> bool:
     """Whether a process runs a program of the tool's folder. A process whose program this user may not
-    read has no path, and runs no program of this user's tool."""
+    read gets the empty path, and runs no program of this user's tool."""
     return any(
-        process.info["exe"] and Path(process.info["exe"]).is_relative_to(TOOL_FOLDER)
-        for process in psutil.process_iter(["exe"])
+        Path(process.info["exe"]).is_relative_to(TOOL_FOLDER) for process in psutil.process_iter(["exe"], ad_value="")
     )
 
 

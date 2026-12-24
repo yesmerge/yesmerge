@@ -102,12 +102,12 @@ class Processes:
     """The processes of the machine at each read, from the first list of `reads` on, and the last list
     for each later read."""
 
-    def __init__(self, *reads: list[str | None]) -> None:
+    def __init__(self, *reads: list[str]) -> None:
         self.reads = list(reads)
         self.count = 0
 
-    def __call__(self, attributes: list[str]) -> list[SimpleNamespace]:
-        assert attributes == ["exe"]
+    def __call__(self, attributes: list[str], ad_value: str) -> list[SimpleNamespace]:
+        assert (attributes, ad_value) == (["exe"], "")
         self.count += 1
         programs = self.reads.pop(0) if len(self.reads) > 1 else self.reads[0]
         return [SimpleNamespace(info={"exe": program}) for program in programs]
@@ -129,7 +129,7 @@ def test_the_wait_for_a_quiet_tool_ends_when_no_program_of_the_tool_runs(
     """A process without a readable program, and a program outside the tool's folder, such as the
     release of uv's cache, do not hold the tool's files."""
     guard = str(tool_folder / "Scripts" / "python.exe")
-    processes = Processes([guard, None], [guard], [None, str(tool_folder.parent / "cache" / "yesmerge.exe")])
+    processes = Processes([guard, ""], [guard], ["", str(tool_folder.parent / "cache" / "yesmerge.exe")])
     monkeypatch.setattr(psutil, "process_iter", processes)
     uv_tool.wait_for_quiet_tool(5)
     assert processes.count == 3
