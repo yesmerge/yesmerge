@@ -20,10 +20,12 @@ compares the versions.
 The program moves first, only after your yes, and the plugin follows the program.
 
 - Once a day, the first session that you open tells you about a newer release, with the link of
-  its release notes, and asks whether to upgrade. "later" silences the question for 30 days.
+  its release notes, and asks whether to upgrade. "later" silences the question for 7 days, and
+  "later 30" for the number of days that you name.
 - On your "upgrade", the agent says what happens next. On macOS and Linux the upgrade runs at once,
   and the agent reports the outcome. On Windows it runs at your next sign-in: it stops the jobs of
-  YesMerge, installs, and starts them again. The next session then reports the outcome.
+  YesMerge, installs, and starts them again. Until you sign in again, the first session of each day
+  reminds you that the upgrade waits. The next session then reports the outcome.
 - `yesmerge project add` installs the plugin of the program's release tag, so the plugin never
   moves by itself.
 - When the plugin and the program differ, YesMerge moves the plugin to the program's version, without
@@ -49,19 +51,17 @@ flowchart LR
 ### New parts
 
 - The command `yesmerge upgrade` installs the release that you approved, because you asked to "ask
-  him if he wants to upgrade". The deploy of `scripts/release.py` installs only from git; its
-  install steps move into the package, and both use them.
+  him if he wants to upgrade". It shares the install steps of the deploy, which installs from git.
 - A one-time sign-in task runs the Windows upgrade, because "on the next windows sign-in, YesMerge
   will be updated". It runs the new version from uv's cache, so no running file of the tool blocks
-  the install. The jobs of `yesmerge service` run inside the tool.
-- The upgrade state file holds the newest release, your snooze and your yes between sessions. The
-  database cannot serve the hook of a session start that holds no project row.
-- The limits are one check and one offer a day, a snooze of "a month" in your words as 30 days, and
-  a wait of 300 seconds for the processes of the tool to end. The install marker's life, 600
-  seconds, is the closest limit.
+  the install, as the jobs of `yesmerge service` would.
+- The upgrade state file keeps the newest release, your snooze and your yes. The database cannot
+  serve a session start without a project row.
+- The limits are one check, one offer and one Windows reminder a day, a snooze of 7 days or of the
+  days that you name, and a wait of 300 seconds for the tool's processes to end, within the install
+  marker's life of 600 seconds.
 - The file `plugin/program-version` holds the version that the plugin needs. The manifest's
-  `version` cannot hold it on `main`, because Claude Code would then stop following each commit of
-  `main` on your machine.
+  `version` would stop your machine's plugin from following `main`.
 
 ### Size
 
@@ -74,7 +74,8 @@ What the agent says in the first session of a day after a release:
 ```text
 YesMerge 0.1227.1 is available (you have 0.1220.1). What's new:
 https://github.com/yesmerge/yesmerge/blob/v0.1227.1/CHANGELOG.md
-Shall I upgrade? Say "upgrade" or "later" (later: no question for 30 days).
+Shall I upgrade? Say "upgrade", "later" (no question for 7 days), or "later <days>", such as
+"later 30".
 ```
 
 What the agent says on Windows after your "upgrade":
@@ -99,9 +100,9 @@ changes. To install now, say "upgrade now": open sessions then see refused calls
 | S6 | `yesmerge project add` adds the marketplace `yesmerge` at `<home_repository>#v<the program's version>`, the release tag of the running program. |
 | S7 | When Claude Code knows the marketplace `yesmerge`, and its source is not the program's tag or its plugin names another version, the hook starts `yesmerge upgrade --pin` as a detached process. The pin moves the marketplace to the program's tag and installs that plugin in each registered project that enables it. No yes is needed, because the program does not change. |
 | S8 | On the first session start of a day, the hook starts `yesmerge upgrade --check` as a detached process. The check writes the newest non-draft GitHub release of `home_repository` into the upgrade state file. |
-| S9 | The first interactive session of a day that finds in the state file a release newer than the program offers it, with the agent's text of section 3.4. It offers nothing while a snooze runs or while a yes waits. |
+| S9 | The first interactive session of a day that finds in the state file a release newer than the program offers it, with the agent's text of section 3.4. It offers nothing while a snooze runs or while a yes waits. While a Windows yes waits, the first interactive session of each day after the day of the yes reminds the human that the upgrade waits for the next sign-in. |
 | S10 | A plugin of another marketplace, such as Anthropic's directory, whose version is newer than the program's, gets the offer of its own version in each interactive session while no yes waits, without the daily limit, the snooze and the answer "later". A plugin of another marketplace that is older than the program gets nothing. |
-| S11 | `yesmerge upgrade --later` writes a snooze of 30 days. |
+| S11 | `yesmerge upgrade --later` writes a snooze of 7 days, and `yesmerge upgrade --later <days>` a snooze of that whole number of days, at least 1. |
 | S12 | `yesmerge upgrade <version>` records the yes. On macOS and Linux it installs the version at once, as section 3.5 says, and prints the outcome with the link of the release notes. On native Windows it registers the one-time sign-in task of section 3.6 and prints when the install runs. `--now` on Windows starts the task at once. |
 | S13 | Before the agent runs `yesmerge upgrade <version>`, it tells the human what happens next, with the text of section 3.4 for the platform. |
 | S14 | While the install marker stands, the hook launcher refuses each guard call with the line "YesMerge is updating; retry in a minute", and each other hook exits 0. |
@@ -178,7 +179,10 @@ The pin, `upgrade --pin`, takes these steps:
    remove each project that passed from the state file.
 6. Remove the pin from the state file when no project is left.
 
-The pin holds `MOVE_LOCK` with a timeout of 0, and a second pin exits at once.
+The pin's steps take `MOVE_LOCK` only when `--pin` runs alone, with a timeout of 0. A held lock is a
+normal outcome: the second pin logs it at INFO and exits 0. The install of section 3.5 runs the
+pin's steps while it holds the lock, before its step 6, and so does each write of the state file by
+a process that holds the lock.
 
 T2 first checks on a scratch home folder that these steps keep `enabledPlugins` of each project's
 `.claude/settings.json` unchanged. When they change the file, T2 stops with a decision brief.
@@ -208,6 +212,7 @@ Then it takes these steps in order, and stops at the first that prints:
 4. **Check (S8)**: When the claim of the day's check succeeds, start `upgrade --check`.
 5. **Offer (S9)**: In an interactive session, when the state file names a release newer than the
    program, no snooze runs, no yes waits, and the claim of the day's offer succeeds, print the offer.
+   When a Windows yes waits from an earlier day and the same claim succeeds, print the reminder.
 
 A session is interactive when `CLAUDE_CODE_ENTRYPOINT` does not start with `sdk-`, as
 `message_display` already tests. A `program-version` whose line is no `X.Y.Z` raises, and the
@@ -233,8 +238,9 @@ the docs do not say whether the Claude app shows `systemMessage`.
 
 | Case | The agent's text |
 |---|---|
-| offer | tell the human the new version, the installed version and the link of the release notes; ask "upgrade" or "later"; on "later" run `yesmerge upgrade --later`; on "upgrade" give the platform's explanation below, then run `yesmerge upgrade <version>` |
-| directory offer | as the offer, without "later"; say that a command of the plugin can fail until the upgrade; when the guard refuses `yesmerge upgrade <version>`, ask the human to run it in a terminal |
+| offer | tell the human the new version, the installed version and the link of the release notes; ask "upgrade", "later" for 7 days, or "later <days>", such as "later 30"; on "later" run `yesmerge upgrade --later`, and on "later <days>" run `yesmerge upgrade --later <days>`; on "upgrade" give the platform's explanation below, then run `yesmerge upgrade <version>` |
+| Windows reminder | the upgrade to X waits for the next Windows sign-in; "upgrade now" runs `yesmerge upgrade <version> --now`, and open sessions then see refused calls for about a minute |
+| directory offer | as the offer, without "later" and "later <days>"; say that a command of the plugin can fail until the upgrade; when the guard refuses `yesmerge upgrade <version>`, ask the human to run it in a terminal |
 | explanation, macOS and Linux | YesMerge installs the version now, in about a minute; a session that runs a command meanwhile sees a refused call; the new plugin loads at the next session or after `/reload-plugins` |
 | explanation, Windows | the text of the head's second example |
 | pin | the plugin named X and the program is Y; YesMerge moves the plugin to Y in the background; the next session or `/reload-plugins` loads it |
@@ -245,7 +251,8 @@ The link of the release notes of version X is
 each release, also of each release between the installed version and X. The link works as soon as
 the tag exists, also when the job `plugin-directory` ran before the job `github-release`.
 
-- **Line frequency**: An offer, at most once a day while a release waits. A directory offer, once
+- **Line frequency**: An offer, at most once a day while a release waits. A Windows reminder, at
+  most once a day from the day after the yes until the sign-in. A directory offer, once
   per interactive session until the yes. A pin line, once per session start until the pin ends. An
   outcome, once per Windows upgrade.
 
@@ -304,7 +311,8 @@ process runs from the tool's `Scripts` folder for 5 seconds in a row, within the
   user settings starts the tool's own program, which the marker does not stop. When such a process
   starts during step 4 and the install fails, step 5 rolls back to the version before.
 - **Failure path**: When the rollback fails too, the outcome names the steps of *Install a release*.
-- **Two runs at once**: The process holds `MOVE_LOCK` from step 1 to step 6 of section 3.5.
+- **Two runs at once**: The process holds `MOVE_LOCK` as the install of section 3.5 does, and runs
+  the pin's steps inside it, as section 3.2 says.
 
 #### 3.7 The install marker in the launcher
 
@@ -367,7 +375,7 @@ code that moves out of `scripts/release.py` as removed there and added in the pa
 
 - release spec: `docs/specs/2026-12-23-weekly-release-design.md`.
 - upgrade state file: `upgrade.json` in the folder of the database. It holds the newest release, the
-  end of a snooze, a yes that waits, a pin that waits with its projects, and the outcome of the last
+  end of a snooze, a yes that waits with its day, a pin that waits with its projects, and the outcome of the last
   Windows upgrade with whether a session showed it.
 - install marker: the file `installing` of `INSTALL_MARKER` in the folder of the database.
 - pin: `yesmerge upgrade --pin`, which moves the marketplace `yesmerge` to the program's tag.
