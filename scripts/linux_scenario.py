@@ -9,9 +9,9 @@ prerequisites as the manual says, then runs steps 2 to 5 and 7 of **The order of
 `docs/specs/2026-12-14-linux-and-windows-design.md`, without the phase `after-restart`. The script
 prints each line of the phases and the driver, then `passed` or `failed: <the number of failed
 cases>`, and exits 1 on a failed case. It stops at the first failed step, and always removes the
-container. The image stays, so that the next run builds it from Docker's cache. After a run in which
-every step passed, the last step deletes the sample repository of the run and the sample repositories
-of the earlier, ended runs, which the failed runs kept for a look.
+container. The image stays, so that the next run builds it from Docker's cache. After every earlier
+step passed, the last step deletes the run's sample repository and each `tasklist-go-linux-*`
+repository that is more than 24 hours old. A failed run keeps its repository for a look.
 
 The script reads `~/.config/yesmerge/test-account.env` and the line `CLAUDE_CODE_OAUTH_TOKEN` of
 `~/.config/yesmerge/worker.env`, and writes their values only into the container, through the input

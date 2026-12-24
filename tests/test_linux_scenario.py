@@ -208,9 +208,9 @@ class FailureCase(NamedTuple):
         FailureCase(
             ("version", "Cannot connect to the Docker daemon", 1),
             "fail docker: exit 1: Cannot connect to the Docker daemon",
-            "run",
+            "build",
         ),
-        FailureCase(("build", "no space left", 1), "fail image: exit 1: no space left", "exec"),
+        FailureCase(("build", "no space left", 1), "fail image: exit 1: no space left", "create"),
         FailureCase(("is-system-running", "starting", 124), "fail boot: exit 124: starting", "bundle"),
         FailureCase(("rm --force", "", 1), "fail remove yesmerge-scenario-", "after-restart"),
         FailureCase(

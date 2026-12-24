@@ -7,6 +7,7 @@ FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
+# The lingering user gets its systemd user manager at boot, so its scheduled jobs run without a login.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends systemd systemd-sysv dbus dbus-user-session sudo ca-certificates curl procps \
     && rm -rf /var/lib/apt/lists/* \
@@ -15,6 +16,6 @@ RUN apt-get update \
     && mkdir -p /var/lib/systemd/linger \
     && touch /var/lib/systemd/linger/yesmerge-test
 
-# The lingering user gets its systemd user manager at boot, so its scheduled jobs run without a login.
+# systemd ends its units cleanly on this signal.
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
