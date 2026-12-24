@@ -79,6 +79,7 @@ from yesmerge.hooks import message_display as message_display_hook
 from yesmerge.hooks import session_end as session_end_hook
 from yesmerge.hooks import session_start as session_start_hook
 from yesmerge.hooks import stop as stop_hook
+from yesmerge.hooks import upgrade_steps
 from yesmerge.models import MAX_DAILY_CAP, ProjectSettingsChange, YesMergeError, validation_problems
 from yesmerge.models.challenges import NO_ENTRY, ChosenEntry, FileSignal, PullRequestSignal
 from yesmerge.models.escapes import REVIEW_CLASSES
@@ -469,10 +470,10 @@ def add_setup_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> No
     upgrade_modes.add_argument(
         "--later",
         nargs="?",
-        const=upgrade.SNOOZE_DAYS,
+        const=upgrade_steps.SNOOZE_DAYS,
         type=_positive,
         metavar="DAYS",
-        help=f"offer no new release for DAYS days, {upgrade.SNOOZE_DAYS} without a number",
+        help=f"offer no new release for DAYS days, {upgrade_steps.SNOOZE_DAYS} without a number",
     )
     set_run(upgrade_parser, _run_upgrade)
 

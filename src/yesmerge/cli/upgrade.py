@@ -34,7 +34,7 @@ from yesmerge.cli import service
 from yesmerge.config import load_machine_config
 from yesmerge.domain.plugin_source import pinned_source, release_key
 from yesmerge.hooks.session_end import log_failure
-from yesmerge.hooks.upgrade_steps import RELEASE_NOTES, SNOOZE_DAYS, differing_plugin
+from yesmerge.hooks.upgrade_steps import RELEASE_NOTES, differing_plugin
 from yesmerge.models import YesMergeError
 from yesmerge.names import MARKETPLACE, PLUGIN_ID, TOOL_NAME
 from yesmerge.origins import claude, github, uv_tool
