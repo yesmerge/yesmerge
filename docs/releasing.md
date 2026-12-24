@@ -37,14 +37,17 @@ Run each step in your worktree, after `git fetch origin --tags`. Issue n is the 
 3. When
    `git diff --quiet v<the newest release> <the head of step 2> -- src plugin pyproject.toml docs/setup.md docs/manual.md`
    exits 0, run `yesmerge backlog drop <n> --reason "no change since <the newest release>"`.
-4. Open the release PR at tier auto, with the tier line `Tier: auto`. Its only change is to
-   `CHANGELOG.md`:
+4. Open the release PR at tier auto, with the tier line `Tier: auto`. It changes only
+   `CHANGELOG.md` and `plugin/program-version`:
    - Add the section `## [<the next version>] - <today>` below the section `## [Unreleased]`.
    - Move into it the lines of `[Unreleased]`, and the lines of each section whose version has no
      GitHub release. Remove each section whose lines moved.
    - Leave the section of a version whose repair failed at step 1.
    - Add a line for each other change since the newest release that a user sees, such as a new
      flag. Read the changes with `git log --merges --oneline v<the newest release>..origin/main`.
+   - Write the next version into `plugin/program-version`, as one line with its line end. The file
+     names the version of the program that the plugin needs. The job `build` of `release.yml` fails
+     when the file differs from the version of the tag.
    - Write the commands of step 7 under "After the merge" of the PR body.
 5. At stage D, check the PR head in three ways. Write the last lines of each check into the stage-D
    record. Run the three checks again at each new head of the release PR, such as after a review
@@ -107,12 +110,14 @@ of a taken version settles each such case: the section of a version with a GitHu
 changes.
 
 - **Before the merge**: When `yesmerge evidence run` or `yesmerge deliver` meets a conflict in
-  `CHANGELOG.md` because another release took your version, move only your own lines into the
-  section of the next free version, and go on with your PR. When the other release already holds
+  `CHANGELOG.md` or `plugin/program-version` because another release took your version, move only
+  your own lines into the section of the next free version. Write that version into
+  `plugin/program-version`, and go on with your PR. When the other release already holds
   each line of a weekly worker, that worker closes the PR as step 6 does, and drops issue n.
 - **A weekly worker at step 7.1**: Push no tag, and leave your lines to the next week.
 - **An urgent worker at step 7.1**: Open a new PR at once that moves only your own lines into the
-  section of the next free version, and take it through *An urgent release*.
+  section of the next free version, and writes that version into `plugin/program-version`. Take the
+  new PR through *An urgent release*.
 
 **A version without its GitHub release.** In this paragraph, "the job `github-release` failed"
 means that the job `publish` ended with `success` and the job `github-release` with any other
@@ -164,7 +169,8 @@ The worker of the repair PR of an urgent release takes these steps beside the de
 and waits for no weekly release:
 
 1. Check and repair each version as step 1 of *The weekly release* says.
-2. Add the section of the next version to `CHANGELOG.md` in the repair PR, as step 4 says.
+2. Add the section of the next version to `CHANGELOG.md` in the repair PR, and write the next
+   version into `plugin/program-version`, as step 4 says.
 3. At stage D, build a wheel of the PR head with the next version, and install it in a new temporary
    tool folder, as step 5 does:
 
