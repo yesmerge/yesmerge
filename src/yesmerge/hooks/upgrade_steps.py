@@ -211,9 +211,8 @@ def _reminder(version: str, waiting: WaitingYes) -> UpgradeNotice | None:
     session start claims the day's offer. None when the program's `version` is not older than the
     release of the yes, such as after an install by hand."""
     today = local_day()
-    if waiting.day >= today or release_key(waiting.version) <= release_key(version):
-        return None
-    if not claimed("offer", today):
+    newer = release_key(waiting.version) > release_key(version)
+    if waiting.day >= today or not newer or not claimed("offer", today):
         return None
     return UpgradeNotice(
         human=REMINDER_LINE.format(new=waiting.version), agent=_REMINDER_TEXT.format(new=waiting.version)
