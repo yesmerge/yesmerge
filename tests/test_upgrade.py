@@ -714,53 +714,62 @@ def test_an_upgrade_to_an_installed_release_installs_nothing_and_names_that_rele
 
 
 class FailingTool(UpgradedTool):
-    """The tool of `UpgradedTool` whose uv call of the release `failing` fails, such as without a
-    network."""
+    """The tool of `UpgradedTool` whose command `failing` fails, such as a uv call without a network."""
 
     def __init__(self, installed: str, failing: str) -> None:
         super().__init__(installed)
         self.failing = failing
 
     def __call__(self, command: Sequence[str], stdin: str | None = None) -> Result:
-        if " ".join(command) == f"{INDEX_INSTALL}{self.failing}":
-            self.commands.append(" ".join(command))
+        if " ".join(command) == self.failing:
+            self.commands.append(self.failing)
             return Result(2, "", "network unreachable")
         return super().__call__(command, stdin)
 
 
-def failing_pin(version: str) -> None:
-    raise YesMergeError("`claude plugin install` exited 1")
-
-
 @pytest.mark.parametrize(
-    ("failing", "pin", "level", "outcome"),
+    ("failing", "probe_fails", "level"),
     [
-        (NEWER, None, "WARNING", "failed: `uv tool install"),
-        (VERSION, None, "ERROR", "failed: `uv tool install"),
-        (None, failing_pin, "ERROR", "installed, and then failed: `claude plugin install` exited 1"),
+        (f"{INDEX_INSTALL}{NEWER}", False, "WARNING"),
+        (f"{INDEX_INSTALL}{VERSION}", True, "ERROR"),
+        (" ".join(uv_tool.STANDARDS_INSTALL), True, "ERROR"),
     ],
-    ids=["install-leaves-the-release", "roll-back-fails", "pin-fails"],
+    ids=["install-leaves-the-release", "roll-back-install-fails", "roll-back-standards-fail"],
 )
 def test_an_upgrade_logs_the_failure_that_ends_it(  # noqa: PLR0913 -- the fixtures and the case
     upgraded: list[str],
     monkeypatch: pytest.MonkeyPatch,
     hook_log: HookLog,
-    failing: str | None,
-    pin: Callable[[str], None] | None,
+    failing: str,
+    probe_fails: bool,
     level: str,
-    outcome: str,
 ) -> None:
-    """The roll back fails when the probe of `NEWER` fails and the install of `VERSION` again fails."""
-    tool = FailingTool(VERSION, failing or "")
-    tool.broken = frozenset({NEWER}) if failing == VERSION else frozenset()
+    """Only a failed uv call of the install leaves the tool as it was. A probe of `NEWER` that fails
+    starts the roll back, whose own failure no later upgrade repairs."""
+    tool = FailingTool(VERSION, failing)
+    tool.broken = frozenset({NEWER}) if probe_fails else frozenset()
     monkeypatch.setattr(uv_tool, "run_command", tool)
-    if pin is not None:
-        monkeypatch.setattr(upgrade, "pin_steps", pin)
     with pytest.raises(YesMergeError):
         upgrade.install(NEWER)
     (line,) = hook_log()
     assert line["level"] == level
-    assert str(line["outcome"]).startswith(outcome)
+    outcome = str(line["outcome"])
+    assert outcome.startswith("failed: `")
+    assert outcome.endswith(f"{failing.rsplit('/', 1)[-1]}` exited 2: network unreachable")
+
+
+def test_an_upgrade_whose_pin_fails_logs_the_installed_release_at_error(
+    upgraded: list[str], monkeypatch: pytest.MonkeyPatch, hook_log: HookLog
+) -> None:
+    def failing_pin(version: str) -> None:
+        raise YesMergeError("`claude plugin install` exited 1")
+
+    monkeypatch.setattr(uv_tool, "run_command", UpgradedTool(VERSION))
+    monkeypatch.setattr(upgrade, "pin_steps", failing_pin)
+    with pytest.raises(YesMergeError):
+        upgrade.install(NEWER)
+    (line,) = hook_log()
+    assert (line["level"], line["outcome"]) == ("ERROR", "installed, and then failed: `claude plugin install` exited 1")
 
 
 @pytest.mark.parametrize(

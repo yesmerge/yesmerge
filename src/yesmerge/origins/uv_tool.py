@@ -83,6 +83,11 @@ class CommandFailedError(YesMergeError):
     network."""
 
 
+class ToolUnchangedError(CommandFailedError):
+    """The uv call of an install failed. uv fetches every package before it removes one, so the tool
+    stays as it was."""
+
+
 class ToolSource(NamedTuple):
     """Where an install takes a release from: the options of `uv tool install` for the source, and the
     requirement of a release tag, such as `git+<repository>@v0.1220.1` or `yesmerge==0.1220.1`."""
@@ -190,7 +195,10 @@ def install_checked(run: Run, folder: Path, request: InstallRequest) -> bool:
         if not release:
             raise YesMergeError(f"`{TOOL} version` names no installed release; install one with `uv tool install`")
         with request.paused():
-            _install(run, _install_command(request.source, release, before.addons))
+            try:
+                _install(run, _install_command(request.source, release, before.addons))
+            except CommandFailedError as error:
+                raise ToolUnchangedError(str(error)) from error
             setups = {command: run(command, None) for command in SETUPS}
             failed = _failures(setups, probes(run, release.removeprefix("v"), folder))
             if failed:

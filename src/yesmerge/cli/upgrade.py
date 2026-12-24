@@ -36,6 +36,7 @@ from yesmerge.domain.plugin_source import pinned_source, release_key
 from yesmerge.hooks.session_end import log_failure
 from yesmerge.hooks.upgrade_steps import RELEASE_NOTES, differing_plugin
 from yesmerge.models import YesMergeError
+from yesmerge.models.scheduled_jobs import WaitPassedError
 from yesmerge.names import MARKETPLACE, PLUGIN_ID, TOOL_NAME
 from yesmerge.origins import claude, github, uv_tool
 from yesmerge.platform import current_platform
@@ -150,16 +151,19 @@ def _install_newer(line: _UpgradeOutcome) -> None:
         pin_steps(line.version)
 
 
+#: The failures that a later upgrade repairs: a failed uv call of the install, which leaves the tool
+#: as it was, a lock that another run held, and a job's process that ran past the wait of the pause.
+_REPAIRED_LATER = (uv_tool.ToolUnchangedError, service.MoveLockHeldError, WaitPassedError)
+
+
 def _log_failure(line: _UpgradeOutcome, error: YesMergeError) -> None:
-    """Append the failure that ended the upgrade to the hook log. A failure after the install, such as
-    of the pin, leaves the new release installed. A failure that left the installed release as it was,
-    such as a network failure of uv, logs at WARNING, because a later upgrade repairs it. Every other
-    failure logs at ERROR, such as a failed roll back."""
+    """Append the failure that ended the upgrade to the hook log: at WARNING a failure of
+    `_REPAIRED_LATER`, and at ERROR every other failure, such as of the roll back. A failure after the
+    install, such as of the pin, leaves the new release installed."""
     if line.outcome == "installed":
         outcome, level = f"installed, and then failed: {error}", "ERROR"
     else:
-        unchanged = uv_tool.installed_tag(uv_tool.run_command).removeprefix("v") == line.before
-        outcome, level = f"failed: {error}", "WARNING" if unchanged else "ERROR"
+        outcome, level = f"failed: {error}", "WARNING" if isinstance(error, _REPAIRED_LATER) else "ERROR"
     _log_outcome(line.model_copy(update={"outcome": outcome}), level)
 
 
