@@ -179,11 +179,16 @@ The pin, `upgrade --pin`, takes these steps:
    the plugin from every scope.
 4. **add**: Run `claude plugin marketplace add <home_repository>#v<version>`, and move the record to
    "install".
-5. **install**: Run `claude plugin install yesmerge@yesmerge --scope <the scope>` in the project
-   folder of each install that the record still holds, and remove each install that passed.
+5. **install**: Run `claude plugin install yesmerge@yesmerge --scope <the scope>` for each install
+   that the record still holds, in its project folder for a project or a local install, and in the
+   home folder for a user install. Remove each install that passed.
 6. Remove the pin from the state file when no install is left.
 
-A resumed pin never runs step 3 again, so an install that step 5 restored stays.
+A pin resumes at the step of its record, so it runs step 3 only until the record moves to "add",
+and an install that step 5 restored stays.
+
+`project add` holds `MOVE_LOCK` while it adds the marketplace and installs the plugin, so no install
+of `project add` falls between the list of step 2 and the removal of step 3.
 
 The pin's steps take `MOVE_LOCK` only when `--pin` runs alone, with a timeout of 0. A held lock is a
 normal outcome: the second pin logs it at INFO and exits 0. The install of section 3.5 runs the
@@ -195,8 +200,7 @@ T2 first checks on a scratch home folder that these steps keep `enabledPlugins` 
 
 - **Failure path**: A failed step logs the error at ERROR and leaves the pin in the state file. A
   removed plugin runs no hook, so the session-start run of the user settings entry, which
-  `standards install` writes, finds the pin and resumes it. Until then, the launcher's line of S17
-  shows in a project whose plugin is gone.
+  `standards install` writes, finds the pin, resumes it, and prints the pin line of section 3.4.
 - **Two runs at once**: The lock keeps one pin at a time. The next session start finds the pin done.
 
 #### 3.3 The steps at a session start
@@ -206,7 +210,7 @@ block. `upgrade_steps` returns at once in each case of S5: the receipt of the to
 the core, such as `git` or `path`, or the machine has no receipt.
 
 The run of the user settings entry takes only step 2, from the state file. The plugin's run takes
-these steps in order, and stops at the first that prints:
+step 4 always, and the other steps in order, until the first that prints:
 
 1. **Outcome (S15)**: In an interactive session, when the claim of the outcome succeeds, print the
    outcome.
@@ -308,22 +312,25 @@ registers the task `YesMerge upgrade` with `install_upgrade_task`, a new functio
 `task_scheduler.py` beside `install`. The function reuses `_write_task` and `_register`, with an
 action that runs uv and one logon trigger, without the repeated trigger of a service job. Only when
 both pass does it write the yes into the state file. Otherwise it prints the error, and the next
-day's offer asks again. When the task exists already, `upgrade` registers nothing and prints that
-the upgrade waits.
+day's offer asks again. `upgrade` holds `MOVE_LOCK` from the test for the task to the write of the
+yes. When the task exists already, it registers nothing and prints that the upgrade waits.
 
 The task runs `uv tool run --python 3.14 --from yesmerge==<version> yesmerge upgrade <version>
 --from-cache`. This process runs the new version from uv's cache, outside the tool folder, so it
 holds no file that the install replaces. When `UV_FIND_LINKS` is set at the yes, the task passes its
-value as `--find-links`, and `--from-cache` sets `UV_FIND_LINKS` for each uv call that it makes, as
-the test of section 3.9 needs.
+value twice: as `--find-links` of the outer `uv tool run`, and as `--find-links` of `--from-cache`,
+which sets `UV_FIND_LINKS` for each uv call that it makes. The test of section 3.9 needs both.
 
 `--from-cache` runs the install of section 3.5 with the source `yesmerge==<version>`. Before step 4,
 it also waits until no process runs from the tool's `Scripts` folder for 5 seconds in a row, within
-the 300 seconds of step 3. A uv call of step 4 that fails after it removed files leaves a partial
-tool. The process then waits again for the processes to end, and installs `yesmerge==<the version
-before>`, as the rollback of step 5 does.
+the 300 seconds of step 3. After a uv call of step 4 that fails, the process runs `<the tool's
+command> version`. When it prints the version before, the tool is whole. Otherwise uv removed files,
+and the tool is partial: the process waits again for the processes to end, runs `uv tool uninstall
+yesmerge`, and installs `yesmerge==<the version before>` with the add-ons that it read in step 2, as
+*Install a release* of the manual repairs a partial tool.
 
-- **The state after each exit**: After an install that ran, passed or failed, the process writes
+- **The state after each exit**: After an install that ran, passed or failed, and after step 2 of
+  section 3.5 found the version installed already, the process writes
   the outcome with its id, clears the yes, and deletes the task with `schtasks /Delete /F`, which
   leaves its own running action. A wait that passes its 300 seconds installs nothing, keeps the yes
   and the task for the next sign-in, and writes that outcome.
@@ -376,9 +383,11 @@ The phase `upgrade` of `scripts/platform_check.py` tests the code of the checkou
 3. Install `yesmerge==0.0.1`, check that its receipt names no source for the core, and run
    `yesmerge project add` on a scratch project.
 4. Move the marketplace to `#v0.0.2` by hand, run the plugin's SessionStart hook, wait for the
-   detached pin for at most 300 seconds, and check that the marketplace names `v0.0.1` again.
-5. Run `yesmerge upgrade 0.0.2`. On native Windows, add `--now`, wait for the outcome in the state
-   file for at most 900 seconds, and check a guard call while the marker stands.
+   detached pin for at most 300 seconds, and check that the marketplace names `v0.0.1` again and
+   that the scratch project's plugin names `0.0.1`.
+5. Run `yesmerge upgrade 0.0.2`. On native Windows, add `--now`. While the task holds the marker,
+   run the plugin's guard on an allowed call, and check that it exits 2 with the line of S14. Then
+   wait for the outcome in the state file for at most 900 seconds.
 6. Check that `yesmerge version` prints `0.0.2`, that the marketplace's source names `v0.0.2`, and
    that the project's plugin names `0.0.2`.
 

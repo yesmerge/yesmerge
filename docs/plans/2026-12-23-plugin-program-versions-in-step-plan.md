@@ -28,7 +28,7 @@ tasks:
     title: Install the plugin of the program's release tag, and pin it to the program at each session start
     start_after: [T1]
     forecast: 110
-    where: [src/yesmerge/cli/upgrade.py, src/yesmerge/cli/parser.py, src/yesmerge/hooks/session_start.py, src/yesmerge/cli/plugin_check.py, src/yesmerge/origins/claude.py, scripts/release.py, plugin/hooks/yesmerge-hook, tests/test_upgrade.py, tests/test_session_start_hook.py, tests/test_release.py, tests/test_plugin.py, tests/test_claude.py, docs/specs/2026-12-23-weekly-release-design.md, docs/manual.md, docs/architecture.md, CHANGELOG.md]
+    where: [src/yesmerge/cli/upgrade.py, src/yesmerge/cli/parser.py, src/yesmerge/hooks/session_start.py, src/yesmerge/cli/plugin_check.py, src/yesmerge/cli/project.py, src/yesmerge/origins/claude.py, scripts/release.py, plugin/hooks/yesmerge-hook, tests/test_upgrade.py, tests/test_session_start_hook.py, tests/test_release.py, tests/test_plugin.py, tests/test_claude.py, docs/specs/2026-12-23-weekly-release-design.md, docs/manual.md, docs/architecture.md, CHANGELOG.md]
   - id: T3
     title: Offer each new release once a day, and upgrade on macOS and Linux after the yes
     start_after: [T2]
