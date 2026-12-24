@@ -653,3 +653,18 @@ def test_main_runs_the_phase_upgrade_on_the_project(
     assert platform_check.main(["upgrade", "--project", "p"]) == 0
     assert calls == [(Path("p").resolve(), 1.0)]
     assert capsys.readouterr().out == "pass upgrade: ok\n"
+
+
+def test_a_marker_that_goes_away_during_the_guards_run_fails_the_case_by_its_reason(
+    database_folder: Path, tmp_path: Path
+) -> None:
+    """The guard allows the call once the marker is gone, which says nothing of the guard."""
+    marker = database_folder / "installing"
+    marker.touch()
+    hook = tmp_path / "guard.py"
+    hook.write_text(f"import pathlib\npathlib.Path({str(marker)!r}).unlink()\n", encoding="utf-8")
+    entries = [HookEntry("PreToolUse", "Bash", {"command": sys.executable, "args": [str(hook)]}, None)]
+
+    case = platform_check.updating_case(entries, tmp_path, lambda: False)
+
+    assert case == Case("guard while updating", False, f"the install marker {marker} went away during the guard's run")

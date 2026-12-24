@@ -78,6 +78,9 @@ _NAME_SAM_COMPATIBLE = 2
 _KEEPER_PREFIX = "wsl-"
 #: The name of the one-time task of a Windows upgrade. Its process deletes the task.
 UPGRADE_TASK = "upgrade"
+#: The registry key of the machine's UAC settings, and its value that turns UAC on or off.
+_UAC_POLICIES = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
+_UAC_SWITCH = "EnableLUA"
 #: The program of the keeper task: the console host without a window. A task in the user's desktop
 #: session opens a window for a console program, such as `wsl.exe`, unless this host runs it.
 _HIDDEN_CONSOLE = "%SystemRoot%\\System32\\conhost.exe"
@@ -321,9 +324,24 @@ def install_upgrade_task(command: tuple[str, ...], timeout: float) -> None:
 def elevated() -> bool:
     """Whether this process runs with the token of an administrator that UAC elevated. A task that such a
     process registers belongs to the group Administrators, so the task's own run, with the user's
-    limited token, cannot delete it."""
+    limited token, cannot delete it. With UAC off, as on a hosted runner of GitHub, an administrator
+    has no limited token, so the task's run holds the token that registered the task."""
     assert sys.platform == "win32", "UAC exists only on Windows"
-    return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    return bool(ctypes.windll.shell32.IsUserAnAdmin()) and uac_on()
+
+
+def uac_on() -> bool:
+    """Whether UAC runs: the value `_UAC_SWITCH` of the key `_UAC_POLICIES` is not 0. Windows runs UAC
+    when the value is missing."""
+    assert sys.platform == "win32", "UAC exists only on Windows"
+    import winreg  # noqa: PLC0415 -- the module exists only on Windows
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _UAC_POLICIES) as key:
+            switch = winreg.QueryValueEx(key, _UAC_SWITCH)[0]
+    except FileNotFoundError:
+        return True
+    return switch != 0
 
 
 def upgrade_task_state(timeout: float) -> str | None:

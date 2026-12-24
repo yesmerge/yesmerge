@@ -703,12 +703,14 @@ def plugin_sample_case(sample: Sample, context: UpgradeContext) -> Case:
 
 def waited_case(check: Callable[[], Case], seconds: float) -> Case:
     """The case of `check`, run again after each `POLL_SECONDS` until it passes or `seconds` passed."""
-    deadline = time.monotonic() + seconds
-    case = check()
-    while not case.passed and time.monotonic() < deadline:
-        time.sleep(POLL_SECONDS)
-        case = check()
-    return case
+    cases = list[Case]()
+
+    def passed() -> bool:
+        cases.append(check())
+        return cases[-1].passed
+
+    polled(passed, seconds, POLL_SECONDS)
+    return cases[-1]
 
 
 def upgrade_cases(context: UpgradeContext) -> list[Case]:
@@ -763,21 +765,24 @@ def updating_case(entries: Sequence[HookEntry], project: Path, ended: Callable[[
     """Wait until the install marker stands or `ended` says that the upgrade ended. While the marker
     stands, the plugin's guard must refuse an allowed call with `UPDATING_LINE`."""
     name = "guard while updating"
-    polled(lambda: installing(datetime.now(UTC)) or ended(), UPGRADE_WAIT_SECONDS)
+    polled(lambda: installing(datetime.now(UTC)) or ended(), UPGRADE_WAIT_SECONDS, MARKER_POLL_SECONDS)
     if not installing(datetime.now(UTC)):
         return Case(name, False, f"the install marker {install_marker()} did not stand during the upgrade")
     sample = Sample(name, "PreToolUse", "Bash", bash_call("ls"), "block")
     hook_input = json.dumps({**common_fields(sample, project), **sample.fields}).encode()
     runs = [run_hook(entry, hook_input, project) for entry in entries if reaches(entry, sample)]
+    # A marker that the install removed during the run lets the guard allow the call.
+    if not installing(datetime.now(UTC)):
+        return Case(name, False, f"the install marker {install_marker()} went away during the guard's run")
     passed = any(run.status == BLOCK_STATUS and UPDATING_LINE in run.stderr for run in runs)
     return Case(name, passed, "; ".join(run_text(run) for run in runs) or f"no hook entry of {TOOL_NAME} runs")
 
 
-def polled(condition: Callable[[], bool], seconds: float) -> None:
-    """Read `condition` again after each `MARKER_POLL_SECONDS` until it holds or `seconds` passed."""
+def polled(condition: Callable[[], bool], seconds: float, pause: float) -> None:
+    """Read `condition` again after each `pause` until it holds or `seconds` passed."""
     deadline = time.monotonic() + seconds
     while not condition() and time.monotonic() < deadline:
-        time.sleep(MARKER_POLL_SECONDS)
+        time.sleep(pause)
 
 
 def sign_in_outcome() -> str | None:

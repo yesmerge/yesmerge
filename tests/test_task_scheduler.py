@@ -608,3 +608,30 @@ def test_the_upgrade_task_runs_its_command_once_at_the_next_logon_without_a_wind
     assert task_scheduler.upgrade_task_state(5) == task_scheduler.RUNNING
     task_scheduler.delete_upgrade_task(5)
     assert task_scheduler.upgrade_task_state(5) is None
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="UAC and the registry exist only on Windows")
+@pytest.mark.parametrize(("switch", "on"), [(1, True), (0, False), (None, True)])
+def test_uac_runs_unless_its_switch_in_the_registry_is_0(
+    switch: int | None, on: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows runs UAC when the value is missing."""
+    assert sys.platform == "win32"
+    import winreg  # noqa: PLC0415 -- the module exists only on Windows
+
+    def query_value(key: object, name: str) -> tuple[int, int]:
+        if switch is None:
+            raise FileNotFoundError(name)
+        return switch, winreg.REG_DWORD
+
+    monkeypatch.setattr(winreg, "QueryValueEx", query_value)
+
+    assert task_scheduler.uac_on() is on
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="UAC exists only on Windows")
+def test_an_administrator_without_uac_counts_as_not_elevated(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without UAC, the upgrade task runs with the token that registered it, and deletes itself."""
+    monkeypatch.setattr(task_scheduler, "uac_on", lambda: False)
+
+    assert not task_scheduler.elevated()
