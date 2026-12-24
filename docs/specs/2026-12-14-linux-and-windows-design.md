@@ -244,8 +244,9 @@ Windows still ends the child, for the few milliseconds that the end takes.
   a scheduled job.
 - `end_group`: on POSIX, each caller keeps its signals of today. A reviewer run at its time limit
   gets SIGKILL at once, and a project step gets SIGTERM, a grace time and SIGKILL. On Windows,
-  `TerminateJobObject` ends the whole tree at once, with the exit status `KILLED_EXIT_STATUS`, a
-  named constant of the module.
+  `TerminateJobObject` ends the whole tree, with the exit status `KILLED_EXIT_STATUS`, a named
+  constant of the module. A process of the tree can still run for some milliseconds after the call,
+  while the Job object already counts no process.
 
 Failure path: when the creation of the Job object or the assignment fails, the run ends the
 suspended child and raises `YesMergeError` with the command and the Windows error.
