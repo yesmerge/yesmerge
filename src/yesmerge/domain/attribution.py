@@ -11,10 +11,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
+from yesmerge.domain.file_category import CODE_CATEGORIES, file_category
 from yesmerge.domain.leases import RUNNER_WORKER
 from yesmerge.models.github import REMOVED_STATUS, ChangedFile
 from yesmerge.models.usage import BashSpan, ItemTimes, UsageAttribution
 from yesmerge.models.work import BACKLOG_BRANCH_PREFIX, Lease, WorkItem
+from yesmerge.project import ProjectConfig
 
 Role = Literal["review", "worker", "human"]
 Phase = Literal[
@@ -196,7 +198,7 @@ def deepest[Value](by_folder: Mapping[Path, Value], folder: Path) -> Value | Non
 @dataclass(frozen=True)
 class Phases:
     """What the phase rule reads: the times of each work item by its id, and the ids of the design
-    items, the items whose pull request adds or changes a design spec."""
+    items, the items whose pull request `is_design_change` finds to be a design."""
 
     times: Mapping[int, ItemTimes]
     design_items: Set[int]
@@ -235,13 +237,14 @@ def covered_by_one_item(
     return covered
 
 
-def is_design_change(files: Iterable[ChangedFile], design_folders: Sequence[Path]) -> bool:
-    """Whether the pull request of `files` adds or changes a file in one of `design_folders`, each
-    relative to the repository's top folder."""
-    return any(
-        file.status != REMOVED_STATUS and any(Path(file.path).is_relative_to(folder) for folder in design_folders)
-        for file in files
+def is_design_change(files: Sequence[ChangedFile], config: ProjectConfig) -> bool:
+    """Whether the pull request of `files` adds or changes a file in `[project] specs_dir` and changes
+    no file of `CODE_CATEGORIES`. A pull request that builds a design often corrects its spec too, and
+    is no design."""
+    changes_a_spec = any(
+        file.status != REMOVED_STATUS and Path(file.path).is_relative_to(config.project.specs_dir) for file in files
     )
+    return changes_a_spec and all(file_category(file.path, config) not in CODE_CATEGORIES for file in files)
 
 
 def item_phase(times: ItemTimes, design: bool, at: datetime) -> Phase:
