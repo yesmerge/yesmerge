@@ -105,7 +105,7 @@ def test_token_files_gives_the_container_only_the_claude_token_line(token_folder
 
 
 def test_scenario_steps_run_the_test_day_in_order_on_the_sample() -> None:
-    steps = linux_scenario.scenario_steps("tasklist-go-linux-2026-12-27-abcdef")
+    steps = linux_scenario.scenario_steps("tasklist-go-linux-2026-12-27-abcdef", None)
 
     names = [step.name for step in steps]
     assert names == [
@@ -128,6 +128,72 @@ def test_scenario_steps_run_the_test_day_in_order_on_the_sample() -> None:
     assert 'startswith("tasklist-go-linux-")' in deletion
     assert '.name == "tasklist-go-linux-2026-12-27-abcdef"' in deletion
     assert '-d "-24 hours"' in deletion
+    assert "nodesource" not in " ".join(steps[0].lines)
+
+
+def test_scenario_steps_run_scenario_b_after_the_driver_of_a() -> None:
+    steps = linux_scenario.scenario_steps("tasklist-go-linux-2026-12-27-abcdef", "cart-linux-2026-12-27-ghijkl")
+
+    names = [step.name for step in steps]
+    assert names[names.index("driver") :] == ["driver", "scenario B", "uninstall", "delete repositories"]
+    assert "setup_22.x" in " ".join(steps[0].lines)
+    (line,) = steps[names.index("scenario B")].lines
+    assert "scripts/setup_scenario.py ~/yesmerge/tests/setup_scenarios/b-typescript.toml" in line
+    assert '"$(gh api user --jq .login)/cart-linux-2026-12-27-ghijkl"' in line
+    assert line.endswith('--guide-ref "$(git -C ~/yesmerge rev-parse HEAD)"')
+    deletion = " ".join(steps[-1].lines)
+    assert 'select(.name | startswith("tasklist-go-linux-") or startswith("cart-linux-"))' in deletion
+    assert '.name == "tasklist-go-linux-2026-12-27-abcdef" or .name == "cart-linux-2026-12-27-ghijkl"' in deletion
+
+
+def test_each_setup_path_exists() -> None:
+    root = Path(__file__).resolve().parents[1]
+
+    assert [path for path in linux_scenario.SETUP_PATHS if not (root / path).exists()] == []
+
+
+def git(repository: Path, *arguments: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=test", "-c", "user.email=test@example.com", *arguments], cwd=repository, check=True
+    )
+
+
+class SinceCase(NamedTuple):
+    """A file that a commit after the tag `v1` changes, the tag that the script gets, and its first line."""
+
+    changed: str
+    tag: str
+    line: str
+
+
+@pytest.mark.usefixtures("token_folder")
+@pytest.mark.parametrize(
+    "case",
+    [
+        SinceCase("docs/setup.md", "v1", "scenario B runs: the guide, the setup code or the checkup changed since v1"),
+        SinceCase("src/yesmerge/prompts/init/agents_instructions.md", "v1", "scenario B runs: "),
+        SinceCase("docs/manual.md", "v1", "scenario B skipped: the guide, the setup code and the checkup are as at v1"),
+        SinceCase("docs/setup.md", "v9", "fail since v9: git diff exit 128: "),
+    ],
+)
+def test_main_runs_scenario_b_after_a_change_of_the_setup(
+    fake_docker: Path, capsys: pytest.CaptureFixture[str], case: SinceCase
+) -> None:
+    repository = linux_scenario.REPOSITORY
+    git(repository, "tag", "v1")
+    (repository / case.changed).parent.mkdir(parents=True, exist_ok=True)
+    (repository / case.changed).write_text("changed", encoding="utf-8")
+    git(repository, "add", ".")
+    git(repository, "commit", "--quiet", "--message", "change")
+    log = write_answers(fake_docker)
+
+    status = linux_scenario.main(["--since", case.tag])
+
+    assert capsys.readouterr().out.splitlines()[0].startswith(case.line)
+    # A failed `git diff` stops the run before its first call of Docker, which writes the log.
+    calls = log.read_text(encoding="utf-8") if log.exists() else ""
+    assert ("setup_scenario.py" in calls) == case.line.startswith("scenario B runs")
+    assert status == (1 if case.line.startswith("fail") else 0)
 
 
 class StepCase(NamedTuple):
@@ -179,7 +245,7 @@ def test_run_step_counts_the_failed_cases(
 def test_main_runs_every_step_and_removes_the_container(fake_docker: Path, capsys: pytest.CaptureFixture[str]) -> None:
     log = write_answers(fake_docker, ("platform_check.py before", "pass places: none found", 0))
 
-    assert linux_scenario.main() == 0
+    assert linux_scenario.main([]) == 0
 
     output = capsys.readouterr().out
     assert output.splitlines() == ["pass places: none found", "passed"]
@@ -224,7 +290,7 @@ def test_main_stops_at_the_first_failure(
 ) -> None:
     log = write_answers(fake_docker, case.answer)
 
-    assert linux_scenario.main() == 1
+    assert linux_scenario.main([]) == 1
 
     failure, summary = capsys.readouterr().out.splitlines()[-2:]
     assert failure.startswith(case.failure)
@@ -241,7 +307,7 @@ def test_main_fails_on_a_missing_docker_program(
 ) -> None:
     monkeypatch.setattr(linux_scenario, "DOCKER", (str(tmp_path / "no-docker"),))
 
-    assert linux_scenario.main() == 1
+    assert linux_scenario.main([]) == 1
 
     failure, summary = capsys.readouterr().out.splitlines()
     assert failure.startswith("fail docker: ")
@@ -258,7 +324,7 @@ def test_main_fails_on_a_checkout_without_a_commit(
     monkeypatch.setattr(linux_scenario, "REPOSITORY", empty)
     log = write_answers(fake_docker)
 
-    assert linux_scenario.main() == 1
+    assert linux_scenario.main([]) == 1
 
     assert capsys.readouterr().out.splitlines()[-2:] == ["fail bundle: git bundle exit 128", "failed: 1"]
     assert logged_calls(log)[-1]["arguments"].startswith("rm --force yesmerge-scenario-")

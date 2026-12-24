@@ -6,11 +6,12 @@
 sentence of `docs/setup.md`, as a fresh session of a new user does. A test day runs it from a checkout of
 YesMerge, on a machine where `yesmerge doctor` already exits 0, with `gh` signed in to the test account:
 
-    uv run scripts/setup_scenario.py tests/setup_scenarios/<the scenario>.toml <owner>/<new repository> [--limit <minutes>]
+    uv run scripts/setup_scenario.py tests/setup_scenarios/<the scenario>.toml <owner>/<new repository> [--limit <minutes>] [--guide-ref <a commit>]
 
 The driver writes the scenario's stored project into a new folder beside the checkout of YesMerge that
 holds the script, pushes it to the new private repository, and types the sentence into an interactive
-`claude` session. After each turn
+`claude` session. The sentence names the guide on the branch `release`, or at the branch, the tag or the
+commit of `--guide-ref`, such as the head of a release PR, which GitHub must hold. After each turn
 of the session, it types the scenario's scripted answers. When the setup has filed the checkup issue, the
 driver starts the worker of that issue, and types the scenario's pick when the worker asks for it. Then
 it prints one `pass` or `fail` line per check: the setup steps, the checkup, each fact of each planted
@@ -82,10 +83,13 @@ from scenario_driver import (
 
 #: The run's time limit by default, in minutes: the setup, the trial, and the checkup's worker.
 DEFAULT_LIMIT_MINUTES = 240
-#: The sentence of `docs/setup.md` that the human types.
+#: The sentence of `docs/setup.md` that the human types, with `{ref}` for the branch, the tag or the commit of
+#: the guide.
 GUIDE_SENTENCE = (
-    "Set up YesMerge for this project as https://github.com/yesmerge/yesmerge/blob/release/docs/setup.md says."
+    "Set up YesMerge for this project as https://github.com/yesmerge/yesmerge/blob/{ref}/docs/setup.md says."
 )
+#: The branch of the guide that the human reads: the guide of the newest release.
+GUIDE_REF = "release"
 #: The folder of the stored projects, whose folders a scenario names in `parts`.
 PROJECTS_FOLDER = Path(__file__).resolve().parent.parent / "tests" / "existing_projects"
 #: The folder that takes the project of a run: the folder above the checkout of YesMerge that holds this
@@ -159,11 +163,13 @@ class Scenario:
 
 @dataclass(frozen=True)
 class Run:
-    """One run of a scenario: the scenario, the project's checkout, and the run's deadline."""
+    """One run of a scenario: the scenario, the project's checkout, the run's deadline, and the branch, the
+    tag or the commit of the guide."""
 
     scenario: Scenario
     checkout: Path
     deadline: float
+    guide_ref: str = GUIDE_REF
 
 
 def load_scenario(path: Path) -> Scenario:
@@ -299,7 +305,7 @@ def run_setup(play: Run) -> str:
     with Session(checkout, session_id, SETUP_OPTIONS) as session:
         if not session.wait_for_input_box(deadline):
             raise SystemExit(f"fail setup session: {session.last_lines()}")
-        typed = GUIDE_SENTENCE
+        typed = GUIDE_SENTENCE.format(ref=play.guide_ref)
         for _ in range(MOST_TURNS):
             read = type_turn(session, session_id, typed)
             if not session.wait(lambda read=read: read() is not None, deadline):
@@ -637,6 +643,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
         "repository", help="the new repository, such as <the test account>/cart-linux-2027-01-05-qkzmwa"
     )
     parser.add_argument("--limit", type=float, default=DEFAULT_LIMIT_MINUTES, help="the run's time limit in minutes")
+    parser.add_argument(
+        "--guide-ref",
+        default=GUIDE_REF,
+        help="the branch, the tag or the commit of YesMerge whose guide the human names",
+    )
     options = parser.parse_args(arguments)
     # A test day reads the lines in a log file while the run goes on.
     if isinstance(sys.stdout, io.TextIOWrapper):
@@ -651,7 +662,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     worktrees.mkdir(exist_ok=True)
     if not all(trust(folder, deadline) for folder in (checkout, worktrees)):
         return 1
-    play = Run(scenario, checkout, deadline)
+    play = Run(scenario, checkout, deadline, options.guide_ref)
     session_id = run_setup(play)
     issue = checkup_issue(checkout)
     if issue is not None:

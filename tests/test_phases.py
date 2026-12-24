@@ -14,12 +14,13 @@ from yesmerge.models import YesMergeError
 from yesmerge.models.github import ChangedFile
 from yesmerge.models.usage import ItemTimes, UsageAttribution
 from yesmerge.models.work import Lease, WorkItem
+from yesmerge.project import ProjectConfig, ProjectSection
 from yesmerge.store.work import every_item_times
 
 START = datetime(2026, 9, 28, 9, 0, tzinfo=UTC)
 HOUR = timedelta(hours=1)
 WORKTREES = Path("/src/widget-worktrees")
-DESIGN_FOLDERS = (Path("docs/specs"), Path("docs/proposals"))
+CONFIG = ProjectConfig(project=ProjectSection(plans_dir=Path("docs/plans")))
 
 
 def changed(path: str, status: str = "modified") -> ChangedFile:
@@ -29,16 +30,32 @@ def changed(path: str, status: str = "modified") -> ChangedFile:
 @pytest.mark.parametrize(
     ("files", "design"),
     [
-        ([changed("src/a.py"), changed("docs/specs/x-design.md", "added")], True),
-        ([changed("docs/proposals/x.html")], True),
+        ([changed("docs/specs/x-design.md", "added"), changed("docs/plans/x-plan.md", "added")], True),
+        ([changed("docs/specs/x-design.md"), changed("docs/specs/x-rows.svg", "added")], True),
+        ([changed("docs/specs/x-design.md"), changed("CHANGELOG.md")], True),
+        ([changed("src/a.py"), changed("docs/specs/x-design.md")], False),
+        ([changed("tests/test_a.py"), changed("docs/specs/x-design.md")], False),
+        ([changed(".github/workflows/tests.yml"), changed("docs/specs/x-design.md")], False),
+        ([changed("src/a.py", "removed"), changed("docs/specs/x-design.md")], False),
         ([changed("docs/specs/old-design.md", "removed")], False),
         ([changed("docs/specs-old/x.md"), changed("docs/plans/x-plan.md")], False),
         ([], False),
     ],
-    ids=["added-spec", "changed-page", "removed-spec", "outside-the-folders", "no-files"],
+    ids=[
+        "added-spec-and-plan",
+        "changed-spec-and-image",
+        "spec-and-prose",
+        "spec-and-code",
+        "spec-and-test",
+        "spec-and-workflow",
+        "spec-and-removed-code",
+        "removed-spec",
+        "outside-the-folder",
+        "no-files",
+    ],
 )
-def test_a_design_change_adds_or_changes_a_file_in_a_design_folder(files: list[ChangedFile], design: bool) -> None:
-    assert is_design_change(files, DESIGN_FOLDERS) is design
+def test_a_design_change_adds_or_changes_a_spec_and_changes_no_code(files: list[ChangedFile], design: bool) -> None:
+    assert is_design_change(files, CONFIG) is design
 
 
 def times(work_item_id: int, delivery_closed_at: datetime | None = START + 4 * HOUR) -> ItemTimes:
@@ -148,7 +165,7 @@ def test_the_phase_facts_read_each_items_own_rows_and_the_files_of_the_weeks_pul
     connection: sqlite3.Connection,
 ) -> None:
     """Item 1 holds review run 1 at T0. Item 2 changes a design spec and holds only a run of the page
-    review, whose start is no start of a review. Item 3 changes code, item 4
+    review, whose start is no start of a review. Item 3 changes code and a design spec, item 4
     changes a proposal page and owns no row of the week, and item 5 changes a design spec in a
     removed file."""
     for item_id, pr_number in ((2, 12), (3, 13), (4, 14), (5, 15)):
@@ -158,8 +175,8 @@ def test_the_phase_facts_read_each_items_own_rows_and_the_files_of_the_weeks_pul
             {"id": item_id, "project_id": 1, "branch": f"plan/T{item_id}", "pr_number": pr_number, "started_at": T0},
         )
     files = {
-        12: [changed("src/a.py"), changed("docs/specs/x-design.md")],
-        13: [changed("src/a.py")],
+        12: [changed("docs/specs/x-design.md")],
+        13: [changed("src/a.py"), changed("docs/specs/x-design.md")],
         14: [changed("docs/proposals/x.html")],
         15: [changed("docs/specs/y-design.md", "removed")],
     }

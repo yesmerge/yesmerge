@@ -327,7 +327,7 @@ def test_the_trial_fact_of_b_matches_the_line_that_the_trial_prints_for_a_flaky_
 
 def test_the_driver_types_the_sentence_of_the_setup_guide() -> None:
     guide = (Path(__file__).parent.parent / "docs" / "setup.md").read_text(encoding="utf-8")
-    assert f"> {setup_scenario.GUIDE_SENTENCE}\n" in guide
+    assert f"> {setup_scenario.GUIDE_SENTENCE.format(ref=setup_scenario.GUIDE_REF)}\n" in guide
 
 
 def test_the_driver_reads_the_ask_of_a_worker_where_the_inbox_writes_it() -> None:
@@ -559,8 +559,10 @@ def test_the_driver_plays_scenario_b_and_passes_each_check_of_a_good_setup(
     monkeypatch.setattr(setup_scenario, "trust", always_true)
     monkeypatch.setattr(setup_scenario, "answer", always_true)
     monkeypatch.setattr(setup_scenario, "RUNS_FOLDER", tmp_path)
-    status = setup_scenario.main([str(SCENARIOS_FOLDER / "b-typescript.toml"), "tester/cart"])
+    status = setup_scenario.main([str(SCENARIOS_FOLDER / "b-typescript.toml"), "tester/cart", "--guide-ref", "abc123"])
     assert (tmp_path / "cart" / "yesmerge.toml").is_file()
+    transcript = next(FakeSession.transcripts.rglob("*.jsonl")).read_text(encoding="utf-8")
+    assert "/yesmerge/blob/abc123/docs/setup.md says." in transcript.splitlines()[0]
     printed = capsys.readouterr().out
     assert "setup: typed 'Question 5: the desktop banner alone.'" in printed
     assert [line for line in printed.splitlines() if line.startswith("fail")] == []

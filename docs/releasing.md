@@ -67,7 +67,10 @@ Run each step in your worktree, after `git fetch origin --tags`. Issue n is the 
 
      The last command must print the version of the wheel's file name, such as
      `0.1220.2.dev1+g1a2b3c4`. A missing program in `$folder/bin` fails the check.
-   - Run `uv run python scripts/linux_scenario.py` as a long job. Its last line must be `passed`.
+   - Push the head, because scenario B reads the guide of the head on GitHub. Then run
+     `uv run python scripts/linux_scenario.py --since v<the newest release>` as a long job. Its last
+     line must be `passed`. The script also runs scenario B when the guide, the setup code or the
+     checkup changed since the newest release, and its first line says whether B runs.
 6. When a check of step 5 fails, hold the week's release:
    1. File each defect of a merged PR with `--label escape`, and each other failure with
       `--label cleanup`. A line `fail docker: <the error>` of the scenario means that the Docker

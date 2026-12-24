@@ -26,7 +26,7 @@ from yesmerge.models.usage import SAMPLED_VENDORS, FailedRow, Sample, SampledVen
 from yesmerge.models.work import Lease, WorkItem
 from yesmerge.origins import antigravity, claude, claude_limits, codex_app_server, codex_sessions, transcripts
 from yesmerge.origins.jsonl import starts_line
-from yesmerge.project import ProjectSection, load_project_config
+from yesmerge.project import ProjectConfig, load_project_config
 from yesmerge.store.challenges import challenge_sessions
 from yesmerge.store.connection import Connection, open_database
 from yesmerge.store.projects import list_projects
@@ -140,18 +140,18 @@ def sample_reading(connection: Connection, settings: UsageSettings, now: datetim
 def attribution_now(connection: Connection, leases: Sequence[Lease], since: datetime) -> Attribution:
     """What the role rule and the work-item rule read, from every project and from `leases`, for the
     rows at or after `since`. The Bash spans start `LONGEST_BASH_SPAN` before `since`."""
-    sections = _project_sections(connection)
+    configs = _project_configs(connection)
     return Attribution.of(
         claude_reviewed_items(connection),
         leases,
         every_work_item(connection),
-        {project.id: section.worktrees_folder(project.primary_checkout) for project, section in sections},
-        _session_links(connection, sections, since - LONGEST_BASH_SPAN),
+        {project.id: config.project.worktrees_folder(project.primary_checkout) for project, config in configs},
+        _session_links(connection, configs, since - LONGEST_BASH_SPAN),
     )
 
 
 def _session_links(
-    connection: Connection, sections: Sequence[tuple[Project, ProjectSection]], spans_since: datetime
+    connection: Connection, configs: Sequence[tuple[Project, ProjectConfig]], spans_since: datetime
 ) -> SessionLinks:
     """What the work-item rule reads after the folder of a row, from every project, with the Bash
     spans of the calls at or after `spans_since`. A session whose transcript has copies in two
@@ -168,7 +168,7 @@ def _session_links(
         titles={session: cursor.title for session, cursor in cursors if cursor.title is not None},
         headless_starts=first_inputs(connection, headless),
         bash_spans=bash_spans(connection, spans_since),
-        checkouts={project.id: project.primary_checkout for project, _ in sections},
+        checkouts={project.id: project.primary_checkout for project, _ in configs},
     )
 
 
@@ -176,31 +176,31 @@ def phases_now(
     connection: Connection, item_ids: Set[int], files_of: Callable[[WorkItem], Sequence[ChangedFile]]
 ) -> Phases:
     """What the phase rule reads, from every project: the times of each work item, and the items of
-    `item_ids` whose pull request changes a design spec. `files_of` gives the
+    `item_ids` whose pull request is a design, as `is_design_change` says. `files_of` gives the
     files of a work item's pull request."""
     design_items = {
         item.id
-        for project, section in _project_sections(connection)
+        for project, config in _project_configs(connection)
         for item in work_items_with_pr_numbers(connection, project.id)
-        if item.id in item_ids and is_design_change(files_of(item), (section.specs_dir,))
+        if item.id in item_ids and is_design_change(files_of(item), config)
     }
     return Phases(
         times={times.work_item_id: times for times in every_item_times(connection)}, design_items=design_items
     )
 
 
-def _project_sections(connection: Connection) -> list[tuple[Project, ProjectSection]]:
-    """The `[project]` table of each project. A checkout whose `yesmerge.toml` cannot be read gets
+def _project_configs(connection: Connection) -> list[tuple[Project, ProjectConfig]]:
+    """The `yesmerge.toml` of each project. A checkout whose `yesmerge.toml` cannot be read gets
     the defaults, so that one broken project stops no launch. Its error goes to stderr."""
-    sections: list[tuple[Project, ProjectSection]] = []
+    configs: list[tuple[Project, ProjectConfig]] = []
     for project in list_projects(connection):
         try:
-            section = load_project_config(project.primary_checkout).project
+            config = load_project_config(project.primary_checkout)
         except YesMergeError as error:
             print(f"yesmerge: {project.repo}: {error}; the usage rules read the default folders", file=sys.stderr)
-            section = ProjectSection()
-        sections.append((project, section))
-    return sections
+            config = ProjectConfig()
+        configs.append((project, config))
+    return configs
 
 
 def attribute() -> int:

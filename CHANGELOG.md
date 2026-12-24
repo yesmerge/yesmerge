@@ -52,6 +52,12 @@ as the notes of the GitHub release.
 - A hook of the plugin that finds no program names the install of the version that the plugin needs,
   such as `uv tool install --python 3.14 yesmerge==0.1220.1`.
 
+### Fixed
+
+- The usage tables and the agent strips no longer show the work on a pull request as `design` when the
+  pull request changes code and corrects a design spec. Only a pull request that changes a design spec
+  and no code and no test code counts as design.
+
 ## [0.1220.1] - 2026-12-23
 
 ### Added
