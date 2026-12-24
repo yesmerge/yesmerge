@@ -57,6 +57,11 @@ SETUPS = (STANDARDS_INSTALL,)
 HARMLESS_CALL = {"tool_name": "Bash", "tool_input": {"command": "true"}, "session_id": "release-check"}
 #: The exit code of a shell for a command whose program it cannot find.
 PROGRAM_MISSING = 127
+#: The time limit of each command, the 300 s of `claude.install_plugin`. A hung `uv tool install`
+#: would otherwise keep the jobs paused and `MOVE_LOCK` held, and outlive the install marker.
+COMMAND_TIMEOUT_SECONDS = 300.0
+#: The exit code of `timeout` for a command that passed its time limit.
+TIMED_OUT = 124
 
 
 @dataclass(frozen=True)
@@ -93,15 +98,26 @@ class InstallRequest(NamedTuple):
 
 def run_command(command: Sequence[str], stdin: str | None = None) -> Result:
     """The exit code and the output of the command. A program that `PATH` lacks exits with
-    `PROGRAM_MISSING`, so that `required` names it. An install runs without the GitHub App of a worker,
+    `PROGRAM_MISSING`, and a command that passes `COMMAND_TIMEOUT_SECONDS` ends with `TIMED_OUT`, so
+    that `required` names it. An install runs without the GitHub App of a worker,
     because the App of this repository's owner cannot read a private repository of another owner, which
     can hold an add-on. Every other command, such as the push of a tag, keeps the environment."""
     is_install = tuple(command[: len(TOOL_INSTALL)]) == TOOL_INSTALL
     environment = without_app(os.environ) if is_install else None
     try:
-        done = subprocess.run(command, input=stdin, capture_output=True, text=True, check=False, env=environment)
+        done = subprocess.run(
+            command,
+            input=stdin,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=environment,
+            timeout=COMMAND_TIMEOUT_SECONDS,
+        )
     except FileNotFoundError:
         return Result(PROGRAM_MISSING, "", f"the program {command[0]} is not on PATH")
+    except subprocess.TimeoutExpired:
+        return Result(TIMED_OUT, "", f"the command passed its time limit of {COMMAND_TIMEOUT_SECONDS:g} s")
     return Result(done.returncode, done.stdout, done.stderr)
 
 

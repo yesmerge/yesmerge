@@ -1,7 +1,8 @@
 """The install of the program as a tool of uv, in `yesmerge.origins.uv_tool`: the reading of the
-receipt. `tests/test_release.py` runs the install through the deploy, and `tests/test_upgrade.py`
+receipt and the time limit of a command. `tests/test_release.py` runs the install through the deploy, and `tests/test_upgrade.py`
 through `yesmerge upgrade <version>`."""
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -58,3 +59,10 @@ def test_a_receipt_without_the_core_raises(receipt: Path) -> None:
     receipt.write_text('[tool]\nrequirements = [{ name = "yesmerge-alpha", git = "x" }]\n', encoding="utf-8")
     with pytest.raises(YesMergeError, match="names no requirement yesmerge"):
         from_package_index()
+
+
+def test_a_command_that_passes_its_time_limit_fails_with_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(uv_tool, "COMMAND_TIMEOUT_SECONDS", 0.2)
+    hung = [sys.executable, "-c", "import time; time.sleep(30)"]
+    with pytest.raises(uv_tool.CommandFailedError, match=r"exited 124: the command passed its time limit of 0\.2 s"):
+        uv_tool.required(uv_tool.run_command, hung)
