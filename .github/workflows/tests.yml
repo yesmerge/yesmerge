@@ -147,6 +147,22 @@ jobs:
         run: uv run python scripts/platform_check.py install --ci --project .
       - name: Run each hook of YesMerge with a sample input
         run: uv run python scripts/platform_check.py hooks --project .
+      # The upgrade task of native Windows starts with the PATH of the user's registry, as on a user's machine,
+      # where the setup guide puts `uv` and `claude` into it. This job puts them only into its own PATH.
+      - name: Put the folders of uv and Claude Code into the user's PATH on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $folders = @((Split-Path (Get-Command uv).Source), (Split-Path (Get-Command claude).Source))
+          $path = [Environment]::GetEnvironmentVariable("Path", "User")
+          [Environment]::SetEnvironmentVariable("Path", (($folders + $path) -join ";"), "User")
+      # The phase replaces the installed tool with two releases of this checkout, and points the machine config at
+      # a local server of their tags, so it runs last before the phase uninstall. `yesmerge project add` reads the
+      # repository with the token of the workflow, as in the phase install.
+      - name: Install a release of this checkout, pin its plugin, and upgrade to the next release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run python scripts/platform_check.py upgrade --project .
       - name: Uninstall YesMerge, and check that nothing is left behind
         run: uv run python scripts/platform_check.py uninstall
 
