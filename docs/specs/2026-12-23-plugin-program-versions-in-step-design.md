@@ -19,7 +19,7 @@ compares the versions.
 
 The program moves first, only after your yes, and the plugin follows the program.
 
-- Once a day, the first session that you open tells you about a newer release, with the link of
+- Once a day, the first session after the daily check tells you about a newer release, with the link of
   its release notes, and asks whether to upgrade. "later" silences the question for 7 days, and
   "later 30" for the number of days that you name.
 - On your "upgrade", the agent says what happens next. On macOS and Linux the upgrade runs at once,
@@ -82,7 +82,7 @@ What the agent says on Windows after your "upgrade":
 
 ```text
 YesMerge installs 0.1227.1 at your next Windows sign-in. It first stops its own jobs, and a session
-that you open in that minute sees refused calls until the install ends. Until the sign-in nothing
+that you open in that minute sees refused or failed calls until the install ends. Until the sign-in nothing
 changes. To install now, say "upgrade now": open sessions then see refused calls for about a minute.
 ```
 
@@ -167,30 +167,34 @@ adds no marketplace when one exists, and S5 skips the rest.
 
 The pin, `upgrade --pin`, takes these steps:
 
-1. Do nothing when `has_marketplace` finds no marketplace `yesmerge`, such as on the machine of a
-   directory user.
-2. List the projects to restore: each registered project whose `.claude/settings.json` in the
-   primary checkout enables the plugin, committed or not.
-3. Write the pin and its projects into the state file.
-4. Run `claude plugin marketplace remove yesmerge` and `claude plugin marketplace add
-   <home_repository>#v<version>`. Claude Code has no command that changes the source of a
-   marketplace, and the removal uninstalls the plugin from every scope.
-5. Run `claude plugin install yesmerge@yesmerge --scope project` in each project of step 2, and
-   remove each project that passed from the state file.
-6. Remove the pin from the state file when no project is left.
+1. When the state file holds a pin, resume it at the step that the record names, and skip step 2.
+2. Do nothing when `has_marketplace` finds no marketplace `yesmerge`, such as on the machine of a
+   directory user. Otherwise list the installs to restore: each install of `yesmerge@yesmerge` that
+   `claude plugin list --json` reports, with its scope and its project folder. Write the pin, its
+   version and its installs into the state file, at the step "remove".
+3. **remove**: Run `claude plugin marketplace remove yesmerge`, and move the record to "add".
+   Claude Code has no command that changes the source of a marketplace, and the removal uninstalls
+   the plugin from every scope.
+4. **add**: Run `claude plugin marketplace add <home_repository>#v<version>`, and move the record to
+   "install".
+5. **install**: Run `claude plugin install yesmerge@yesmerge --scope <the scope>` in the project
+   folder of each install that the record still holds, and remove each install that passed.
+6. Remove the pin from the state file when no install is left.
+
+A resumed pin never runs step 3 again, so an install that step 5 restored stays.
 
 The pin's steps take `MOVE_LOCK` only when `--pin` runs alone, with a timeout of 0. A held lock is a
 normal outcome: the second pin logs it at INFO and exits 0. The install of section 3.5 runs the
-pin's steps while it holds the lock, before its step 6, and so does each write of the state file by
-a process that holds the lock.
+pin's steps while it holds the lock, and so does each write of the state file by a process that
+holds the lock.
 
 T2 first checks on a scratch home folder that these steps keep `enabledPlugins` of each project's
 `.claude/settings.json` unchanged. When they change the file, T2 stops with a decision brief.
 
 - **Failure path**: A failed step logs the error at ERROR and leaves the pin in the state file. A
   removed plugin runs no hook, so the session-start run of the user settings entry, which
-  `standards install` writes, finds the pin and starts it again. Until then, the launcher's line of
-  S17 shows in a project whose plugin is gone.
+  `standards install` writes, finds the pin and resumes it. Until then, the launcher's line of S17
+  shows in a project whose plugin is gone.
 - **Two runs at once**: The lock keeps one pin at a time. The next session start finds the pin done.
 
 #### 3.3 The steps at a session start
@@ -199,16 +203,16 @@ T2 first checks on a scratch home folder that these steps keep `enabledPlugins` 
 block. `upgrade_steps` returns at once in each case of S5: the receipt of the tool names a source for
 the core, such as `git` or `path`, or the machine has no receipt.
 
-Then it takes these steps in order, and stops at the first that prints:
+The run of the user settings entry takes only step 2, from the state file. The plugin's run takes
+these steps in order, and stops at the first that prints:
 
-1. **Outcome (S15)**: In an interactive session, when the state file holds an outcome that no
-   session showed, print it, and mark it shown.
+1. **Outcome (S15)**: In an interactive session, when the claim of the outcome succeeds, print the
+   outcome.
 2. **Pin (S7)**: When the state file holds a pin, or when the marketplace `yesmerge` differs from the
-   program as S7 says, start `upgrade --pin` and print the line of section 3.4. The run of the user
-   settings entry takes this step from the state file only.
-3. **Directory (S10)**: In the plugin's run of an interactive session, when the plugin root lies
-   under another marketplace, its version is newer than the program's, and no yes waits, print the
-   directory offer of that version.
+   program as S7 says, start `upgrade --pin` and print the line of section 3.4.
+3. **Directory (S10)**: In an interactive session, when the plugin root lies under another
+   marketplace, its version is newer than the program's, and no yes waits, print the directory offer
+   of that version.
 4. **Check (S8)**: When the claim of the day's check succeeds, start `upgrade --check`.
 5. **Offer (S9)**: In an interactive session, when the state file names a release newer than the
    program, no snooze runs, no yes waits, and the claim of the day's offer succeeds, print the offer.
@@ -218,11 +222,13 @@ A session is interactive when `CLAUDE_CODE_ENTRYPOINT` does not start with `sdk-
 `message_display` already tests. A `program-version` whose line is no `X.Y.Z` raises, and the
 failure goes to the hook log.
 
-A claim is a file such as `upgrade-offer-2026-12-24` in the folder of the database, which the step
-creates with `O_CREAT | O_EXCL`. The operating system lets only one creation pass, so one session
-of a day starts the check and one offers. A check that fails deletes its claim, so the next session
-start tries again. The check, `--later` and `upgrade` write the state file to a new file and rename
-it over the old one, under `MOVE_LOCK`.
+A claim is a file in the folder of the database, which the step creates with `O_CREAT | O_EXCL`.
+The operating system lets only one creation pass. The claim of the day's check and of the day's
+offer holds the date, such as `upgrade-offer-2026-12-24`. The claim of an outcome holds the
+outcome's id, which the Windows upgrade writes with the outcome, so a newer outcome gets a claim of
+its own. A start of the check that fails deletes the claim of the day, and so does a check that
+fails, so the next session start tries again. The check, `--later` and `upgrade` write the state
+file to a new file and rename it over the old one, under `MOVE_LOCK`.
 
 - **Failure path**: An unreadable state file counts as empty, logs a WARNING, and the next write
   replaces it. A start that fails goes to the hook log. The session goes on.
@@ -261,20 +267,26 @@ the tag exists, also when the job `plugin-directory` ran before the job `github-
 The moved install of `uv_tool.py` takes the steps of `_install_checked` today, for a source:
 
 1. Take `MOVE_LOCK`, and write the install marker.
-2. Read the installed version. Stop when it is newer than the version of the source or equal to it.
-3. Pause each job that `loaded_jobs` reports, with `paused` of the platform's scheduler. `paused`
-   waits until the job's running process ends, for at most 300 seconds.
+2. For `upgrade`, read the installed version, and stop when it is newer than the version of the
+   source or equal to it. The deploy's `reinstall` of the same version skips this step.
+3. Pause the jobs `runner`, `backup` and `dashboard` that `loaded_jobs` reports, with `paused` of
+   the platform's scheduler, for at most 300 seconds:
+   - launchd unloads the job after its running process ends, as `job_unloaded` does today.
+   - systemd stops the job's timer, waits until its service is inactive, and stops the dashboard's
+     service.
+   - The Task Scheduler ends and disables the task.
 4. Write the install marker again, so that its 600 seconds count from here. Run
    `uv tool install --python 3.14 --force <the source> --with <each add-on of the receipt>`.
    An add-on from git stays, and an add-on in another form stops the install before uv runs.
 5. Run `standards install` and the probes of the new program. On a failure, roll back unless the
    database schema moved, as `_roll_back_unless_migrated` does.
-6. Resume the paused jobs, and remove the marker, on every exit.
+6. For `upgrade`, run the pin's steps for the version.
+7. On every exit, resume each paused job to the state that it had before, and remove the marker.
 
-`upgrade <version>` on macOS and Linux runs this install in the foreground of the agent's Bash call,
-then the steps of the pin. It prints the outcome with the link of the release
-notes, and appends one line to `HOOK_LOG`. The process imports each module that it needs before step
-4, because uv rewrites the files of the running tool.
+`upgrade <version>` on macOS and Linux runs this install in the foreground of the agent's Bash call.
+It prints the outcome with the link of the release notes, and appends one line to `HOOK_LOG`. The
+process imports each module that it needs before step 4, because uv rewrites the files of the
+running tool.
 
 - **Failure path**: uv answers with an error when PyPI does not serve the version, when the network
   is down, or when uv is missing. uv fetches every package before it removes one, so the tool stays
@@ -288,29 +300,37 @@ notes, and appends one line to `HOOK_LOG`. The process imports each module that 
 
 `upgrade <version>` on Windows first runs `uv tool run --python 3.14 --from yesmerge==<version>
 yesmerge version`. That run checks that PyPI serves the version, and fills uv's cache. Then it
-registers the task `YesMerge upgrade` through `install` of `task_scheduler.py`, with one logon
-trigger. Only when both pass does it write the yes into the state file. Otherwise it prints the
-error, and the next day's offer asks again.
+registers the task `YesMerge upgrade` with `install_upgrade_task`, a new function of
+`task_scheduler.py` beside `install`. The function reuses `_write_task` and `_register`, with an
+action that runs uv and one logon trigger, without the repeated trigger of a service job. Only when
+both pass does it write the yes into the state file. Otherwise it prints the error, and the next
+day's offer asks again. When the task exists already, `upgrade` registers nothing and prints that
+the upgrade waits.
 
 The task runs `uv tool run --python 3.14 --from yesmerge==<version> yesmerge upgrade <version>
 --from-cache`. This process runs the new version from uv's cache, outside the tool folder, so it
 holds no file that the install replaces. When `UV_FIND_LINKS` is set at the yes, the task passes its
-value as `--find-links`, which the test of section 3.9 needs.
+value as `--find-links`, and `--from-cache` sets `UV_FIND_LINKS` for each uv call that it makes, as
+the test of section 3.9 needs.
 
-`--from-cache` runs the install of section 3.5 with the source `yesmerge==<version>`, then the steps
-of the pin. At step 3 the Task Scheduler's `paused` ends and disables each loaded
-task, and enables only the tasks that were enabled before. Before step 4, the process also waits until no
-process runs from the tool's `Scripts` folder for 5 seconds in a row, within the 300 seconds of step
-3. Then it writes the outcome into the state file.
+`--from-cache` runs the install of section 3.5 with the source `yesmerge==<version>`. Before step 4,
+it also waits until no process runs from the tool's `Scripts` folder for 5 seconds in a row, within
+the 300 seconds of step 3. A uv call of step 4 that fails after it removed files leaves a partial
+tool. The process then waits again for the processes to end, and installs `yesmerge==<the version
+before>`, as the rollback of step 5 does.
 
-- **The task's life**: The process deletes the task after an install that ran, passed or failed. A
-  wait that passes its 300 seconds installs nothing, keeps the task for the next sign-in, and
-  writes that outcome. `--now` starts the task with `restart`.
+- **The state after each exit**: After an install that ran, passed or failed, the process writes
+  the outcome with its id, clears the yes, and deletes the task with `schtasks /Delete /F`, which
+  leaves its own running action. A wait that passes its 300 seconds installs nothing, keeps the yes
+  and the task for the next sign-in, and writes that outcome.
+- **`--now`**: It starts the task with `schtasks /Run`, which leaves a running action as it is. A
+  task that runs already prints that the upgrade runs.
 - **What can still start**: The Task Scheduler gives no order between logon tasks, so the Claude app
-  or a job can start before the process. A hook then meets the marker of S14. A hook entry of the
-  user settings starts the tool's own program, which the marker does not stop. When such a process
-  starts during step 4 and the install fails, step 5 rolls back to the version before.
-- **Failure path**: When the rollback fails too, the outcome names the steps of *Install a release*.
+  or a job can start before the process. A hook of the plugin then meets the marker of S14. A hook
+  entry of the user settings, such as the Windows guard, starts the tool's own program, which the
+  marker does not stop. Such a process can fail or be refused while the install runs, and it can
+  make step 4 fail, which the recovery above repairs.
+- **Failure path**: When the recovery fails too, the outcome names the steps of *Install a release*.
 - **Two runs at once**: The process holds `MOVE_LOCK` as the install of section 3.5 does, and runs
   the pin's steps inside it, as section 3.2 says.
 
@@ -346,13 +366,16 @@ The phase `upgrade` of `scripts/platform_check.py` tests the code of the checkou
    `SETUPTOOLS_SCM_PRETEND_VERSION`, into a new folder. Set `UV_FIND_LINKS` to that folder for each
    later step.
 2. Make a local git repository of the checkout's marketplace, with the tags `v0.0.1` and `v0.0.2`,
-   and set `home_repository` of the machine config to it. When Claude Code refuses a local
+   whose `plugin/program-version` names `0.0.1` and `0.0.2`, and set `home_repository` of the machine
+   config to it. When Claude Code refuses a local
    repository with a tag after `#`, stop with a decision brief.
 3. Install `yesmerge==0.0.1`, check that its receipt names no source for the core, and run
    `yesmerge project add` on a scratch project.
-4. Run `yesmerge upgrade 0.0.2`. On native Windows, add `--now`, wait for the outcome in the state
+4. Move the marketplace to `#v0.0.2` by hand, run the plugin's SessionStart hook, wait for the
+   detached pin for at most 300 seconds, and check that the marketplace names `v0.0.1` again.
+5. Run `yesmerge upgrade 0.0.2`. On native Windows, add `--now`, wait for the outcome in the state
    file for at most 900 seconds, and check a guard call while the marker stands.
-5. Check that `yesmerge version` prints `0.0.2`, that the marketplace's source names `v0.0.2`, and
+6. Check that `yesmerge version` prints `0.0.2`, that the marketplace's source names `v0.0.2`, and
    that the project's plugin names `0.0.2`.
 
 The job `platform-check` of `tests.yml` runs the phase on the three platforms.
@@ -363,8 +386,8 @@ The job `platform-check` of `tests.yml` runs the phase on the three platforms.
 |---|---|---|
 | T1 | 0 | `plugin/program-version` |
 | T2 | 110 | `src/yesmerge/cli/upgrade.py` |
-| T3 | 180 | `src/yesmerge/origins/uv_tool.py` |
-| T4 | 110 | none |
+| T3 | 210 | `src/yesmerge/origins/uv_tool.py` |
+| T4 | 80 | none |
 | T5 | 90 | none |
 
 Each count holds the docstrings, the comments and the blank lines of the task. T2 and T3 count the

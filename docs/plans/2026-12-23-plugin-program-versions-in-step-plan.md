@@ -10,8 +10,8 @@
 |---|---|---|---|
 | T1 | S1 to S3; section 3.1, *The version that the plugin needs* | `plugin/program-version`; the step of `docs/releasing.md` that writes the file; the check of the job `build` of `release.yml` | `docs/releasing.md` of #310 |
 | T2 | S4 to S7 and S17; section 3.2, *The plugin of the release tag*, step 2 of section 3.3, the pin line of section 3.4, the rows of the pin in section 3.8, and each place of the release spec that adds the marketplace at `#release` | `yesmerge upgrade --pin`; the session-start block `upgrade_steps` with its S5 skip; the state file's pin record; the plugin step in `src/yesmerge/cli/plugin_check.py`; `project add` at the release tag | `plugin/program-version` of T1 |
-| T3 | S8 to S13 and S16 on macOS and Linux; steps 3 to 5 of section 3.3, section 3.4, section 3.5, *The install*, and the manual's pages on updates | the upgrade state file and its claims; `yesmerge upgrade --check`, `--later` and `<version>`; the moved install in `src/yesmerge/origins/uv_tool.py`; `paused` of launchd and systemd | the pin and `upgrade_steps` of T2 |
-| T4 | S12, S14 and S15 on native Windows, and the Windows reminder of S9; step 1 of section 3.3, the reminder of step 5, section 3.6, *The upgrade on Windows*, and section 3.7, *The install marker in the launcher* | the sign-in task; `--from-cache` and `--now`; `paused` of the Task Scheduler; the marker check of `plugin/hooks/yesmerge-hook` | the install and the state file of T3 |
+| T3 | S8 to S14 and S16 on macOS and Linux; steps 3 to 5 of section 3.3, section 3.4, section 3.5, *The install*, section 3.7, *The install marker in the launcher*, and the manual's pages on updates | the upgrade state file and its claims; `yesmerge upgrade --check`, `--later` and `<version>`; the moved install in `src/yesmerge/origins/uv_tool.py`; `paused` in `Scheduler` and in each of the three scheduler origins; the marker check of `plugin/hooks/yesmerge-hook` | the pin and `upgrade_steps` of T2 |
+| T4 | S12 and S15 on native Windows, and the Windows reminder of S9; step 1 of section 3.3, the reminder of step 5, and section 3.6, *The upgrade on Windows* | the sign-in task and `install_upgrade_task`; `--from-cache` and `--now` | the install and the state file of T3 |
 | T5 | S18; section 3.9, *The test on three platforms* | the phase `upgrade` of `scripts/platform_check.py`, run by the job `platform-check` | `yesmerge upgrade` of T2, T3 and T4 |
 
 ## Tasks
@@ -32,13 +32,13 @@ tasks:
   - id: T3
     title: Offer each new release once a day, and upgrade on macOS and Linux after the yes
     start_after: [T2]
-    forecast: 180
-    where: [src/yesmerge/cli/upgrade.py, src/yesmerge/cli/parser.py, src/yesmerge/hooks/session_start.py, src/yesmerge/origins/uv_tool.py, src/yesmerge/origins/launchd.py, src/yesmerge/origins/systemd.py, src/yesmerge/cli/service.py, src/yesmerge/entry.py, scripts/release.py, tests/test_upgrade.py, tests/test_uv_tool.py, tests/test_session_start_hook.py, tests/test_release.py, docs/manual.md, docs/setup.md, docs/architecture.md, CHANGELOG.md]
+    forecast: 210
+    where: [src/yesmerge/cli/upgrade.py, src/yesmerge/cli/parser.py, src/yesmerge/hooks/session_start.py, src/yesmerge/origins/uv_tool.py, src/yesmerge/origins/launchd.py, src/yesmerge/origins/systemd.py, src/yesmerge/origins/task_scheduler.py, src/yesmerge/cli/service.py, plugin/hooks/yesmerge-hook, tests/test_plugin.py, src/yesmerge/entry.py, scripts/release.py, tests/test_upgrade.py, tests/test_uv_tool.py, tests/test_session_start_hook.py, tests/test_release.py, docs/manual.md, docs/setup.md, docs/architecture.md, CHANGELOG.md]
   - id: T4
-    title: Upgrade on Windows at the next sign-in, and refuse hooks while the install marker stands
+    title: Upgrade on Windows at the next sign-in
     start_after: [T3]
-    forecast: 110
-    where: [src/yesmerge/cli/upgrade.py, src/yesmerge/cli/parser.py, src/yesmerge/hooks/session_start.py, src/yesmerge/origins/task_scheduler.py, plugin/hooks/yesmerge-hook, tests/test_upgrade.py, tests/test_task_scheduler.py, tests/test_plugin.py, docs/manual.md, CHANGELOG.md]
+    forecast: 80
+    where: [src/yesmerge/cli/upgrade.py, src/yesmerge/cli/parser.py, src/yesmerge/hooks/session_start.py, src/yesmerge/origins/task_scheduler.py, tests/test_upgrade.py, tests/test_task_scheduler.py, tests/test_plugin.py, docs/manual.md, CHANGELOG.md]
   - id: T5
     title: Test the pin and the upgrade on Linux, macOS and Windows
     start_after: [T4]
