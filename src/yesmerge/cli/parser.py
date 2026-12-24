@@ -454,7 +454,8 @@ def add_setup_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> No
     upgrade_modes.add_argument(
         "version",
         nargs="?",
-        help="install this release X.Y.Z from the package index on macOS and Linux, then move the plugin to it",
+        help="install this release X.Y.Z from the package index, then move the plugin to it; on native Windows, "
+        "at the next sign-in",
     )
     upgrade_modes.add_argument(
         "--pin",
@@ -475,18 +476,35 @@ def add_setup_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> No
         metavar="DAYS",
         help=f"offer no new release for DAYS days, {upgrade_steps.SNOOZE_DAYS} without a number",
     )
+    upgrade_parser.add_argument(
+        "--now", action="store_true", help="with a version on native Windows, run the upgrade task at once"
+    )
+    upgrade_parser.add_argument(
+        "--from-cache",
+        action="store_true",
+        help="with a version, install it as the upgrade task of native Windows does, from the process that uv "
+        "runs from its cache",
+    )
+    upgrade_parser.add_argument(
+        "--find-links", metavar="FOLDER", help="with --from-cache, the folder of packages for each uv call"
+    )
     set_run(upgrade_parser, _run_upgrade)
 
 
 def _run_upgrade(arguments: argparse.Namespace) -> int:
     """Run the mode of `yesmerge upgrade` that the arguments name."""
+    version: str | None = arguments.version
+    if version is not None:
+        if arguments.from_cache:
+            return upgrade.from_cache(version, arguments.find_links)
+        return upgrade.install(version, now=arguments.now)
+    if arguments.now or arguments.from_cache or arguments.find_links:
+        raise YesMergeError("--now, --from-cache and --find-links go only with a version")
     if arguments.pin:
         return upgrade.pin()
     if arguments.check:
         return upgrade.check()
-    if arguments.later is not None:
-        return upgrade.later(arguments.later)
-    return upgrade.install(arguments.version)
+    return upgrade.later(arguments.later)
 
 
 def add_days_report_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> None:

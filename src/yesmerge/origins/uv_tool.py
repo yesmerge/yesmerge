@@ -15,12 +15,18 @@ uv records the add-ons of the tool, each with its repository and its ref, in the
 Each install reads them there. An add-on whose ref is a branch comes at the newest commit of the
 branch. uv fetches and builds every package before it removes one, so a package that uv cannot fetch
 or build fails the install and leaves the installed tool as it was. uv fetches with the git sign-in of
-the machine's user, also when a worker runs the deploy."""
+the machine's user, also when a worker runs the deploy.
+
+Native Windows lets no process replace the file of a running program. There a uv call can fail after
+it removed part of the tool. An install whose uv call failed therefore checks that the tool still
+answers with the release before. When it does not, the install removes the partial tool and installs
+the release before again, as *Install a release* of `docs/manual.md` says."""
 
 import json
 import os
 import subprocess
 import sys
+import time
 import tomllib
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
@@ -29,12 +35,14 @@ from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import parse_qsl, urlsplit
 
+import psutil
 from pydantic import BaseModel
 
 from yesmerge.config.github_apps import without_app
 from yesmerge.entry import install_marker
 from yesmerge.models import YesMergeError
 from yesmerge.models.deliveries import Probe
+from yesmerge.models.scheduled_jobs import wait_until
 from yesmerge.names import TOOL_NAME
 from yesmerge.origins.command import CommandTimedOutError
 from yesmerge.platform import current_platform, tool_command, uv_tool_folder
@@ -63,6 +71,8 @@ PROGRAM_MISSING = 127
 COMMAND_TIMEOUT_SECONDS = 300.0
 #: The exit code of `timeout` for a command that passed its time limit.
 TIMED_OUT = 124
+#: The seconds in a row without a process of the tool after which `wait_for_quiet_tool` lets uv run.
+QUIET_SECONDS = 5.0
 #: The start of a command that runs a whole program, such as the deploy of the merge commit that
 #: `scripts/release.py` runs as `uv run python <the script> deploy`. The timeout of the deploy step in
 #: `[deliver]` of `yesmerge.toml` bounds such a command, in place of `COMMAND_TIMEOUT_SECONDS`.
@@ -97,13 +107,19 @@ class ToolSource(NamedTuple):
     requirement: Callable[[str], str]
 
 
+def no_wait() -> None:
+    """The wait before a uv call where a running program does not block the call, such as on POSIX."""
+
+
 class InstallRequest(NamedTuple):
-    """One install: the release tag, or None for the installed release again, its source, and the pause
-    of the scheduled jobs."""
+    """One install: the release tag, or None for the installed release again, its source, the pause
+    of the scheduled jobs, and the wait before each uv call that rewrites the tool, such as
+    `wait_for_quiet_tool`."""
 
     tag: str | None
     source: ToolSource
     paused: Callable[[], AbstractContextManager[None]]
+    quiet: Callable[[], None] = no_wait
 
 
 def run_command(command: Sequence[str], stdin: str | None = None) -> Result:
@@ -199,10 +215,11 @@ def install_checked(run: Run, folder: Path, request: InstallRequest) -> bool:
         if not release:
             raise YesMergeError(f"`{TOOL} version` names no installed release; install one with `uv tool install`")
         with request.paused():
+            request.quiet()
             try:
                 _install(run, _install_command(request.source, release, before.addons))
             except CommandFailedError as error:
-                raise ToolUnchangedError(str(error)) from error
+                raise ToolUnchangedError(f"{error}{_repaired(run, before, request)}") from error
             setups = {command: run(command, None) for command in SETUPS}
             failed = _failures(setups, probes(run, release.removeprefix("v"), folder))
             if failed:
@@ -212,6 +229,43 @@ def install_checked(run: Run, folder: Path, request: InstallRequest) -> bool:
                 return False
     print(f"installed {release} with {len(before.addons)} add-ons")
     return True
+
+
+def _repaired(run: Run, before: _InstalledTool, request: InstallRequest) -> str:
+    """After a uv call that failed, install the release `before` again when the tool no longer answers
+    with it, and return the sentence that says so. Return an empty text when the tool is whole, or when
+    no release was installed before. A failed repair raises."""
+    if not before.tag or installed_tag(run) == before.tag:
+        return ""
+    request.quiet()
+    required(run, ("uv", "tool", "uninstall", TOOL_NAME))
+    _install(run, _install_command(request.source, before.tag, before.addons))
+    return f"; the failed call left part of the tool, so the install removed it and installed {before.tag} again"
+
+
+def wait_for_quiet_tool(wait_seconds: float) -> None:
+    """Wait until no process runs a program of the tool's folder for `QUIET_SECONDS` in a row, for at
+    most `wait_seconds`, and raise `WaitPassedError` after that. A process of the tool, such as the
+    guard of a session, holds its files, which a uv call on native Windows then cannot replace."""
+    quiet_since = time.monotonic()
+
+    def quiet() -> bool:
+        nonlocal quiet_since
+        if _tool_processes_run():
+            quiet_since = time.monotonic()
+            return False
+        return time.monotonic() - quiet_since >= QUIET_SECONDS
+
+    wait_until(quiet, wait_seconds, f"{QUIET_SECONDS:g} seconds in a row without a process of {TOOL_FOLDER}")
+
+
+def _tool_processes_run() -> bool:
+    """Whether a process runs a program of the tool's folder. A process whose program this user may not
+    read has no path, and runs no program of this user's tool."""
+    return any(
+        process.info["exe"] and Path(process.info["exe"]).is_relative_to(TOOL_FOLDER)
+        for process in psutil.process_iter(["exe"])
+    )
 
 
 class _InstalledTool(NamedTuple):

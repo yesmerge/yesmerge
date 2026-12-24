@@ -3,6 +3,8 @@ the plugin and the program differ, and the pin's steps, which resume from the up
 
 import io
 import json
+import os
+import shutil
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from datetime import date, timedelta
@@ -16,14 +18,17 @@ from yesmerge.entry import install_marker
 from yesmerge.hooks import upgrade_steps
 from yesmerge.hooks.upgrade_steps import CHECK_COMMAND, PIN_COMMAND, PLUGIN_ROOT_VARIABLE, read_program_version
 from yesmerge.models import YesMergeError
-from yesmerge.origins import claude, github, uv_tool
+from yesmerge.models.scheduled_jobs import WaitPassedError
+from yesmerge.origins import claude, github, task_scheduler, uv_tool
 from yesmerge.origins.uv_tool import Result
 from yesmerge.store.connection import take_lock
 from yesmerge.store.upgrade_state import (
     Pin,
     PinStep,
     PluginInstall,
+    SignInOutcome,
     UpgradeState,
+    WaitingYes,
     claimed,
     read_state,
     release_claim,
@@ -544,11 +549,11 @@ def test_the_first_session_of_a_day_offers_a_newer_release_once(
         ("0.1243.9", None, "claude-desktop", "macos"),
         (NEWER, 0, "claude-desktop", "macos"),
         (NEWER, None, "sdk-cli", "linux"),
-        (NEWER, None, "claude-desktop", "windows"),
+        (NEWER, None, "sdk-cli", "windows"),
     ],
-    ids=["same-release", "older-release", "snooze-through-today", "headless-run", "native-windows"],
+    ids=["same-release", "older-release", "snooze-through-today", "headless-run", "headless-run-on-windows"],
 )
-def test_no_offer_without_a_newer_release_during_a_snooze_in_a_headless_run_or_on_native_windows(  # noqa: PLR0913 -- the fixtures and the case
+def test_no_offer_without_a_newer_release_during_a_snooze_or_in_a_headless_run(  # noqa: PLR0913 -- the fixtures and the case
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     newest: str,
@@ -813,10 +818,10 @@ def test_an_upgrade_whose_pin_fails_logs_the_installed_release_at_error(
     ("version", "platform", "from_index", "message"),
     [
         ("0.1250", "macos", True, "is no release version"),
-        (NEWER, "windows", True, "does not run on native Windows yet"),
+        (NEWER, "windows", False, "did not install yesmerge from the package index"),
         (NEWER, "linux", False, "did not install yesmerge from the package index"),
     ],
-    ids=["no-release-version", "native-windows", "program-from-git"],
+    ids=["no-release-version", "windows-program-from-git", "program-from-git"],
 )
 def test_an_upgrade_refuses_before_it_installs(  # noqa: PLR0913 -- the fixtures and the case
     upgraded: list[str],
@@ -832,3 +837,254 @@ def test_an_upgrade_refuses_before_it_installs(  # noqa: PLR0913 -- the fixtures
     with pytest.raises(YesMergeError, match=message):
         upgrade.install(version)
     assert upgraded == []
+
+
+@pytest.mark.usefixtures("session_of_the_human", "started_pins")
+def test_the_offer_on_native_windows_says_that_the_upgrade_waits_for_the_next_sign_in(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(upgrade_steps, "current_platform", lambda: "windows")
+    write_state(UpgradeState(newest=NEWER))
+    printed = printed_session_start(monkeypatch, capsys)
+    assert printed["systemMessage"] == offer_line(NEWER)
+    agent = printed["hookSpecificOutput"]["additionalContext"]  # type: ignore[index]
+    assert "next Windows sign-in" in agent
+    assert all(f"`{command}`" in agent for command in (f"yesmerge upgrade {NEWER}", f"yesmerge upgrade {NEWER} --now"))
+
+
+@pytest.mark.usefixtures("session_of_the_human", "started_pins")
+@pytest.mark.parametrize(("days_ago", "reminded"), [(1, True), (0, False)], ids=["yes-of-yesterday", "yes-of-today"])
+def test_a_waiting_windows_yes_stops_the_offer_and_gets_a_reminder_once_a_day_from_the_next_day(  # noqa: PLR0913 -- the fixtures and the case
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], days_ago: int, reminded: bool
+) -> None:
+    write_state(UpgradeState(newest=NEWER, waiting=WaitingYes(version=NEWER, day=TODAY - timedelta(days=days_ago))))
+    printed = printed_session_start(monkeypatch, capsys)
+    if reminded:
+        assert printed["systemMessage"] == upgrade_steps.REMINDER_LINE.format(new=NEWER)
+        agent = printed["hookSpecificOutput"]["additionalContext"]  # type: ignore[index]
+        assert f"`yesmerge upgrade {NEWER} --now`" in agent
+    else:
+        assert printed == {}
+    assert printed_session_start(monkeypatch, capsys) == {}
+
+
+@pytest.mark.usefixtures("session_of_the_human", "started_pins")
+def test_a_waiting_windows_yes_stops_the_offer_of_a_plugin_of_another_marketplace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_state(UpgradeState(waiting=WaitingYes(version=NEWER, day=TODAY)))
+    monkeypatch.setenv(PLUGIN_ROOT_VARIABLE, str(plugin_root(tmp_path, "synced", NEWER)))
+    assert printed_session_start(monkeypatch, capsys) == {}
+
+
+@pytest.mark.usefixtures("session_of_the_human", "started_pins")
+@pytest.mark.parametrize(("entrypoint", "shown"), [("claude-desktop", True), ("sdk-cli", False)])
+def test_the_outcome_of_a_windows_upgrade_shows_once_in_a_session_of_the_human(  # noqa: PLR0913 -- the fixtures and the case
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], entrypoint: str, shown: bool
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", entrypoint)
+    outcome = SignInOutcome(id="1f2e", line=f"YesMerge upgraded from {VERSION} to {NEWER} at the Windows sign-in.")
+    write_state(UpgradeState(outcome=outcome))
+    printed = printed_session_start(monkeypatch, capsys)
+    assert printed.get("systemMessage") == (outcome.line if shown else None)
+    assert printed_session_start(monkeypatch, capsys) == {}
+
+
+#: The uv of the tests on Windows.
+UV = "C:\\uv\\uv.exe"
+
+
+def cached_run(*links: str) -> tuple[str, ...]:
+    """The run of the release `NEWER` from uv's cache, with the options `links`."""
+    return (UV, "tool", "run", "--python", "3.14", *links, "--from", f"yesmerge=={NEWER}", "yesmerge")
+
+
+class FakeUpgradeTask:
+    """The upgrade task of the Task Scheduler: its state, or None when it does not exist, its command,
+    each uv run of a check, and whether the check fails."""
+
+    def __init__(self) -> None:
+        self.state: str | None = None
+        self.command: tuple[str, ...] = ()
+        self.checks: list[tuple[str, ...]] = []
+        self.check_fails = False
+
+    def run(self, command: tuple[str, ...], _timeout: float) -> str:
+        self.checks.append(command)
+        if self.check_fails:
+            raise YesMergeError(f"`uv tool run` exited 1: no version {NEWER} of yesmerge")
+        return NEWER
+
+    def install(self, command: tuple[str, ...], _timeout: float) -> None:
+        self.command, self.state = command, "Ready"
+
+    def start(self, _timeout: float) -> None:
+        self.state = "Running"
+
+    def delete(self, _timeout: float) -> None:
+        self.state = None
+
+    def read_state(self, _timeout: float) -> str | None:
+        return self.state
+
+
+def which_uv(program: str) -> str | None:
+    """The path of uv, the one program on the PATH of the tests on Windows."""
+    return UV if program == "uv" else None
+
+
+@pytest.fixture
+def windows_task(monkeypatch: pytest.MonkeyPatch) -> FakeUpgradeTask:
+    """A program of the package index on native Windows, and its upgrade task."""
+    fake = FakeUpgradeTask()
+    monkeypatch.setattr(uv_tool, "from_package_index", lambda: True)
+    monkeypatch.setattr(upgrade, "current_platform", lambda: "windows")
+    monkeypatch.setattr(shutil, "which", which_uv)
+    monkeypatch.setattr(upgrade, "run", fake.run)
+    monkeypatch.setattr(task_scheduler, "upgrade_task_state", fake.read_state)
+    monkeypatch.setattr(task_scheduler, "install_upgrade_task", fake.install)
+    monkeypatch.setattr(task_scheduler, "start_upgrade_task", fake.start)
+    monkeypatch.setattr(task_scheduler, "delete_upgrade_task", fake.delete)
+    monkeypatch.delenv("UV_FIND_LINKS", raising=False)
+    return fake
+
+
+@pytest.mark.parametrize("links", [(), ("--find-links", "C:\\wheels")], ids=["package-index", "find-links"])
+def test_an_upgrade_on_windows_checks_the_release_registers_the_sign_in_task_and_records_the_yes(
+    windows_task: FakeUpgradeTask, monkeypatch: pytest.MonkeyPatch, links: tuple[str, ...]
+) -> None:
+    if links:
+        monkeypatch.setenv("UV_FIND_LINKS", links[1])
+    assert main(["upgrade", NEWER]) == 0
+    assert windows_task.checks == [(*cached_run(*links), "version")]
+    assert windows_task.command == (*cached_run(*links), "upgrade", NEWER, "--from-cache", *links)
+    assert read_state().waiting == WaitingYes(version=NEWER, day=TODAY)
+    write_state(UpgradeState())
+    assert main(["upgrade", NEWER]) == 0
+    assert (len(windows_task.checks), read_state().waiting) == (1, None)
+
+
+def test_an_upgrade_on_windows_whose_check_fails_registers_nothing(
+    windows_task: FakeUpgradeTask, capsys: pytest.CaptureFixture[str]
+) -> None:
+    windows_task.check_fails = True
+    assert main(["upgrade", NEWER]) == 1
+    assert (windows_task.state, read_state().waiting) == (None, None)
+    assert f"no version {NEWER} of yesmerge" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("state", "printed"),
+    [(None, "runs now"), ("Ready", "runs now"), ("Running", "runs already")],
+    ids=["no-task", "waiting-task", "running-task"],
+)
+def test_upgrade_now_runs_the_sign_in_task_at_once(  # noqa: PLR0913 -- the fixtures and the case
+    windows_task: FakeUpgradeTask, capsys: pytest.CaptureFixture[str], state: str | None, printed: str
+) -> None:
+    windows_task.state = state
+    assert main(["upgrade", NEWER, "--now"]) == 0
+    assert windows_task.state == "Running"
+    assert printed in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("flag", ["--now", "--from-cache"])
+def test_the_flags_of_a_windows_upgrade_go_only_with_a_version(flag: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["upgrade", "--pin", flag]) == 1
+    assert "go only with a version" in capsys.readouterr().err
+
+
+@pytest.fixture
+def sign_in(windows_task: FakeUpgradeTask, upgraded: list[str], monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The upgrade task of `NEWER` at a sign-in, whose yes waits, and each wait for a quiet tool."""
+    monkeypatch.setattr(upgrade, "current_platform", lambda: "windows")
+    windows_task.state = "Running"
+    write_state(UpgradeState(waiting=WaitingYes(version=NEWER, day=TODAY - timedelta(days=1))))
+    waits: list[str] = []
+
+    def wait(seconds: float) -> None:
+        waits.append(f"wait {seconds:g}")
+
+    monkeypatch.setattr(uv_tool, "wait_for_quiet_tool", wait)
+    return waits
+
+
+@pytest.mark.parametrize(
+    ("installed", "broken", "exit_code", "line"),
+    [
+        (VERSION, frozenset[str](), 0, f"YesMerge upgraded from {VERSION} to {NEWER} at the Windows sign-in."),
+        (
+            NEWER,
+            frozenset[str](),
+            0,
+            f"YesMerge {NEWER} is not older than {NEWER}, so the Windows sign-in installed nothing",
+        ),
+        (VERSION, frozenset({NEWER}), 1, "failed: the new release failed `yesmerge standards install` or a probe"),
+    ],
+    ids=["installed", "current", "probe-fails"],
+)
+def test_the_sign_in_install_records_its_outcome_clears_the_yes_and_deletes_the_task(  # noqa: PLR0913 -- the fixtures and the case
+    sign_in: list[str],
+    windows_task: FakeUpgradeTask,
+    monkeypatch: pytest.MonkeyPatch,
+    installed: str,
+    broken: frozenset[str],
+    exit_code: int,
+    line: str,
+) -> None:
+    tool = UpgradedTool(installed, broken)
+    monkeypatch.setattr(uv_tool, "run_command", tool)
+    assert main(["upgrade", NEWER, "--from-cache", "--find-links", "C:\\wheels"]) == exit_code
+    state = read_state()
+    assert state.outcome is not None
+    assert line in state.outcome.line
+    assert (state.waiting, windows_task.state) == (None, None)
+    assert sign_in == ([] if installed == NEWER else ["wait 300"])
+    assert os.environ["UV_FIND_LINKS"] == "C:\\wheels"
+
+
+def test_a_sign_in_install_whose_wait_passes_keeps_the_yes_and_the_task(  # noqa: PLR0913 -- the fixtures
+    sign_in: list[str], windows_task: FakeUpgradeTask, monkeypatch: pytest.MonkeyPatch, hook_log: HookLog
+) -> None:
+    def busy_tool(seconds: float) -> None:
+        raise WaitPassedError(f"5 seconds in a row without a process did not come within {seconds:g} seconds")
+
+    tool = UpgradedTool(VERSION)
+    monkeypatch.setattr(uv_tool, "run_command", tool)
+    monkeypatch.setattr(uv_tool, "wait_for_quiet_tool", busy_tool)
+    with pytest.raises(WaitPassedError):
+        upgrade.from_cache(NEWER, None)
+    state = read_state()
+    assert state.outcome is not None
+    assert "It runs again at the next sign-in." in state.outcome.line
+    assert (state.waiting is not None, windows_task.state) == (True, "Running")
+    assert not any(command.startswith("uv tool install") for command in tool.commands)
+    assert [line["level"] for line in hook_log()] == ["WARNING"]
+
+
+class PartialTool(UpgradedTool):
+    """The tool whose install of `NEWER` fails after uv removed part of the tool, as on native Windows
+    while a process of the tool runs."""
+
+    def __call__(self, command: Sequence[str], stdin: str | None = None) -> Result:
+        line = " ".join(command)
+        if line == f"{INDEX_INSTALL}{NEWER}":
+            self.commands.append(line)
+            self.installed = ""
+            return Result(2, "", "Access is denied. (os error 5)")
+        return super().__call__(command, stdin)
+
+
+def test_a_sign_in_install_that_leaves_a_partial_tool_installs_the_release_before_again(
+    sign_in: list[str], windows_task: FakeUpgradeTask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tool = PartialTool(VERSION)
+    monkeypatch.setattr(uv_tool, "run_command", tool)
+    with pytest.raises(uv_tool.ToolUnchangedError, match=f"installed v{VERSION} again"):
+        upgrade.from_cache(NEWER, None)
+    uv_calls = [line for line in tool.commands if line.startswith("uv tool")]
+    assert uv_calls == [f"{INDEX_INSTALL}{NEWER}", "uv tool uninstall yesmerge", f"{INDEX_INSTALL}{VERSION}"]
+    assert (tool.installed, sign_in) == (VERSION, ["wait 300", "wait 300"])
+    state = read_state()
+    assert state.outcome is not None
+    assert "docs/manual.md#install-a-release" in state.outcome.line
+    assert (state.waiting, windows_task.state) == (None, None)

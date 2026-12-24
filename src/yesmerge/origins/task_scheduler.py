@@ -5,11 +5,15 @@ WSL2 it registers the task that keeps the distribution running, through the same
 
 Each task runs only while its user is signed in, with the logon type `InteractiveToken`, so the
 tool stores no password. A task of a job runs the program `JOB_PROGRAM`, which opens no console
-window, and that program reads the job's environment and log folder from the job's launch file."""
+window, and that program reads the job's environment and log folder from the job's launch file.
+
+The upgrade task `UPGRADE_TASK` runs a Windows upgrade once, at the next logon of the user who said
+yes, as `yesmerge.cli.upgrade` says."""
 
 import ctypes
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -53,7 +57,8 @@ _READ_TASKS = (
 )
 #: The state of a task that no trigger starts.
 _DISABLED = "Disabled"
-_RUNNING = "Running"
+#: The state of a task whose action runs.
+RUNNING = "Running"
 #: The last results by which the Task Scheduler says that the task has no ended run: it has not yet
 #: run, or it runs now.
 _NO_ENDED_RUN = (0x41303, 0x41301)
@@ -71,6 +76,8 @@ _SECONDS_PER_MINUTE = 60
 _NAME_SAM_COMPATIBLE = 2
 #: The start of the name of the task that keeps a WSL2 distribution running, such as `wsl-Ubuntu`.
 _KEEPER_PREFIX = "wsl-"
+#: The name of the one-time task of a Windows upgrade. Its process deletes the task.
+UPGRADE_TASK = "upgrade"
 #: The program of the keeper task: the console host without a window. A task in the user's desktop
 #: session opens a window for a console program, such as `wsl.exe`, unless this host runs it.
 _HIDDEN_CONSOLE = "%SystemRoot%\\System32\\conhost.exe"
@@ -223,8 +230,10 @@ def _triggers(job: ScheduledJob, user_id: str) -> ElementTree.Element:
     it again after an exit, as the setting `IgnoreNew` lets no second process start."""
     triggers = ElementTree.Element("Triggers")
     now = datetime.now().replace(microsecond=0)  # noqa: DTZ005 -- a trigger's start is local time
-    if job.always_on:
-        ElementTree.SubElement(ElementTree.SubElement(triggers, "LogonTrigger"), "UserId").text = user_id
+    if job.name == UPGRADE_TASK:
+        _logon(triggers, user_id)
+    elif job.always_on:
+        _logon(triggers, user_id)
         _repeated(triggers, now, _ALWAYS_ON_RESTART_SECONDS)
     elif job.interval_seconds is not None:
         _repeated(triggers, now + timedelta(seconds=job.interval_seconds), job.interval_seconds)
@@ -235,6 +244,11 @@ def _triggers(job: ScheduledJob, user_id: str) -> ElementTree.Element:
     else:
         raise YesMergeError(f"the job {job.name} has no schedule")
     return triggers
+
+
+def _logon(triggers: ElementTree.Element, user_id: str) -> None:
+    """A trigger at each logon of the user `user_id`."""
+    ElementTree.SubElement(ElementTree.SubElement(triggers, "LogonTrigger"), "UserId").text = user_id
 
 
 def _repeated(triggers: ElementTree.Element, start: datetime, interval_seconds: int) -> None:
@@ -286,6 +300,39 @@ def _register(job: ScheduledJob, task_file: str, timeout: float) -> None:
         raise YesMergeError(
             f"`schtasks /Create` of {task_file} returned, and the Task Scheduler has not loaded the job"
         )
+
+
+def install_upgrade_task(command: tuple[str, ...], timeout: float) -> None:
+    """Register the upgrade task, which runs `command` without a window at the next logon of this user.
+    The task XML goes to a temporary folder, because `jobs_registered` counts each task XML of
+    `definition_folder` as a job."""
+    job = ScheduledJob(name=UPGRADE_TASK, arguments=())
+    program = _TaskProgram(
+        description=f"{TOOL_NAME} installs a new release at the next sign-in",
+        command=_HIDDEN_CONSOLE,
+        arguments=(_HEADLESS, *command),
+    )
+    with tempfile.TemporaryDirectory() as folder:
+        task_file = Path(folder) / f"{UPGRADE_TASK}.xml"
+        _write_task(task_file, _task(job, _user_id(), program))
+        _register(job, str(task_file), timeout)
+
+
+def upgrade_task_state(timeout: float) -> str | None:
+    """The state of the upgrade task, such as `Ready` or `Running`, or None when no such task exists."""
+    state = _task_states(timeout).get(UPGRADE_TASK)
+    return None if state is None else state.state
+
+
+def start_upgrade_task(timeout: float) -> None:
+    """Run the upgrade task at once."""
+    run((_SCHTASKS, "/Run", "/TN", label(UPGRADE_TASK)), timeout)
+
+
+def delete_upgrade_task(timeout: float) -> None:
+    """Delete the upgrade task. The deletion leaves the task's running action as it is, so the process
+    of the upgrade can delete its own task."""
+    run((_SCHTASKS, "/Delete", "/TN", label(UPGRADE_TASK), "/F"), timeout)
 
 
 def keeper_name(distribution: str) -> str:
@@ -353,18 +400,19 @@ def _unregister(job_name: str, timeout: float) -> None:
 def _end_running(job_name: str, states: dict[str, _TaskState], timeout: float) -> None:
     """End the running process of the job's task, when the task has one."""
     state = states.get(job_name)
-    if state is not None and state.state == _RUNNING:
+    if state is not None and state.state == RUNNING:
         run((_SCHTASKS, "/End", "/TN", label(job_name)), timeout)
 
 
 def loaded_jobs(timeout: float) -> dict[str, LoadedJob]:
     """Each job of YesMerge whose task a trigger can start, by the job's name: a registered task that is
     not disabled. The keeper task of a WSL2 distribution is no such job, because the install inside
-    WSL2 registers it in the same folder, and the native install leaves it."""
+    WSL2 registers it in the same folder, and the native install leaves it. The upgrade task is no job
+    either."""
     return {
-        name: LoadedJob(running=state.state == _RUNNING, last_exit_status=_exit_status(state))
+        name: LoadedJob(running=state.state == RUNNING, last_exit_status=_exit_status(state))
         for name, state in _loaded_tasks(timeout).items()
-        if not name.startswith(_KEEPER_PREFIX)
+        if not name.startswith(_KEEPER_PREFIX) and name != UPGRADE_TASK
     }
 
 

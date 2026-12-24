@@ -570,3 +570,41 @@ def test_a_paused_job_disables_its_task_ends_its_process_and_enables_the_task_ag
         scheduler.commands.append("paused")
     task = "\\YesMerge\\runner"
     assert scheduler.commands == ["read", f"disable {task}", f"end {task}", "paused", f"enable {task}"]
+
+
+class XmlKeepingTaskScheduler(FakeTaskScheduler):
+    """The Task Scheduler that keeps the task XML of each registration, by the task's name, because the
+    upgrade task's XML lies in a temporary folder that the registration removes."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.tasks: dict[str, ElementTree.Element] = {}
+
+    def run(self, command: Sequence[str], timeout: float) -> str:
+        if list(command[:3]) == ["schtasks.exe", "/Create", "/XML"]:
+            self.tasks[_name(command[5])] = read_task(Path(command[3]))
+        return super().run(command, timeout)
+
+
+def test_the_upgrade_task_runs_its_command_once_at_the_next_logon_without_a_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = XmlKeepingTaskScheduler()
+    monkeypatch.setattr(task_scheduler, "run", fake.run)
+    monkeypatch.setattr(task_scheduler, "_user_id", lambda: "DESKTOP-1\\me")
+    command = ("C:\\uv\\uv.exe", "tool", "run", "--from", "yesmerge==0.1250.0", "yesmerge", "upgrade", "0.1250.0")
+    task_scheduler.install_upgrade_task(command, 5)
+    task = fake.tasks["upgrade"]
+    triggers = task.find("task:Triggers", NAMESPACE)
+    assert triggers is not None
+    (trigger,) = list(triggers)
+    assert trigger.tag.endswith("LogonTrigger")
+    assert text_of(task, "task:Triggers/task:LogonTrigger/task:UserId") == "DESKTOP-1\\me"
+    assert text_of(task, "task:Actions/task:Exec/task:Command") == "%SystemRoot%\\System32\\conhost.exe"
+    assert text_of(task, "task:Actions/task:Exec/task:Arguments") == "--headless " + " ".join(command)
+    assert fake.commands == ["read", "create \\YesMerge\\upgrade", "read"]
+    assert (task_scheduler.upgrade_task_state(5), task_scheduler.loaded_jobs(5)) == ("Ready", {})
+    task_scheduler.start_upgrade_task(5)
+    assert task_scheduler.upgrade_task_state(5) == task_scheduler.RUNNING
+    task_scheduler.delete_upgrade_task(5)
+    assert task_scheduler.upgrade_task_state(5) is None

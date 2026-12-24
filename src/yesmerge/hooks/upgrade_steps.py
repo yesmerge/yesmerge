@@ -5,19 +5,22 @@ such as on the maintainer's machine, whose program and plugin come from `main`.
 The run of the plugin's hook takes the daily check always, and the other steps in this order, until
 the first that returns a notice:
 
-1. **Pin**: When the state file holds a pin, or when the plugin differs from the program, start
+1. **Outcome**: In a session of the human, show the outcome of the last Windows upgrade once.
+2. **Pin**: When the state file holds a pin, or when the plugin differs from the program, start
    `yesmerge upgrade --pin` as a detached process.
-2. **Directory offer**: In a session of the human, when the plugin of another marketplace, such as
-   Anthropic's directory, needs a newer program, offer that release, in each session.
-3. **Offer**: In a session of the human, when the daily check found a newer release, and no snooze
-   runs, offer the release in the first session of the day.
+3. **Directory offer**: In a session of the human, when the plugin of another marketplace, such as
+   Anthropic's directory, needs a newer program, and no yes of a Windows upgrade waits, offer that
+   release, in each session.
+4. **Offer**: In a session of the human, when the daily check found a newer release, no snooze runs,
+   and no yes of a Windows upgrade waits, offer the release in the first session of the day. While
+   such a yes waits from an earlier day, remind the human in the first session of the day instead.
 
 The daily check starts `yesmerge upgrade --check` as a detached process in the first session start of
 the day. The run of the user settings entry takes only the pin of the state file. While that entry
 runs, the plugin's run leaves such a pin to it, so the session shows the pin once.
 
-On native Windows, an install fails while a process of YesMerge runs, so the steps offer no release
-there; `docs/manual.md` says how to install a release on Windows."""
+On native Windows, the agent's text of an offer says that the upgrade waits for the next sign-in, as
+`yesmerge.cli.upgrade` says."""
 
 import os
 import re
@@ -37,7 +40,7 @@ from yesmerge.origins import claude, uv_tool
 from yesmerge.origins.command import start_detached
 from yesmerge.platform import current_platform
 from yesmerge.store.tool_runs import RunPurpose
-from yesmerge.store.upgrade_state import UpgradeState, claimed, local_day, read_state, release_claim
+from yesmerge.store.upgrade_state import UpgradeState, WaitingYes, claimed, local_day, read_state, release_claim
 
 #: The variable by which Claude Code names the folder of the plugin that runs a hook.
 PLUGIN_ROOT_VARIABLE = "CLAUDE_PLUGIN_ROOT"
@@ -90,6 +93,24 @@ _UPGRADE_ANSWER = (
     "a command meanwhile sees a refused call; the new plugin loads at the next session or after "
     "/reload-plugins. Then run `yesmerge upgrade {new}`, and tell the human its outcome."
 )
+#: The agent's text of the answer "upgrade" on native Windows.
+_WINDOWS_UPGRADE_ANSWER = (
+    ' On "upgrade", first tell the human: YesMerge installs {new} at the next Windows sign-in; it first stops '
+    "its own jobs, and a session that the human opens in that minute sees refused or failed calls until the "
+    'install ends; until the sign-in nothing changes; "upgrade now" installs at once, and open sessions then see '
+    "refused calls for about a minute. Then run `yesmerge upgrade {new}`, and tell the human its outcome. On "
+    '"upgrade now", run `yesmerge upgrade {new} --now`.'
+)
+#: The line for the human of the reminder of a Windows upgrade that waits.
+REMINDER_LINE = 'YesMerge installs {new} at your next Windows sign-in. To install it now, say "upgrade now".'
+#: The agent's text of the reminder.
+_REMINDER_TEXT = (
+    "The upgrade of YesMerge to {new} waits for the next Windows sign-in. Tell the human so. On "
+    '"upgrade now", first tell the human that open sessions then see refused calls for about a minute, then '
+    "run `yesmerge upgrade {new} --now`."
+)
+#: The agent's text of the outcome of a Windows upgrade.
+_OUTCOME_TEXT = "Tell the human the outcome of the Windows upgrade of YesMerge: {line}"
 #: The agent's text of a directory offer when the guard refuses the upgrade.
 _REFUSED_UPGRADE = " When the guard refuses `yesmerge upgrade {new}`, ask the human to run it in a terminal."
 
@@ -115,7 +136,20 @@ def upgrade_steps(*, plugin: bool) -> UpgradeNotice | None:
         _start_daily_check()
     if state.pin is not None and user_entry_runs("SessionStart"):
         return None
-    return _pin_notice(version, state) or _directory_offer(version) or _offer(version, state)
+    return (
+        _outcome_notice(state)
+        or _pin_notice(version, state)
+        or _directory_offer(version, state)
+        or _offer(version, state)
+    )
+
+
+def _outcome_notice(state: UpgradeState) -> UpgradeNotice | None:
+    """The outcome of the last Windows upgrade, when this session of the human claims it first."""
+    outcome = state.outcome
+    if outcome is None or headless_session() or not claimed("outcome", outcome.id):
+        return None
+    return UpgradeNotice(human=outcome.line, agent=_OUTCOME_TEXT.format(line=outcome.line))
 
 
 def _pin_notice(version: str, state: UpgradeState) -> UpgradeNotice | None:
@@ -142,35 +176,53 @@ def _start_daily_check() -> None:
         raise
 
 
-def _directory_offer(version: str) -> UpgradeNotice | None:
+def _directory_offer(version: str, state: UpgradeState) -> UpgradeNotice | None:
     """The offer of the release that the running plugin needs, when the plugin comes from another
-    marketplace than `yesmerge`, such as Anthropic's directory, and that release is newer than the
-    program's `version`. None outside a session of the human."""
+    marketplace than `yesmerge`, such as Anthropic's directory, that release is newer than the
+    program's `version`, and no yes of a Windows upgrade waits. None outside a session of the human."""
     root = _plugin_root()
-    if root is None or _of_marketplace(root) or not _offers_here():
+    if root is None or _of_marketplace(root) or headless_session() or state.waiting is not None:
         return None
     needed = read_program_version(root)
     if needed is None or release_key(needed) <= release_key(version):
         return None
-    return _offer_notice(needed, version, _DIRECTORY_ANSWERS + _UPGRADE_ANSWER + _REFUSED_UPGRADE)
+    return _offer_notice(needed, version, _DIRECTORY_ANSWERS + _upgrade_answer() + _REFUSED_UPGRADE)
 
 
 def _offer(version: str, state: UpgradeState) -> UpgradeNotice | None:
     """The offer of the newest release of the state file, when it is newer than the program's
-    `version`, no snooze runs, and this session start claims the day's offer. None outside a session of
-    the human."""
+    `version`, no snooze runs, no yes of a Windows upgrade waits, and this session start claims the
+    day's offer. While such a yes waits, the reminder of it. None outside a session of the human."""
+    if headless_session():
+        return None
+    if state.waiting is not None:
+        return _reminder(version, state.waiting)
     newest = state.newest
-    if newest is None or not _offers_here() or release_key(newest) <= release_key(version):
+    if newest is None or release_key(newest) <= release_key(version):
         return None
     today = local_day()
     if (state.snoozed_through is not None and today <= state.snoozed_through) or not claimed("offer", today):
         return None
-    return _offer_notice(newest, version, _LATER_ANSWERS + _UPGRADE_ANSWER)
+    return _offer_notice(newest, version, _LATER_ANSWERS + _upgrade_answer())
 
 
-def _offers_here() -> bool:
-    """Whether this session gets an offer: a session of the human, outside native Windows."""
-    return not headless_session() and current_platform() != "windows"
+def _reminder(version: str, waiting: WaitingYes) -> UpgradeNotice | None:
+    """The reminder of the Windows upgrade of `waiting`, from the day after the yes on, when this
+    session start claims the day's offer. None when the program's `version` is not older than the
+    release of the yes, such as after an install by hand."""
+    today = local_day()
+    if waiting.day >= today or release_key(waiting.version) <= release_key(version):
+        return None
+    if not claimed("offer", today):
+        return None
+    return UpgradeNotice(
+        human=REMINDER_LINE.format(new=waiting.version), agent=_REMINDER_TEXT.format(new=waiting.version)
+    )
+
+
+def _upgrade_answer() -> str:
+    """The agent's text of the answer "upgrade" on this platform."""
+    return _WINDOWS_UPGRADE_ANSWER if current_platform() == "windows" else _UPGRADE_ANSWER
 
 
 def _offer_notice(new: str, installed: str, answers: str) -> UpgradeNotice:

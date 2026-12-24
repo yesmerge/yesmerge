@@ -86,13 +86,17 @@ standard, a skill or a prompt gives to `--label`.
   SessionStart hook starts it, from `src/yesmerge/hooks/upgrade_steps.py`, while the plugin and a
   program from PyPI differ. The upgrade state file `upgrade.json` beside the database, of
   `src/yesmerge/store/upgrade_state.py`, keeps a pin that has not ended, the newest release of the
-  daily check, and the end of a snooze of the offer. A claim file beside it, such as
-  `upgrade-offer-2026-12-24`, lets one session start of a day take the check or the offer.
+  daily check, the end of a snooze of the offer, the yes of a Windows upgrade that waits, and the
+  outcome of the last Windows upgrade. A claim file beside it, such as `upgrade-offer-2026-12-24`,
+  lets one session start of a day take the check or the offer, and one session show an outcome.
 - The upgrade, in `src/yesmerge/cli/upgrade.py`: the SessionStart hook offers a newer release, and
   `yesmerge upgrade <version>` installs it with the install of `src/yesmerge/origins/uv_tool.py`.
   That install also serves the deploy of `scripts/release.py`. It pauses each loaded job with
   `paused` of the job's scheduler. The plugin's launcher, `plugin/hooks/yesmerge-hook`, refuses each
-  guard call while the install marker `installing` stands beside the database.
+  guard call while the install marker `installing` stands beside the database. On native Windows,
+  `yesmerge upgrade <version>` registers the one-time task `\YesMerge\upgrade` of
+  `src/yesmerge/origins/task_scheduler.py`, which runs the install at the next sign-in from uv's
+  cache, with `--from-cache`.
 - `scripts/write_plugin_styles.py`: writes the plugin's output styles from the standards.
 - `docs/releasing.md`: the steps of the weekly and of the urgent release of YesMerge on PyPI, which
   the worker of the release issue follows. Only that worker moves the branch `release`, which points
@@ -511,7 +515,8 @@ Commands that read, print or set up:
   the markdown link of a named place of the instructions.
 - `yesmerge uninstall`: lists what YesMerge wrote on the machine, and removes it with `--yes`. Only
   the human runs `yesmerge uninstall --yes`.
-- `yesmerge upgrade`: `<version>` installs a newer release from PyPI on macOS and Linux, `--check`
+- `yesmerge upgrade`: `<version>` installs a newer release from PyPI, on native Windows at the next
+  sign-in or at once with `--now`, `--from-cache` is the install of the Windows sign-in task, `--check`
   writes the newest release into the upgrade state file, `--later` stops the offer for some days, and
   `--pin` moves the marketplace `yesmerge` to the release tag of the program, and installs the plugin
   of that tag again at each scope where it was installed.
