@@ -36,6 +36,7 @@ from yesmerge.entry import install_marker
 from yesmerge.models import YesMergeError
 from yesmerge.models.deliveries import Probe
 from yesmerge.names import TOOL_NAME
+from yesmerge.origins.command import CommandTimedOutError
 from yesmerge.platform import current_platform, tool_command, uv_tool_folder
 from yesmerge.store.connection import open_read_only
 from yesmerge.store.migrate import schema_version
@@ -132,10 +133,13 @@ def run_command(command: Sequence[str], stdin: str | None = None) -> Result:
 
 
 def required(run: Run, command: Sequence[str]) -> str:
-    """The output of the command, which raises `CommandFailedError` when it exits with an error."""
+    """The output of the command, which raises `CommandFailedError` when it exits with an error, and
+    `CommandTimedOutError` when it passed its time limit: a killed uv call may leave the tool's files
+    half rewritten."""
     result = run(command, None)
     if result.returncode != 0:
-        raise CommandFailedError(f"`{' '.join(command)}` exited {result.returncode}: {result.stderr.strip()}")
+        failure = CommandTimedOutError if result.returncode == TIMED_OUT else CommandFailedError
+        raise failure(f"`{' '.join(command)}` exited {result.returncode}: {result.stderr.strip()}")
     return result.stdout
 
 

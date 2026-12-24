@@ -758,6 +758,42 @@ def test_an_upgrade_logs_the_failure_that_ends_it(  # noqa: PLR0913 -- the fixtu
     assert outcome.endswith(f"{failing.rsplit('/', 1)[-1]}` exited 2: network unreachable")
 
 
+class KilledInstall(UpgradedTool):
+    """The tool of `UpgradedTool` whose uv call passes its time limit, after which uv may have
+    rewritten part of the tool."""
+
+    def __call__(self, command: Sequence[str], stdin: str | None = None) -> Result:
+        if " ".join(command).startswith(INDEX_INSTALL):
+            self.commands.append(" ".join(command))
+            return Result(uv_tool.TIMED_OUT, "", "the command passed its time limit of 300 s")
+        return super().__call__(command, stdin)
+
+
+def test_an_upgrade_whose_install_passes_its_time_limit_logs_at_error(
+    upgraded: list[str], monkeypatch: pytest.MonkeyPatch, hook_log: HookLog
+) -> None:
+    monkeypatch.setattr(uv_tool, "run_command", KilledInstall(VERSION))
+    with pytest.raises(YesMergeError, match="exited 124"):
+        upgrade.install(NEWER)
+    assert [line["level"] for line in hook_log()] == ["ERROR"]
+
+
+def test_an_upgrade_with_an_add_on_that_no_install_can_repeat_logs_at_error(  # noqa: PLR0913 -- the fixtures
+    upgraded: list[str], monkeypatch: pytest.MonkeyPatch, hook_log: HookLog, tmp_path: Path
+) -> None:
+    """Each later upgrade fails on the same receipt, so no later upgrade repairs the failure."""
+    monkeypatch.setattr(uv_tool, "TOOL_FOLDER", tmp_path)
+    monkeypatch.setattr(uv_tool, "RECEIPT", tmp_path / "uv-receipt.toml")
+    (tmp_path / "uv-receipt.toml").write_text(
+        '[tool]\nrequirements = [{ name = "yesmerge" }, { name = "yesmerge-alpha", directory = "/src/alpha" }]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(uv_tool, "run_command", UpgradedTool(VERSION))
+    with pytest.raises(YesMergeError, match="in a form that an install cannot install again"):
+        upgrade.install(NEWER)
+    assert [line["level"] for line in hook_log()] == ["ERROR"]
+
+
 def test_an_upgrade_whose_pin_fails_logs_the_installed_release_at_error(
     upgraded: list[str], monkeypatch: pytest.MonkeyPatch, hook_log: HookLog
 ) -> None:

@@ -10,6 +10,7 @@ import pytest
 
 from yesmerge.models import YesMergeError
 from yesmerge.origins import uv_tool
+from yesmerge.origins.command import CommandTimedOutError
 
 # The conftest replaces `from_package_index` of the module in each test, so the tests call the original.
 from yesmerge.origins.uv_tool import from_package_index
@@ -63,7 +64,7 @@ def test_a_receipt_without_the_core_raises(receipt: Path) -> None:
 def test_a_command_that_passes_its_time_limit_fails_with_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(uv_tool, "COMMAND_TIMEOUT_SECONDS", 0.2)
     hung = [sys.executable, "-c", "import time; time.sleep(30)"]
-    with pytest.raises(uv_tool.CommandFailedError, match=r"exited 124: the command passed its time limit of 0\.2 s"):
+    with pytest.raises(CommandTimedOutError, match=r"exited 124: the command passed its time limit of 0\.2 s"):
         uv_tool.required(uv_tool.run_command, hung)
 
 
