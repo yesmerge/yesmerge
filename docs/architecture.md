@@ -155,6 +155,10 @@ Each run below starts a headless session with its own prompt, from a folder of
   `not small` demotes the PR with the trigger `list-item` on item 8 of the tier-human list.
 - inventor and the judge of the designs: each inventor proposes other designs for one path, such as
   a folder, and the judge ranks the designs. `yesmerge challenge designs` starts them.
+- shadow run of the designs: does the jobs of the inventor and of the judge in one run, in each
+  case of `yesmerge challenge designs --challenge` until `shadow_rankings` holds six rows. A case
+  that already runs then still stores its row. Its ranked list waits unread beside
+  the judge's, for a comparison with the human's choice.
 - first turn of the human's step: reads an issue with the label `human-action`, and names the human's first
   step. It has no tools and no hooks, and it ends after one answer. A click on Your step of the dashboard
   starts it through `src/yesmerge/dashboard/step_session.py`, and the Claude app then opens its session.
@@ -240,7 +244,8 @@ Database tables, by group:
   judge read with the counts of its claims, `ranked_entries`, each entry of the list, and
   `ranked_entry_reports`, each report that proposed an entry, with the place that the report gave
   the entry. `ranked_choices` holds the entry of a judge's list that the human chose, which
-  `yesmerge challenge close` and `yesmerge challenge choice` record.
+  `yesmerge challenge close` and `yesmerge challenge choice` record. `shadow_rankings` holds the
+  report and the first entry of each shadow run of the designs, beside the judge's row of its case.
 - delivery: `deliveries` holds each delivery. `escapes` holds the escape line of each PR that
   repairs an escape.
 - guard: `guard_confirmations`, each warning of the guard and its confirmation.

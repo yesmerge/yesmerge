@@ -16,6 +16,7 @@ from yesmerge.models.challenges import (
     ChallengeKind,
     EntryKind,
     FailedChallengeRun,
+    NewShadowRanking,
     RankedChoice,
 )
 from yesmerge.models.complexity import CheckpointKind, ComplexityCheckpoint
@@ -80,6 +81,7 @@ MODELS: dict[str, tuple[type[BaseModel], ...]] = {
     "ranked_entries": (),
     "ranked_entry_reports": (),
     "ranked_choices": (RankedChoice,),
+    "shadow_rankings": (NewShadowRanking,),
     "escapes": (NewEscape,),
     "health_signatures": (SignatureRow,),
     "health_cursors": (SourceCursor,),
@@ -99,6 +101,7 @@ COLUMNS_WITHOUT_MODEL: dict[str, set[str]] = {
     },
     "ranked_entries": {"judge_id", "rank", "title", "kind", "untested"},
     "ranked_entry_reports": {"judge_id", "rank", "letter", "place"},
+    "shadow_rankings": {"id"},
 }
 #: The fields of a model of a table's rows that the table does not store.
 FIELDS_WITHOUT_COLUMN: dict[str, set[str]] = {"usage_samples": {"fields", "status"}}
@@ -136,6 +139,7 @@ FOREIGN_KEYS: dict[str, set[tuple[str, str]]] = {
         ("letter", "judged_reports"),
     },
     "ranked_choices": {("judge_id", "challenges"), ("judge_id", "ranked_entries"), ("rank", "ranked_entries")},
+    "shadow_rankings": {("judge_id", "challenges")},
     "escapes": {("work_item_id", "work_items")},
     "health_signatures": {("project_id", "projects")},
     "health_cursors": {("project_id", "projects")},
@@ -168,6 +172,7 @@ CLOSED_VALUE_SETS: list[tuple[str, str, object]] = [
     ("challenges", "cause", Cause),
     ("failed_challenge_runs", "kind", ChallengeKind),
     ("ranked_entries", "kind", EntryKind),
+    ("shadow_rankings", "first_kind", EntryKind),
     ("escapes", "stage", StageLetter),
     ("escapes", "cause", EscapeCause),
     ("health_signatures", "state", SignatureState),
@@ -270,6 +275,9 @@ REFUSED_BY_A_CHECK: list[tuple[str, dict[str, object]]] = [
     ("ranked_entries", {"untested": 2}),
     ("ranked_entry_reports", {"place": 0}),
     ("ranked_choices", {"rank": 0}),
+    ("shadow_rankings", {"first_title": ""}),
+    ("shadow_rankings", {"first_kind": "effect"}),
+    ("shadow_rankings", {"usage": "{"}),
     ("escapes", {"introduced_pr": 0}),
     ("escapes", {"stage": "H"}),
     ("escapes", {"cause": "luck"}),
@@ -318,6 +326,7 @@ SECOND_COPY_REFUSED: dict[str, bool] = {
     "ranked_entries": True,
     "ranked_entry_reports": True,
     "ranked_choices": True,
+    "shadow_rankings": True,
     "escapes": True,
     "health_signatures": True,
     "health_cursors": True,
@@ -330,7 +339,7 @@ def _table_sql(connection: sqlite3.Connection, table: str) -> str:
     return sql
 
 
-def test_the_file_holds_the_thirty_tables(connection: sqlite3.Connection) -> None:
+def test_the_file_holds_the_thirty_one_tables(connection: sqlite3.Connection) -> None:
     tables = {name for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert tables == set(MODELS)
 

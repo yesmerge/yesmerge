@@ -98,7 +98,7 @@ in these sections and this order, each under a heading of its name.
 | **Size** | one line with the number of tasks, the sum of the net source lines of the tasks, and each new table or service, taken from *Size forecast* of the agent part |
 | **Mockup** | what the human sees after the change, only for a change to a GUI, such as a page of the dashboard |
 | **Examples** | what the human types, reads or sets, such as a command and its output, a config block or a message to the human, each in a code block. Write *Examples* only when the spec PR meets a condition of *The stop for the human*. |
-| **Questions** | each open question that only the human can answer, with your recommendation and your confidence in one word of this list: unlikely, likely, very likely, almost certain |
+| **Questions** | each question of the agreed direction, and each other open question that only the human can answer. Give each question your recommendation and your confidence in one word of this list: unlikely, likely, very likely, almost certain |
 | **Changed since we agreed** | one line per change, only when the head changes the agreed direction |
 
 - **Own words**: Write the head in your own words. Copy words of the agreed direction only as the
