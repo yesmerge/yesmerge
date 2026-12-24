@@ -748,7 +748,8 @@ def test_an_upgrade_logs_the_failure_of_its_roll_back_at_error(  # noqa: PLR0913
     (line,) = hook_log()
     assert line["level"] == "ERROR"
     outcome = str(line["outcome"])
-    assert outcome.startswith("failed: `")
+    assert outcome.startswith("failed: ")
+    assert "the guard's dry run of `true` exited 0 with decision refuse" in outcome
     assert outcome.endswith(f" {failing.split(' ', 1)[1]}` exited 2: network unreachable")
 
 
@@ -770,7 +771,7 @@ class KilledInstall(UpgradedTool):
             lambda: FailingTool(VERSION, f"{INDEX_INSTALL}{NEWER}"),
             "unchanged",
             "WARNING",
-            f"{INDEX_INSTALL}{NEWER}` exited 2: network unreachable",
+            f"{INDEX_INSTALL}{NEWER}` exited 2: network unreachable; the tool still answers with v{VERSION}",
         ),
         (
             lambda: UpgradedTool(VERSION, broken=frozenset({NEWER})),
@@ -788,7 +789,7 @@ class KilledInstall(UpgradedTool):
             lambda: UpgradedTool("", broken=frozenset({NEWER})),
             "kept",
             "ERROR",
-            "; kept the new release: no release answered before the install",
+            "; rolled back nothing: no release answered before the install",
         ),
     ],
     ids=["uv-call-fails", "probe-fails", "uv-call-passes-its-time-limit", "no-release-before"],
@@ -1159,8 +1160,8 @@ class PartialTool(UpgradedTool):
         return super().__call__(command, stdin)
 
 
-def test_a_sign_in_install_that_leaves_a_partial_tool_installs_the_release_before_again(
-    sign_in: list[str], windows_task: FakeUpgradeTask, monkeypatch: pytest.MonkeyPatch
+def test_a_sign_in_install_that_leaves_a_partial_tool_installs_the_release_before_again(  # noqa: PLR0913 -- the fixtures
+    sign_in: list[str], windows_task: FakeUpgradeTask, monkeypatch: pytest.MonkeyPatch, hook_log: HookLog
 ) -> None:
     tool = PartialTool(VERSION)
     monkeypatch.setattr(uv_tool, "run_command", tool)
@@ -1173,6 +1174,9 @@ def test_a_sign_in_install_that_leaves_a_partial_tool_installs_the_release_befor
     assert f"so the install removed it and installed v{VERSION} again. Install the release" in state.outcome.line
     assert "docs/manual.md#install-a-release" in state.outcome.line
     assert (state.waiting, windows_task.state) == (None, None)
+    (line,) = hook_log()
+    assert (line["level"], line["outcome"]) == ("WARNING", "repaired")
+    assert str(line["detail"]).endswith(f"installed v{VERSION} again")
 
 
 def test_a_partial_tool_whose_repair_waits_in_vain_ends_the_task_with_the_manual_s_repair(  # noqa: PLR0913 -- the fixtures
@@ -1190,7 +1194,7 @@ def test_a_partial_tool_whose_repair_waits_in_vain_ends_the_task_with_the_manual
     monkeypatch.setattr(uv_tool, "run_command", tool)
     monkeypatch.setattr(uv_tool, "wait_for_quiet_tool", second_wait_passes)
     with pytest.raises(
-        uv_tool.CommandFailedError,
+        YesMergeError,
         match=r"Access is denied\. \(os error 5\); the failed call left part of the tool, and the wait before its repair passed",
     ):
         upgrade.from_cache(NEWER, "")
