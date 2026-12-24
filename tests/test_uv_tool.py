@@ -2,6 +2,7 @@
 receipt and the time limit of a command. `tests/test_release.py` runs the install through the
 deploy, and `tests/test_upgrade.py` through `yesmerge upgrade <version>`."""
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -64,3 +65,29 @@ def test_a_command_that_passes_its_time_limit_fails_with_the_limit(monkeypatch: 
     hung = [sys.executable, "-c", "import time; time.sleep(30)"]
     with pytest.raises(uv_tool.CommandFailedError, match=r"exited 124: the command passed its time limit of 0\.2 s"):
         uv_tool.required(uv_tool.run_command, hung)
+
+
+@pytest.mark.parametrize(
+    ("command", "timeout"),
+    [
+        (("uv", "run", "python", "scripts/release.py", "deploy"), None),
+        (("uv", "tool", "install", "yesmerge==0.1250.0"), uv_tool.COMMAND_TIMEOUT_SECONDS),
+        (("git", "push", "origin", "v0.1250.0"), uv_tool.COMMAND_TIMEOUT_SECONDS),
+    ],
+    ids=["program-run", "install", "git"],
+)
+def test_only_a_run_of_a_whole_program_runs_without_the_time_limit(
+    monkeypatch: pytest.MonkeyPatch, command: tuple[str, ...], timeout: float | None
+) -> None:
+    """The nested deploy of the merge commit runs longer than 300 s when it waits for a runner pass."""
+    timeouts: list[float | None] = []
+
+    def recorded_run(
+        *_arguments: object, timeout: float | None, **_options: object
+    ) -> subprocess.CompletedProcess[str]:
+        timeouts.append(timeout)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", recorded_run)
+    uv_tool.run_command(command)
+    assert timeouts == [timeout]

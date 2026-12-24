@@ -62,6 +62,10 @@ PROGRAM_MISSING = 127
 COMMAND_TIMEOUT_SECONDS = 300.0
 #: The exit code of `timeout` for a command that passed its time limit.
 TIMED_OUT = 124
+#: The start of a command that runs a whole program, such as the deploy of the merge commit that
+#: `scripts/release.py` runs as `uv run python <the script> deploy`. The timeout of the deploy step in
+#: `[deliver]` of `yesmerge.toml` bounds such a command, in place of `COMMAND_TIMEOUT_SECONDS`.
+_PROGRAM_RUN = ("uv", "run")
 
 
 @dataclass(frozen=True)
@@ -98,12 +102,13 @@ class InstallRequest(NamedTuple):
 
 def run_command(command: Sequence[str], stdin: str | None = None) -> Result:
     """The exit code and the output of the command. A program that `PATH` lacks exits with
-    `PROGRAM_MISSING`, and a command that passes `COMMAND_TIMEOUT_SECONDS` ends with `TIMED_OUT`, so
-    that `required` names it. An install runs without the GitHub App of a worker,
+    `PROGRAM_MISSING`, and a command other than a `uv run` that passes `COMMAND_TIMEOUT_SECONDS` ends
+    with `TIMED_OUT`, so that `required` names it. An install runs without the GitHub App of a worker,
     because the App of this repository's owner cannot read a private repository of another owner, which
     can hold an add-on. Every other command, such as the push of a tag, keeps the environment."""
     is_install = tuple(command[: len(TOOL_INSTALL)]) == TOOL_INSTALL
     environment = without_app(os.environ) if is_install else None
+    timeout = None if tuple(command[: len(_PROGRAM_RUN)]) == _PROGRAM_RUN else COMMAND_TIMEOUT_SECONDS
     try:
         done = subprocess.run(
             command,
@@ -112,7 +117,7 @@ def run_command(command: Sequence[str], stdin: str | None = None) -> Result:
             text=True,
             check=False,
             env=environment,
-            timeout=COMMAND_TIMEOUT_SECONDS,
+            timeout=timeout,
         )
     except FileNotFoundError:
         return Result(PROGRAM_MISSING, "", f"the program {command[0]} is not on PATH")
