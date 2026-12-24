@@ -22,8 +22,8 @@ the GitHub CLI `gh` and [uv](https://docs.astral.sh/uv/).
    [the setup guide](https://github.com/yesmerge/yesmerge/blob/release/docs/setup.md) says. The
    command `yesmerge project add` installs the plugin, and enables `yesmerge@yesmerge` in the
    repository's `.claude/settings.json`. When Claude Code knows no marketplace `yesmerge` yet, the
-   command first adds the marketplace of this repository's branch `release`. That branch holds the
-   newest release.
+   command first adds the marketplace at the release tag of the installed program, such as
+   `yesmerge/yesmerge#v0.1220.1`, so the plugin matches the program.
 
 To install only the plugin, run these lines in a Claude Code session:
 
@@ -31,6 +31,10 @@ To install only the plugin, run these lines in a Claude Code session:
 /plugin marketplace add yesmerge/yesmerge#release
 /plugin install yesmerge@yesmerge
 ```
+
+The branch `release` holds the newest release. Once the program from PyPI runs, the next session
+start moves the marketplace to the release tag of the program, and installs the plugin of that tag
+again.
 
 Each hook looks for the program on `PATH`, then in `~/.local/bin/`. When neither `PATH` nor
 `~/.local/bin/` holds the program:

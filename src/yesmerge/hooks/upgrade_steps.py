@@ -51,7 +51,9 @@ def upgrade_steps(*, plugin: bool) -> str | None:
         return None
     version = tool_version()
     pin = read_state().pin
-    named = pin.named if pin is not None else differing_plugin(version) if plugin else None
+    if pin is None and not plugin:
+        return None
+    named = differing_plugin(version) if pin is None else pin.named
     if named is None:
         return None
     start_detached(PIN_COMMAND, Path.home(), Path(os.devnull), purpose=RunPurpose(name="the pin of the plugin"))
@@ -70,11 +72,17 @@ def differing_plugin(version: str) -> str | None:
         return None
     if row.source() != pinned_source(machine.supervisor.home_repository, version):
         return f"the marketplace source {row.source()}"
-    root = os.environ.get(PLUGIN_ROOT_VARIABLE)
+    return _differing_running_plugin(version)
+
+
+def _differing_running_plugin(version: str) -> str | None:
+    """The release that the running plugin of the marketplace `yesmerge` names, when it is not the
+    program's `version`. None for a plugin of another marketplace, such as Anthropic's directory."""
+    root = Path(os.environ.get(PLUGIN_ROOT_VARIABLE, ""))
     # The plugin cache holds a plugin in `<marketplace>/<plugin>/<version>`.
-    if root is None or Path(root).parent.parent.name != MARKETPLACE:
+    if root.parent.parent.name != MARKETPLACE:
         return None
-    named = read_program_version(Path(root))
+    named = read_program_version(root)
     if named == version:
         return None
     return "a release older than program-version" if named is None else f"the release {named}"

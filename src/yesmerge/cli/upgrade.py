@@ -44,19 +44,19 @@ def pin() -> int:
 
 def pin_steps(version: str) -> None:
     """Pin the plugin to the program's `version`: resume the pin of the state file, or start one when
-    the plugin differs from the program. The caller holds `MOVE_LOCK`."""
-    recorded = read_state().pin
-    if recorded is not None and recorded.version == version:
-        _resume(recorded)
-        return
-    named = differing_plugin(version) if recorded is None else recorded.named
-    if named is None:
-        print(f"the plugin {PLUGIN_ID} matches the program {version}")
-        return
-    # A pin of another version, which an upgrade of the program stopped, restores its installs too.
-    earlier = () if recorded is None else recorded.installs
-    installs = tuple(dict.fromkeys((*earlier, *_installs())))
-    _resume(_recorded(Pin(version=version, named=named, step="remove", installs=installs)))
+    the plugin differs from the program. A pin of another version, which an upgrade of the program
+    stopped, starts again with its installs and the listed ones. The caller holds `MOVE_LOCK`."""
+    pin = read_state().pin
+    if pin is None:
+        named = differing_plugin(version)
+        if named is None:
+            print(f"the plugin {PLUGIN_ID} matches the program {version}")
+            return
+        pin = Pin(version=version, named=named, step="remove", installs=_installs())
+    elif pin.version != version:
+        installs = tuple(dict.fromkeys((*pin.installs, *_installs())))
+        pin = pin.model_copy(update={"version": version, "step": "remove", "installs": installs})
+    _resume(_recorded(pin))
 
 
 def _installs() -> tuple[PluginInstall, ...]:
