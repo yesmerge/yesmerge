@@ -957,7 +957,10 @@ def windows_task(monkeypatch: pytest.MonkeyPatch) -> FakeUpgradeTask:
     monkeypatch.setattr(task_scheduler, "start_upgrade_task", fake.start)
     monkeypatch.setattr(task_scheduler, "delete_upgrade_task", fake.delete)
     monkeypatch.setattr(task_scheduler, "elevated", fake.elevated)
-    monkeypatch.delenv("UV_FIND_LINKS", raising=False)
+    # `from_cache` writes `UV_FIND_LINKS` into `os.environ`. A `delenv` of an absent variable records
+    # no undo, so the `setenv` records the variable's state for the undo at the end of the test.
+    monkeypatch.setenv("UV_FIND_LINKS", "")
+    monkeypatch.delenv("UV_FIND_LINKS")
     return fake
 
 
