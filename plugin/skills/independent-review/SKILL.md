@@ -28,16 +28,17 @@ You are the implementer, the agent that wrote the change. The two companion file
 6. Run pre-commit and the test files of the modules that the fixes touch. Run the stage-D check
    again when a fix changed what a person or a program sees while the code runs, such as a printed
    message.
-7. Commit and push the fixes. Then run `yesmerge evidence run <pr>`. When it prints that the PR
-   has no stage_d record at the new head, record stage D at that head:
-   - When step 6 ran the stage-D check again, record its result.
-   - Otherwise run `yesmerge evidence record <pr> stage_d --carry-over`, which copies the
-     `--exercised` text of the last stage-D record and names that record's head in `--detail`.
+7. Commit and push the fixes.
 8. Measure the new head with `yesmerge complexity checkpoint --kind review_round --label round<k>`,
    such as `--label round1`.
 9. When the checkpoint prints that a simplification pass is due, run one pass over the review
    fixes. Commit and push the pass, and run the checkpoint again as the printed line says.
 10. Decide whether another round runs, as *Round policy* says.
+11. After the last round, when a round changed the head, run `yesmerge evidence run <pr>`. When it
+    prints that the PR has no stage_d record at the new head, record stage D at that head:
+    - When step 6 of a round ran the stage-D check again, record the newest result.
+    - Otherwise run `yesmerge evidence record <pr> stage_d --carry-over`, which copies the
+      `--exercised` text of the last stage-D record and names that record's head in `--detail`.
 
 ## Launching a round
 

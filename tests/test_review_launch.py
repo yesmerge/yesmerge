@@ -3203,6 +3203,39 @@ def test_a_round_starts_only_after_the_evidence_passed_at_the_head(  # noqa: PLR
 
 
 @pytest.mark.parametrize(
+    ("path", "checks", "refused"),
+    [
+        ("src/a.py", {}, False),
+        ("src/a.py", {"stage_d": True}, False),
+        ("src/a.py", {"precommit": True, "tests": False}, True),
+        # The gate's check `evidence` passes a documentation-only PR whatever its results say.
+        ("docs/guide.md", {"tests": False}, True),
+    ],
+    ids=["no-check-at-the-head", "stage-d-passed", "tests-failed", "tests-failed-documentation-only"],
+)
+@pytest.mark.usefixtures("comments", "finding_and_reply")
+def test_a_later_round_starts_without_the_whole_suite_unless_a_check_failed_at_the_head(  # noqa: PLR0913 -- the fixtures and the parametrized case
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    launches_in_process: list[Sequence[str]],
+    path: str,
+    checks: dict[CheckName, bool],
+    refused: bool,
+) -> None:
+    work_item_id = checked_pr(checkout)
+    recorded_review(SERIOUS_FIXED)
+    pr_changes(monkeypatch, [changed(path)])
+    with open_database() as connection:
+        for check, passed in checks.items():
+            row = passed_check(work_item_id, local_head(checkout), check).model_copy(update={"passed": passed})
+            put_evidence_check(connection, row)
+    assert launch(monkeypatch, FakeArm("", 0, []), None, review_number=2) == int(refused)
+    assert len(launches_in_process) == int(not refused)
+    assert ("where a check failed: tests." in capsys.readouterr().err) is refused
+
+
+@pytest.mark.parametrize(
     ("vendors", "refused"),
     [('["claude"]', False), ('["claude", "codex"]', True)],
     ids=["only-waits", "starts-codex-too"],
