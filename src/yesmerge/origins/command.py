@@ -213,7 +213,9 @@ def end_group[Output: (str, bytes)](group: ChildGroup[Output], grace_seconds: fl
     """End every process of `group`. On POSIX, a `grace_seconds` above 0 sends SIGTERM first and
     waits the grace for the group's child, and SIGKILL follows, also when the child exited within the
     grace, because a process that ignores SIGTERM outlives the child. On Windows, every process of
-    the Job object ends at once, with `KILLED_EXIT_STATUS`."""
+    the Job object ends with `KILLED_EXIT_STATUS`, and a process can still run for some milliseconds
+    after the call. The Job object counts no process from the call on, so `close_group` does not wait
+    for such a process."""
     if group.job is not None:
         from yesmerge.origins import job_objects  # noqa: PLC0415 -- as in `join_group`
 
