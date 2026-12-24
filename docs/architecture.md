@@ -94,12 +94,13 @@ standard, a skill or a prompt gives to `--label`.
 - `scripts/platform_check.py`: the check of a test day on one machine, one phase per call: a clean
   start, the install, each hook, the scheduled jobs, the jobs after a restart, and an uninstall that
   leaves nothing behind. It prints one `pass` or `fail` line per case.
-- `scripts/linux_scenario.py`: scenario A of a release on Linux. It starts a new Ubuntu container
+- `scripts/linux_scenario.py`: scenario A of a release on Linux, and scenario B when the guide, the
+  setup code or the checkup changed since the tag of `--since`. It starts a new Ubuntu container
   with systemd from `scripts/linux_scenario/Dockerfile` on the Mac, installs the prerequisites as a
-  new user, runs the phases of `scripts/platform_check.py` and the driver on the checkout's `HEAD`,
+  new user, runs the phases of `scripts/platform_check.py` and the drivers on the checkout's `HEAD`,
   prints their lines and `passed` or `failed: <the number of failed cases>`, and removes the
-  container. After a pass, it deletes its own sample repository and each
-  sample repository that is more than 24 hours old.
+  container. After a pass, it deletes its own repositories and each repository of its scenarios
+  that is more than 24 hours old.
 - `scripts/scenario_driver.py`: the human's part in the four scenario issues of the Go sample on a
   test day. It files the issues, types the yes and the hold into interactive `claude` sessions when
   the gate waits for them, and prints one `pass` or `fail` line per check of the scenario.
