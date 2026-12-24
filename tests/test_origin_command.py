@@ -16,6 +16,7 @@ from programs import (
     KILL_SIGNAL,
     PRIORITIES_OF_A_FAMILY,
     SLEEPER,
+    ends_within,
     has_run_priority,
     process_runs,
     python_command,
@@ -1388,7 +1389,7 @@ def test_a_run_ends_the_program_once_its_work_is_done(tmp_path: Path) -> None:
         environment=dict(os.environ),
     )
     [pid] = _ids_in(tmp_path / IDS_FILE)
-    assert not process_runs(pid)
+    assert ends_within(pid, END_WAIT_SECONDS)
 
 
 @pytest.mark.parametrize(

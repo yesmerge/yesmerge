@@ -4,16 +4,16 @@ the plugin and the program differ, and the pin's steps, which resume from the up
 import io
 import json
 import os
-from collections.abc import Callable, Sequence
-from contextlib import nullcontext
-from datetime import date, timedelta
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager, nullcontext
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from yesmerge.cli import main, service, upgrade
 from yesmerge.config import MachineConfig
-from yesmerge.entry import install_marker
+from yesmerge.entry import install_marker, installing
 from yesmerge.hooks import upgrade_steps
 from yesmerge.hooks.upgrade_steps import CHECK_COMMAND, PIN_COMMAND, PLUGIN_ROOT_VARIABLE, read_program_version
 from yesmerge.models import YesMergeError
@@ -732,33 +732,24 @@ class FailingTool(UpgradedTool):
 
 
 @pytest.mark.parametrize(
-    ("failing", "probe_fails", "level"),
-    [
-        (f"{INDEX_INSTALL}{NEWER}", False, "WARNING"),
-        (f"{INDEX_INSTALL}{VERSION}", True, "ERROR"),
-        (" ".join(uv_tool.STANDARDS_INSTALL), True, "ERROR"),
-    ],
-    ids=["install-leaves-the-release", "roll-back-install-fails", "roll-back-standards-fail"],
+    "failing",
+    [f"{INDEX_INSTALL}{VERSION}", " ".join(uv_tool.STANDARDS_INSTALL)],
+    ids=["roll-back-install-fails", "roll-back-standards-fail"],
 )
-def test_an_upgrade_logs_the_failure_that_ends_it(  # noqa: PLR0913 -- the fixtures and the case
-    upgraded: list[str],
-    monkeypatch: pytest.MonkeyPatch,
-    hook_log: HookLog,
-    failing: str,
-    probe_fails: bool,
-    level: str,
+def test_an_upgrade_logs_the_failure_of_its_roll_back_at_error(  # noqa: PLR0913 -- the fixtures and the case
+    upgraded: list[str], monkeypatch: pytest.MonkeyPatch, hook_log: HookLog, failing: str
 ) -> None:
-    """Only a failed uv call of the install leaves the tool as it was. A probe of `NEWER` that fails
-    starts the roll back, whose own failure no later upgrade repairs."""
+    """A probe of `NEWER` that fails starts the roll back, whose own failure no later upgrade repairs."""
     tool = FailingTool(VERSION, failing)
-    tool.broken = frozenset({NEWER}) if probe_fails else frozenset()
+    tool.broken = frozenset({NEWER})
     monkeypatch.setattr(uv_tool, "run_command", tool)
     with pytest.raises(YesMergeError):
         upgrade.install(NEWER)
     (line,) = hook_log()
-    assert line["level"] == level
+    assert line["level"] == "ERROR"
     outcome = str(line["outcome"])
-    assert outcome.startswith("failed: `")
+    assert outcome.startswith("failed: ")
+    assert "the guard's dry run of `true` exited 0 with decision refuse" in outcome
     assert outcome.endswith(f" {failing.split(' ', 1)[1]}` exited 2: network unreachable")
 
 
@@ -773,8 +764,59 @@ class KilledInstall(UpgradedTool):
         return result
 
 
-def test_an_upgrade_whose_install_passes_its_time_limit_rolls_back_and_logs_at_error(  # noqa: PLR0913 -- the fixtures
-    upgraded: list[str], monkeypatch: pytest.MonkeyPatch, hook_log: HookLog, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("make_tool", "outcome", "level", "detail"),
+    [
+        (
+            lambda: FailingTool(VERSION, f"{INDEX_INSTALL}{NEWER}"),
+            "unchanged",
+            "WARNING",
+            f"{INDEX_INSTALL}{NEWER}` exited 2: network unreachable; the tool still answers with v{VERSION}",
+        ),
+        (
+            lambda: UpgradedTool(VERSION, broken=frozenset({NEWER})),
+            "rolled back",
+            "ERROR",
+            f"exited 0 with decision refuse and wrote to stderr: nothing; rolled back to v{VERSION}",
+        ),
+        (
+            lambda: KilledInstall(VERSION),
+            "rolled back",
+            "ERROR",
+            f"exited 124: the command passed its time limit of 300 s; rolled back to v{VERSION}",
+        ),
+        (
+            lambda: UpgradedTool("", broken=frozenset({NEWER})),
+            "kept",
+            "ERROR",
+            "; rolled back nothing: no release answered before the install",
+        ),
+    ],
+    ids=["uv-call-fails", "probe-fails", "uv-call-passes-its-time-limit", "no-release-before"],
+)
+def test_an_upgrade_logs_the_outcome_of_a_failed_install_and_pins_nothing(  # noqa: PLR0913 -- the fixtures and the case
+    upgraded: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    hook_log: HookLog,
+    make_tool: Callable[[], UpgradedTool],
+    outcome: str,
+    level: str,
+    detail: str,
+) -> None:
+    """A failed uv call leaves the tool as it was, so a later upgrade can pass. A failed check of the
+    new release, and a uv call that passed its time limit, end in a roll back, or keep the new release
+    when no release answered before."""
+    monkeypatch.setattr(uv_tool, "run_command", make_tool())
+    assert main(["upgrade", NEWER]) == 1
+    assert upgraded == []
+    (line,) = hook_log()
+    assert (line["level"], line["outcome"]) == (level, outcome)
+    assert str(line["detail"]).endswith(detail)
+    assert not install_marker().exists()
+
+
+def test_an_upgrade_whose_install_passes_its_time_limit_rolls_back_without_the_probes(
+    upgraded: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """uv may have rewritten part of the tool, so the install rolls back without the probes."""
     tool = KilledInstall(VERSION)
@@ -782,11 +824,24 @@ def test_an_upgrade_whose_install_passes_its_time_limit_rolls_back_and_logs_at_e
     assert main(["upgrade", NEWER]) == 1
     after_install = tool.commands[tool.commands.index(f"{INDEX_INSTALL}{NEWER}") + 1 :]
     assert after_install[0] == f"{INDEX_INSTALL}{VERSION}"
-    assert upgraded == []
-    assert f"rolled back to v{VERSION}" in capsys.readouterr().err
+
+
+def test_an_upgrade_whose_pause_of_the_jobs_passes_its_wait_installs_nothing_and_logs_a_warning(  # noqa: PLR0913 -- the fixtures
+    upgraded: list[str], monkeypatch: pytest.MonkeyPatch, hook_log: HookLog, capsys: pytest.CaptureFixture[str]
+) -> None:
+    @contextmanager
+    def busy_jobs() -> Generator[None]:
+        raise WaitPassedError("the end of the process of the runner did not come within 300 seconds")
+        yield
+
+    tool = UpgradedTool(VERSION)
+    monkeypatch.setattr(uv_tool, "run_command", tool)
+    monkeypatch.setattr(service, "jobs_paused", busy_jobs)
+    assert main(["upgrade", NEWER]) == 1
+    assert not any(command.startswith("uv tool install") for command in tool.commands)
+    assert "installed nothing: the end of the process of the runner did not come" in capsys.readouterr().err
     (line,) = hook_log()
-    assert line["level"] == "ERROR"
-    assert str(line["outcome"]).endswith("exited 124: the command passed its time limit of 300 s")
+    assert (line["level"], line["outcome"]) == ("WARNING", "waited")
     assert not install_marker().exists()
 
 
@@ -957,7 +1012,10 @@ def windows_task(monkeypatch: pytest.MonkeyPatch) -> FakeUpgradeTask:
     monkeypatch.setattr(task_scheduler, "start_upgrade_task", fake.start)
     monkeypatch.setattr(task_scheduler, "delete_upgrade_task", fake.delete)
     monkeypatch.setattr(task_scheduler, "elevated", fake.elevated)
-    monkeypatch.delenv("UV_FIND_LINKS", raising=False)
+    # `from_cache` writes `UV_FIND_LINKS` into `os.environ`. A `delenv` of an absent variable records
+    # no undo, so the `setenv` records the variable's state for the undo at the end of the test.
+    monkeypatch.setenv("UV_FIND_LINKS", "")
+    monkeypatch.delenv("UV_FIND_LINKS")
     return fake
 
 
@@ -1047,7 +1105,7 @@ def sign_in(windows_task: FakeUpgradeTask, upgraded: list[str], monkeypatch: pyt
             0,
             f"YesMerge {NEWER} is not older than {NEWER}, so the Windows sign-in installed nothing",
         ),
-        (VERSION, frozenset({NEWER}), 1, "failed: the new release failed `yesmerge standards install` or a probe"),
+        (VERSION, frozenset({NEWER}), 1, f"wrote to stderr: nothing; rolled back to v{VERSION}. Install the release"),
     ],
     ids=["installed", "current", "probe-fails"],
 )
@@ -1080,11 +1138,13 @@ def test_a_sign_in_install_whose_wait_passes_keeps_the_yes_and_the_task(  # noqa
     tool = UpgradedTool(VERSION)
     monkeypatch.setattr(uv_tool, "run_command", tool)
     monkeypatch.setattr(uv_tool, "wait_for_quiet_tool", busy_tool)
-    with pytest.raises(WaitPassedError):
-        upgrade.from_cache(NEWER, "")
+    assert upgrade.from_cache(NEWER, "") == 1
     state = read_state()
     assert state.outcome is not None
-    assert "It runs again at the next sign-in." in state.outcome.line
+    assert state.outcome.line.startswith(
+        f"The upgrade of YesMerge to {NEWER} at the Windows sign-in installed nothing: 5 seconds in a row"
+    )
+    assert state.outcome.line.endswith("It runs again at the next sign-in.")
     assert (state.waiting is not None, windows_task.state) == (True, "Running")
     assert not any(command.startswith("uv tool install") for command in tool.commands)
     assert [line["level"] for line in hook_log()] == ["WARNING"]
@@ -1103,20 +1163,65 @@ class PartialTool(UpgradedTool):
         return super().__call__(command, stdin)
 
 
-def test_a_sign_in_install_that_leaves_a_partial_tool_installs_the_release_before_again(
-    sign_in: list[str], windows_task: FakeUpgradeTask, monkeypatch: pytest.MonkeyPatch
+def test_a_sign_in_install_that_leaves_a_partial_tool_installs_the_release_before_again(  # noqa: PLR0913 -- the fixtures
+    sign_in: list[str], windows_task: FakeUpgradeTask, monkeypatch: pytest.MonkeyPatch, hook_log: HookLog
 ) -> None:
     tool = PartialTool(VERSION)
     monkeypatch.setattr(uv_tool, "run_command", tool)
-    with pytest.raises(uv_tool.ToolUnchangedError, match=f"installed v{VERSION} again"):
-        upgrade.from_cache(NEWER, "")
+    assert upgrade.from_cache(NEWER, "") == 1
     uv_calls = [line for line in tool.commands if line.startswith("uv tool")]
     assert uv_calls == [f"{INDEX_INSTALL}{NEWER}", "uv tool uninstall yesmerge", f"{INDEX_INSTALL}{VERSION}"]
     assert (tool.installed, sign_in) == (VERSION, ["wait 300", "wait 300"])
     state = read_state()
     assert state.outcome is not None
+    assert f"so the install removed it and installed v{VERSION} again. Install the release" in state.outcome.line
     assert "docs/manual.md#install-a-release" in state.outcome.line
     assert (state.waiting, windows_task.state) == (None, None)
+    (line,) = hook_log()
+    assert (line["level"], line["outcome"]) == ("WARNING", "repaired")
+    assert str(line["detail"]).endswith(f"installed v{VERSION} again")
+
+
+def aged_marker(seconds: float) -> None:
+    """Move the write of the install marker `seconds` back, as a call that ran so long since the write."""
+    written = install_marker().stat().st_mtime
+    os.utime(install_marker(), (written - seconds, written - seconds))
+
+
+class SlowPartialTool(PartialTool):
+    """The partial tool whose failed uv call, version check of the partial tool, waits and uninstall
+    each run to their time limit. `marker_stood` records at the end of each such step but the failed
+    call whether the install marker still stands."""
+
+    def __init__(self, installed: str) -> None:
+        super().__init__(installed)
+        self.marker_stood: list[bool] = []
+
+    def __call__(self, command: Sequence[str], stdin: str | None = None) -> Result:
+        line = " ".join(command)
+        result = super().__call__(command, stdin)
+        if line == f"{INDEX_INSTALL}{NEWER}":
+            aged_marker(uv_tool.COMMAND_TIMEOUT_SECONDS)
+        elif line == "uv tool uninstall yesmerge" or (line.endswith(" version") and not self.installed):
+            self.slow_step(uv_tool.COMMAND_TIMEOUT_SECONDS)
+        return result
+
+    def slow_step(self, seconds: float) -> None:
+        """Age the marker by the `seconds` of a step, and record whether it still stands."""
+        aged_marker(seconds)
+        self.marker_stood.append(installing(datetime.now(UTC)))
+
+
+@pytest.mark.usefixtures("sign_in")
+def test_the_install_marker_stands_through_the_slow_repair_of_a_partial_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A hook that starts during the repair runs the partial tool unless the marker stands. Each step
+    here takes its whole limit, and any two in a row pass the marker's life. The steps are the wait
+    before the install, the version check, the second wait and the uninstall."""
+    tool = SlowPartialTool(VERSION)
+    monkeypatch.setattr(uv_tool, "run_command", tool)
+    monkeypatch.setattr(uv_tool, "wait_for_quiet_tool", tool.slow_step)
+    assert upgrade.from_cache(NEWER, "") == 1
+    assert tool.marker_stood == [True, True, True, True]
 
 
 def test_a_partial_tool_whose_repair_waits_in_vain_ends_the_task_with_the_manual_s_repair(  # noqa: PLR0913 -- the fixtures
@@ -1134,7 +1239,7 @@ def test_a_partial_tool_whose_repair_waits_in_vain_ends_the_task_with_the_manual
     monkeypatch.setattr(uv_tool, "run_command", tool)
     monkeypatch.setattr(uv_tool, "wait_for_quiet_tool", second_wait_passes)
     with pytest.raises(
-        uv_tool.CommandFailedError,
+        YesMergeError,
         match=r"Access is denied\. \(os error 5\); the failed call left part of the tool, and the wait before its repair passed",
     ):
         upgrade.from_cache(NEWER, "")

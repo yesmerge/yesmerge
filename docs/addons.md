@@ -109,7 +109,7 @@ the HTML that the page shows in the page slot. The page slots are:
 | Page slot | Place | Context |
 |---|---|---|
 | `tasks.rows` | the end of the Tasks list, or of the graph in the graph view | the chosen project and each row of the shown projects, before the filters of the list |
-| `tasks.detail` | the end of a row's detail pane | the row |
+| `tasks.detail` | a row's detail pane, under what the row asks the human or its status | the row |
 | `usage.below_chart` | under the chart of the Usage tab | the week offset, and the period of a day or of a drag on the chart, or no period for the whole week |
 | `reviews.below_tiles` | under the five score tiles of the Reviews tab | the chosen project and the category |
 
