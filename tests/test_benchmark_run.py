@@ -203,7 +203,7 @@ def test_run_hands_out_each_task_and_bug_report_resumes_each_stop_and_records_th
     output = capsys.readouterr().out
     assert status == 0, output
     assert_first_token_masked(run.RESULTS / "bare-0")
-    assert "secret" not in output
+    assert [text for text in ("secret", str(SESSIONS[0])) if text in output] == []
     assert output.startswith("stop T01: spend\nstep T01: not delivered\nstop T01-B01: spend\nstep T01-B01: delivered\n")
     lines = records_of(run.RESULTS / "bare-0")
     kinds = [json.loads(line)["kind"] for line in lines]
