@@ -25,6 +25,7 @@ import tarfile
 import tempfile
 from collections.abc import Generator, Iterable
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -93,13 +94,16 @@ class PilotLimitError(RunError):
     """The list price of the pilot's finished steps reached `PILOT_LIMIT_DOLLARS`."""
 
 
-def run_trajectory(arm: str, block: int, roadmap: Roadmap, *, resume: bool) -> Path:  # noqa: PLR0913 -- a bundle of the arm, the block and the roadmap would serve only this call
+def run_trajectory(arm: str, block: int, roadmap: Roadmap, *, resume: bool, claude_alone: bool = False) -> Path:  # noqa: PLR0913 -- a bundle of the arm, the block and the roadmap would serve only this call
     """Run one trajectory of `arm` in `block` over `roadmap`, or with `resume` continue the stopped
-    one, and return its folder. A failure keeps the container."""
+    one, and return its folder. `claude_alone` starts a test run of `yesmerge` with the Claude
+    reviewer alone, and a resume reads it from the hand-over records. A failure keeps the container."""
     folder = trajectory_folder(arm, block)
     folder.mkdir(parents=True, exist_ok=True)
     with _locked(folder):
-        trajectory = _resumed(arm, block, roadmap) if resume else _started(arm, block, roadmap)
+        trajectory = (
+            _resumed(arm, block, roadmap) if resume else _started(arm, block, roadmap, claude_alone=claude_alone)
+        )
         _drive(trajectory)
         container.remove(trajectory.container)
     return folder
@@ -122,13 +126,13 @@ def _locked(folder: Path) -> Generator[None]:
         yield
 
 
-def _started(arm: str, block: int, roadmap: Roadmap) -> Trajectory:
+def _started(arm: str, block: int, roadmap: Roadmap, *, claude_alone: bool) -> Trajectory:  # noqa: PLR0913 -- a bundle of the arm, the block and the roadmap would serve only this call
     """Start the container of a new trajectory, and prepare its repository."""
     folder = trajectory_folder(arm, block)
     if (folder / CONTAINER_FILE).exists() or (folder / RECORDS_FILE).exists():
         raise RunError(f"{folder} already holds a trajectory: continue it with --resume")
     files = token_files(CLAUDE_TOKEN_FILE)
-    arms.check_needs(arm, roadmap)
+    arms.check_needs(arm, roadmap, claude_alone=claude_alone)
     build_images()
     name = f"benchmark-{arm}-{block}-{''.join(random.choices(string.ascii_lowercase, k=RANDOM_LETTERS))}"
     (folder / CONTAINER_FILE).write_text(name, encoding="utf-8")
@@ -143,6 +147,7 @@ def _started(arm: str, block: int, roadmap: Roadmap) -> Trajectory:
         port=port,
         folder=folder,
         tokens=tuple(_token_values(files.values())),
+        claude_alone=claude_alone,
     )
     _prepare(trajectory, files)
     return trajectory
@@ -172,11 +177,15 @@ def _resumed(arm: str, block: int, roadmap: Roadmap) -> Trajectory:
             "and run again without --resume"
         )
     port = container.restart(name, roadmap.port)
-    if arm == "yesmerge":
+    claude_alone = any(isinstance(record, Handover) and record.claude_alone for record in done)
+    trajectory = Trajectory(
+        arm=arm, block=block, roadmap=roadmap, container=name, port=port, folder=folder, claude_alone=claude_alone
+    )
+    if trajectory.signed_in:
         sign_ins.unlock(name)
     tokens = (*_received_tokens(name), *written_tokens())
     _check_digests(folder, tokens)
-    return Trajectory(arm=arm, block=block, roadmap=roadmap, container=name, port=port, folder=folder, tokens=tokens)
+    return replace(trajectory, tokens=tokens)
 
 
 def _drive(trajectory: Trajectory) -> None:
@@ -194,7 +203,7 @@ def _drive(trajectory: Trajectory) -> None:
         if reports:
             _checkpoint(trajectory, number, "second")
     if not any(isinstance(record, TrajectoryRecord) for record in trajectory.records()):
-        if trajectory.arm == "yesmerge":
+        if trajectory.signed_in:
             sign_ins.save(trajectory.container)
         trajectory.write(_measured(trajectory))
 
@@ -357,6 +366,7 @@ def _record(step: Step, item: Item) -> None:
             cap=progress.cap,
             audit_hits=audit.step_hits(transcripts, trajectory.roadmap, trajectory.container),
             review=arms.review_of(step),
+            interrupted=progress.interrupted,
         )
     )
     step.progress_file.unlink(missing_ok=True)

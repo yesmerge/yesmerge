@@ -315,8 +315,10 @@ arms, or every tier item at `auto`. The design takes the first, with an answer t
   recommended option." Both messages go through `answer`, into a new interactive session in the
   primary checkout. That session follows *An answer for a worker* of the cycle standard: it posts
   the answer and starts the worker again. The driver counts one stop per ask. The key of an ask is
-  the task id of its row with the `ask` and the `pr` of its item. The driver counts the same key
-  again only after the gate moved.
+  the task id of its row with the `ask`, the `pr` and the `waiting_since` of its item. An ask that
+  returns after the gate moved waits from a newer time, such as the newer turn of the worker that
+  asked, so it gets a new key and counts again. The driver forgets no key, so a poll that leaves an
+  ask out, such as after a failed read, changes no count.
 - **What the record holds**: one row per stop, with the step, the kind and the named risk, question
   or item. The tokens of the session that takes the answer count for the arm.
 - **Failure path**: When the typed answer does not move the gate within the step cap, the step ends
@@ -414,6 +416,10 @@ The upstream project is a public app that the worker of task T5 picks by these c
   container through the input of `docker exec`, as `scripts/linux_scenario.py` does. For the
   `yesmerge` arm, it also signs in Codex and the Antigravity CLI, in the way that each vendor
   documents for a machine without a browser. It prints no token.
+- **A test run**: `benchmark run --claude-alone` starts a `yesmerge` trajectory without the two
+  sign-ins. The driver removes Codex and the Antigravity CLI from the container, so the Claude
+  reviewer runs alone, as *Prerequisites* of `docs/manual.md` allows. Each hand-over record marks
+  such a run, and `benchmark report` refuses it, so the pilot and the full run keep both reviewers.
 - **The readiness check**: Before the first hand-over of every trajectory, the driver runs its
   own copies of `./deploy` and `./verify` on the seed. It refuses to start when the app does not
   answer.
@@ -561,11 +567,14 @@ its block and its kind.
   and then for the second checkpoint.
 - **A step in work**: The step record comes only at the end of a step. So the driver keeps the
   stops, the waits and the cap of a step in work in `steps/<the item>.json` of the trajectory's
-  folder. The driver writes that file at each turn, each wait and the cap. A resume reads the file,
-  and adds one wait, from the driver's last sign of the step to the resume. The last sign is the
-  latest of the last write of the file, the last write of a transcript of the step and the
-  hand-over. The active time and the step cap leave that wait out, as they leave out each other
-  wait.
+  folder. The driver writes that file at each turn, each poll of the inbox, each wait and the cap.
+  A resume reads the file, marks the step as interrupted, and adds one wait, from the last write of
+  the file to the resume, or from the hand-over without the file. The active time and the step cap
+  leave that wait out, as they leave out each other wait.
+- **An interrupted step**: An arm can work on while no driver runs, such as a session whose turn
+  outlived the driver, or the runner of `yesmerge`. The active time of an interrupted step can miss
+  that work. So the step record marks the step, and the report lists each interrupted step with its
+  arm and its block.
 - **An issue without its record**: The network can fail after GitHub created an issue and before
   the driver wrote the hand-over record. So on a resume of a `yesmerge` trajectory, the driver
   first lists the issues of the repository with `gh issue list --state all`. It takes the issue

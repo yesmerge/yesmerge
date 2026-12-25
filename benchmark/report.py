@@ -61,6 +61,7 @@ def report(chosen: Sequence[Measures], roadmap: Roadmap, pilot: bool) -> str:
         _tokens(chosen),
         _first_pass_by_size(by_arm, roadmap),
         _stops(chosen),
+        _interrupted(chosen),
         _void_list(chosen, void),
     ]
     return "\n\n".join(sections) + "\n"
@@ -240,6 +241,13 @@ def _stops(chosen: Sequence[Measures]) -> str:
     )
     lines = [f"{item}  {one.arm} {one.block}  {stop.kind}: {stop.named}" for item, one, stop in stops]
     return "\n".join(["stops by task and arm:", *lines]) if lines else "stops by task and arm: none"
+
+
+def _interrupted(chosen: Sequence[Measures]) -> str:
+    """Each step that a resume continued, whose active time can miss the work of the arm while no
+    driver ran."""
+    lines = [f"{item}  {one.arm} {one.block}" for one in chosen for item in one.interrupted]
+    return "\n".join(["interrupted steps:", *lines]) if lines else "interrupted steps: none"
 
 
 def _void_list(chosen: Sequence[Measures], void: set[int]) -> str:

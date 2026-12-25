@@ -13,7 +13,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import NamedTuple
 
-from benchmark.records import RECORDS_FILE, CheckpointRecord, StepRecord, Stop, TrajectoryRecord, read
+from benchmark.records import RECORDS_FILE, CheckpointRecord, Handover, StepRecord, Stop, TrajectoryRecord, read
 from benchmark.roadmap import APP_TASK, Roadmap, bug_report_id, item_id, task_number
 from yesmerge.domain.pricing import cost_of, summed_usage
 from yesmerge.models.usage import UsageByModel
@@ -56,6 +56,8 @@ class Measures:
     defect_steps: int
     active_hours: float
     stops: tuple[tuple[str, Stop], ...]
+    #: The item of each step that a resume continued.
+    interrupted: tuple[str, ...]
     #: The list price of each roadmap task with the repair steps of its bug reports. The repair steps
     #: of the app task belong to no roadmap task, so only `list_price` holds them.
     cost_by_task: tuple[float, ...]
@@ -69,9 +71,12 @@ class Measures:
 
 
 def read_trajectory(folder: Path) -> TrajectoryRecords:
-    """The records of the trajectory in `folder`. Refuse a folder without a trajectory record, and
-    two step records of one item."""
+    """The records of the trajectory in `folder`. Refuse a folder without a trajectory record, two
+    step records of one item, and a test run of the arm `yesmerge` with the Claude reviewer alone,
+    because the pilot and the full run need the reviewers of the other two families."""
     records = read(folder / RECORDS_FILE)
+    if any(isinstance(record, Handover) and record.claude_alone for record in records):
+        raise ReportError(f"{folder}: a test run with the Claude reviewer alone: leave its block out with --blocks")
     steps = tuple(record for record in records if isinstance(record, StepRecord))
     endings = [record for record in records if isinstance(record, TrajectoryRecord)]
     if not endings:
@@ -143,6 +148,7 @@ def measures(records: TrajectoryRecords, roadmap: Roadmap) -> Measures:
         defect_steps=sum(list(last[task].values()).count(False) for task in tasks),
         active_hours=sum((_active(step) for step in records.steps), timedelta()) / HOUR,
         stops=tuple((step.item, stop) for step in records.steps for stop in step.stops),
+        interrupted=tuple(step.item for step in records.steps if step.interrupted),
         cost_by_task=tuple(prices[task] for task in tasks),
         source_lines=ending.source_lines,
         cognitive_complexity=ending.cognitive_complexity,

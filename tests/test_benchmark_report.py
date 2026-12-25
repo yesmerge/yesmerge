@@ -217,6 +217,21 @@ def test_the_report_refuses_an_incomplete_trajectory(tmp_path: Path, records: li
     assert str(refused.value) == f"{folder}: {refusal}"
 
 
+def test_the_report_refuses_a_test_run_with_the_claude_reviewer_alone(tmp_path: Path) -> None:
+    records = [
+        record.model_copy(update={"claude_alone": True}) if isinstance(record, Handover) else record
+        for record in trajectory_records(Owner("yesmerge", 0), {})
+    ]
+    folder = write_trajectory(tmp_path, records)
+
+    with pytest.raises(measures.ReportError) as refused:
+        measures.read_trajectory(folder)
+
+    assert (
+        str(refused.value) == f"{folder}: a test run with the Claude reviewer alone: leave its block out with --blocks"
+    )
+
+
 def test_the_report_refuses_a_model_without_a_price(tmp_path: Path) -> None:
     changed = {"tokens": {"unknown-model": TokenCounts(output=1)}}
     records = [
@@ -290,14 +305,16 @@ def test_production_defects_count_each_change_to_failing(
 
 def test_the_measures_of_a_trajectory(tmp_path: Path) -> None:
     """Task T01 fails at the first checkpoint of T02, and its bug report repairs it. The step of T02
-    has a stop and a wait of half an hour."""
+    has a stop and a wait of half an hour, and a resume continued it."""
     records = FAILED_RECORDS.copy()
     index = next(
         index for index, record in enumerate(records) if isinstance(record, StepRecord) and record.item == TASKS[1]
     )
     wait = Wait(start=START, end=START + STEP_LENGTH / 2)
     stop = Stop(kind="risk", named="spend", at=START)
-    records[index] = step(TASKS[1], TASKS[1]).model_copy(update={"waits": (wait,), "stops": (stop,)})
+    records[index] = step(TASKS[1], TASKS[1]).model_copy(
+        update={"waits": (wait,), "stops": (stop,), "interrupted": True}
+    )
     folder = write_trajectory(tmp_path, records)
 
     measured = measures.measures(measures.read_trajectory(folder), load(TOY_ROADMAP))
@@ -310,14 +327,17 @@ def test_the_measures_of_a_trajectory(tmp_path: Path) -> None:
     assert measured.list_price == 3 * STEP_PRICE
     assert measured.active_hours == 2.5
     assert measured.stops == ((TASKS[1], stop),)
+    assert measured.interrupted == (TASKS[1],)
     assert measured.tokens == {MODEL: TokenCounts(output=3_000_000)}
 
-    rows = [line.split() for line in report.report([measured], load(TOY_ROADMAP), pilot=True).splitlines()]
+    printed = report.report([measured], load(TOY_ROADMAP), pilot=True)
+    rows = [line.split() for line in printed.splitlines()]
 
     # arm, block, defects, first-pass rate, list price, bug reports, defect steps, active hours, the
     # stops of each kind, source lines and cognitive complexity
     assert ["bare", "1", "1", "50%", "60.00", "1", "0", "2.5", "1", "0", "0", "0", "100", "9"] in rows
     assert ["bare", "1", MODEL, "0", "3,000,000", "0", "0"] in rows
+    assert "interrupted steps:\nT02  bare 1\n" in printed
 
 
 @pytest.mark.parametrize(

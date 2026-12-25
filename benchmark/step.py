@@ -37,11 +37,11 @@ PROGRESS_FOLDER = "steps"
 #: The settings file of the sessions in the container: the settings of a YesMerge worker.
 SESSION_SETTINGS = Path(container.TOKENS) / "settings.json"
 STOP_PREFIX = "STOP:"
-#: The glob of the session id that matches every transcript of the container.
-EVERY_SESSION = "*"
 
-#: The key of an ask of `yesmerge inbox --json`: the task id of its row, its ask, and its PR.
-type AskKey = tuple[str, str, int | None]
+#: The key of an ask of `yesmerge inbox --json`: the task id of its row, its ask, its PR, and the
+#: time since which its item waits. An ask that returns after the gate moved waits from a newer time,
+#: such as the newer turn of the worker that asked, so it has a new key.
+type AskKey = tuple[str, str, int | None, datetime]
 
 
 class ReviewProgress(BaseModel):
@@ -57,8 +57,8 @@ class ReviewProgress(BaseModel):
 class Progress(BaseModel):
     """The state of a step in work, which a resume reads, because the step record comes only at the
     step's end: its stops and waits, whether its turns ended, whether it delivered, its cap, the
-    review of `bare-review`, the asks of `yesmerge` that the driver counted and answered, and when
-    the driver last wrote the state."""
+    review of `bare-review`, the asks of `yesmerge` that the driver counted and answered, whether a
+    resume continued the step, and when the driver last wrote the state."""
 
     stops: list[Stop] = Field(default_factory=list[Stop])
     waits: list[Wait] = Field(default_factory=list[Wait])
@@ -68,6 +68,7 @@ class Progress(BaseModel):
     review: ReviewProgress | None = None
     counted: set[AskKey] = Field(default_factory=set[AskKey])
     typed: set[AskKey] = Field(default_factory=set[AskKey])
+    interrupted: bool = False
     saved_at: datetime
 
 
@@ -113,21 +114,18 @@ class Step:
 
 def opened(trajectory: Trajectory, handover: Handover, *, fresh: bool) -> Step:
     """The step of `handover`. A step that is not `fresh` continues with the progress of its
-    progress file, and with one more wait: the time from the driver's last sign of the step to now,
-    while no driver ran it. The last write of each session's transcript is such a sign, also of the
-    review session of `bare-review`. The runner of `yesmerge` starts its own sessions, which can
-    work on while no driver runs, so a `yesmerge` step reads every transcript of the container."""
+    progress file, is marked interrupted, and gets one more wait: the time from the driver's last
+    write of the progress file, or from the hand-over without that file, to now. An arm can work on
+    while no driver runs, so the report lists each interrupted step, whose active time can miss
+    that work."""
     step = Step(trajectory=trajectory, handover=handover, progress=Progress(saved_at=handover.at))
     if fresh:
         return step
     if step.progress_file.exists():
         step.progress = Progress.model_validate_json(step.progress_file.read_text(encoding="utf-8"))
-    last = max(step.progress.saved_at, handover.at)
-    for session_id in step.sessions() or (EVERY_SESSION,):
-        if saved(trajectory, session_id):
-            last = max(last, _last_write(trajectory, session_id))
+    step.progress.interrupted = True
     now = datetime.now(UTC)
-    step.progress.waits.append(Wait(start=min(last, now), end=now))
+    step.progress.waits.append(Wait(start=min(step.progress.saved_at, now), end=now))
     return step
 
 
@@ -194,22 +192,6 @@ def saved(trajectory: Trajectory, session_id: str) -> bool:
     if printed not in ("SAVED", "MISSING"):
         raise RunError(f"the search for a transcript printed {printed!r}")
     return printed == "SAVED"
-
-
-#: Prints the newest time of a write, in seconds since 1970, of the transcript of the session
-#: `{session}` and of the transcripts of its subagents, which can work on after the session's own last
-#: write.
-LAST_WRITE = (
-    "find {projects} \\( -path '*/{session}.jsonl' -o -path '*/{session}/subagents/*.jsonl' \\) -printf '%Ts\\n'"
-    " | sort -n | tail -n 1"
-)
-
-
-def _last_write(trajectory: Trajectory, session_id: str) -> datetime:
-    """The time of the last write of the session's transcripts in the container."""
-    script = LAST_WRITE.format(projects=f"{HOME}/.claude/projects", session=session_id)
-    printed = container.checked_run(trajectory.container, script)
-    return datetime.fromtimestamp(int(printed.strip()), UTC)
 
 
 def session_turn(trajectory: Trajectory, command: list[str], seconds: int) -> subprocess.CompletedProcess[str]:

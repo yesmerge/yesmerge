@@ -34,6 +34,16 @@ login turned on in the security settings of ChatGPT. The command keeps both sign
 them with one short turn of each CLI. Each `yesmerge` trajectory checks them the same way before its
 first task, and refuses to start when a turn fails.
 
+A test run of the arm `yesmerge` can start without both sign-ins:
+
+```bash
+uv run python -m benchmark run --arm yesmerge --block 0 --roadmap benchmark/toy_roadmap --claude-alone
+```
+
+The driver removes `codex` and `agy` from the container, so the Claude reviewer runs alone. Each
+hand-over record marks the run, a resume continues it the same way, and `benchmark report` refuses
+it. So the pilot and the full run need both sign-ins.
+
 ## One trajectory
 
 Run from a checkout of YesMerge:
@@ -63,9 +73,10 @@ uv run python -m benchmark run --arm bare --block 1 --roadmap benchmark/toy_road
 ```
 
 The file `steps/<the item>.json` of the folder keeps the stops and the waits of the step in work,
-so that a resume keeps them. The time from the later of the last write of that file and the last
-write of the session's transcript to the resume counts as a wait. Without either file, the wait
-starts at the hand-over. A second run on the same trajectory exits with the process that holds it.
+so that a resume keeps them. The time from the last write of that file to the resume counts as a
+wait. Without the file, the wait starts at the hand-over. The step record marks the step as
+interrupted, because the arm can work on while no driver runs, and the report lists each interrupted
+step. A second run on the same trajectory exits with the process that holds it.
 
 ## Before the publication
 

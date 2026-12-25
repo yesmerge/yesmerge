@@ -1,12 +1,14 @@
 """The commands of the benchmark:
 
-    uv run python -m benchmark run --arm <the arm> --block <the block> --roadmap <the roadmap folder> [--resume]
+    uv run python -m benchmark run --arm <the arm> --block <the block> --roadmap <the roadmap folder> [--resume] [--claude-alone]
     uv run python -m benchmark sign-in
     uv run python -m benchmark audit --secrets [<the results folder>]
     uv run python -m benchmark report <the results folder> --roadmap <the roadmap folder> [--blocks <block> ...] [--pilot]
 
 `run` runs one trajectory, or with `--resume` continues the stopped one, prints the folder of its
-records, and exits 1 with the failure line when the trajectory cannot go on. `sign-in` lets the
+records, and exits 1 with the failure line when the trajectory cannot go on. `--claude-alone`
+starts a test run of the arm `yesmerge` without Codex and the Antigravity CLI, which the report
+refuses. `sign-in` lets the
 human sign Codex and the Antigravity CLI in once, for every trajectory of the arm `yesmerge`, and
 exits 1 with the failure line when a sign-in or its check fails. `audit --secrets`
 prints each transcript that holds a secret, and exits 1 while one does. `report` prints the
@@ -40,6 +42,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
     trajectory.add_argument("--block", type=int, required=True, help="the number of the block")
     trajectory.add_argument("--roadmap", type=Path, required=True, help="the roadmap folder")
     trajectory.add_argument("--resume", action="store_true", help="continue the stopped trajectory")
+    trajectory.add_argument(
+        "--claude-alone", action="store_true", help="a test run of the arm yesmerge with the Claude reviewer alone"
+    )
     commands.add_parser("sign-in", help="sign Codex and the Antigravity CLI in for the arm yesmerge")
     search = commands.add_parser("audit", help="search the transcripts before the publication")
     search.add_argument("--secrets", action="store_true", required=True, help="search for the tokens of the driver")
@@ -62,7 +67,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
         if options.command == "report":
             _report(options)
             return 0
-        folder = run.run_trajectory(options.arm, options.block, load(options.roadmap), resume=options.resume)
+        folder = run.run_trajectory(
+            options.arm, options.block, load(options.roadmap), resume=options.resume, claude_alone=options.claude_alone
+        )
     except run.PilotLimitError as error:
         print(f"stopped: {error}", flush=True)
         return 1

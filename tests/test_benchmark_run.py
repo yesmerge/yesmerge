@@ -30,10 +30,8 @@ from yesmerge.models.usage import TokenCounts
 from yesmerge.store.connection import take_lock
 from yesmerge.store.slot_locks import write_holder
 
-#: The time of the hand-overs of the tests, an hour ago, and the last write of a saved session's
-#: transcript in seconds since 1970, a minute later.
+#: The time of the hand-overs of the tests, an hour ago.
 NOW = datetime.now(UTC) - timedelta(hours=1)
-LAST_WRITE = int(NOW.timestamp()) + 60
 GREEN = '{"probes": [{"name": "health", "passed": true, "detail": "ok"}]}'
 RED = '{"probes": [{"name": "health", "passed": false, "detail": "no"}]}'
 
@@ -49,7 +47,6 @@ def trajectory_answers(answers: Path, port: int, *, saved: tuple[UUID, ...] = ()
         ("ss -ltnpH", "c0ffee 100 200", 0),
         ("ls-remote", "c0ffee\trefs/heads/main", 0),
         ("bash -s", GREEN, 0),
-        ("-printf '%Ts", str(LAST_WRITE), 0),
         saved=saved,
     )
 
@@ -180,8 +177,9 @@ def test_resume_continues_the_session_of_a_hand_over_without_its_step(
     assert continued.endswith("-- 'Go on until the change is delivered.'")
     lines = records_of(folder)
     assert [json.loads(line)["kind"] for line in lines[4:7]] == ["step", "checkpoint", "handover"]
-    (downtime,) = StepRecord.model_validate_json(lines[4]).waits
-    assert downtime.start == datetime.fromtimestamp(LAST_WRITE, UTC)
+    # The repair step has no progress file, so the wait of its resume starts at its hand-over.
+    resumed = StepRecord.model_validate_json(lines[4])
+    assert ([wait.start for wait in resumed.waits], resumed.interrupted) == ([NOW], True)
     assert json.loads(lines[5])["checkpoint"] == "second"
     assert Handover.model_validate_json(lines[6]).item == "T02"
     assert calls[-1] == "rm --force benchmark-bare-0-abcdef"
@@ -643,13 +641,7 @@ LAST_SIGN = NOW + timedelta(minutes=5)
 RESUME_CASES = [
     ResumeCase({"turns_ended": True, "cap": {}}, saved=True, wait_start=LAST_SIGN, turns=False, capped=True),
     ResumeCase({"turns_ended": True}, saved=True, wait_start=LAST_SIGN, turns=False, capped=False),
-    ResumeCase(
-        {"saved_at": NOW.isoformat()},
-        saved=True,
-        wait_start=datetime.fromtimestamp(LAST_WRITE, UTC),
-        turns=True,
-        capped=False,
-    ),
+    ResumeCase({}, saved=True, wait_start=LAST_SIGN, turns=True, capped=False),
     ResumeCase(None, saved=False, wait_start=NOW, turns=True, capped=False),
 ]
 
@@ -657,10 +649,10 @@ RESUME_CASES = [
 @pytest.mark.parametrize(
     "case",
     RESUME_CASES,
-    ids=["capped", "turns ended", "in its turns", "without a progress file or a transcript"],
+    ids=["capped", "turns ended", "in its turns", "without a progress file"],
 )
 @pytest.mark.usefixtures("resumed_turns_deliver")
-def test_a_resumed_step_keeps_its_progress_and_counts_the_downtime_as_a_wait(
+def test_a_resumed_step_keeps_its_progress_is_interrupted_and_waits_from_the_last_save(
     fake_docker: Path, case: ResumeCase
 ) -> None:
     log = trajectory_answers(fake_docker, 1, saved=(SESSIONS[0],) if case.saved else ())
@@ -679,7 +671,7 @@ def test_a_resumed_step_keeps_its_progress_and_counts_the_downtime_as_a_wait(
     (record,) = records.read(folder / "records.jsonl")
     assert isinstance(record, StepRecord)
     assert (record.stops[:1] == (stop,)) is (case.progress is not None)
-    assert [wait.start for wait in record.waits] == [case.wait_start]
+    assert ([wait.start for wait in record.waits], record.interrupted) == ([case.wait_start], True)
     assert (record.cap is not None) is case.capped
     calls = [call["arguments"] for call in logged_calls(log)]
     assert bool([call for call in calls if "claude -p" in call]) is case.turns
