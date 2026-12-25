@@ -4,7 +4,8 @@
 import json
 import os
 import re
-from collections.abc import Generator, Mapping
+import shutil
+from collections.abc import Callable, Generator, Mapping
 from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from types import MappingProxyType
@@ -848,6 +849,39 @@ def testdrop_closes_the_open_work_item_of_the_backlog_branch_as_resolved_and_lea
         assert open_lease_of_branch(connection, backlog_work_item, "backlog/4") is None
 
 
+def _checked_out_in_the_primary_checkout(checkout: Path) -> Path:
+    """Check out backlog/4 in the primary checkout, which holds an edit of the human."""
+    git(checkout, "checkout", "--quiet", "-b", "backlog/4")
+    (checkout / "mine.txt").write_text("the human's edit\n", encoding="utf-8")
+    return checkout / "mine.txt"
+
+
+def _a_worktree_whose_folder_is_gone(checkout: Path) -> Path:
+    """Add the worktree of backlog/4, whose folder then goes while git still lists it."""
+    worktree = checkout.parent.resolve() / "worktrees" / "backlog-4"
+    git(checkout, "worktree", "add", "--quiet", "-b", "backlog/4", str(worktree))
+    (checkout / "kept.txt").write_text("an edit of another branch\n", encoding="utf-8")
+    shutil.rmtree(worktree)
+    return checkout / "kept.txt"
+
+
+@pytest.mark.parametrize(
+    "arrange", [_checked_out_in_the_primary_checkout, _a_worktree_whose_folder_is_gone], ids=["primary", "gone"]
+)
+@pytest.mark.usefixtures("backlog_work_item")
+def test_drop_discards_nothing_outside_a_worktree_of_the_branch(
+    fake_github: FakeGithub, capsys: pytest.CaptureFixture[str], arrange: Callable[[Path], Path]
+) -> None:
+    fake_github.labels[4] = ["tier:auto"]
+    kept = arrange(Path.cwd())
+    assert main(["backlog", "drop", "4", "--reason", "fixed by PR #9"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "dropped acme/widget#4: fixed by PR #9; ended lease 1 of backlog/4: complete; "
+        "closed the work item of backlog/4 as resolved",
+    ]
+    assert kept.exists()
+
+
 def test_drop_names_the_failure_when_the_edits_of_the_worktree_cannot_go(
     fake_github: FakeGithub, capsys: pytest.CaptureFixture[str], backlog_work_item: int
 ) -> None:
@@ -857,7 +891,7 @@ def test_drop_names_the_failure_when_the_edits_of_the_worktree_cannot_go(
     git(Path.cwd(), "worktree", "add", "--quiet", "-b", "backlog/4", str(worktree))
     (worktree / ".git").write_text("gitdir: /nowhere\n", encoding="utf-8")
     assert main(["backlog", "drop", "4", "--reason", "fixed by PR #9"]) == 0
-    assert "; kept the uncommitted edits of backlog/4, so its worktree stays: " in capsys.readouterr().out
+    assert "; could not discard every uncommitted edit of backlog/4, so its worktree stays: " in capsys.readouterr().out
     with open_database() as connection:
         assert find_open_work_item(connection, backlog_work_item, "backlog/4") is None
 

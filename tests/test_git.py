@@ -335,16 +335,25 @@ def test_a_discard_reverts_each_change_removes_each_untracked_file_and_keeps_the
     repository, commit = python_repository
     (repository / "app" / "edited.py").write_text("edited = 2\n", encoding="utf-8")
     git(repository, "rm", "--quiet", "app/gone.py")
+    git(repository, "mv", "app/moved.py", "app/renamed.py")
+    (repository / "app" / "kept.py").write_text("kept = 2\n", encoding="utf-8")
+    git(repository, "add", "app/kept.py")
+    (repository / "app" / "kept.py").write_text("kept = 1\n", encoding="utf-8")
     (repository / "app" / "staged.py").write_text("staged = 1\n", encoding="utf-8")
     git(repository, "add", "app/staged.py")
     (repository / "notes").mkdir()
     (repository / "notes" / "draft.md").write_text("draft\n", encoding="utf-8")
+    git(repository / "notes", "init", "--quiet", "clone")
     (repository / "build").mkdir()
     (repository / "build" / "generated.py").write_text("generated = 1\n", encoding="utf-8")
     assert sorted(origin_git.discard_changes(repository, CALL_TIMEOUT)) == [
         "app/edited.py",
         "app/gone.py",
+        "app/kept.py",
+        "app/moved.py",
+        "app/renamed.py",
         "app/staged.py",
+        "notes/clone/",
         "notes/draft.md",
     ]
     assert origin_git.is_clean(repository, CALL_TIMEOUT)

@@ -49,6 +49,8 @@ _BINARY_COUNT = "-"
 _FULL_COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 #: The count of ids that `git rev-list --parents` prints for a merge of two parents: the merge and each parent.
 _MERGE_OF_TWO_IDS = 3
+#: The width of the two status letters and the space before the path of a `git status --porcelain` entry.
+_STATUS_CODE_WIDTH = 3
 #: The bytes at the start of a file in which git looks for a NUL byte to tell a binary file.
 _BINARY_PROBE_BYTES = 8000
 #: The line of `git blame --porcelain` that opens each blamed line: the commit, the line's number in
@@ -298,12 +300,13 @@ def discard_changes(folder: Path, timeout: float) -> list[str]:
     """Discard each change and each untracked file that git does not ignore in the worktree that
     holds `folder`, so that `is_clean` holds after it. Returns the paths that the discard reverted
     or removed. Ignored files stay, such as a `.venv` folder."""
-    discarded = [
-        *_paths(folder, ["diff", "--name-only", "-z", "HEAD"], timeout),
-        *_paths(folder, ["ls-files", "--others", "--exclude-standard", "-z"], timeout),
-    ]
+    status = ["git", "-C", str(folder), "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"]
+    discarded = [entry[_STATUS_CODE_WIDTH:] for entry in run_unstripped(status, timeout).split("\0") if entry]
     _git(folder, ["reset", "--hard", "--quiet"], timeout)
-    _git(folder, ["clean", "-d", "--force", "--quiet"], timeout)
+    # A second --force also removes an untracked folder that holds a repository of its own.
+    _git(folder, ["clean", "-d", "--force", "--force", "--quiet"], timeout)
+    if not is_clean(folder, timeout):
+        raise YesMergeError(f"{folder} still has changed or untracked files after the discard")
     return discarded
 
 

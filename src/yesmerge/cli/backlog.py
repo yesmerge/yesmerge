@@ -948,7 +948,7 @@ def _discarded_edits_lines(checkout: Path, branch: str, timeout: float) -> list[
             return []
         discarded = git.discard_changes(worktree, timeout)
     except YesMergeError as error:
-        return [f"kept the uncommitted edits of {branch}, so its worktree stays: {error}"]
+        return [f"could not discard every uncommitted edit of {branch}, so its worktree stays: {error}"]
     return [f"discarded the uncommitted edits of the worktree {worktree} of {branch}: {', '.join(discarded)}"]
 
 
