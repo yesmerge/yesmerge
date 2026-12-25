@@ -18,8 +18,9 @@ CAP_REASON = "the benchmark's step cap passed"
 WORKER_BRANCH = "backlog/{issue}"
 #: The label of the issues that `yesmerge resolve` files for the commands of the section "After the merge".
 HUMAN_ACTION_LABEL = "human-action"
-#: Waits until the process `{pid}` of the container ends, and fails when it still runs after 60 seconds.
-WAIT_FOR_EXIT = "timeout 60 tail --pid={pid} -f /dev/null"
+#: Runs `{stop}` while the process `{pid}` of the container runs, then waits until the process ends,
+#: and fails when it still runs after 60 seconds.
+STOP_PROCESS = "kill -0 {pid} 2>/dev/null || exit 0\n{stop}\ntimeout 60 tail --pid={pid} -f /dev/null"
 #: The most issues that one list of the repository reads.
 ISSUE_LIST_LIMIT = 1000
 
@@ -85,10 +86,8 @@ def _stop_worker(trajectory: Trajectory, branch: str) -> None:
     printed = container.checked_run(trajectory.container, shlex.join(claude.SESSION_LIST), trajectory.checkout)
     for session in claude.parse_session_list(printed):
         if session.name == branch and session.pid is not None and session.short_id is not None:
-            stop = f"kill -0 {session.pid} 2>/dev/null || exit 0\nclaude stop {session.short_id}\n"
-            container.checked_run(
-                trajectory.container, stop + WAIT_FOR_EXIT.format(pid=session.pid), trajectory.checkout
-            )
+            stop = STOP_PROCESS.format(pid=session.pid, stop=f"claude stop {session.short_id}")
+            container.checked_run(trajectory.container, stop, trajectory.checkout)
 
 
 def _resolve(trajectory: Trajectory, delivery: _Delivery) -> None:
@@ -96,7 +95,7 @@ def _resolve(trajectory: Trajectory, delivery: _Delivery) -> None:
     delivery whose process lives. Then resolve the delivery, and drop each human-action issue that
     the command filed."""
     if delivery.owner_alive and delivery.owner_pid is not None:
-        stop = f"kill {delivery.owner_pid} || true\n{WAIT_FOR_EXIT.format(pid=delivery.owner_pid)}"
+        stop = STOP_PROCESS.format(pid=delivery.owner_pid, stop=f"kill {delivery.owner_pid}")
         container.checked_run(trajectory.container, stop, trajectory.checkout)
     listed = f"gh issue list --state open --label {HUMAN_ACTION_LABEL} --json number --limit {ISSUE_LIST_LIMIT}"
     before = {issue.number for issue in _read(_Issue, trajectory, listed)}

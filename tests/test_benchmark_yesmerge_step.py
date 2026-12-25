@@ -98,7 +98,7 @@ def test_the_cap_of_a_yesmerge_item_ends_its_delivery_or_drops_its_issue(fake_do
     stops = [call["arguments"] for call in logged_calls(log) if "claude stop" in call["arguments"]]
     stopped = ["kill -0 901 2>/dev/null || exit 0", "claude stop w7", "timeout 60 tail --pid=901 -f /dev/null"]
     assert [stop.splitlines()[-3:] for stop in stops] == [stopped]
-    stopped = [call["arguments"] for call in logged_calls(log) if "kill 812 || true" in call["arguments"]]
+    stopped = [call["arguments"] for call in logged_calls(log) if "\nkill 812\n" in call["arguments"]]
     assert bool(stopped) is (case.cap.resolved_stage == 2)
 
 
