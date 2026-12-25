@@ -49,18 +49,17 @@ starts at the hand-over. A second run on the same trajectory exits with the proc
 
 ## Before the publication
 
-Search every transcript for each token that the driver wrote into a container:
+After the driver copies the transcripts of a step out of the container, it writes `{secret}` in
+place of each token value that it wrote into the container, and of each one that the container
+holds at the step's end. Search every transcript for a token once more:
 
 ```bash
 uv run python -m benchmark audit --secrets ~/benchmark-results
 ```
 
-The command prints each transcript that holds a token, and exits 1 while one does. At the end of
-each step, the driver searches the step's transcripts for each token value that the container
-holds, and keeps the hits in the step record. The command prints these hits too, so a hit stays
-after you replace a token in `~/.config/yesmerge/test-account.env` or
-`~/.config/yesmerge/worker.env`. A hit of a step record ends at any change of its transcript, so
-remove every copy of the token from the transcript, or remove the transcript.
+The command searches for the form of a token, such as a GitHub token, and for each token of
+`~/.config/yesmerge/test-account.env` and `~/.config/yesmerge/worker.env`. It prints each
+transcript that holds a token, and exits 1 while one does.
 
 ## The report
 
