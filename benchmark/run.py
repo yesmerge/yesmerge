@@ -390,11 +390,12 @@ def _step(trajectory: Trajectory, item: Item) -> None:
 
 class _Progress(FrozenModel):
     """The state of a step in work, which a resume reads, because the step record comes only at the
-    step's end: its stops and waits, whether it passed the step cap, and when the driver last wrote
-    the state."""
+    step's end: its stops and waits, whether its turns ended, whether it passed the step cap, and
+    when the driver last wrote the state."""
 
     stops: tuple[Stop, ...] = ()
     waits: tuple[Wait, ...] = ()
+    turns_ended: bool = False
     capped: bool = False
     saved_at: datetime
 
@@ -418,7 +419,8 @@ def _session_run(trajectory: Trajectory, handover: Handover, *, fresh: bool) -> 
     progress = _Progress.model_validate_json(path.read_text(encoding="utf-8")) if path.exists() else None
     last = handover.at if progress is None else max(progress.saved_at, handover.at)
     if progress is not None:
-        turns.stops, turns.waits, turns.capped = list(progress.stops), list(progress.waits), progress.capped
+        turns.stops, turns.waits = list(progress.stops), list(progress.waits)
+        turns.turns_ended, turns.capped = progress.turns_ended, progress.capped
     if _saved(trajectory, handover.session_id):
         last = max(last, _last_write(trajectory, handover.session_id))
     now = datetime.now(UTC)
@@ -432,13 +434,13 @@ def _session_step(item: Item, turns: _SessionRun) -> None:
     `CONTINUE_ANSWER`. At the cap, the driver closes each open pull request of the repository."""
     trajectory, session_id = turns.trajectory, turns.session.session_id
     container.checked_run(trajectory.container, f"pkill --full '[ ]{session_id}' || true")
-    if not turns.capped:
+    if not turns.turns_ended:
         answer = CONTINUE_ANSWER if _saved(trajectory, session_id) else prompt(item)
         while (printed := turns.turn(answer)) is not None and (risk := stop_line(printed)) is not None:
             turns.stops.append(Stop(kind="risk", named=risk, at=datetime.now(UTC)))
             print(f"stop {item.id}: {risk}", flush=True)
             answer = STOP_ANSWER
-        turns.capped = printed is None
+        turns.turns_ended, turns.capped = True, printed is None
         turns.save()
     if turns.capped:
         container.checked_run(trajectory.container, CLOSE_OPEN_PULL_REQUESTS, trajectory.checkout)
@@ -503,6 +505,7 @@ class _SessionRun:
     handover: Handover
     stops: list[Stop] = field(default_factory=list[Stop])
     waits: list[Wait] = field(default_factory=list[Wait])
+    turns_ended: bool = False
     capped: bool = False
 
     @property
@@ -513,7 +516,11 @@ class _SessionRun:
         """Write the state of the step through a new file that replaces the old one, so that a
         failure never leaves half a file."""
         progress = _Progress(
-            stops=tuple(self.stops), waits=tuple(self.waits), capped=self.capped, saved_at=datetime.now(UTC)
+            stops=tuple(self.stops),
+            waits=tuple(self.waits),
+            turns_ended=self.turns_ended,
+            capped=self.capped,
+            saved_at=datetime.now(UTC),
         )
         self.progress_file.parent.mkdir(exist_ok=True)
         draft = self.progress_file.with_suffix(".draft")

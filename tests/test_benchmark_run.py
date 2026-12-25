@@ -661,32 +661,57 @@ def test_risks_name_each_switched_item_at_human_without_the_design_spec() -> Non
     assert "the process documents" not in risks
 
 
-@pytest.mark.parametrize("capped", [True, False])
-def test_a_resumed_step_keeps_its_progress_and_counts_the_downtime_as_a_wait(fake_docker: Path, capped: bool) -> None:
-    log = trajectory_answers(fake_docker, 1)
+class ResumeCase(NamedTuple):
+    progress: dict[str, object] | None
+    saved: bool
+    wait_start: datetime
+    turns: bool
+    capped: bool
+
+
+LAST_SIGN = NOW + timedelta(minutes=5)
+RESUME_CASES = [
+    ResumeCase({"turns_ended": True, "capped": True}, saved=True, wait_start=LAST_SIGN, turns=False, capped=True),
+    ResumeCase({"turns_ended": True}, saved=True, wait_start=LAST_SIGN, turns=False, capped=False),
+    ResumeCase(
+        {"saved_at": NOW.isoformat()},
+        saved=True,
+        wait_start=datetime.fromtimestamp(LAST_WRITE, UTC),
+        turns=True,
+        capped=False,
+    ),
+    ResumeCase(None, saved=False, wait_start=NOW, turns=True, capped=False),
+]
+
+
+@pytest.mark.parametrize(
+    "case",
+    RESUME_CASES,
+    ids=["capped", "turns ended", "in its turns", "without a progress file or a transcript"],
+)
+def test_a_resumed_step_keeps_its_progress_and_counts_the_downtime_as_a_wait(
+    fake_docker: Path, case: ResumeCase
+) -> None:
+    log = trajectory_answers(fake_docker, 1, saved=(SESSIONS[0],) if case.saved else ())
     folder = fake_docker.parent / "trajectory"
     resumed_step = run.Trajectory(arm="bare", block=0, roadmap=load(TOY_ROADMAP), container="c", port=1, folder=folder)
     started = Handover(arm="bare", block=0, item="T01", session_id=str(SESSIONS[0]), head="c0ffee", at=NOW)
     stop = Stop(kind="risk", named="spend", at=NOW)
-    last_sign = NOW + timedelta(minutes=5)
-    (folder / "steps").mkdir(parents=True)
-    progress = {
-        "stops": [stop.model_dump(mode="json")],
-        "waits": [],
-        "capped": capped,
-        "saved_at": last_sign.isoformat(),
-    }
-    (folder / "steps" / "T01.json").write_text(json.dumps(progress), encoding="utf-8")
+    folder.mkdir()
+    if case.progress is not None:
+        (folder / "steps").mkdir()
+        progress = {"stops": [stop.model_dump(mode="json")], "saved_at": LAST_SIGN.isoformat(), **case.progress}
+        (folder / "steps" / "T01.json").write_text(json.dumps(progress), encoding="utf-8")
 
     turns = run._session_run(resumed_step, started, fresh=False)  # pyright: ignore[reportPrivateUsage]
     run._session_step(feedback.roadmap_item(resumed_step.roadmap, 1), turns)  # pyright: ignore[reportPrivateUsage]
 
     (record,) = records.read(folder / "records.jsonl")
     assert isinstance(record, StepRecord)
-    assert record.stops[0] == stop
-    assert [wait.start for wait in record.waits] == [last_sign]
-    assert (record.cap is not None) is capped
+    assert (record.stops[:1] == (stop,)) is (case.progress is not None)
+    assert [wait.start for wait in record.waits] == [case.wait_start]
+    assert (record.cap is not None) is case.capped
     calls = [call["arguments"] for call in logged_calls(log)]
-    assert bool([call for call in calls if "claude -p" in call]) is not capped
-    assert any(run.CLOSE_OPEN_PULL_REQUESTS in call for call in calls) is capped
+    assert bool([call for call in calls if "claude -p" in call]) is case.turns
+    assert any(run.CLOSE_OPEN_PULL_REQUESTS in call for call in calls) is case.capped
     assert not (folder / "steps" / "T01.json").exists()
