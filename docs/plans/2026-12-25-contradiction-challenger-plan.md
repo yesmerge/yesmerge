@@ -8,8 +8,8 @@
 
 | Task | Builds | Exposes | Consumes |
 |---|---|---|---|
-| T1 | S1 to S11; sections 3.1, *The call*, 3.2, *The material*, 3.3, *The answers*, 3.4, *The acts*, 3.6, *Failure paths*, 3.7, *Lines for a reader*, and 3.8, *The instructions* | the signal `contradiction` and `--other` of `yesmerge challenge pr`; the stored answers with the key `contradiction:<n>`; the refusal of `yesmerge tier demote --trigger contradiction`; the three rows of the direction-check skill | nothing |
-| T2 | S12 and S13; section 3.5, *The answers of the two PRs* | the read of the newest answer of one work item at one signal and key; the mirrored answer before the run; the demotion on item 9 after two answers that disagree | the stored answers and the key of T1 |
+| T1 | S1 to S9, S12 and S13; sections 3.1, *The call*, 3.2, *The material*, 3.3, *The answers*, 3.4, *The acts*, 3.5, *Failure paths*, and 3.6, *Lines for a reader*; the parts of section 3.7, *The instructions*, on the signal list and on `--reason` and `--other` of `docs/manual.md` | the signal `contradiction` and `--other` of `yesmerge challenge pr`; the three printed answers and the row that the command prints for each | nothing |
+| T2 | S10 and S11; the rest of section 3.7, *The instructions* | the refusal of `yesmerge tier demote --trigger contradiction`; the rows of the `direction-check` skill; the paragraph of the cycle standard | the command, the printed answers and the printed rows of T1 |
 
 ## Tasks
 
@@ -19,42 +19,47 @@ tasks:
   - id: T1
     title: Let the challenger settle a contradiction with a PR of another session
     start_after: []
-    forecast: 125
-    where: [src/yesmerge/models/challenges.py, src/yesmerge/domain/direction.py, src/yesmerge/domain/tiers.py, src/yesmerge/cli/challenge.py, src/yesmerge/cli/parser.py, src/yesmerge/cli/tier.py, src/yesmerge/prompts/challenger/signals/contradiction.md, tests/prompt_snapshots/challenger/signals/contradiction.md, tests/test_challenge.py, tests/test_direction.py, tests/test_tiers.py, tests/test_prompts.py, plugin/skills/direction-check/SKILL.md, src/yesmerge/standards/cycle-standards.md, docs/manual.md]
+    forecast: 115
+    where: [src/yesmerge/models/challenges.py, src/yesmerge/domain/direction.py, src/yesmerge/domain/tiers.py, src/yesmerge/cli/challenge.py, src/yesmerge/cli/direction_events.py, src/yesmerge/cli/parser.py, src/yesmerge/cli/tier.py, src/yesmerge/prompts/challenger/signals/contradiction.md, tests/prompt_snapshots/challenger/signals/contradiction.md, tests/test_challenge.py, tests/test_direction.py, tests/test_tiers.py, tests/test_prompts.py, docs/manual.md]
   - id: T2
-    title: Keep the challenger's answers on both PRs of one contradiction in step
+    title: Send the agent to the challenger on a contradiction, in place of yesmerge tier demote
     start_after: [T1]
-    forecast: 65
-    where: [src/yesmerge/cli/challenge.py, src/yesmerge/store/challenges.py, tests/test_challenge.py]
+    forecast: 10
+    where: [src/yesmerge/cli/tier.py, src/yesmerge/cli/parser.py, tests/test_tiers.py, plugin/skills/direction-check/SKILL.md, src/yesmerge/standards/cycle-standards.md, docs/manual.md]
 ```
 
 ## Task 1
 
-1. Add `contradiction` to `PullRequestSignal` of `src/yesmerge/models/challenges.py`, and add the
-   function `contradiction_key`, which gives `contradiction:<n>` for the other PR `n`.
+1. Add `contradiction` to `PullRequestSignal` of `src/yesmerge/models/challenges.py`.
 2. In `src/yesmerge/domain/direction.py`:
    - Map `contradiction` to `challenge` in `TRIGGER_OF_SIGNAL`.
-   - Add the answer texts of section 3.3 and their stored values, as the texts of the small-change
-     check are mapped. Make `read_answer` and `answer_words` use them at the signal `contradiction`.
+   - Add the answer texts of section 3.3, *The answers*, and their stored values, as
+     `_ANSWER_OF_SMALL_CHANGE_TEXT` maps the texts of the small-change check. Make `read_answer` and
+     `answer_words` use them at the signal `contradiction`.
    - Make `challenged_signal` take the other PR, and refuse the cases of S2.
 3. Make `answer_reason_words` of `src/yesmerge/domain/tiers.py` end the words of `ask the human`
    with the quote of item 9, as it quotes the item of the process documents.
 4. In `src/yesmerge/cli/parser.py`, add `--other` to `yesmerge challenge pr`, and pass it in the
    field `other` of `PullRequestChallenge`. Allow `--reason` at the signal `contradiction` too, and
    say so in the help of both flags.
-5. In `src/yesmerge/cli/challenge.py`:
+5. Make `events_of_signal` of `src/yesmerge/cli/direction_events.py` return no event at the signal
+   `contradiction`, as at `failed-fixes`.
+6. In `src/yesmerge/cli/challenge.py`:
    - Refuse the other PR of S3 before any run, with one GitHub read of the other PR.
-   - Store the key `contradiction_key(other)` in the subject of the run.
-   - Write `other.md` and `other.patch` into the material, as section 3.2 says.
-   - Act on each answer as the table of section 3.4 says. Print the verdict under
+   - Make `_case` read no event at the signal `contradiction`, and make `pull_request_prompt` call
+     the reason the decision and the two choices there.
+   - Write `pull_request.md`, `other.md` and `other.patch` into the material, as section 3.2,
+     *The material*, says. Test it on a branch `backlog/<n>`.
+   - Act on each answer as the table of section 3.4, *The acts*, says. Print the verdict under
      `the choice to take:` at `take the other choice`.
-6. In `src/yesmerge/cli/tier.py`, make `yesmerge tier demote --trigger contradiction` refuse, and
-   print the `yesmerge challenge pr` command of section 3.1 and the sentence on another repository.
-   Make the kept note name `yesmerge challenge pr` as the recorder.
-7. Write `src/yesmerge/prompts/challenger/signals/contradiction.md` from section 3.3, and its
-   snapshot. Name `other.md` and `other.patch` in the paragraph.
-8. Change the direction-check skill, the paragraph **Demotion.** of the cycle standard and
-   `docs/manual.md` as section 3.8 says. Invoke the `writing-instructions` skill first.
-9. Write a test for each requirement of S1 to S11, and one system test that runs
-   `yesmerge challenge pr --signal contradiction` with a faked challenger run at each answer and at
-   both values of the switch.
+   - Make `next_step` send the agent to the skill's row of each answer at the signal
+     `contradiction`, also at `keep this choice`.
+7. In `src/yesmerge/cli/tier.py`, make the kept note name no command.
+8. Write `src/yesmerge/prompts/challenger/signals/contradiction.md` from section 3.3, *The answers*,
+   and its snapshot. Name the three files of section 3.2, *The material*, in the paragraph, and give
+   the sentence of S12.
+9. In `docs/manual.md`, add `contradiction` to the list of the signals on one PR at the place of
+   `PullRequestSignal`, and describe `--other` and `--reason` at the signal `contradiction`.
+10. Write a test for each requirement of S1 to S9, S12 and S13, and one system test that runs
+    `yesmerge challenge pr --signal contradiction` with a faked challenger run at each answer, at
+    both values of the switch and at both tiers.
