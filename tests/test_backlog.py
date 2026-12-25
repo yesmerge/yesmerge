@@ -848,6 +848,20 @@ def testdrop_closes_the_open_work_item_of_the_backlog_branch_as_resolved_and_lea
         assert open_lease_of_branch(connection, backlog_work_item, "backlog/4") is None
 
 
+def test_drop_names_the_failure_when_the_edits_of_the_worktree_cannot_go(
+    fake_github: FakeGithub, capsys: pytest.CaptureFixture[str], backlog_work_item: int
+) -> None:
+    """Git still lists the worktree, whose `.git` file points at no repository any more."""
+    fake_github.labels[4] = ["tier:auto"]
+    worktree = Path.cwd().parent.resolve() / "worktrees" / "backlog-4"
+    git(Path.cwd(), "worktree", "add", "--quiet", "-b", "backlog/4", str(worktree))
+    (worktree / ".git").write_text("gitdir: /nowhere\n", encoding="utf-8")
+    assert main(["backlog", "drop", "4", "--reason", "fixed by PR #9"]) == 0
+    assert "; kept the uncommitted edits of backlog/4, so its worktree stays: " in capsys.readouterr().out
+    with open_database() as connection:
+        assert find_open_work_item(connection, backlog_work_item, "backlog/4") is None
+
+
 def test_done_closes_a_step_of_the_human_as_completed_with_the_open_work_item_of_its_branch(
     fake_github: FakeGithub, capsys: pytest.CaptureFixture[str], backlog_work_item: int
 ) -> None:
