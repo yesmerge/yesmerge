@@ -447,25 +447,39 @@ def test_a_demotion_writes_the_row_then_swaps_the_labels_and_posts_why(
     work_item(database, "feature", 7)
     Path("yesmerge.toml").write_text("", encoding="utf-8")
     fake_github.add(7, "feature", "OPEN", labels=["bug", "tier:auto"])
-    reason = "a contradiction with another session"
-    assert main(["tier", "demote", "7", "--trigger", "contradiction", "--reason", reason]) == 0
-    assert capsys.readouterr().out == "PR #7: tier:auto -> tier:human, contradiction\n"
-    assert tiers(database, "feature") == [("auto", PLAN_TASK.criterion, ""), ("human", "contradiction", reason)]
+    reason = 'list item 1: "significant changes in the UI"'
+    assert main(["tier", "demote", "7", "--trigger", "list-item", "--reason", reason]) == 0
+    assert capsys.readouterr().out == "PR #7: tier:auto -> tier:human, list-item\n"
+    assert tiers(database, "feature") == [("auto", PLAN_TASK.criterion, ""), ("human", "list-item", reason)]
     assert fake_github.labels[7] == ["bug", "tier:human"]
     ((number, body),) = fake_github.comments
-    assert (number, body.splitlines()[0]) == (7, "**Tier demoted: tier:auto → tier:human**, trigger `contradiction`")
+    assert (number, body.splitlines()[0]) == (7, "**Tier demoted: tier:auto → tier:human**, trigger `list-item`")
     assert reason in body
 
 
-DEMOTE_ON_A_CONTRADICTION = [
-    "tier",
-    "demote",
-    "7",
-    "--trigger",
-    "contradiction",
-    "--reason",
-    "PR #5 chose the opposite",
-]
+def test_a_demotion_on_a_contradiction_refuses_and_prints_the_command_of_the_challenger(
+    fake_github: FakeGithub, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    work_item(database, "feature", 7)
+    Path("yesmerge.toml").write_text("", encoding="utf-8")
+    fake_github.add(7, "feature", "OPEN", labels=["tier:auto"])
+    assert main(["tier", "demote", "7", "--trigger", "contradiction", "--reason", "PR #5 chose the opposite"]) == 1
+    error = capsys.readouterr().err
+    assert (
+        '`yesmerge challenge pr 7 --signal contradiction --other <the other PR> --reason "<the decision and the two '
+        'choices>"`' in error
+    )
+    assert "**Decisions I made**" in error, "the refusal says what to do on a PR of another repository"
+    assert tiers(database, "feature") == [("auto", PLAN_TASK.criterion, "")]
+    assert (fake_github.labels[7], fake_github.comments) == (["tier:auto"], [])
+
+
+def move_on_a_contradiction(pr: int = 7) -> int:
+    """The move that `yesmerge challenge pr` makes on PR `pr` after an answer of the signal
+    `contradiction` other than `ask the human`."""
+    return tier_module.move(tier_module.TierMove("demote", pr, "human", "contradiction", "PR #5 chose the opposite"))
+
+
 CONTRADICTIONS_AT = '[tiers.human]\ncontradictions = "{value}"\n'
 
 
@@ -486,7 +500,7 @@ def test_a_contradiction_moves_the_tier_unless_its_switch_is_at_auto(  # noqa: P
     config.MACHINE_CONFIG_PATH.write_text(machine, encoding="utf-8")
     Path("yesmerge.toml").write_text(project, encoding="utf-8")
     fake_github.add(7, "feature", "OPEN", labels=["tier:auto"])
-    assert main(DEMOTE_ON_A_CONTRADICTION) == 0
+    assert move_on_a_contradiction() == 0
     assert tiers(database, "feature")[-1][0] == tier
     assert fake_github.labels[7] == [f"tier:{tier}"]
 
@@ -497,7 +511,7 @@ def test_a_contradiction_at_auto_is_posted_and_printed_and_a_list_item_still_mov
     work_item(database, "feature", 7)
     Path("yesmerge.toml").write_text(CONTRADICTIONS_AT.format(value="auto"), encoding="utf-8")
     fake_github.add(7, "feature", "OPEN", labels=["tier:auto"])
-    assert main(DEMOTE_ON_A_CONTRADICTION) == 0
+    assert move_on_a_contradiction() == 0
     assert capsys.readouterr().out == (
         "PR #7 keeps its tier: `[tiers.human] contradictions` is at `auto`. Write the contradiction and your "
         "choice under **Decisions I made** in the PR body.\n"
@@ -506,25 +520,25 @@ def test_a_contradiction_at_auto_is_posted_and_printed_and_a_list_item_still_mov
     ((number, body),) = fake_github.comments
     assert (number, body.splitlines()[0]) == (7, "**Tier kept**, trigger `contradiction`")
     assert "PR #5 chose the opposite" in body
+    assert "yesmerge tier demote" not in body, "the note names no command"
     assert main(["tier", "demote", "7", "--trigger", "list-item", "--reason", "a UI change"]) == 0
     assert tiers(database, "feature")[-1] == ("human", "list-item", "a UI change")
 
 
 def test_a_contradiction_at_auto_is_refused_as_at_human_for_no_work_item_and_for_a_pr_at_tier_human(
-    fake_github: FakeGithub, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+    fake_github: FakeGithub, database: sqlite3.Connection
 ) -> None:
     work_item(database, "feature", 7)
     Path("yesmerge.toml").write_text(CONTRADICTIONS_AT.format(value="auto"), encoding="utf-8")
     fake_github.add(7, "feature", "OPEN", labels=["tier:auto"])
     fake_github.add(3, "stray", "OPEN", labels=[])
-    assert main(["tier", "demote", "3", "--trigger", "contradiction", "--reason", "no work item"]) == 1
-    assert "PR #3" in capsys.readouterr().err
+    with pytest.raises(YesMergeError, match="PR #3"):
+        move_on_a_contradiction(3)
     assert fake_github.comments == []
     assert main(["tier", "demote", "7", "--trigger", "list-item", "--reason", "a UI change"]) == 0
     fake_github.comments.clear()
-    capsys.readouterr()
-    assert main(DEMOTE_ON_A_CONTRADICTION) == 1
-    assert "PR #7: the tier is tier:human already" in capsys.readouterr().err
+    with pytest.raises(YesMergeError, match="PR #7: the tier is tier:human already"):
+        move_on_a_contradiction()
     assert fake_github.comments == []
 
 
@@ -564,13 +578,12 @@ def test_a_demotion_refreshes_the_complexity_summary_and_a_failed_refresh_leaves
     )
     assert main(["tier", "set", "7", "--to", "auto", "--reason", "the human's call"]) == 0
     assert refreshed == [7]
-    Path("yesmerge.toml").write_text("", encoding="utf-8")
-    assert main(["tier", "demote", "7", "--trigger", "contradiction", "--reason", "a finding"]) == 0
+    assert main(["tier", "demote", "7", "--trigger", "list-item", "--reason", "a finding"]) == 0
     assert capsys.readouterr().err == (
         "note: the complexity summary of #7 was not refreshed: #7 has no feature or review_round checkpoint to "
         "summarize\n"
     )
-    assert tiers(database, "feature")[-1] == ("human", "contradiction", "a finding")
+    assert tiers(database, "feature")[-1] == ("human", "list-item", "a finding")
 
 
 def test_a_promotion_is_refused_after_a_demotion_and_the_human_s_set_moves_either_way(
@@ -579,7 +592,7 @@ def test_a_promotion_is_refused_after_a_demotion_and_the_human_s_set_moves_eithe
     work_item(database, "feature", 7)
     Path("yesmerge.toml").write_text("", encoding="utf-8")
     fake_github.add(7, "feature", "OPEN", labels=["tier:auto"])
-    main(["tier", "demote", "7", "--trigger", "contradiction", "--reason", "another session"])
+    move_on_a_contradiction()
     assert main(["tier", "promote", "7", "--ground", "scope-reduced", "--reason", "smaller"]) == 1
     assert "PR #7: the tier was demoted" in capsys.readouterr().err
     assert main(["tier", "set", "7", "--to", "auto", "--reason", "the human read the fixes"]) == 0
@@ -855,6 +868,14 @@ def test_the_moving_answer_is_the_answer_id_of_a_challenger_reason(reason: str, 
             "change",
             'the small-change check answered not small, answer 68, list item 8: "the process documents"',
         ),
+        ("contradiction", "keep", "the challenger answered keep this choice, answer 68"),
+        ("contradiction", "change-rewrite", "the challenger answered take the other choice, answer 68"),
+        (
+            "contradiction",
+            "change",
+            'the challenger answered ask the human, answer 68, list item 9: "a disagreement between two sources that '
+            'survives verification"',
+        ),
     ],
 )
 def test_the_answer_reason_names_the_run_and_its_words_and_the_moving_answer_reads_it(
@@ -866,6 +887,10 @@ def test_the_answer_reason_names_the_run_and_its_words_and_the_moving_answer_rea
 
 def test_a_reason_of_the_small_change_check_quotes_item_8_as_a_tier_line_does() -> None:
     assert quoted_item(answer_reason_words("protected-change", "change", 68), BUILT_IN_LIST) == BUILT_IN_LIST.item(8)
+
+
+def test_a_reason_of_ask_the_human_at_contradiction_quotes_item_9_as_a_tier_line_does() -> None:
+    assert quoted_item(answer_reason_words("contradiction", "change", 68), BUILT_IN_LIST) == BUILT_IN_LIST.item(9)
 
 
 def test_the_comment_of_the_cycle_standard_says_that_an_own_item_does_not_match() -> None:

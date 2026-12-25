@@ -90,15 +90,15 @@ _DIRECTORY_ANSWERS = (
 #: The agent's text of the answer "upgrade" on macOS and Linux.
 _UPGRADE_ANSWER = (
     ' On "upgrade", first tell the human: YesMerge installs {new} now, in about a minute; a session that runs '
-    "a command meanwhile sees a refused call; the new plugin loads at the next session or after "
+    "a command meanwhile waits until the install ends; the new plugin loads at the next session or after "
     "/reload-plugins. Then run `yesmerge upgrade {new}`, and tell the human its outcome."
 )
 #: The agent's text of the answer "upgrade" on native Windows.
 _WINDOWS_UPGRADE_ANSWER = (
     ' On "upgrade", first tell the human: YesMerge installs {new} at the next Windows sign-in; it first stops '
-    "its own jobs, and a session that the human opens in that minute sees refused or failed calls until the "
-    'install ends; until the sign-in nothing changes; "upgrade now" installs at once, and open sessions then see '
-    "refused calls for about a minute. Then run `yesmerge upgrade {new}`, and tell the human its outcome. On "
+    "its own jobs, and a session that the human opens in that minute sees waiting or failed calls until the "
+    'install ends; until the sign-in nothing changes; "upgrade now" installs at once, and the calls of open '
+    "sessions then wait for about a minute. Then run `yesmerge upgrade {new}`, and tell the human its outcome. On "
     '"upgrade now", run `yesmerge upgrade {new} --now`.'
 )
 #: The line for the human of the reminder of a Windows upgrade that waits.
@@ -106,7 +106,7 @@ REMINDER_LINE = 'YesMerge installs {new} at your next Windows sign-in. To instal
 #: The agent's text of the reminder.
 _REMINDER_TEXT = (
     "The upgrade of YesMerge to {new} waits for the next Windows sign-in. Tell the human so. On "
-    '"upgrade now", first tell the human that open sessions then see refused calls for about a minute, then '
+    '"upgrade now", first tell the human that the calls of open sessions then wait for about a minute, then '
     "run `yesmerge upgrade {new} --now`."
 )
 #: The agent's text of the outcome of a Windows upgrade.

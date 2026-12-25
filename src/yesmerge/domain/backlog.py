@@ -51,7 +51,8 @@ _REPLACES = re.compile(r"^\*\*Replaces:\*\* #(\d+)\..*$", re.MULTILINE)
 #: The Replaces line with the blank lines before it, which `with_replaces` replaces.
 _REPLACES_WITH_BLANKS = re.compile(r"\n*^\*\*Replaces:\*\*.*$", re.MULTILINE)
 _FROM = re.compile(r"^\*\*From:\*\* #(\d+)[ \t]*$", re.MULTILINE)
-_FORECAST = re.compile(r"^\*\*Forecast:\*\*[ \t]*(\d+) net source lines[ \t]*$", re.MULTILINE)
+#: The Forecast line, in code lines, or in net source lines on an issue filed before 2026-12-25.
+_FORECAST = re.compile(r"^\*\*Forecast:\*\*[ \t]*(\d+) (?:code|net source) lines[ \t]*$", re.MULTILINE)
 _WHERE = re.compile(r"^\*\*Where:\*\*(.*)$", re.MULTILINE)
 #: A file path of a Where line: folders and a name with an extension, a name alone with one dot
 #: and an extension of two characters or more, so a dotted module name is no path, or a dot-file
@@ -97,7 +98,7 @@ class BacklogBody(FrozenModel):
     paths: tuple[str, ...] = ()
     why: str | None = None
     source: str | None = None
-    #: The net source lines of the Forecast line of a plan task, None without the line.
+    #: The code lines of the Forecast line of a plan task, None without the line.
     forecast: int | None = None
 
 
@@ -111,7 +112,7 @@ class ItemText(FrozenModel):
     after: tuple[int, ...] = ()
     #: The pull request of the From line. None writes no From line.
     from_pr: int | None = None
-    #: The net source lines of the Forecast line of a plan task. None writes no Forecast line.
+    #: The code lines of the Forecast line of a plan task. None writes no Forecast line.
     forecast: int | None = None
     #: The time of the not-before line, before which the runner starts no work on the issue. None
     #: writes no not-before line.
@@ -125,7 +126,7 @@ def item_body(text: ItemText) -> str:
     under `HUMAN_WORDS_HEADING`. The Forecast line follows the Source line, then the not-before line
     in local time, then the From line."""
     human_words = "" if text.quote is None else f"{HUMAN_WORDS_HEADING}\n\n{markdown_quote(text.quote)}\n\n"
-    forecast_line = "" if text.forecast is None else f"\n**Forecast:** {text.forecast} net source lines\n"
+    forecast_line = "" if text.forecast is None else f"\n**Forecast:** {text.forecast} code lines\n"
     not_before_line = "" if text.not_before is None else f"\n{_not_before_line(text.not_before)}\n"
     from_line = "" if text.from_pr is None else f"\n**From:** #{text.from_pr}\n"
     fields = (

@@ -1022,16 +1022,27 @@ def add_challenge_actions(challenge_parser: argparse.ArgumentParser) -> None:
     pr_parser.add_argument(
         "--reason",
         type=_line,
-        help="at the signal failed-fixes, and only there, one line that names the failure and its failing boundary",
+        help="at the signals failed-fixes and contradiction, and only there, one line: at failed-fixes the failure "
+        "and its failing boundary, and at contradiction the decision and the two choices",
     )
     pr_parser.add_argument(
         "--finding", type=_positive, help="the id of the escalated finding, at the signal escalation"
+    )
+    pr_parser.add_argument(
+        "--other",
+        type=_positive,
+        help="at the signal contradiction, and only there, the PR of another session in the same repository that "
+        "makes the opposite choice, open or merged",
     )
     set_run(
         pr_parser,
         lambda arguments: challenge.challenge_pr(
             challenge.PullRequestChallenge(
-                pr=arguments.pr, signal=arguments.signal, reason=arguments.reason, finding=arguments.finding
+                pr=arguments.pr,
+                signal=arguments.signal,
+                reason=arguments.reason,
+                finding=arguments.finding,
+                other=arguments.other,
             )
         ),
     )
@@ -1161,8 +1172,8 @@ def add_tier_actions(tier_parser: argparse.ArgumentParser) -> None:
     set_run(show_parser, lambda arguments: tier.show(arguments.pr))
     demote_parser = actions.add_parser(
         "demote",
-        help="move a PR from tier auto to tier human, on a trigger; the trigger contradiction keeps the tier while "
-        "[tiers.human] contradictions is at auto",
+        help="move a PR from tier auto to tier human, on a trigger; the trigger contradiction refuses, and prints "
+        "the yesmerge challenge pr command that settles the contradiction",
     )
     demote_parser.set_defaults(to="human")
     demote_parser.add_argument(
@@ -1194,16 +1205,16 @@ def add_tier_actions(tier_parser: argparse.ArgumentParser) -> None:
             )
         ),
     )
-    for parser in (demote_parser, promote_parser):
-        set_run(
-            parser,
-            lambda arguments: tier.move(
-                tier.TierMove(arguments.action, arguments.pr, arguments.to, arguments.cause, arguments.reason)
-            ),
-        )
+    set_run(demote_parser, lambda arguments: tier.demote(_agent_tier_move(arguments)))
+    set_run(promote_parser, lambda arguments: tier.move(_agent_tier_move(arguments)))
     for parser in (demote_parser, promote_parser, set_parser):
         parser.add_argument("pr", type=_positive, help="the PR number")
         parser.add_argument("--reason", type=nonblank_text, required=True, help="why the tier moves")
+
+
+def _agent_tier_move(arguments: argparse.Namespace) -> tier.TierMove:
+    """The move of `yesmerge tier demote` or `yesmerge tier promote`, which carries no words of the human."""
+    return tier.TierMove(arguments.action, arguments.pr, arguments.to, arguments.cause, arguments.reason)
 
 
 def add_approval_actions(approval_parser: argparse.ArgumentParser) -> None:

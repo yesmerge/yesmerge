@@ -183,14 +183,14 @@ def test_a_feature_checkpoint_records_both_sides_of_each_changed_file(  # noqa: 
     one_function = {"functions": 1, "classes": 0, "parameters": 1}
     assert feature.per_file == {
         "app/added.py": FileChange(
-            base=MISSING_FILE, head=FileTotals(cognitive=4, cyclomatic=3, lines=6, **one_function)
+            base=MISSING_FILE, head=FileTotals(cognitive=4, cyclomatic=3, lines=6, code_lines=6, **one_function)
         ),
         "app/edited.py": FileChange(
-            base=FileTotals(cognitive=2, cyclomatic=2, lines=4, **one_function),
-            head=FileTotals(cognitive=8, cyclomatic=5, lines=10, **one_function),
+            base=FileTotals(cognitive=2, cyclomatic=2, lines=4, code_lines=4, **one_function),
+            head=FileTotals(cognitive=8, cyclomatic=5, lines=10, code_lines=10, **one_function),
         ),
         "app/gone.py": FileChange(
-            base=FileTotals(cognitive=6, cyclomatic=4, lines=8, **one_function), head=MISSING_FILE
+            base=FileTotals(cognitive=6, cyclomatic=4, lines=8, code_lines=8, **one_function), head=MISSING_FILE
         ),
     }
     test_paths = ProjectConfig().test_paths
@@ -222,7 +222,7 @@ def test_a_checkpoint_of_a_backlog_branch_prints_the_forecast_of_its_issue(  # n
     fake_github.issues[30] = ("The feature", item_body(ItemText(why="why", where="app", source="task T1", forecast=10)))
     commit_the_feature(checkout)
     assert run("checkpoint", "--kind", "feature") == 0
-    assert "forecast 10 source lines, built +4 (0.40x)" in capsys.readouterr().out.splitlines()
+    assert "forecast 10 code lines, built +4 (0.40x)" in capsys.readouterr().out.splitlines()
 
 
 def test_the_budget_warning_and_a_rerun_at_the_same_head(  # noqa: PLR0913

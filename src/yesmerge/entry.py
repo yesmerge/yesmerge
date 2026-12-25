@@ -1,8 +1,11 @@
 """The `yesmerge` program. `yesmerge hook guard` runs before every tool call of every Claude session,
 so the program runs it before any command module loads.
 
-A failure of the guard allows the call and logs the rule `guard-error`. The guard logs a failure
-while it judges a call itself. The program logs a failure to import the guard or to finish its run,
+A failure of the guard that the program catches allows the call and logs the rule `guard-error`. A
+failure that ends the program with a status other than 0 and 2, such as a failed import of this
+module, refuses the call of the plugin's hook, which sets `onFailure: "block"`. Claude Code still
+runs such a call of the guard's entry in the user settings. The guard logs a failure while it judges
+a call itself. The program logs a failure to import the guard or to finish its run,
 with the standard library alone, since the YesMerge modules may be what failed to import. A failure
 while a release installs takes the rule `guard-error-during-install` and the level WARNING, which
 the health monitor only counts. During the install, the release installed before may refuse the
@@ -47,7 +50,7 @@ GUARD_ERROR_RULE = "guard-error"
 GUARD_INSTALL_ERROR_RULE = "guard-error-during-install"
 #: The file beside the database that an install of the program holds until its probes and any roll
 #: back have run: the deploy of `scripts/release.py`, from the fetch of the merge commit, and
-#: `yesmerge upgrade <version>`. The launcher of the plugin's hooks refuses each guard call while
+#: `yesmerge upgrade <version>`. The launcher of the plugin's hooks holds each guard call while
 #: the file stands. A file that a process killed by a signal left counts no more after
 #: `INSTALL_MARKER_SECONDS`, the timeout of the deploy step in `[deliver]` of `yesmerge.toml`, which
 #: ends a live install sooner.
@@ -100,24 +103,44 @@ def _write_utf_8() -> None:
 
 
 def _guarded_run(run: GuardRun) -> int:
-    """Run the guard's run `run`. A failure to import the guard or to finish its run is logged, printed as the
-    context that Claude Code shows the session and on standard error, and exits 0 so that the call
-    runs, as `_answer` of `yesmerge.hooks.guard` prints a failure that the guard caught. A failure to
-    write the log line joins the printed failure."""
+    """Report a stale install marker, and run the guard's run `run`. A failure to import the guard or
+    to finish its run is logged, printed as the context that Claude Code shows the session and on
+    standard error, and exits 0 so that the call runs, as `_answer` of `yesmerge.hooks.guard` prints a
+    failure that the guard caught. A failure to write the log line joins the printed failure."""
+    _report_a_stale_marker()
     try:
         from yesmerge.hooks.guard import guard
 
         return guard(run)
     except Exception as error:  # noqa: BLE001 - any failure allows the call
-        reason = _error_text(error)
-        try:
-            append_guard_error(datetime.now(UTC), reason)
-        except Exception as log_error:  # noqa: BLE001 - the session still learns both failures
-            reason += f"; the guard log was not written: {_error_text(log_error)}"
-        failure = f"yesmerge hook guard failed and allowed the call: {reason}"
+        failure = f"yesmerge hook guard failed and allowed the call: {_logged_failure(_error_text(error))}"
         print(failure, file=sys.stderr)
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": failure}}))
         return 0
+
+
+def _report_a_stale_marker() -> None:
+    """Log a stale install marker, as `report_stale_marker` of `yesmerge.hooks.stale_marker` says. A
+    failure of the check or of the report is logged and printed on standard error, and leaves the
+    guard to judge the call."""
+    try:
+        if not stale_install_marker(datetime.now(UTC)):
+            return
+        from yesmerge.hooks.stale_marker import report_stale_marker
+
+        report_stale_marker(datetime.now(UTC))
+    except Exception as error:  # noqa: BLE001 - the guard still judges the call
+        reason = f"the report of a stale install marker failed: {_error_text(error)}"
+        print(f"yesmerge: {_logged_failure(reason)}", file=sys.stderr)
+
+
+def _logged_failure(reason: str) -> str:
+    """`reason` after its write to the guard log, with the failure of the write when the write failed."""
+    try:
+        append_guard_error(datetime.now(UTC), reason)
+    except Exception as log_error:  # noqa: BLE001 - the session still learns both failures
+        return f"{reason}; the guard log was not written: {_error_text(log_error)}"
+    return reason
 
 
 def _error_text(error: Exception) -> str:
@@ -156,11 +179,23 @@ def install_marker() -> Path:
 
 def installing(at: datetime) -> bool:
     """Whether the install marker stands, written less than `INSTALL_MARKER_SECONDS` before `at`."""
+    age = _marker_age(at)
+    return age is not None and age < INSTALL_MARKER_SECONDS
+
+
+def stale_install_marker(at: datetime) -> bool:
+    """Whether the install marker stands, written `INSTALL_MARKER_SECONDS` or more before `at`."""
+    age = _marker_age(at)
+    return age is not None and age >= INSTALL_MARKER_SECONDS
+
+
+def _marker_age(at: datetime) -> float | None:
+    """The seconds from the last write of the install marker to `at`, or None without a marker."""
     try:
         written = install_marker().stat().st_mtime
     except FileNotFoundError:
-        return False
-    return at.timestamp() - written < INSTALL_MARKER_SECONDS
+        return None
+    return at.timestamp() - written
 
 
 def _database_path() -> Path:

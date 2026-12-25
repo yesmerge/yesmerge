@@ -80,7 +80,8 @@ class HumanTiers(ConfigTable):
     destructive_operations: ItemValue | None = None
     secrets: ItemValue | None = None
     binary_files: ItemValue | None = None
-    #: At `auto`, `yesmerge tier demote --trigger contradiction` keeps the tier of the PR.
+    #: At `auto`, the answers `keep this choice` and `take the other choice` of the challenger at the signal
+    #: `contradiction` keep the tier of the PR.
     contradictions: ItemValue | None = None
     #: The own items by their number, such as `[tiers.human.own.12]`.
     own: dict[Annotated[int, BeforeValidator(_plain_number), Field(ge=FIRST_OWN_NUMBER)], OwnItem] = {}

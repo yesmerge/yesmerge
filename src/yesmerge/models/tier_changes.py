@@ -14,7 +14,8 @@ Tier = Literal["auto", "human"]
 UNKNOWN_TIER = "unknown"
 #: The tiers in the order in which a report lists them.
 TIER_ORDER = (*get_args(Tier), UNKNOWN_TIER)
-#: The demotion triggers of the development-cycle standard that an agent passes to `yesmerge tier demote`.
+#: The demotion triggers of `yesmerge tier demote`. The command refuses `contradiction`, and prints the
+#: `yesmerge challenge pr` command that settles the contradiction.
 AgentDemotionTrigger = Literal["list-item", "contradiction"]
 #: The triggers with which `yesmerge challenge pr` moves a pull request itself: one trigger for each of
 #: the signals `escalation`, `forecast` and `failed-fixes`, and `challenge` at every other signal.

@@ -4,7 +4,8 @@ running process, such as a dashboard that waits for its restart, and a backup jo
 wrote no copy in time. The check logs each report to the runner's error log, ERROR for a job that no
 later run repairs and WARNING for a failed run that the next run retries. It runs only in a pass of
 the scheduled runner job, because on macOS only that pass reads the GUI domain that holds the jobs. A
-pass over SSH reads another domain, in which no job of YesMerge stands."""
+pass over SSH reads another domain, in which no job of YesMerge stands. While a release installs, the
+check reports nothing, because the install pauses the jobs and loads them again at its end."""
 
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
@@ -20,6 +21,7 @@ from yesmerge.cli.service import (
     scheduler,
 )
 from yesmerge.domain.display import local_time
+from yesmerge.entry import installing
 from yesmerge.models.scheduled_jobs import LoadedJob
 from yesmerge.store.runner_errors import ErrorLevel, log_runner_error
 
@@ -28,14 +30,22 @@ from yesmerge.store.runner_errors import ErrorLevel, log_runner_error
 BACKUP_LATE_AFTER = timedelta(days=2)
 #: What an unloaded job also stops, by the job's name.
 _UNLOADED_EFFECT = {DASHBOARD_JOB_NAME: ", so the runner's watchdog does not run either"}
+#: The line that `check_the_jobs` returns in place of its reports while a release installs.
+SKIPPED_FOR_AN_INSTALL = "skipped: a release installs, and its pause of the jobs ends with the install"
 
 
 def check_the_jobs(now: datetime, timeout: float) -> str:
     """Log each report of `job_reports` to the runner's error log, and return one line per report.
-    Return no line outside a pass of the scheduled runner job."""
+    Return no line outside a pass of the scheduled runner job. While the install marker stands, log
+    nothing and return `SKIPPED_FOR_AN_INSTALL`. The check reads the marker before and after it reads
+    the scheduler, because an install can start or end during that read."""
     if job_name_of_this_process() != RUNNER_JOB_NAME:
         return ""
+    if installing(now):
+        return SKIPPED_FOR_AN_INSTALL
     reports = current_reports(now, timeout)
+    if installing(now):
+        return SKIPPED_FOR_AN_INSTALL
     for level, report in reports:
         log_runner_error(None, report, level)
     return "\n".join(report for _level, report in reports)

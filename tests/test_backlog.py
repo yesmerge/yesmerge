@@ -235,12 +235,13 @@ def test_the_undone_states_of_the_cycle_standard_are_the_undone_states_of_the_co
             30,
             id="written-by-the-filing",
         ),
-        pytest.param("**Source:** task T2\r\n\r\n**Forecast:** 0 net source lines\r\n", 0, id="edited-on-github"),
-        pytest.param("**Source:** task T2\n\n**Forecast:** about thirty net source lines\n", None, id="no-number"),
+        pytest.param("**Source:** task T2\r\n\r\n**Forecast:** 0 code lines\r\n", 0, id="edited-on-github"),
+        pytest.param("**Source:** task T2\n\n**Forecast:** 40 net source lines\n", 40, id="filed-before-code-lines"),
+        pytest.param("**Source:** task T2\n\n**Forecast:** about thirty code lines\n", None, id="no-number"),
         pytest.param(FILED_BODY, None, id="no-line"),
     ],
 )
-def test_the_forecast_line_reads_back_its_net_source_lines(body: str, forecast: int | None) -> None:
+def test_the_forecast_line_reads_back_its_code_lines(body: str, forecast: int | None) -> None:
     assert parse_body(body).forecast == forecast
 
 

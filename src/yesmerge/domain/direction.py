@@ -14,7 +14,7 @@ from yesmerge.domain.backlog import numbers_text, parse_body, where_paths
 from yesmerge.domain.complexity import (
     WARNING_MARK,
     Ladder,
-    built_lines_of,
+    built_code_lines_of,
     forecast_note,
     overruns_forecast,
     review_fix_alarm,
@@ -50,9 +50,16 @@ TRIGGER_OF_SIGNAL: dict[PullRequestSignal, ChallengeDemotionTrigger] = {
     "complexity": "challenge",
     "review-fixes": "challenge",
     "protected-change": "challenge",
+    "contradiction": "challenge",
 }
 #: The signal of a tier-auto markdown change to a protected path.
 PROTECTED_CHANGE: PullRequestSignal = "protected-change"
+#: The signal of a pull request of another session that makes the opposite choice on a decision of
+#: the pull request, which the agent finds by itself.
+CONTRADICTION: PullRequestSignal = "contradiction"
+#: The signals without an event, at which the implementer names in `--reason` what the event line
+#: names at every other signal.
+SIGNALS_WITHOUT_EVENT: frozenset[PullRequestSignal] = frozenset({"failed-fixes", CONTRADICTION})
 #: The review round whose findings the signal `second-review` reads, and the round whose fixes they land on.
 SECOND_ROUND, FIRST_ROUND = 2, 1
 #: The `feature` checkpoint from which the signal `complexity` measures, the one after the simplification pass of stage C.
@@ -96,21 +103,27 @@ _TEXT_OF_ANSWER: dict[Answer, str] = {answer: text for text, answer in ANSWER_OF
 #: The name of the agent run at the signal `PROTECTED_CHANGE`, after the term "small change" of the
 #: cycle standard, and the name of the run at every other signal.
 SMALL_CHANGE_CHECK, CHALLENGER = "the small-change check", "the challenger"
-#: Each answer of `SMALL_CHANGE_CHECK` as its `ANSWER:` line spells it. The record keeps `keep` and
-#: `change`, so that no migration renames the stored answers.
-_ANSWER_OF_SMALL_CHANGE_TEXT: dict[str, Answer] = {"small": "keep", "not small": "change"}
-_SMALL_CHANGE_TEXT_OF_ANSWER: dict[Answer, str] = {
-    answer: text for text, answer in _ANSWER_OF_SMALL_CHANGE_TEXT.items()
+#: Each answer of the signals with answer words of their own as the `ANSWER:` line spells it, with the
+#: stored answer. The record keeps an existing answer, so that no migration renames the stored answers.
+#: `SMALL_CHANGE_CHECK` answers `small` or `not small`. At `CONTRADICTION`, `keep` lets the pull request
+#: go on with its own choice, `change-rewrite` changes the pull request to the other choice and lets it
+#: go on, and `change` stops the pull request for the human.
+_ANSWER_OF_OWN_TEXT: dict[Signal, dict[str, Answer]] = {
+    PROTECTED_CHANGE: {"small": "keep", "not small": "change"},
+    CONTRADICTION: {"keep this choice": "keep", "take the other choice": "change-rewrite", "ask the human": "change"},
+}
+_OWN_TEXT_OF_ANSWER: dict[Signal, dict[Answer, str]] = {
+    signal: {answer: text for text, answer in texts.items()} for signal, texts in _ANSWER_OF_OWN_TEXT.items()
 }
 _KEEP_OR_CHANGE: frozenset[Answer] = frozenset({"keep", "change"})
-#: The answers that fit a signal. Every signal that this table leaves out takes
-#: `_KEEP_OR_CHANGE`. At `failed-fixes` the answer is advice, and the command stores `change`.
+#: The answers that fit a signal. Every signal that this table and `_ANSWER_OF_OWN_TEXT` leave out
+#: takes `_KEEP_OR_CHANGE`. At `failed-fixes` the answer is advice, and the command stores `change`.
 _ANSWERS_OF_SIGNAL: dict[Signal, frozenset[Answer]] = {
     "escalation": frozenset({"keep-fix", "keep-without-fix", "change"}),
     "second-review": frozenset({"keep", "change-rewrite", "change"}),
 }
 #: The answers with which a tier-auto pull request merges past an event of the signal.
-#: The signal `failed-fixes` has no event, and its answer is always "change".
+#: The signals of `SIGNALS_WITHOUT_EVENT` have none, since they have no event.
 MERGING_ANSWERS: dict[PullRequestSignal, frozenset[Answer]] = {
     "escalation": frozenset({"keep-fix", "keep-without-fix"}),
     "forecast": frozenset({"keep"}),
@@ -278,10 +291,10 @@ def _escalation_event(defect: Sequence[ReviewFinding]) -> SignalEvent:
 
 
 def forecast_events(ladders: Sequence[Ladder], forecast: int, overrun_multiple: float) -> list[SignalEvent]:
-    """The event of the signal `forecast`: the first checkpoint whose built lines reach the multiple of the forecast."""
+    """The event of the signal `forecast`: the first checkpoint whose built code lines reach the multiple of the forecast."""
 
     def fires(ladder: Ladder) -> str | None:
-        built = built_lines_of(ladder.head, ladder.test_paths)
+        built = built_code_lines_of(ladder.head, ladder.test_paths)
         overrun = built is not None and overruns_forecast(built, forecast, overrun_multiple)
         return forecast_note(ladder, forecast, overrun_multiple).removeprefix(WARNING_MARK) if overrun else None
 
@@ -543,21 +556,37 @@ def verdict_text(report: str) -> str | None:
     return "\n".join(kept).strip()
 
 
-def challenged_signal(signal: Signal, finding_id: int | None, reason: str | None) -> PullRequestSignal:
-    """The signal as `yesmerge challenge pr` takes it. A signal on a file, and a `--finding` or a
-    `--reason` that does not fit the signal, are refused. Only the signal `failed-fixes` has no event
-    whose line states the counts, so only there the implementer gives the reason."""
+class SignalOptions(FrozenModel):
+    """The options of `yesmerge challenge pr` beside the signal: the escalated finding, the
+    implementer's reason, and the pull request of another session that a contradiction names."""
+
+    finding: int | None
+    reason: str | None
+    other: int | None
+
+
+def challenged_signal(signal: Signal, options: SignalOptions) -> PullRequestSignal:
+    """The signal as `yesmerge challenge pr` takes it. A signal on a file, and a `--finding`, a
+    `--reason` or an `--other` that does not fit the signal, are refused. Only the signals of
+    `SIGNALS_WITHOUT_EVENT` have no event whose line states the counts, so only there the implementer
+    gives the reason."""
     pull_request_signal = _PULL_REQUEST_SIGNALS.get(signal)
     if pull_request_signal is None:
         raise YesMergeError(
             f"{signal} is a signal on a file, and `yesmerge challenge pr` takes a signal on a pull request"
         )
-    if (pull_request_signal == "escalation") != (finding_id is not None):
+    if (pull_request_signal == "escalation") != (options.finding is not None):
         raise YesMergeError("--finding <id> names the escalated finding at the signal escalation, and only there")
-    if (pull_request_signal == "failed-fixes") != (reason is not None):
+    if (pull_request_signal == CONTRADICTION) != (options.other is not None):
         raise YesMergeError(
-            '--reason "<one line>" names the failure and its failing boundary at the signal failed-fixes, and only '
-            "there; at every other signal the command takes the line of the event"
+            "--other <pr> names the pull request of another session that makes the opposite choice, at the signal "
+            "contradiction, and only there"
+        )
+    if (pull_request_signal in SIGNALS_WITHOUT_EVENT) != (options.reason is not None):
+        raise YesMergeError(
+            '--reason "<one line>" names the failure and its failing boundary at the signal failed-fixes, and the '
+            "decision and the two choices at the signal contradiction, and only there; at every other signal the "
+            "command takes the line of the event"
         )
     return pull_request_signal
 
@@ -569,14 +598,20 @@ def read_answer(report: str, signal: PullRequestSignal, checkout: Path) -> Repor
     that holds no file path and names no existing file are refused. At the signal `protected-change`,
     the `ANSWER:` line says `small` or `not small`, which the answer stores as `keep` or `change`.
     There the report needs an `ITEM:` line, which `_list_item` reads, in place of the `OUTSIDE:` and
-    the `CAUSE:` lines. A `CAUSE:` line of `none` beside an answer other than a "keep" is refused. A line
-    may sit in a list item or in backticks."""
+    the `CAUSE:` lines. At the signal `contradiction`, the `ANSWER:` line says `keep this choice`,
+    `take the other choice` or `ask the human`, which the answer stores as `keep`, `change-rewrite` or
+    `change`. A `CAUSE:` line of `none` beside an answer other than a "keep" is refused. A line may sit
+    in a list item or in backticks."""
     if signal == PROTECTED_CHANGE:
         values = _answer_values(report, _PROTECTED_CHANGE_KEYS)
-        answer = _small_change_answer(values["ANSWER"])
+        answer = _own_answer(values["ANSWER"], signal)
         return ReportAnswer(answer=answer, outside_path=None, list_item=_list_item(values["ITEM"], answer))
     values = _answer_values(report, _ANSWER_KEYS)
-    answer = _answer(values["ANSWER"], _ANSWERS_OF_SIGNAL.get(signal, _KEEP_OR_CHANGE), f"the signal {signal}")
+    answer = (
+        _own_answer(values["ANSWER"], signal)
+        if signal in _ANSWER_OF_OWN_TEXT
+        else _answer(values["ANSWER"], _ANSWERS_OF_SIGNAL.get(signal, _KEEP_OR_CHANGE), f"the signal {signal}")
+    )
     outside_path = _path_or_none(values["OUTSIDE"])
     cause = _cause(values["CAUSE"])
     if cause is None and answer not in KEEP_ANSWERS:
@@ -588,22 +623,22 @@ def read_answer(report: str, signal: PullRequestSignal, checkout: Path) -> Repor
     )
 
 
-def _small_change_answer(text: str) -> Answer:
-    """The stored answer of an `ANSWER:` line of `SMALL_CHANGE_CHECK`. Any text but `small` and
-    `not small`, such as `keep`, is refused, so that the retry asks again."""
-    answer = _ANSWER_OF_SMALL_CHANGE_TEXT.get(text.lower())
+def _own_answer(text: str, signal: Signal) -> Answer:
+    """The stored answer of an `ANSWER:` line at a signal with answer words of its own. Any other text,
+    such as `keep`, is refused, so that the retry asks again."""
+    texts = _ANSWER_OF_OWN_TEXT[signal]
+    answer = texts.get(text.lower())
     if answer is None:
-        raise ReportRefusedError(f"the report answers {text!r}, which is neither small nor not small")
+        raise ReportRefusedError(f"the report answers {text!r}, which is none of {', '.join(texts)}")
     return answer
 
 
 def answer_words(signal: Signal | None, answer: Answer) -> str:
-    """The words of the stored `answer` at `signal`: `small` or `not small` at the signal
-    `protected-change`, and the spelling of the `ANSWER:` line at every other signal and for a run on
-    a file, whose row holds no signal."""
-    if signal == PROTECTED_CHANGE:
-        return _SMALL_CHANGE_TEXT_OF_ANSWER[answer]
-    return _TEXT_OF_ANSWER[answer]
+    """The words of the stored `answer` at `signal`: the answer words of the signal at a signal with
+    answer words of its own, such as `not small` at the signal `protected-change`, and the spelling
+    of the `ANSWER:` line at every other signal and for a run on a file, whose row holds no signal."""
+    own = None if signal is None else _OWN_TEXT_OF_ANSWER.get(signal)
+    return _TEXT_OF_ANSWER[answer] if own is None else own[answer]
 
 
 def run_name(signal: Signal | None) -> str:

@@ -148,7 +148,7 @@ def sample_challenger_prompt(signal: PullRequestSignal, line: str | None) -> str
     )
     reason = "<reason>" if line is None else None
     request = PullRequestChallenge(pr=7, signal=signal, reason=reason, finding=None)
-    return pull_request_prompt(request, prompt_case(event, SAMPLE_CONFIG), MATERIAL)
+    return pull_request_prompt(request, prompt_case(event, SAMPLE_CONFIG, signal), MATERIAL)
 
 
 #: The event line of a sample event of the signal `second-review`, with one finding on a fix of round 1.
@@ -194,6 +194,7 @@ COMPOSED: dict[str, Callable[[], str]] = {
     "composed/agents_instructions.md": agents_instructions,
     "composed/challenger_escalation.md": lambda: sample_challenger_prompt("escalation", "<event_line>"),
     "composed/challenger_failed_fixes.md": lambda: sample_challenger_prompt("failed-fixes", None),
+    "composed/challenger_contradiction.md": lambda: sample_challenger_prompt("contradiction", None),
     "composed/challenger_second_review.md": lambda: sample_challenger_prompt("second-review", SECOND_REVIEW_LINE),
     "composed/challenger_forecast.md": lambda: sample_challenger_prompt("forecast", "<event_line>"),
     "composed/challenger_complexity.md": lambda: sample_challenger_prompt("complexity", "<event_line>"),
