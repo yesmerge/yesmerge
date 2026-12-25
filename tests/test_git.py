@@ -329,6 +329,31 @@ def python_repository(tmp_path: Path, make_repository: MakeRepository) -> tuple[
     return repository, git(repository, "rev-parse", "HEAD")
 
 
+def test_a_discard_reverts_each_change_removes_each_untracked_file_and_keeps_the_ignored_ones(
+    python_repository: tuple[Path, str],
+) -> None:
+    repository, commit = python_repository
+    (repository / "app" / "edited.py").write_text("edited = 2\n", encoding="utf-8")
+    git(repository, "rm", "--quiet", "app/gone.py")
+    (repository / "app" / "staged.py").write_text("staged = 1\n", encoding="utf-8")
+    git(repository, "add", "app/staged.py")
+    (repository / "notes").mkdir()
+    (repository / "notes" / "draft.md").write_text("draft\n", encoding="utf-8")
+    (repository / "build").mkdir()
+    (repository / "build" / "generated.py").write_text("generated = 1\n", encoding="utf-8")
+    assert sorted(origin_git.discard_changes(repository, CALL_TIMEOUT)) == [
+        "app/edited.py",
+        "app/gone.py",
+        "app/staged.py",
+        "notes/draft.md",
+    ]
+    assert origin_git.is_clean(repository, CALL_TIMEOUT)
+    assert git(repository, "rev-parse", "HEAD") == commit
+    assert (repository / "app" / "edited.py").read_text(encoding="utf-8") == "edited = 1\n"
+    assert not (repository / "notes").exists()
+    assert (repository / "build" / "generated.py").exists()
+
+
 def test_the_python_files_and_the_changed_ones_count_untracked_files_and_skip_ignored_ones_and_dated_records(
     python_repository: tuple[Path, str],
 ) -> None:

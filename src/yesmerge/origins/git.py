@@ -1,7 +1,7 @@
 """The git origin: the facts of a folder's repository and the files of a commit, read from `git`
 itself, and the few git writes the tool makes: fetch, worktree add and worktree remove, a merge
 without a commit in a scratch worktree, a merge of the default branch into a PR's branch and its
-push, the deletion of a local branch, the tree of a worktree's files through a temporary index, the
+push, the deletion of a local branch, the discard of a worktree's uncommitted changes, the tree of a worktree's files through a temporary index, the
 `origin/HEAD` of a repository that lacks it, and the first commit of a new repository."""
 
 import os
@@ -292,6 +292,19 @@ def is_clean(folder: Path, timeout: float) -> bool:
     """Whether the worktree that holds `folder` has no change and no untracked file that git does
     not ignore."""
     return _git(folder, ["status", "--porcelain"], timeout) == ""
+
+
+def discard_changes(folder: Path, timeout: float) -> list[str]:
+    """Discard each change and each untracked file that git does not ignore in the worktree that
+    holds `folder`, so that `is_clean` holds after it. Returns the paths that the discard reverted
+    or removed. Ignored files stay, such as a `.venv` folder."""
+    discarded = [
+        *_paths(folder, ["diff", "--name-only", "-z", "HEAD"], timeout),
+        *_paths(folder, ["ls-files", "--others", "--exclude-standard", "-z"], timeout),
+    ]
+    _git(folder, ["reset", "--hard", "--quiet"], timeout)
+    _git(folder, ["clean", "-d", "--force", "--quiet"], timeout)
+    return discarded
 
 
 def worktree_tree(folder: Path, timeout: float) -> str:

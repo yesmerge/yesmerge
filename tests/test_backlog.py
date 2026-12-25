@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from board_samples import pull, sub_issue
-from conftest import COMMENT_URL, FakeGithub, RegisteredCheckout, add_a_plan_of_two_tasks, git, local_zone
+from conftest import CALL_TIMEOUT, COMMENT_URL, FakeGithub, RegisteredCheckout, add_a_plan_of_two_tasks, git, local_zone
 
 from yesmerge.cli import main
 from yesmerge.cli.backlog import (
@@ -22,6 +22,7 @@ from yesmerge.cli.backlog import (
     finish_step,
     hold_issue,
 )
+from yesmerge.cli.worktree_cleanup import clean_up
 from yesmerge.domain.backlog import (
     HOLD_LABEL,
     HUMAN_ACTION_LABEL,
@@ -822,19 +823,25 @@ def backlog_work_item(repository: None, claude_home: Path) -> int:
     return project_id
 
 
-def testdrop_closes_the_open_work_item_of_the_backlog_branch_as_resolved_and_leaves_its_worktree_to_the_sweep(
-    fake_github: FakeGithub, capsys: pytest.CaptureFixture[str], backlog_work_item: int
+@pytest.mark.parametrize("edited", [False, True], ids=["a-clean-worktree", "a-worktree-with-edits"])
+def testdrop_closes_the_open_work_item_of_the_backlog_branch_as_resolved_and_leaves_its_worktree_to_the_sweep(  # noqa: PLR0913 -- the fixtures and the case
+    fake_github: FakeGithub, capsys: pytest.CaptureFixture[str], backlog_work_item: int, edited: bool
 ) -> None:
-    """The session `worker` holds the lease of backlog/4, which may still run in the worktree."""
+    """The session `worker` holds the lease of backlog/4, which may still run in the worktree. Its
+    uncommitted edits go with the drop, so that the sweep's cleanup removes the worktree."""
     fake_github.labels[4] = ["tier:auto"]
     worktree = Path.cwd().parent.resolve() / "worktrees" / "backlog-4"
     git(Path.cwd(), "worktree", "add", "--quiet", "-b", "backlog/4", str(worktree))
+    said = "dropped acme/widget#4: fixed by PR #9; ended lease 1 of backlog/4: complete; "
+    said += "closed the work item of backlog/4 as resolved"
+    if edited:
+        (worktree / "CHANGELOG.md").write_text("## [0.2.0]\n", encoding="utf-8")
+        said += f"; discarded the uncommitted edits of the worktree {worktree} of backlog/4: CHANGELOG.md"
     assert main(["backlog", "drop", "4", "--reason", "fixed by PR #9"]) == 0
-    assert capsys.readouterr().out.splitlines() == [
-        "dropped acme/widget#4: fixed by PR #9; ended lease 1 of backlog/4: complete; "
-        "closed the work item of backlog/4 as resolved",
-    ]
+    assert capsys.readouterr().out.splitlines() == [said]
     assert worktree.exists()
+    assert clean_up(Path.cwd(), [], "backlog/4", CALL_TIMEOUT) is None
+    assert not worktree.exists()
     with open_database() as connection:
         (item,) = work_items_of_branch(connection, backlog_work_item, "backlog/4")
         assert item.outcome == "resolved"
