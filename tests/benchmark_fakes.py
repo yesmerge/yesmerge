@@ -142,12 +142,15 @@ def seed_app() -> Iterator[int]:
 
 @pytest.fixture
 def driver_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Token files and a results folder in place of the machine's own, and fixed session ids."""
+    """Token files and a results folder in place of the machine's own, and fixed session ids. The
+    `uv run` of the driver's meters skips its sync, which would reinstall YesMerge while other
+    tests of the suite read its package metadata."""
     (tmp_path / "test-account.env").write_text(f"{GITHUB_TOKEN}\n", encoding="utf-8")
     (tmp_path / "worker.env").write_text(f"GH_TOKEN=agents-secret\n{CLAUDE_TOKEN}\n", encoding="utf-8")
     monkeypatch.setattr(container_tools, "TEST_ACCOUNT_FILE", tmp_path / "test-account.env")
     monkeypatch.setattr(container_tools, "WORKER_FILE", tmp_path / "worker.env")
     monkeypatch.setattr(run, "RESULTS", tmp_path / "results")
+    monkeypatch.setenv("UV_NO_SYNC", "1")
     sessions = iter(SESSIONS)
     monkeypatch.setattr(arms, "uuid4", lambda: next(sessions))
     return tmp_path / "results"
