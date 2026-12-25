@@ -135,7 +135,7 @@ def _ladders(records: PullRequestRecords) -> list[Ladder]:
 
 
 def forecast_of_branch(branch: str, read_issue: Callable[[int], Issue]) -> int | None:
-    """The forecast of the work on `branch`, in net source lines: the Forecast line of issue n, which
+    """The forecast of the work on `branch`, in net code lines: the Forecast line of issue n, which
     `read_issue` reads, for a branch `backlog/<n>`. None for any other branch and for an issue without
     a Forecast line. A failed GitHub read prints the error and reads as no forecast."""
     number = backlog_issue(branch)

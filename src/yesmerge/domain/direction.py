@@ -14,7 +14,7 @@ from yesmerge.domain.backlog import numbers_text, parse_body, where_paths
 from yesmerge.domain.complexity import (
     WARNING_MARK,
     Ladder,
-    built_lines_of,
+    built_code_lines_of,
     forecast_note,
     overruns_forecast,
     review_fix_alarm,
@@ -286,10 +286,10 @@ def _escalation_event(defect: Sequence[ReviewFinding]) -> SignalEvent:
 
 
 def forecast_events(ladders: Sequence[Ladder], forecast: int, overrun_multiple: float) -> list[SignalEvent]:
-    """The event of the signal `forecast`: the first checkpoint whose built lines reach the multiple of the forecast."""
+    """The event of the signal `forecast`: the first checkpoint whose built code lines reach the multiple of the forecast."""
 
     def fires(ladder: Ladder) -> str | None:
-        built = built_lines_of(ladder.head, ladder.test_paths)
+        built = built_code_lines_of(ladder.head, ladder.test_paths)
         overrun = built is not None and overruns_forecast(built, forecast, overrun_multiple)
         return forecast_note(ladder, forecast, overrun_multiple).removeprefix(WARNING_MARK) if overrun else None
 

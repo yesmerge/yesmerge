@@ -484,14 +484,16 @@ def test_the_escalated_findings_of_one_dedup_key_make_one_event() -> None:
 
 
 #: The source totals at the merge base of every row of `checkpoint`.
-BASE_TOTALS = FileTotals(cognitive=0, lines=100)
+BASE_TOTALS = FileTotals(cognitive=0, lines=100, code_lines=100)
 
 
 def checkpoint(  # noqa: PLR0913
     identifier: int, kind: CheckpointKind, cognitive: int, *, lines: int = 100, label: str = ""
 ) -> ComplexityCheckpoint:
-    """A row whose one source file carries the change from `BASE_TOTALS` to `cognitive` and `lines`."""
-    per_file = {"src/app.py": FileChange(base=BASE_TOTALS, head=FileTotals(cognitive=cognitive, lines=lines))}
+    """A row whose one source file carries the change from `BASE_TOTALS` to `cognitive` and `lines`,
+    each of them a code line."""
+    head = FileTotals(cognitive=cognitive, lines=lines, code_lines=lines)
+    per_file = {"src/app.py": FileChange(base=BASE_TOTALS, head=head)}
     return ComplexityCheckpoint(
         id=identifier,
         work_item_id=1,
@@ -523,9 +525,7 @@ def test_forecast_fires_once_at_the_first_checkpoint_that_reaches_the_multiple_o
     ]
     (event,) = forecast_events(ladders(rows), 30, 2)
     assert (event.signal, event.checkpoint_id, event.finding_id) == ("forecast", 3, None)
-    assert (
-        event.line == "checkpoint 3, feature at 00000003: forecast 30 source lines, built +60 (2.00x) — at or above 2x"
-    )
+    assert event.line == "checkpoint 3, feature at 00000003: forecast 30 code lines, built +60 (2.00x) — at or above 2x"
     assert forecast_events(ladders(rows[:2]), 31, 2) == []
 
 

@@ -79,6 +79,12 @@ def built_lines_of(row: ComplexityCheckpoint, test_paths: Sequence[str]) -> int 
     return _source_growth(row, test_paths, lambda file: file.lines)
 
 
+def built_code_lines_of(row: ComplexityCheckpoint, test_paths: Sequence[str]) -> int | None:
+    """The net code lines the row's head added to its merge base, or None when a source file of the
+    row lacks the count, such as on a row recorded before YesMerge counted code lines."""
+    return _source_growth(row, test_paths, lambda file: file.code_lines)
+
+
 def _source_growth(
     row: ComplexityCheckpoint, test_paths: Sequence[str], count: Callable[[FileTotals], int | None]
 ) -> int | None:
@@ -256,24 +262,24 @@ def stage_e_rerun_lines(rows: Sequence[ComplexityCheckpoint], approved_head: str
 
 
 def overruns_forecast(built: int, forecast: int, overrun_multiple: float) -> bool:
-    """Whether the built lines reach the multiple of the forecast. Against a forecast of 0, any growth does."""
+    """Whether the built code lines reach the multiple of the forecast. Against a forecast of 0, any growth does."""
     return built > 0 if forecast == 0 else built / forecast >= overrun_multiple
 
 
 def forecast_note(ladder: Ladder, forecast: int, overrun_multiple: float) -> str:
-    """The net source lines the head added to the baseline, against the task's forecast."""
-    built = built_lines_of(ladder.head, ladder.test_paths)
+    """The net code lines the head added to the baseline, against the task's forecast."""
+    built = built_code_lines_of(ladder.head, ladder.test_paths)
     if built is None:
-        return f"forecast {forecast} source lines, built unavailable"
+        return f"forecast {forecast} code lines, built unavailable"
     overrun = overruns_forecast(built, forecast, overrun_multiple)
     if forecast == 0:
-        line = f"forecast 0 source lines, built {built:+d}"
+        line = f"forecast 0 code lines, built {built:+d}"
         return f"{WARNING_MARK}{line} — any growth past a forecast of 0" if overrun else line
     ratio = built / forecast
     shown = f"{ratio:.2f}"
     if ratio < overrun_multiple <= float(shown):
         shown = f"<{overrun_multiple:.2f}"
-    line = f"forecast {forecast} source lines, built {built:+d} ({shown}x)"
+    line = f"forecast {forecast} code lines, built {built:+d} ({shown}x)"
     return f"{WARNING_MARK}{line} — at or above {overrun_multiple:g}x" if overrun else line
 
 

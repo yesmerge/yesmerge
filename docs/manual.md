@@ -2121,7 +2121,8 @@ review_round checkpoint needs a clean worktree, and a rerun at the same head mea
 The kind `baseline` records nothing and only prints a notice, for a `[setup]` step that still passes
 it. A checkpoint prints
 the head's delta, the forecast note when the issue of a `backlog/<n>` branch holds a Forecast line,
-and the alarms, which never block anything. When the newest feature row raised the source cognitive
+and the alarms, which never block anything. The forecast note compares the forecast with the net
+code lines of the head: the lines that hold code, outside a comment and a docstring. When the newest feature row raised the source cognitive
 complexity by 10 or more, the checkpoint prints `high-risk PR`, and `yesmerge review launch` then
 lets round 2 run on an accepted finding of round 1 of any score. Each row keeps the totals of each changed Python file
 at the merge base and at the head, and the net lines that the files other than Python gained since

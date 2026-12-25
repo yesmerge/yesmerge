@@ -2,7 +2,7 @@
 
 import pytest
 
-from yesmerge.domain.code_change import SourcePair, changes_no_code, code_tree, same_code
+from yesmerge.domain.code_change import SourcePair, changes_no_code, code_line_count, code_tree, same_code
 
 FUNCTION = 'def total(a, b):\n    """The sum."""\n    # add them\n    return a + b\n'
 
@@ -93,3 +93,18 @@ def test_code_tree_holds_the_code_without_comments_and_docstrings(source: str, f
 def test_code_tree_raises_on_a_source_that_does_not_parse() -> None:
     with pytest.raises(SyntaxError):
         code_tree("def total(:\n")
+
+
+@pytest.mark.parametrize(
+    ("source", "count"),
+    [
+        (FUNCTION, 2),
+        ('"""A module\nof two lines."""\n\nimport os\n', 1),
+        ('TEXT = """one\ntwo"""\n', 2),
+        ("call(\n    1,  # the first\n)\n", 3),
+        ('def f():\n    """>>> f()\n    """\n', 3),
+    ],
+    ids=["function", "module-docstring", "multi-line-string", "call-with-comment", "doctest"],
+)
+def test_code_line_count_counts_the_lines_of_code_outside_comments_and_docstrings(source: str, count: int) -> None:
+    assert code_line_count(source) == count
