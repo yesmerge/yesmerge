@@ -3,7 +3,7 @@ end a challenger's report, the sentence of a report that the list of keeps shows
 file, and the pause of the backlog issues that name the file of an open direction issue."""
 
 import re
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence, Set
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from itertools import takewhile
@@ -253,24 +253,31 @@ class FindingPlace(FrozenModel):
 def escalation_events(findings: Sequence[ReviewFinding]) -> list[SignalEvent]:
     """The events of the signal `escalation`: each defect of the work item that the implementer recorded as
     escalated, oldest first. The escalated findings of one defect make one event. A finding names its defect by
-    the root of its `dedup_key`, which `defect_root` gives."""
-    first_of_key = {finding.dedup_key: finding.same_defect_as for finding in findings if finding.same_defect_as}
+    the root that `defect_roots` gives its `dedup_key`."""
+    roots = defect_roots((finding.dedup_key, finding.same_defect_as) for finding in findings if finding.same_defect_as)
     defects: dict[str, list[ReviewFinding]] = {}
     for finding in findings:
         if finding.fix_disposition == "escalated":
-            defects.setdefault(defect_root(finding.dedup_key, first_of_key), []).append(finding)
+            defects.setdefault(roots.get(finding.dedup_key, finding.dedup_key), []).append(finding)
     return [_escalation_event(defect) for defect in defects.values()]
 
 
-def defect_root(key: str, first_of_key: Mapping[str, str]) -> str:
-    """The dedup key of the first finding of the defect of `key`. `first_of_key` holds the `same_defect_as` of each
-    dedup key that some finding gave one, so a finding of another run on the same key joins the defect too. A chain
-    of keys ends at a key that names no other key, or at a key that the chain already passed."""
-    passed: set[str] = set()
-    while key in first_of_key and key not in passed:
-        passed.add(key)
-        key = first_of_key[key]
-    return key
+def defect_roots(links: Iterable[tuple[str, str]]) -> dict[str, str]:
+    """The root of each dedup key of `links`: the smallest key of the defect that holds it. A link joins a key and the
+    `same_defect_as` that a finding gave it. The links join keys whatever their direction, so two runs that order the
+    findings of one defect differently, or give one key two `same_defect_as`, still make one defect."""
+    parent: dict[str, str] = {}
+
+    def root(key: str) -> str:
+        while parent.get(key, key) != key:
+            key = parent[key]
+        return key
+
+    for key, first in links:
+        low, high = sorted((root(key), root(first)))
+        if low != high:
+            parent[high] = low
+    return {key: root(key) for key in [*parent, *parent.values()]}
 
 
 def _escalation_event(defect: Sequence[ReviewFinding]) -> SignalEvent:

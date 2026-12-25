@@ -7,6 +7,7 @@
 -- runs.
 ALTER TABLE review_findings ADD COLUMN smells TEXT NOT NULL DEFAULT '[]'
     CHECK (json_valid(smells) AND json_type(smells) = 'array' AND (smells = '[]' OR gate_failed = 'none')
+        AND replace(replace(replace(replace(replace(smells, '"breadth"', ''), '"concentration"', ''), '"repeat"', ''), ',', ''), ' ', '') = '[]'
         AND (instr(smells, '"repeat"') = 0 OR score >= 7));
 ALTER TABLE review_findings ADD COLUMN same_defect_as TEXT CHECK (same_defect_as <> dedup_key);
 ALTER TABLE review_findings ADD COLUMN escalation_reason TEXT

@@ -31,7 +31,7 @@ from yesmerge.domain.direction import (
     challenged_signal,
     changed_lines,
     complexity_events,
-    defect_root,
+    defect_roots,
     escalation_events,
     event_name,
     first_round_head,
@@ -512,18 +512,29 @@ def test_a_finding_of_another_run_on_a_key_of_the_defect_joins_the_defect() -> N
 
 
 @pytest.mark.parametrize(
-    ("key", "root"),
-    [("7-code-01", "7-code-01"), ("7-code-03", "7-code-01"), ("7-code-05", "7-code-05")],
-    ids=["no-chain", "chain-of-two", "loop"],
+    ("links", "roots"),
+    [
+        (
+            [("7-code-02", "7-code-01"), ("7-code-03", "7-code-02")],
+            {"7-code-01": "7-code-01", "7-code-02": "7-code-01", "7-code-03": "7-code-01"},
+        ),
+        (
+            [("7-code-04", "7-code-05"), ("7-code-05", "7-code-04")],
+            {"7-code-04": "7-code-04", "7-code-05": "7-code-04"},
+        ),
+        (
+            [("7-code-02", "7-code-01"), ("7-code-02", "7-code-03")],
+            {"7-code-01": "7-code-01", "7-code-02": "7-code-01", "7-code-03": "7-code-01"},
+        ),
+        (
+            [("7-code-02", "7-code-01"), ("7-code-04", "7-code-03")],
+            {"7-code-01": "7-code-01", "7-code-02": "7-code-01", "7-code-03": "7-code-03", "7-code-04": "7-code-03"},
+        ),
+    ],
+    ids=["chain-of-two", "loop", "one-key-with-two-firsts", "two-defects"],
 )
-def test_the_root_of_a_defect_follows_the_chain_of_keys(key: str, root: str) -> None:
-    first_of_key = {
-        "7-code-02": "7-code-01",
-        "7-code-03": "7-code-02",
-        "7-code-04": "7-code-05",
-        "7-code-05": "7-code-04",
-    }
-    assert defect_root(key, first_of_key) == root
+def test_the_roots_of_the_defects_join_the_linked_keys(links: list[tuple[str, str]], roots: dict[str, str]) -> None:
+    assert defect_roots(links) == roots
 
 
 #: The source totals at the merge base of every row of `checkpoint`.
