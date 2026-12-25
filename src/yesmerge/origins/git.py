@@ -1,7 +1,7 @@
 """The git origin: the facts of a folder's repository and the files of a commit, read from `git`
 itself, and the few git writes the tool makes: fetch, worktree add and worktree remove, a merge
 without a commit in a scratch worktree, a merge of the default branch into a PR's branch and its
-push, the deletion of a local branch, the tree of a worktree's files through a temporary index, the
+push, the deletion of a local branch, the discard of a worktree's uncommitted changes, the tree of a worktree's files through a temporary index, the
 `origin/HEAD` of a repository that lacks it, and the first commit of a new repository."""
 
 import os
@@ -49,6 +49,8 @@ _BINARY_COUNT = "-"
 _FULL_COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 #: The count of ids that `git rev-list --parents` prints for a merge of two parents: the merge and each parent.
 _MERGE_OF_TWO_IDS = 3
+#: The width of the two status letters and the space before the path of a `git status --porcelain` entry.
+_STATUS_CODE_WIDTH = 3
 #: The bytes at the start of a file in which git looks for a NUL byte to tell a binary file.
 _BINARY_PROBE_BYTES = 8000
 #: The line of `git blame --porcelain` that opens each blamed line: the commit, the line's number in
@@ -292,6 +294,29 @@ def is_clean(folder: Path, timeout: float) -> bool:
     """Whether the worktree that holds `folder` has no change and no untracked file that git does
     not ignore."""
     return _git(folder, ["status", "--porcelain"], timeout) == ""
+
+
+def discard_changes(folder: Path, timeout: float) -> list[str]:
+    """Discard each change and each untracked file that git does not ignore in the worktree that
+    holds `folder`, so that `is_clean` holds after it. Returns the paths that the discard reverted
+    or removed. Ignored files stay, such as a `.venv` folder. A worktree that holds an untracked
+    repository of its own fails the discard before the discard changes anything, so the repository
+    keeps its commits. The clean runs before the reset, by the ignore rules that the status read,
+    because the reset can take an ignore rule away."""
+    status = ["git", "-C", str(folder), "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"]
+    entries = run_unstripped(status, timeout).split("\0")
+    # A path that `git rm --cached` left untracked has two entries, so dict.fromkeys names it once.
+    discarded = list(dict.fromkeys(entry[_STATUS_CODE_WIDTH:] for entry in entries if entry))
+    # Git lists a nested repository as an untracked folder, or as a type change of a tracked path.
+    if repositories := [path for path in discarded if (folder / path / _GIT_ENTRY).exists()]:
+        raise YesMergeError(
+            f"{folder} holds the nested repository {', '.join(repositories)}, so the discard keeps every edit"
+        )
+    _git(folder, ["clean", "-d", "--force", "--quiet"], timeout)
+    _git(folder, ["reset", "--hard", "--quiet"], timeout)
+    if not is_clean(folder, timeout):
+        raise YesMergeError(f"{folder} still has changed or untracked files after the discard")
+    return discarded
 
 
 def worktree_tree(folder: Path, timeout: float) -> str:

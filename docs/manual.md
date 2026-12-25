@@ -2683,9 +2683,12 @@ means.
   with `Report: <detail>` when a detail is given. A second recurrence from the same source on the
   same local day writes nothing.
 - `yesmerge backlog drop <issue> --reason <r>` posts `Dropped: <reason>`, then closes the issue as not planned.
+  It also closes the open work item of the issue's backlog branch, and discards the uncommitted
+  edits of the branch's worktree, so that the sweep removes the worktree.
 - `yesmerge backlog done <issue>` closes an issue with the label `human-action` once your step is
   done, as Mark my step done of the Tasks tab closes it: the issue as completed, the open work item
-  of its backlog branch, and its parent once every sub-issue closed. `<issue>` is a number of the
+  of its backlog branch, and its parent once every sub-issue closed. Like `backlog drop`, it
+  discards the uncommitted edits of the branch's worktree. `<issue>` is a number of the
   current folder's project, or `<owner>/<repo>#<number>` of another registered project. The command
   refuses an issue without the label `human-action`, and closes nothing.
 - `yesmerge backlog picks <issue> <the findings file> --picked [<id> ...]` records the human's picks

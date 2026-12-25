@@ -916,7 +916,8 @@ def close_issue_with_comment(repo: str, timeout: float, number: int, close: Issu
 def _resolve_the_work_item(repo: str, timeout: float, number: int) -> list[str] | None:
     """Close the open work item of the backlog branch of issue `number` as `resolved`, and return the
     lines that say so. The close ends the item's open lease, also the lease of a worker that still
-    runs, because the drop ends the work. The next sweep removes the branch's worktree. A
+    runs, because the drop ends the work. Then the uncommitted edits of the branch's worktree go, as
+    `_discarded_edits_lines` says, so that the next sweep removes the worktree. A
     branch without an open work item gives None. So does a branch with an open PR, whose work item
     tracks that PR, and an issue of a repository that no project registers, such as a sub-issue in
     another repository."""
@@ -930,7 +931,25 @@ def _resolve_the_work_item(repo: str, timeout: float, number: int) -> list[str] 
             return None
         closing = work_item_closing(connection, item, "resolved", datetime.now(UTC))
         close_work_item(connection, closing)
-    return closing_lines(closing)
+    return [*closing_lines(closing), *_discarded_edits_lines(project.primary_checkout, branch, timeout)]
+
+
+def _discarded_edits_lines(checkout: Path, branch: str, timeout: float) -> list[str]:
+    """Discard the uncommitted edits of the worktree of `branch` as `git.discard_changes` does, and
+    return the line that names the discarded paths. The sweep's cleanup keeps a worktree with such
+    edits for good, and the work that made them ended. No worktree, a worktree without edits and
+    the primary checkout give no line. A failed git call gives the line that names the failure,
+    because the issue and the work item closed already."""
+    try:
+        worktree = git.worktree_of_branch(checkout, branch, timeout)
+        if worktree is None or not worktree.is_dir() or worktree.resolve() == checkout.resolve():
+            return []
+        if git.is_clean(worktree, timeout):
+            return []
+        discarded = git.discard_changes(worktree, timeout)
+    except YesMergeError as error:
+        return [f"could not discard every uncommitted edit of {branch}, so its worktree stays: {error}"]
+    return [f"discarded the uncommitted edits of the worktree {worktree} of {branch}: {', '.join(discarded)}"]
 
 
 def _open_pull_request_number(repo: str, number: int, timeout: float) -> int | None:
