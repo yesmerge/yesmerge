@@ -15,7 +15,7 @@ import json
 import re
 import shlex
 import tomllib
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from time import sleep
 from uuid import uuid4
@@ -235,7 +235,10 @@ def _reviewed(first: Conversation, goal: Goal, prompt: str) -> bool:
         if counted is None:
             # The pilot of task T6 reads such a report by hand.
             print(f"review {step.handover.item}: the report of {review.session_id} counts no findings", flush=True)
-        review.findings, review.commits = counted or 0, _commit_count(trajectory, review.pr)
+        review.findings = counted or 0
+        step.save()
+    if review.commits is None:
+        review.commits = _commit_count(trajectory, review.pr)
         step.save()
     # A resume sends the prompt again, because a driver that stopped before the turn leaves no trace
     # of the prompt, and the prompt asks for nothing that a second time harms.
@@ -276,10 +279,7 @@ def _issue_closed_or_capped(step: Step) -> None:
     if issue is None:
         raise RunError(f"the hand-over of {step.handover.item} names no issue")
     answers = ScriptedHuman(step)
-    while (
-        step.progress.cap is None
-        and trajectory.run(f"gh issue view {issue} --json state --jq .state").strip() != "CLOSED"
-    ):
+    while step.progress.cap is None and not _closed_before_the_cap(step, issue):
         if step.remaining_seconds() <= 0:
             step.progress.cap = Cap()
             step.save()
@@ -291,6 +291,18 @@ def _issue_closed_or_capped(step: Step) -> None:
         step.progress.delivered = True
     else:
         step.progress.cap = yesmerge_step.cap_item(trajectory, issue)
+
+
+#: Prints the time at which the issue `{issue}` closed, or nothing while it is open.
+CLOSED_AT = "gh issue view {issue} --json closedAt --jq '.closedAt // empty'"
+
+
+def _closed_before_the_cap(step: Step, issue: int) -> bool:
+    """Whether the issue closed inside the step cap. One poll can end after the cap, because a typed
+    answer waits up to `human.ANSWER_LIMIT_MINUTES` for a session to take it."""
+    printed = step.trajectory.run(CLOSED_AT.format(issue=issue)).strip()
+    deadline = datetime.now(UTC) + timedelta(seconds=step.remaining_seconds())
+    return bool(printed) and datetime.fromisoformat(printed) <= deadline
 
 
 def _set_up_yesmerge(trajectory: Trajectory) -> None:

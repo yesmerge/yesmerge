@@ -127,21 +127,28 @@ class ScriptedHuman:
     def answer(self) -> None:
         """Read the inbox once, count a stop for each ask that is new, and type the answer to each
         ask whose answer no session took yet. A read of the inbox that failed can leave out a waiting
-        ask, so such a poll counts no stop and leaves each ask as it was."""
+        task, so a poll with a problem keeps the asks of each task that it does not show."""
         progress = self.step.progress
         inbox = _Inbox.model_validate_json(self.step.trajectory.run("yesmerge inbox --json"))
         if inbox.problems:
             failed = "; ".join(f"{problem.repo}: {problem.problem}" for problem in inbox.problems)
             print(f"inbox {self.step.handover.item}: a read failed: {failed}", flush=True)
-            return
         answers: dict[AskKey, tuple[str, str]] = {
             (task.task, ask.item.ask, ask.item.pr): (ask.item.kind, answer)
             for task in inbox.tasks
             for ask in task.row.asks
             if (answer := _answer_of(task.row, ask.item)) is not None
         }
-        progress.counted &= answers.keys()
-        progress.typed &= answers.keys()
+        # Only a failed read of a board hides a task, so a task that the poll shows drops each ask
+        # that left it, also under a problem.
+        shown = {task.task for task in inbox.tasks}
+        kept = {
+            key
+            for key in progress.counted | progress.typed
+            if key in answers or (inbox.problems and key[0] not in shown)
+        }
+        progress.counted &= kept
+        progress.typed &= kept
         for key, (kind, answer) in answers.items():
             if key not in progress.counted:
                 progress.counted.add(key)

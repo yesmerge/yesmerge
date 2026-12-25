@@ -37,6 +37,8 @@ PROGRESS_FOLDER = "steps"
 #: The settings file of the sessions in the container: the settings of a YesMerge worker.
 SESSION_SETTINGS = Path(container.TOKENS) / "settings.json"
 STOP_PREFIX = "STOP:"
+#: The glob of the session id that matches every transcript of the container.
+EVERY_SESSION = "*"
 
 #: The key of an ask of `yesmerge inbox --json`: the task id of its row, its ask, and its PR.
 type AskKey = tuple[str, str, int | None]
@@ -105,7 +107,8 @@ def opened(trajectory: Trajectory, handover: Handover, *, fresh: bool) -> Step:
     """The step of `handover`. A step that is not `fresh` continues with the progress of its
     progress file, and with one more wait: the time from the driver's last sign of the step to now,
     while no driver ran it. The last write of each session's transcript is such a sign, also of the
-    review session of `bare-review`."""
+    review session of `bare-review`. The runner of `yesmerge` starts its own sessions, which can
+    work on while no driver runs, so a `yesmerge` step reads every transcript of the container."""
     step = Step(trajectory=trajectory, handover=handover, progress=Progress(saved_at=handover.at))
     if fresh:
         return step
@@ -113,7 +116,8 @@ def opened(trajectory: Trajectory, handover: Handover, *, fresh: bool) -> Step:
         step.progress = Progress.model_validate_json(step.progress_file.read_text(encoding="utf-8"))
     last = max(step.progress.saved_at, handover.at)
     review = step.progress.review
-    for session_id in (handover.session_id, None if review is None else review.session_id):
+    sessions = (EVERY_SESSION,) if handover.session_id is None else (handover.session_id,)
+    for session_id in (*sessions, None if review is None else review.session_id):
         if session_id is not None and saved(trajectory, session_id):
             last = max(last, _last_write(trajectory, session_id))
     now = datetime.now(UTC)

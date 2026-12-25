@@ -164,6 +164,24 @@ def test_a_resume_in_the_review_counts_the_downtime_from_the_last_write_of_the_r
     assert [wait.start for wait in step.progress.waits] == [datetime.fromtimestamp(review_write, UTC)]
 
 
+def test_a_resume_of_a_yesmerge_step_counts_the_downtime_from_the_newest_transcript(
+    fake_docker: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def saved(_: Trajectory, session_id: str) -> bool:
+        return session_id == steps.EVERY_SESSION
+
+    monkeypatch.setattr(steps, "saved", saved)
+    newest = int((NOW + timedelta(minutes=30)).timestamp())
+    log = write_answers(fake_docker, ("stat --format %Y", str(newest), 0))
+    handover = Handover(arm="yesmerge", block=0, item="T01", issue=5, at=NOW)
+
+    step = steps.opened(a_trajectory("yesmerge", tmp_path / "folder"), handover, fresh=False)
+
+    assert [wait.start for wait in step.progress.waits] == [datetime.fromtimestamp(newest, UTC)]
+    (stat,) = [call["arguments"] for call in logged_calls(log) if "stat --format" in call["arguments"]]
+    assert "/.claude/projects/*/*.jsonl" in stat
+
+
 def test_a_resumed_bare_review_step_goes_on_at_the_session_in_work(
     fake_docker: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -171,10 +189,16 @@ def test_a_resumed_bare_review_step_goes_on_at_the_session_in_work(
         return True
 
     monkeypatch.setattr(arms, "delivered", delivered)
-    log = write_answers(fake_docker, ("--resume", result_line("Delivered."), 0), saved=(SESSIONS[0], SESSIONS[1]))
     trajectory = a_trajectory("bare-review", tmp_path / "folder")
     handover = Handover(arm="bare-review", block=0, item="T01", session_id=str(SESSIONS[0]), head="c0ffee", at=NOW)
-    review = steps.ReviewProgress(pr=7, session_id=str(SESSIONS[1]), findings=0, commits=2)
+    # The lookup of the commits failed after the review, so the progress holds only the count of findings.
+    log = write_answers(
+        fake_docker,
+        ("gh pr view 7 --json commits", "2", 0),
+        ("--resume", result_line("Delivered."), 0),
+        saved=(SESSIONS[0], SESSIONS[1]),
+    )
+    review = steps.ReviewProgress(pr=7, session_id=str(SESSIONS[1]), findings=3)
     step = a_step(trajectory, handover, steps.Progress(review=review, saved_at=NOW))
 
     arms.work(step, feedback.roadmap_item(trajectory.roadmap, 1))
@@ -189,6 +213,8 @@ def test_a_resumed_bare_review_step_goes_on_at_the_session_in_work(
         True,
         (str(SESSIONS[0]), str(SESSIONS[1])),
     )
+    # No review session ran again, and the count of findings stayed.
+    assert step.progress.review == steps.ReviewProgress(pr=7, session_id=str(SESSIONS[1]), findings=3, commits=2)
 
 
 @pytest.mark.parametrize(
@@ -248,7 +274,7 @@ def test_a_yesmerge_item_is_filed_and_each_ask_gets_one_stop_and_its_answer(
         ("yesmerge backlog file", '{"number": 5}', 0),
         ("--answer", "typed", 0),
         sequences={
-            "gh issue view 5": [("OPEN", 0), ("OPEN", 0), ("CLOSED", 0)],
+            "gh issue view 5": [("", 0), ("", 0), (NOW.isoformat(), 0)],
             "yesmerge inbox --json": [(inbox(APPROVAL), 0), (inbox(APPROVAL, DECISION), 0)],
         },
     )
@@ -288,8 +314,10 @@ def test_a_yesmerge_hand_over_takes_the_issue_of_an_earlier_try(fake_docker: Pat
     assert not [call for call in logged_calls(log) if "backlog file" in call["arguments"]]
 
 
-def test_a_yesmerge_step_at_the_cap_ends_its_item(
-    fake_docker: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+# The second case closed its issue half an hour after the cap, during a typed answer.
+@pytest.mark.parametrize("closed_at", ["", (NOW + timedelta(minutes=30)).isoformat()], ids=["open", "closed late"])
+def test_a_yesmerge_step_at_the_cap_ends_its_item(  # noqa: PLR0913 -- the fixtures and the value of a case
+    fake_docker: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, closed_at: str
 ) -> None:
     capped: list[int] = []
 
@@ -298,7 +326,7 @@ def test_a_yesmerge_step_at_the_cap_ends_its_item(
         return Cap(resolved_stage=4)
 
     monkeypatch.setattr(yesmerge_step, "cap_item", cap_item)
-    log = write_answers(fake_docker, ("gh issue view 5", "OPEN", 0))
+    log = write_answers(fake_docker, ("gh issue view 5", closed_at, 0))
     handover = Handover(arm="yesmerge", block=0, item="T01", issue=5, at=NOW - steps.STEP_CAP)
     step = a_step(a_trajectory("yesmerge", tmp_path / "folder"), handover)
 
@@ -321,7 +349,7 @@ def test_a_resume_after_a_failed_cap_runs_the_cap_again_and_reads_no_delivery(
         return Cap(resolved_stage=4)
 
     monkeypatch.setattr(yesmerge_step, "cap_item", cap_item)
-    write_answers(fake_docker, sequences={"gh issue view 5": [("OPEN", 0), ("CLOSED", 0)]})
+    write_answers(fake_docker, ("gh issue view 5", "", 0))
     trajectory = a_trajectory("yesmerge", tmp_path / "folder")
     handover = Handover(arm="yesmerge", block=0, item="T01", issue=5, at=NOW - steps.STEP_CAP)
     with pytest.raises(ContainerError):
@@ -336,8 +364,11 @@ def test_a_resume_after_a_failed_cap_runs_the_cap_again_and_reads_no_delivery(
 def test_an_ask_counts_again_after_it_left_the_inbox_and_a_failed_answer_is_typed_again(
     fake_docker: Path, tmp_path: Path
 ) -> None:
-    failed_read = json.dumps({"tasks": [], "problems": [{"repo": "o/r", "problem": "a read of GitHub failed"}]})
-    polls = [inbox(APPROVAL), failed_read, inbox(APPROVAL), inbox(), inbox(APPROVAL)]
+    problems = [{"repo": "o/r", "problem": "a read of GitHub failed"}]
+    failed_read = json.dumps({"tasks": [], "problems": problems})
+    # A poll whose problem leaves the ask in the inbox, such as a missing Remote Control link.
+    visible = json.dumps({**json.loads(inbox(APPROVAL)), "problems": problems})
+    polls = [inbox(APPROVAL), failed_read, visible, inbox(), inbox(APPROVAL)]
     log = write_answers(
         fake_docker,
         ("--answer", "fail typing", 1),
@@ -354,9 +385,29 @@ def test_an_ask_counts_again_after_it_left_the_inbox_and_a_failed_answer_is_type
         counts.append(len(step.progress.stops) - before)
 
     assert counts == [1, 0, 0, 0, 1]
-    # Each typing fails. The failed read keeps the ask, so the third poll types again and counts no
-    # stop. The fourth poll finds no ask, and the fifth types its return.
+    # Each typing fails. The failed read keeps the ask, so the third poll, whose problem leaves the
+    # ask visible, types again and counts no stop. The fourth poll finds no ask, and the fifth types
+    # its return.
     assert len([call for call in logged_calls(log) if "--answer" in call["arguments"]]) == 3
+
+
+def test_an_ask_that_returns_under_a_problem_of_every_poll_counts_again(fake_docker: Path, tmp_path: Path) -> None:
+    problems = [{"repo": "o/r", "problem": "session s: no Remote Control link"}]
+    polls = [
+        json.dumps({**json.loads(poll), "problems": problems}) for poll in (inbox(APPROVAL), inbox(), inbox(APPROVAL))
+    ]
+    log = write_answers(
+        fake_docker, ("--answer", "typed", 0), sequences={"yesmerge inbox --json": [(poll, 0) for poll in polls]}
+    )
+    handover = Handover(arm="yesmerge", block=0, item="T01", issue=5, at=NOW)
+    step = a_step(a_trajectory("yesmerge", tmp_path / "folder"), handover)
+    scripted = human.ScriptedHuman(step)
+
+    for _ in polls:
+        scripted.answer()
+
+    assert [stop.kind for stop in step.progress.stops] == ["approval", "approval"]
+    assert len([call for call in logged_calls(log) if "--answer" in call["arguments"]]) == 2
 
 
 class AnswerCase(NamedTuple):

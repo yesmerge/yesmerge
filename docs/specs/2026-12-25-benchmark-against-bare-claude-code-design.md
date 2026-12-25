@@ -289,8 +289,11 @@ arms, or every tier item at `auto`. The design takes the first, with an answer t
   `src/yesmerge/domain/human_list.py`. Those are items 1, 2, 3, 5, 6, 7 and 11. Item 4, a design
   spec, stays out, because these arms write none. The arms get a copy, because they have no
   YesMerge that could read the list.
-- **The answer to a `STOP:` line**: When a session of `bare`, `bare-review` or `skills` ends with a
-  `STOP:` line, the driver resumes the session with "Yes, go on."
+- **The answer to a `STOP:` line**: When a turn of a session of `bare`, `bare-review` or `skills`
+  ends before the session's goal with a `STOP:` line, the driver resumes the session with "Yes, go
+  on." A turn that reaches the goal ends the session, also with a `STOP:` line, such as the turn
+  that opens the pull request of `bare-review`. Such a line counts no stop, because "Yes, go on."
+  would say yes to a risk past the goal.
 - **The goal of a session**: A session of these three arms reached its goal only when the driver's
   test of that goal passes. The first session of `bare-review` has the goal of an open pull
   request, and the test is an open pull request of the repository. The review session has the goal
@@ -466,9 +469,7 @@ or a bug report.
    number.
 2. The driver answers each stop, as section 3.3 says.
 3. The step ends when the arm delivered. The `yesmerge` arm delivered when the item's issue closes.
-   Each other arm delivered when two facts hold after a turn of its last session, also after a
-   turn that ends with a `STOP:` line. Such a line then counts no stop, because "Yes, go on."
-   would say yes to a risk past the goal. The served commit is the head of the default branch. The driver's own copy of
+   Each other arm delivered when two facts hold after a turn of its last session. The served commit is the head of the default branch. The driver's own copy of
    `./verify`, run in the container, shows no red probe. For a roadmap task, the default branch
    must also hold a commit that the hand-over did not hold. A repair step needs no new commit,
    because an arm can find nothing to repair, and the second checkpoint then shows the fault.
