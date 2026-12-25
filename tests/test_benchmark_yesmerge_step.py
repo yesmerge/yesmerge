@@ -12,6 +12,28 @@ from benchmark.yesmerge_step import CAP_REASON, cap_item, issue_of_item
 
 REPOSITORY = "test-account/benchmark-yesmerge-1-abcdef"
 REASON = f"--reason {shlex.quote(CAP_REASON)}"
+#: The session list of the container: the worker of issue 7, a stopped worker of issue 7, and the worker of issue 70.
+SESSIONS = [
+    {
+        "sessionId": "s7",
+        "id": "w7",
+        "name": "backlog/7",
+        "kind": "background",
+        "pid": 901,
+        "cwd": "/w/7",
+        "startedAt": 0,
+    },
+    {"sessionId": "s7-old", "id": "o7", "name": "backlog/7", "kind": "background", "cwd": "/w/7", "startedAt": 0},
+    {
+        "sessionId": "s70",
+        "id": "w70",
+        "name": "backlog/70",
+        "kind": "background",
+        "pid": 902,
+        "cwd": "/w/70",
+        "startedAt": 0,
+    },
+]
 
 
 @pytest.fixture
@@ -58,6 +80,7 @@ def test_the_cap_of_a_yesmerge_item_ends_its_delivery_or_drops_its_issue(fake_do
         ("gh repo view", REPOSITORY, 0),
         ("gh pr list --head backlog/7", json.dumps(case.pulls), 0),
         ("yesmerge deliveries --json", json.dumps({"deliveries": case.deliveries}), 0),
+        ("claude agents --json", json.dumps(SESSIONS), 0),
         sequences={"--label human-action": [("[]", 0), ('[{"number": 12}]', 0)]},
     )
 
@@ -72,7 +95,8 @@ def test_the_cap_of_a_yesmerge_item_ends_its_delivery_or_drops_its_issue(fake_do
     ]
     switch = f"yesmerge project set {REPOSITORY} --runner"
     assert acts == [f"{switch} off", "yesmerge deliveries --json", *case.commands, f"{switch} on"]
-    assert "pkill --full '[b]acklog/7([^0-9]|$)' || true" in scripts
+    stops = [call["arguments"] for call in logged_calls(log) if "claude stop" in call["arguments"]]
+    assert [stop.splitlines()[-2:] for stop in stops] == [["claude stop w7", "timeout 60 tail --pid=901 -f /dev/null"]]
     stopped = [call["arguments"] for call in logged_calls(log) if "kill 812 || true" in call["arguments"]]
     assert bool(stopped) is (case.cap.resolved_stage == 2)
 

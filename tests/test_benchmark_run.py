@@ -49,7 +49,8 @@ if "compgen -G" in arguments:
     saved = [session for session in named if session in config["saved"] or any(
         session in line and "claude -p" in line for line in earlier
     )]
-    sys.exit(0 if saved else 1)
+    print("SAVED" if saved else "MISSING")
+    sys.exit(0)
 for text, replies in config["sequences"].items():
     if text in arguments:
         counts = json.load(open(config["counts"], encoding="utf-8")) if os.path.exists(config["counts"]) else {}
@@ -394,17 +395,26 @@ RATE_LIMITED = json.dumps({"type": "assistant", "error": "rate_limit", "message"
 def test_a_turn_refused_for_the_usage_limit_runs_again_and_records_the_wait(
     fake_docker: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(run, "RATE_LIMIT_PAUSE_SECONDS", 0)
     write_answers(fake_docker, sequences={"claude -p": [(RATE_LIMITED, 1), (result_line("Done."), 0)]})
     turns = session_run(fake_docker.parent)
+    returns: list[datetime] = []
+    session = run._session  # pyright: ignore[reportPrivateUsage]
 
-    before = datetime.now(UTC)
+    def timed_session(*arguments: object) -> object:
+        done = session(*arguments)  # pyright: ignore[reportArgumentType]
+        returns.append(datetime.now(UTC))
+        return done
+
+    pauses: list[float] = []
+    monkeypatch.setattr(run, "_session", timed_session)
+    monkeypatch.setattr(run.time, "sleep", pauses.append)
     printed = turns.turn("the prompt")
 
     assert printed is not None
     assert "Done." in printed
     (wait,) = turns.progress.waits
-    assert wait.start > before
+    assert returns[0] <= wait.start <= wait.end <= returns[1]
+    assert pauses == [run.RATE_LIMIT_PAUSE_SECONDS]
 
 
 @pytest.mark.parametrize("status", [124, 137])
@@ -426,10 +436,11 @@ def test_a_turn_past_the_cap_starts_no_session(fake_docker: Path) -> None:
     assert not log.exists()
 
 
-def test_a_failed_search_for_a_transcript_raises(fake_docker: Path) -> None:
-    write_answers(fake_docker, ("compgen -G", "no such container", 125))
+@pytest.mark.parametrize("status", [1, 125])
+def test_a_failed_search_for_a_transcript_raises(fake_docker: Path, status: int) -> None:
+    write_answers(fake_docker, ("if compgen -G", "Error response from daemon: No such container: c", status))
 
-    with pytest.raises(run.RunError, match="the search for a transcript failed: exit 125"):
+    with pytest.raises(container.ContainerError, match=f"exit {status}: Error response from daemon"):
         session_run(fake_docker.parent).turn("the prompt")
 
 

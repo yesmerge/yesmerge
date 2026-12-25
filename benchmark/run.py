@@ -557,14 +557,13 @@ def _refused_for_the_usage_limit(printed: str, at: datetime) -> bool:
 
 
 def _saved(trajectory: Trajectory, session_id: str) -> bool:
-    """Whether the container holds the transcript of the session `session_id`. `compgen` exits 1
-    when no file matches, and any other failure, such as one of Docker, raises `RunError`."""
-    found = container.run(trajectory.container, f'compgen -G "{HOME}/.claude/projects/*/{session_id}.jsonl"')
-    if found.returncode not in (0, 1):
-        raise RunError(
-            f"the search for a transcript failed: exit {found.returncode}: {container.last_lines(found.stderr)}"
-        )
-    return found.returncode == 0
+    """Whether the container holds the transcript of the session `session_id`. The shell prints
+    `SAVED` or `MISSING`, so that a failure of Docker, which can also exit 1, raises."""
+    script = f'if compgen -G "{HOME}/.claude/projects/*/{session_id}.jsonl" >/dev/null; then echo SAVED; else echo MISSING; fi'
+    printed = container.checked_run(trajectory.container, script).strip()
+    if printed not in ("SAVED", "MISSING"):
+        raise RunError(f"the search for a transcript printed {printed!r}")
+    return printed == "SAVED"
 
 
 def _check_pilot_limit() -> None:

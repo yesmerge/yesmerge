@@ -10,6 +10,7 @@ from benchmark.records import Cap
 from benchmark.run import Trajectory
 from yesmerge.models import FrozenModel
 from yesmerge.models.deliveries import DeliveryStep
+from yesmerge.origins import claude
 
 #: The reason of each `yesmerge resolve` and `yesmerge backlog drop` of the cap.
 CAP_REASON = "the benchmark's step cap passed"
@@ -17,8 +18,8 @@ CAP_REASON = "the benchmark's step cap passed"
 WORKER_BRANCH = "backlog/{issue}"
 #: The label of the issues that `yesmerge resolve` files for the commands of the section "After the merge".
 HUMAN_ACTION_LABEL = "human-action"
-#: How long the cap waits for the process of a delivery to end after its stop signal.
-OWNER_STOP_SECONDS = 60
+#: Waits until the process `{pid}` of the container ends, and fails when it still runs after 60 seconds.
+WAIT_FOR_EXIT = "timeout 60 tail --pid={pid} -f /dev/null"
 #: The most issues that one list of the repository reads.
 ISSUE_LIST_LIMIT = 1000
 
@@ -55,8 +56,8 @@ def cap_item(trajectory: Trajectory, issue: int) -> Cap:
     repository = container.checked_run(name, "gh repo view --json nameWithOwner --jq .nameWithOwner", checkout).strip()
     container.checked_run(name, f"yesmerge project set {repository} --runner off", checkout)
     try:
-        container.checked_run(name, f"pkill --full '[b]acklog/{issue}([^0-9]|$)' || true", checkout)
         branch = WORKER_BRANCH.format(issue=issue)
+        _stop_worker(trajectory, branch)
         pulls = _read(_PullRequest, trajectory, f"gh pr list --head {branch} --state all --json number,state")
         numbers = {pull.number for pull in pulls}
         deliveries = _Deliveries.model_validate_json(
@@ -77,12 +78,22 @@ def cap_item(trajectory: Trajectory, issue: int) -> Cap:
         container.checked_run(name, f"yesmerge project set {repository} --runner on", checkout)
 
 
+def _stop_worker(trajectory: Trajectory, branch: str) -> None:
+    """Stop each background session of the branch's worker with `claude stop`, and wait until its
+    process ends. The runner starts the worker with `claude --bg --name <the branch>`."""
+    printed = container.checked_run(trajectory.container, shlex.join(claude.SESSION_LIST), trajectory.checkout)
+    for session in claude.parse_session_list(printed):
+        if session.name == branch and session.pid is not None and session.short_id is not None:
+            stop = f"claude stop {session.short_id}\n{WAIT_FOR_EXIT.format(pid=session.pid)}"
+            container.checked_run(trajectory.container, stop, trajectory.checkout)
+
+
 def _resolve(trajectory: Trajectory, delivery: _Delivery) -> None:
     """Stop the process of `delivery` when it still runs, because `yesmerge resolve` refuses a
     delivery whose process lives. Then resolve the delivery, and drop each human-action issue that
     the command filed."""
     if delivery.owner_alive and delivery.owner_pid is not None:
-        stop = f"kill {delivery.owner_pid} || true\ntimeout {OWNER_STOP_SECONDS} tail --pid={delivery.owner_pid} -f /dev/null"
+        stop = f"kill {delivery.owner_pid} || true\n{WAIT_FOR_EXIT.format(pid=delivery.owner_pid)}"
         container.checked_run(trajectory.container, stop, trajectory.checkout)
     listed = f"gh issue list --state open --label {HUMAN_ACTION_LABEL} --json number --limit {ISSUE_LIST_LIMIT}"
     before = {issue.number for issue in _read(_Issue, trajectory, listed)}

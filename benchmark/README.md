@@ -43,8 +43,9 @@ uv run python -m benchmark run --arm bare --block 1 --roadmap benchmark/toy_road
 ```
 
 The file `steps/<the item>.json` of the folder keeps the stops and the waits of the step in work,
-so that a resume keeps them. The time from the driver's last write of that file to the resume
-counts as a wait. A second run on the same trajectory exits with the process that holds it.
+so that a resume keeps them. The time from the later of the last write of that file and the last
+write of the session's transcript to the resume counts as a wait. Without either file, the wait
+starts at the hand-over. A second run on the same trajectory exits with the process that holds it.
 
 ## Before the publication
 
@@ -54,7 +55,9 @@ Search every transcript for each token that the driver wrote into a container:
 uv run python -m benchmark audit --secrets ~/benchmark-results
 ```
 
-The command prints each transcript that holds a token, and exits 1 while one does.
+The command prints each transcript that holds a token, and exits 1 while one does. The command
+knows only the tokens of the current token files, so run it before you replace a token in
+`~/.config/yesmerge/test-account.env` or `~/.config/yesmerge/worker.env`.
 
 ## A roadmap folder
 
