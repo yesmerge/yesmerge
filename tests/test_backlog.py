@@ -885,13 +885,17 @@ def test_drop_discards_nothing_outside_a_worktree_of_the_branch(
 def test_drop_names_the_failure_when_the_edits_of_the_worktree_cannot_go(
     fake_github: FakeGithub, capsys: pytest.CaptureFixture[str], backlog_work_item: int
 ) -> None:
-    """Git still lists the worktree, whose `.git` file points at no repository any more."""
+    """The worker made a repository of its own in the worktree, which the discard keeps."""
     fake_github.labels[4] = ["tier:auto"]
     worktree = Path.cwd().parent.resolve() / "worktrees" / "backlog-4"
     git(Path.cwd(), "worktree", "add", "--quiet", "-b", "backlog/4", str(worktree))
-    (worktree / ".git").write_text("gitdir: /nowhere\n", encoding="utf-8")
+    git(worktree, "init", "--quiet", "clone")
     assert main(["backlog", "drop", "4", "--reason", "fixed by PR #9"]) == 0
-    assert "; could not discard every uncommitted edit of backlog/4, so its worktree stays: " in capsys.readouterr().out
+    assert capsys.readouterr().out.endswith(
+        "; could not discard every uncommitted edit of backlog/4, so its worktree stays: "
+        f"{worktree} holds the nested repository clone/, so the discard keeps every edit\n"
+    )
+    assert (worktree / "clone").is_dir()
     with open_database() as connection:
         assert find_open_work_item(connection, backlog_work_item, "backlog/4") is None
 
