@@ -28,9 +28,9 @@ When two rules hold, write the value of the first row that holds.
 
 | Value | The rule |
 |---|---|
-| `tier` | the fix would change the PR's tier, or would add an item to the tier-human list |
-| `cause` | the finding is on code and names the requirement or the design as its fix |
-| `measure` | `yesmerge complexity fix` printed `escalate the finding` for the fix |
+| `tier` | the rule on the PR's tier and the tier-human list |
+| `cause` | the rule on a Fix that names the requirement or the design |
+| `measure` | the rule on the line `escalate the finding` |
 
 ## `score`
 
