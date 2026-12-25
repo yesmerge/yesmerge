@@ -24,12 +24,14 @@ from yesmerge.domain.direction import (
     ProtectedMeasure,
     ReportAnswer,
     ReportRefusedError,
+    SecondReviewFindings,
     SignalOptions,
     answer_words,
     challenge_command,
     challenged_signal,
     changed_lines,
     complexity_events,
+    defect_root,
     escalation_events,
     event_name,
     first_round_head,
@@ -502,6 +504,28 @@ def test_the_escalated_findings_of_one_run_on_one_defect_make_one_event_through_
     assert is_answered(events[0], [answer_row("escalation", "finding:4", "keep-fix")]) is True
 
 
+def test_a_finding_of_another_run_on_a_key_of_the_defect_joins_the_defect() -> None:
+    """A second run that gives its finding the key of a later finding of the defect starts no second challenger."""
+    first_run = [finding(2, "escalated"), finding(3, "escalated").model_copy(update={"same_defect_as": "7-code-02"})]
+    other_run = finding(9, "escalated").model_copy(update={"run_id": 2, "dedup_key": "7-code-03"})
+    assert [event.key for event in escalation_events([*first_run, other_run])] == ["finding:2"]
+
+
+@pytest.mark.parametrize(
+    ("key", "root"),
+    [("7-code-01", "7-code-01"), ("7-code-03", "7-code-01"), ("7-code-05", "7-code-05")],
+    ids=["no-chain", "chain-of-two", "loop"],
+)
+def test_the_root_of_a_defect_follows_the_chain_of_keys(key: str, root: str) -> None:
+    first_of_key = {
+        "7-code-02": "7-code-01",
+        "7-code-03": "7-code-02",
+        "7-code-04": "7-code-05",
+        "7-code-05": "7-code-04",
+    }
+    assert defect_root(key, first_of_key) == root
+
+
 #: The source totals at the merge base of every row of `checkpoint`.
 BASE_TOTALS = FileTotals(cognitive=0, lines=100, code_lines=100)
 
@@ -637,19 +661,29 @@ def test_second_review_reads_the_serious_accepted_findings_of_a_finished_round_2
         finding(5, "none").model_copy(update={"run_id": 2, "gate_failed": "2"}),
         finding(6, "as-proposed").model_copy(update={"run_id": 3}),
     ]
-    assert second_review_findings(runs, [kept, *others]) == [kept]
+    assert second_review_findings(runs, [kept, *others]) == SecondReviewFindings(serious=[kept])
     assert (first_round_head(runs), first_round_head(runs[1:])) == ("r1", None)
 
 
 def test_second_review_reads_each_finding_of_the_cycle_that_carries_a_smell_once_round_2_finished() -> None:
     """A smell of round 1 raises the signal after round 2, whatever its score, and also on an escalated finding."""
     runs = [run(1, 1, "r1"), run(2, 2, "r2")]
-    breadth = finding(1, "as-proposed", score=5).model_copy(update={"run_id": 1, "smell": "breadth"})
-    repeat = finding(2, "escalated").model_copy(update={"run_id": 2, "smell": "repeat"})
+    breadth = finding(1, "as-proposed", score=5).model_copy(
+        update={"run_id": 1, "smells": ["breadth", "concentration"]}
+    )
+    repeat = finding(2, "escalated").model_copy(update={"run_id": 2, "smells": ["repeat"]})
     plain = finding(3, "as-proposed", score=5).model_copy(update={"run_id": 1})
-    assert second_review_findings(runs, [breadth, repeat, plain]) == [breadth, repeat]
-    assert second_review_findings(runs[:1], [breadth]) == []
-    assert second_review_findings([*runs[:1], run(2, 2, "r2", "error")], [breadth]) == []
+    assert second_review_findings(runs, [breadth, repeat, plain]) == SecondReviewFindings(smelled=[breadth, repeat])
+    assert second_review_findings(runs[:1], [breadth]) == SecondReviewFindings()
+    assert second_review_findings([*runs[:1], run(2, 2, "r2", "error")], [breadth]) == SecondReviewFindings()
+
+
+def test_the_newest_cycle_holds_each_reviewer_run_of_its_round_1() -> None:
+    """A smell that the first of two round-1 runs recorded joins the signal after round 2."""
+    runs = [run(1, 1, "a1"), run(2, 1, "b1"), run(3, 1, "b1"), run(4, 2, "b2")]
+    assert [cycle_run.id for cycle_run in newest_cycle(runs)] == [2, 3, 4]
+    smelled = finding(1, "as-proposed", score=5).model_copy(update={"run_id": 2, "smells": ["breadth"]})
+    assert second_review_findings(newest_cycle(runs), [smelled]).smelled == [smelled]
 
 
 def test_the_newest_cycle_starts_at_the_newest_finished_round_1_and_holds_no_round_2_of_an_earlier_cycle() -> None:
@@ -657,7 +691,7 @@ def test_the_newest_cycle_starts_at_the_newest_finished_round_1_and_holds_no_rou
     earlier = finding(1, "as-proposed").model_copy(update={"run_id": 2})
     newest = finding(2, "as-proposed").model_copy(update={"run_id": 5})
     assert [cycle_run.id for cycle_run in newest_cycle(runs)] == [3, 4, 5]
-    assert second_review_findings(newest_cycle(runs), [earlier, newest]) == [newest]
+    assert second_review_findings(newest_cycle(runs), [earlier, newest]) == SecondReviewFindings(serious=[newest])
     assert (first_round_head(runs), newest_cycle(runs[1:2])) == ("b1", [])
 
 
@@ -727,7 +761,7 @@ def test_the_event_of_second_review_is_round_2_with_the_findings_that_land() -> 
         FindingPlace(finding=finding(2, "adapted", score=8), head_sha="r2", path="src/a.py", line=42),
         FindingPlace(finding=finding(3, "adapted", score=10), head_sha="r2", path="src/a.py", line=99),
     ]
-    (event,) = second_review_events(places, {"r2": changed_lines(DIFF)}, "r1")
+    (event,) = second_review_events(places, [], {"r2": changed_lines(DIFF)}, "r1")
     assert (event.signal, event.score, event.finding_id, event.checkpoint_id) == ("second-review", None, None, None)
     assert event.key == "round:2:r1"
     assert event_name(event) == "round 2"
@@ -735,26 +769,25 @@ def test_the_event_of_second_review_is_round_2_with_the_findings_that_land() -> 
         "review round 2 found 2 findings on lines that a fix of round 1 changed: "
         "finding 1, on `src/a.py:10`, with the score 7 of 10; finding 2, on `src/a.py:42`, with the score 8 of 10"
     )
-    assert second_review_events(places[2:], {"r2": changed_lines(DIFF)}, "r1") == []
+    assert second_review_events(places[2:], [], {"r2": changed_lines(DIFF)}, "r1") == []
 
 
 def test_a_finding_with_a_smell_raises_second_review_off_every_fix_of_round_1() -> None:
-    concentration = finding(4, "adapted", score=5).model_copy(update={"smell": "concentration"})
-    places = [
-        FindingPlace(finding=finding(1, "as-proposed", score=7), head_sha="r2", path="src/a.py", line=10),
-        FindingPlace(finding=concentration, head_sha="r1", path=None, line=None),
-    ]
-    (event,) = second_review_events(places, {"r1": {}, "r2": changed_lines(DIFF)}, "r1")
+    """A smell finding joins the smell sentence alone, also when its line changed since round 1."""
+    concentration = finding(4, "adapted", score=5).model_copy(update={"smells": ["breadth", "concentration"]})
+    places = [FindingPlace(finding=finding(1, "as-proposed", score=7), head_sha="r2", path="src/a.py", line=10)]
+    (event,) = second_review_events(places, [concentration], {"r2": changed_lines(DIFF)}, "r1")
     assert event.key == "round:2:r1"
+    smell_sentence = (
+        "The triage of stage E recorded a smell on a finding: finding 4, the smells breadth, concentration, "
+        "with the score 5 of 10"
+    )
     assert event.line == (
         "review round 2 found a finding on a line that a fix of round 1 changed: "
-        "finding 1, on `src/a.py:10`, with the score 7 of 10. "
-        "The triage of stage E recorded a smell on a finding: finding 4, the smell concentration, with the score 5 of 10"
+        f"finding 1, on `src/a.py:10`, with the score 7 of 10. {smell_sentence}"
     )
-    (alone,) = second_review_events(places[1:], {"r1": {}}, "r1")
-    assert alone.line == (
-        "The triage of stage E recorded a smell on a finding: finding 4, the smell concentration, with the score 5 of 10"
-    )
+    (alone,) = second_review_events([], [concentration], {}, "r1")
+    assert alone.line == smell_sentence
 
 
 def answer_row(signal: PullRequestSignal, event_key: str | None, answer: Answer = "keep") -> Challenge:

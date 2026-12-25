@@ -102,7 +102,8 @@ _AFTER_HELP = (
 _RECORD_EXAMPLE = """\
 An example of the --triage file with every field but status and severity_claimed. The command takes
 the status from the launch file. Add status only when vendor-outage.md of the independent-review skill asks for one. Leave
-out independence_note, note, smell, same_defect_as and escalation_reason, or write null, when the field has no value. The command adds the status
+out independence_note, note, same_defect_as and escalation_reason, or write null, when the field has no value. Leave
+out smells, or write [], when the finding shows no smell. The command adds the status
 of each earlier failed launch of the run to independence_note.
 The --triage file takes independence only as contaminated. Without independence, the command writes
 unknown when another launch file of the launch file's folder at the same head posted comments and
@@ -115,7 +116,7 @@ ended before the run started, and clean otherwise.
     {"artifact": "code", "dedup_key": "308-code-01",
      "comment_url": "https://github.com/<owner>/<repo>/pull/308#discussion_r3856360105",
      "gate_failed": "none", "score": 8, "fix_disposition": "escalated", "escalation_reason": "measure",
-     "note": "the reviewer quoted a finding of the other reviewer", "smell": "repeat"},
+     "note": "the reviewer quoted a finding of the other reviewer", "smells": ["repeat"]},
     {"artifact": "code", "dedup_key": "308-code-02",
      "comment_url": "https://github.com/<owner>/<repo>/pull/308#discussion_r3856360117",
      "gate_failed": "none", "score": 7, "fix_disposition": "escalated",
@@ -132,7 +133,7 @@ untagged when the triage file names none.
 
 To correct the triage of a recorded run, such as a finding to move to escalated, edit the file and
 record the run again. The second record writes the fields comment_url, path, line, principle,
-severity_claimed, gate_failed, score, fix_disposition, note, smell, same_defect_as and
+severity_claimed, gate_failed, score, fix_disposition, note, smells, same_defect_as and
 escalation_reason over the stored findings, and each finding keeps its id.
 The second record must repeat the run's fields and its dedup keys."""
 

@@ -24,7 +24,7 @@ Tag = Literal["must-fix", "nit"]
 Severity = Literal[Tag, "untagged"]
 GateFailed = Literal["none", "1", "2", "3"]
 FixDisposition = Literal["none", "as-proposed", "adapted", "replaced", "escalated"]
-#: The smell of a complicated change that a finding shows, a row of *The smell of a complicated change* of
+#: A smell of a complicated change that a finding shows, a row of *The smell of a complicated change* of
 #: the `independent-review` skill.
 Smell = Literal["breadth", "concentration", "repeat"]
 #: Why the implementer escalated a finding: the fix changes the tier, `yesmerge complexity fix` printed
@@ -95,9 +95,9 @@ class ReviewRun(NewReviewRun):
 class NewReviewFinding(FrozenModel):
     """A finding to write, without its run. `path` and `line` name the file and the line of the
     finding, and `principle` names the Principle that the reviewer wrote. Each of the three is None
-    when the reviewer named none, and for a finding recorded before YesMerge stored them. `smell`,
-    `same_defect_as` and `escalation_reason` are None when the triage named none, and for a finding
-    recorded before migration `0047`. `same_defect_as` holds the dedup key of the first finding of the
+    when the reviewer named none, and for a finding recorded before YesMerge stored them. `smells` is
+    empty, and `same_defect_as` and `escalation_reason` are None, when the triage named none, and for a
+    finding recorded before migration `0047`. `same_defect_as` holds the dedup key of the first finding of the
     finding's defect."""
 
     artifact: Artifact
@@ -111,7 +111,7 @@ class NewReviewFinding(FrozenModel):
     score: int = Field(ge=MIN_SCORE, le=MAX_SCORE)
     fix_disposition: FixDisposition
     note: str | None
-    smell: Smell | None = None
+    smells: list[Smell] = []
     same_defect_as: str | None = None
     escalation_reason: EscalationReason | None = None
 
@@ -182,9 +182,11 @@ class RecordedFinding(NewReviewFinding):
                 f"{self.dedup_key}: fix_disposition {self.fix_disposition} with escalation_reason "
                 f"{self.escalation_reason}; an escalated finding needs an escalation_reason, and only it takes one"
             )
-        if self.smell is not None and self.gate_failed != "none":
-            raise ValueError(f"{self.dedup_key}: smell {self.smell} on a finding that failed gate {self.gate_failed}")
-        if self.smell == "repeat" and self.score < SERIOUS_SCORE:
+        if self.smells and self.gate_failed != "none":
+            raise ValueError(f"{self.dedup_key}: smells {self.smells} on a finding that failed gate {self.gate_failed}")
+        if len(set(self.smells)) != len(self.smells):
+            raise ValueError(f"{self.dedup_key}: smells {self.smells} names a smell twice")
+        if "repeat" in self.smells and self.score < SERIOUS_SCORE:
             raise ValueError(
                 f"{self.dedup_key}: smell repeat needs a score of {SERIOUS_SCORE} or more, not {self.score}"
             )

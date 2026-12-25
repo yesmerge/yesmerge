@@ -189,8 +189,8 @@ An accepted finding is escalated when one of these holds:
 - `yesmerge complexity fix` prints `escalate the finding` for its fix.
 - The fix would change the PR's tier, or would add an item to the tier-human list of the cycle
   standard.
-- The finding is on code and names the requirement or the design as its fix, such as a rule of the
-  design spec to change.
+- The finding is on a file other than a design spec or a plan, and names the requirement or the
+  design as its fix, such as a rule of the design spec to change.
 
 Take these steps for an escalated finding:
 
@@ -201,9 +201,9 @@ Take these steps for an escalated finding:
    until the challenger or the human decides on the finding.
    - **Escalated by the measure**: Keep the fix in its commit when `escalate the finding` of
      `yesmerge complexity fix` is the only reason of the escalation. Name the commit in the reply.
-   - **Fix at the cause**: For a finding whose Fix names the requirement or the design, apply no
-     fix, and run no `yesmerge complexity fix`. Name in the reply the part to change, in place of
-     the line of `yesmerge complexity fix`.
+   - **Fix at the cause**: For a finding with the `escalation_reason` `cause`, apply no fix, and run
+     no `yesmerge complexity fix`. Name in the reply the part to change, in place of the line of
+     `yesmerge complexity fix`.
 3. Record the finding with the `fix_disposition` `escalated` and its `escalation_reason` when you
    record the round. `yesmerge review record` then runs the challenger once on each defect, and
    prints the challenger's answer. The answer holds for each finding of the defect.
@@ -219,9 +219,8 @@ breadth and concentration in round 1, and for a repeat in each later round.
 | **Concentration** | three or more distinct defects on one subject, each with a fix of its own | that subject is too complicated |
 | **Repeat** | a finding that scores 7 or higher, touches a fix of an earlier round, and needs a fix outside the test files, such as outside `tests/` | the earlier fix treated one case, and the cause of the defects lies in the requirement, the design or the code around the fix |
 
-- **Record**: Write each smell that holds in the field `smell` of each finding that shows it. Breadth
+- **Record**: Write each smell that holds in the list `smells` of each finding that shows it. Breadth
   and concentration tag each finding of their groups.
-- **Two smells**: When a finding shows breadth and concentration, write `concentration`.
 - **Triage**: Triage and escalate a finding that shows a smell as every other finding. After round
   2, `yesmerge review record` raises the signal `second-review` on each recorded smell.
 

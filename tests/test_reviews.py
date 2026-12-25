@@ -425,17 +425,21 @@ def test_a_second_record_of_a_run_keeps_its_stored_tokens(tmp_path: Path, databa
             "fix_disposition as-proposed with escalation_reason tier",
         ),
         (
-            payload(findings=[payload()["findings"][0] | {"smell": "repeat", "score": 6}]),
+            payload(findings=[payload()["findings"][0] | {"smells": ["repeat"], "score": 6}]),
             "smell repeat needs a score of 7 or more, not 6",
         ),
         (
             payload(
                 findings=[
                     payload()["findings"][0]
-                    | {"smell": "breadth", "gate_failed": "2", "fix_disposition": "none", "score": 5}
+                    | {"smells": ["breadth"], "gate_failed": "2", "fix_disposition": "none", "score": 5}
                 ]
             ),
-            "smell breadth on a finding that failed gate 2",
+            "smells ['breadth'] on a finding that failed gate 2",
+        ),
+        (
+            payload(findings=[payload()["findings"][0] | {"smells": ["breadth", "breadth"]}]),
+            "smells ['breadth', 'breadth'] names a smell twice",
         ),
         (
             payload(findings=[payload()["findings"][0] | {"same_defect_as": f"{PR}-code-01"}]),
@@ -463,6 +467,7 @@ def test_a_second_record_of_a_run_keeps_its_stored_tokens(tmp_path: Path, databa
         "reason-without-an-escalation",
         "repeat-below-7",
         "smell-on-a-failed-finding",
+        "smell-twice",
         "same-defect-as-itself",
         "same-defect-as-a-key-of-another-pr",
     ],
@@ -963,22 +968,30 @@ def test_a_second_record_of_one_run_writes_the_new_triage_and_challenges_an_esca
 def test_the_escalated_findings_of_one_run_on_one_defect_start_one_challenger_and_store_the_triage_fields(
     tmp_path: Path, database: sqlite3.Connection, challenged_findings: list[int | None]
 ) -> None:
-    first = payload()["findings"][0] | {"fix_disposition": "escalated", "escalation_reason": "cause", "smell": "repeat"}
+    first = payload()["findings"][0] | {
+        "fix_disposition": "escalated",
+        "escalation_reason": "cause",
+        "smells": ["repeat"],
+    }
     later = first | {"dedup_key": f"{PR}-code-02", "comment_url": SECOND_URL, "same_defect_as": f"{PR}-code-01"}
     assert record(tmp_path, payload(findings=[first, later])) == 0
     assert challenged_findings == [1]
     assert database.execute(
-        "SELECT dedup_key, smell, same_defect_as, escalation_reason FROM review_findings ORDER BY id"
+        "SELECT dedup_key, smells, same_defect_as, escalation_reason FROM review_findings ORDER BY id"
     ).fetchall() == [
-        (f"{PR}-code-01", "repeat", None, "cause"),
-        (f"{PR}-code-02", "repeat", f"{PR}-code-01", "cause"),
+        (f"{PR}-code-01", '["repeat"]', None, "cause"),
+        (f"{PR}-code-02", '["repeat"]', f"{PR}-code-01", "cause"),
     ]
 
 
 def test_a_second_record_writes_the_smell_over_the_stored_finding(tmp_path: Path, database: sqlite3.Connection) -> None:
     assert record(tmp_path, payload()) == 0
-    assert record(tmp_path, payload(findings=[payload()["findings"][0] | {"smell": "concentration"}])) == 0
-    assert database.execute("SELECT id, smell FROM review_findings").fetchall() == [(1, "concentration")]
+    assert (
+        record(tmp_path, payload(findings=[payload()["findings"][0] | {"smells": ["breadth", "concentration"]}])) == 0
+    )
+    assert database.execute("SELECT id, smells FROM review_findings").fetchall() == [
+        (1, '["breadth", "concentration"]')
+    ]
 
 
 @pytest.mark.parametrize(("score", "challenged"), [(8, []), (9, [2])])
@@ -1076,10 +1089,19 @@ def add_finding(database: sqlite3.Connection, run_id: int, key: str, **changes: 
     [
         {"escalation_reason": "tier"},
         {"escalation_reason": "taste", "fix_disposition": "escalated"},
-        {"smell": "taste"},
+        {"smells": "taste"},
+        {"smells": '["breadth"]', "gate_failed": "2", "fix_disposition": "none"},
+        {"smells": '["repeat"]', "score": 6},
         {"same_defect_as": f"{PR}-code-01"},
     ],
-    ids=["reason-without-an-escalation", "unknown-reason", "unknown-smell", "same-defect-as-itself"],
+    ids=[
+        "reason-without-an-escalation",
+        "unknown-reason",
+        "smells-not-a-list",
+        "smell-on-a-failed-finding",
+        "repeat-below-7",
+        "same-defect-as-itself",
+    ],
 )
 def test_the_table_refuses_a_triage_field_that_the_record_refuses(
     database: sqlite3.Connection, changes: dict[str, object]

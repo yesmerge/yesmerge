@@ -29,7 +29,7 @@ When two rules hold, write the value of the first row that holds.
 | Value | The rule |
 |---|---|
 | `tier` | the rule on the PR's tier and the tier-human list |
-| `cause` | the rule on a Fix that names the requirement or the design |
+| `cause` | the rule on a Fix that names the requirement or the design, on a file other than a design spec or a plan |
 | `measure` | the rule on the line `escalate the finding` |
 
 ## `score`

@@ -16,6 +16,7 @@ from yesmerge.domain.direction import (
     PROTECTED_CHANGE,
     FindingPlace,
     ProtectedMeasure,
+    SecondReviewFindings,
     SignalEvent,
     changed_lines,
     complexity_events,
@@ -222,11 +223,11 @@ def unanswered_events(records: PullRequestRecords, signals: Sequence[PullRequest
 
 def reads_diff_comments(connection: Connection, item: WorkItem) -> bool:
     """Whether the signal `second-review` reads the review comments on the diff of the item's PR: the
-    item has a PR, and its newest cycle of stage E holds a finding that `second_review_findings` gives."""
-    return item.pr_number is not None and bool(_second_review(connection, item)[1])
+    item has a PR, and round 2 of its newest cycle of stage E has a serious accepted finding."""
+    return item.pr_number is not None and bool(_second_review(connection, item)[1].serious)
 
 
-def _second_review(connection: Connection, item: WorkItem) -> tuple[Sequence[ReviewRun], list[ReviewFinding]]:
+def _second_review(connection: Connection, item: WorkItem) -> tuple[Sequence[ReviewRun], SecondReviewFindings]:
     """The review runs of the item's newest cycle of stage E, and the findings of that cycle that
     `second_review_findings` gives."""
     cycle = newest_cycle(review_runs_of(connection, item.id))
@@ -235,18 +236,18 @@ def _second_review(connection: Connection, item: WorkItem) -> tuple[Sequence[Rev
 
 def _second_review_events(records: PullRequestRecords) -> list[SignalEvent]:
     """The event of the signal `second-review` of the newest cycle of stage E, which reads the findings of that
-    cycle that `second_review_findings` gives. Without such a finding the read reaches neither git nor GitHub."""
+    cycle that `second_review_findings` gives. Only a serious finding of round 2 reads git and GitHub, for the place
+    of the finding."""
     cycle, findings = _second_review(records.connection, records.item)
     pr = records.item.pr_number
-    if not findings or pr is None:
+    if pr is None or not (findings.serious or findings.smelled):
         return []
     base = cycle[0].head_sha
     head_of_run = {run.id: run.head_sha for run in cycle}
-    on_diff = comments_by_id(records.diff_comments(pr))
-    places = [finding_place(finding, head_of_run[finding.run_id], on_diff) for finding in findings]
-    return second_review_events(
-        places, {head: _changed_since(records, base, head) for head in {place.head_sha for place in places}}, base
-    )
+    on_diff = comments_by_id(records.diff_comments(pr)) if findings.serious else {}
+    places = [finding_place(finding, head_of_run[finding.run_id], on_diff) for finding in findings.serious]
+    changed = {head: _changed_since(records, base, head) for head in {place.head_sha for place in places}}
+    return second_review_events(places, findings.smelled, changed, base)
 
 
 def _changed_since(records: PullRequestRecords, base: str, head: str) -> dict[str, set[int]]:
