@@ -312,6 +312,7 @@ class PullRequestFacts:
             head=self.head,
             merge_base=lambda: self.merge_base,
             binary_files_at_human=self.run.human_list.at_human("binary_files"),
+            measures_complexity=self.run.config.complexity is not None,
         )
 
     @property

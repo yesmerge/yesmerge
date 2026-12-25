@@ -16,6 +16,7 @@ from sample_rows import PARENT_ROWS, insert
 from test_direction import answer_row
 
 from yesmerge.cli import main
+from yesmerge.domain import gate
 from yesmerge.domain.backlog import ItemText, item_body
 from yesmerge.domain.tiers import CHALLENGE_REASON_PREFIX, CHECKPOINT_REASON_PREFIX, answer_reason_words
 from yesmerge.models.approvals import HumanWords, NewIssueDecision
@@ -71,6 +72,10 @@ migrations = "db/migrations/*.py"
 
 [guard]
 protected_paths = [".agent/"]
+
+[complexity]
+ruff = "ruff"
+complexipy = "complexipy"
 """
 INTAKE_LINE = {
     7: 'Tier: auto — criterion 1: "a task of an approved design and plan"',
@@ -264,6 +269,30 @@ def test_a_files_read_that_fails_or_may_be_cut_fails_each_check_that_made_it(  #
         "evidence": error,
         "migrations": error,
     }
+
+
+@pytest.mark.parametrize(
+    ("complexity", "outcome"),
+    [
+        ("kept", (False, "no feature or review_round checkpoint; run `yesmerge complexity checkpoint --kind feature`")),
+        ("removed", (True, gate.NO_COMPLEXITY_DETAIL)),
+    ],
+)  # fmt: skip
+@pytest.mark.usefixtures("fake")
+def test_a_python_pr_without_a_checkpoint_passes_only_in_a_project_without_complexity(  # noqa: PLR0913 -- pytest gives each fixture as its own parameter
+    database: sqlite3.Connection,
+    checkout: Path,
+    capsys: pytest.CaptureFixture[str],
+    complexity: str,
+    outcome: tuple[bool, str],
+) -> None:
+    """PR #7 at tier auto changes `app/widget.py`, and its work item has no complexity checkpoint."""
+    database.execute("DELETE FROM complexity_checkpoints")
+    if complexity == "removed":
+        (checkout / "yesmerge.toml").write_text(YESMERGE_TOML.split("[complexity]")[0])
+    (result,) = printed_json(capsys, "7")
+    (measured,) = [check for check in result["checks"] if check["name"] == "checkpoint"]
+    assert (measured["passed"], measured["detail"]) == outcome
 
 
 @pytest.mark.usefixtures("database")
