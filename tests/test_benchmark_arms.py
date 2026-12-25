@@ -618,7 +618,7 @@ def test_the_sign_in_command_checks_the_sign_ins_and_then_keeps_them(fake_docker
     (signed_in,) = [call for call in calls if "--tty" in call]
     assert sign_ins.SIGN_IN in signed_in
     assert sign_ins_file.read_bytes() == sign_ins_archive()
-    assert oct(sign_ins_file.stat().st_mode & 0o777) == oct(sign_ins.SIGN_INS_MODE)
+    assert sys.platform == "win32" or oct(sign_ins_file.stat().st_mode & 0o777) == oct(sign_ins.SIGN_INS_MODE)
     ready = [index for index, call in enumerate(calls) if any(turn in call for turn in sign_ins.READY_TURNS)]
     (kept,) = [index for index, call in enumerate(calls) if "tar -c" in call]
     # The save comes after the turns, so that the archive keeps each token that a turn replaced.

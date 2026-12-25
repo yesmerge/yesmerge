@@ -12,14 +12,15 @@ from linux_scenario import Step
 CLAUDE_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN=claude-secret"
 GITHUB_TOKEN = "GH_TOKEN=github-secret"
 #: A Docker program for the tests. It logs each call with its input, then answers with the output and
-#: the exit status of the first answer whose text its arguments hold, or with nothing and 0. A call
-#: with `--tty` takes its input from the human's terminal, so the program reads none: on Windows the
-#: inherited input of a test process stays open, and a read would wait forever.
+#: the exit status of the first answer whose text its arguments hold, or with nothing and 0. It reads
+#: its input as UTF-8, as the container does. A call with `--tty` takes its input from the human's
+#: terminal, so the program reads none: on Windows the inherited input of a test process stays open,
+#: and a read would wait forever.
 FAKE_DOCKER = """\
 import json, os, sys
 config = json.load(open(os.environ["FAKE_DOCKER"], encoding="utf-8"))
 arguments = " ".join(sys.argv[1:])
-stdin = sys.stdin.read() if "--interactive" in sys.argv and "--tty" not in sys.argv else ""
+stdin = sys.stdin.buffer.read().decode() if "--interactive" in sys.argv and "--tty" not in sys.argv else ""
 with open(config["log"], "a", encoding="utf-8") as log:
     log.write(json.dumps({"arguments": arguments, "stdin": stdin}) + "\\n")
 for text, output, status in config["answers"]:
