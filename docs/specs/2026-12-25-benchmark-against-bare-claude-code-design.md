@@ -494,7 +494,7 @@ its block and its kind.
   built YesMerge, and that agents under YesMerge's cycle built the benchmark.
 - **One command**: The README of `benchmark/` gives the commands that build the image and run one
   block, so that an outside reader can repeat a block with their own plans.
-- **A secret in a transcript**: Before the publication, `benchmark report --secrets` searches every
+- **A secret in a transcript**: Before the publication, `benchmark audit --secrets` searches every
   transcript with `found_secrets` and `found_labels`, for each token that the driver wrote into a
   container. The publication waits while a hit stands.
 
