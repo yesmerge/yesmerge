@@ -270,6 +270,19 @@ def installed_from_the_repository(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("yesmerge.origins.uv_tool.from_package_index", lambda: False)
 
 
+#: The variable that makes `uv run` run in the environment as it is, with no sync.
+UV_NO_SYNC_VARIABLE = "UV_NO_SYNC"
+
+
+@pytest.fixture(autouse=True)
+def uv_run_without_a_sync(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every `uv run` that a test starts leaves the test run's own install of YesMerge as it is. The
+    `[tool.uv]` table of `pyproject.toml` makes each `uv run` in this checkout reinstall YesMerge.
+    The reinstall removes the package's metadata for a moment, so another worker's read of the version
+    would get `None` or `PackageNotFoundError`."""
+    monkeypatch.setenv(UV_NO_SYNC_VARIABLE, "1")
+
+
 @pytest.fixture(autouse=True)
 def outside_a_session(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every test runs a command as the human's terminal runs it, outside any Claude session and with
