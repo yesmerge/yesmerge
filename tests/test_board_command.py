@@ -259,6 +259,7 @@ def test_the_inbox_ends_with_the_guard_confirmations_and_the_list_of_keeps_of_24
     insert(database, "guard_confirmations", row | {"confirmed_at": utc_text(fake.now)})
     keep = {"project_id": 1, "kind": "file", "signal": "issue-count", "path": "src/a.py", "model": "claude-opus-5-5"}
     keep |= {"answer": "keep", "report": "keep it", "started_at": utc_text(fake.now), "ended_at": utc_text(fake.now)}
+    keep |= {"recorded_at": utc_text(fake.now)}
     insert(database, "challenges", keep)
     assert printed(capsys, "inbox")[-2:] == [
         "1 guard confirmation in the last 24 hours: `yesmerge confirmations` lists them",

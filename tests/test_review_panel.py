@@ -32,6 +32,7 @@ def answer(database: sqlite3.Connection, given: tuple[str, str, str]) -> None:
     signal, given_answer, key = given
     row = {"project_id": 1, "kind": "pr", "work_item_id": 1, "signal": signal, "model": "claude-opus-5-5"}
     row |= {"answer": given_answer, "report": "the report", "started_at": STARTED, "ended_at": STARTED}
+    row |= {"recorded_at": STARTED}
     insert(database, "challenges", row | {"event_key": key})
 
 

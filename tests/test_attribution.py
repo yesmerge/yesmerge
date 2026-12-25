@@ -656,7 +656,8 @@ def test_the_rules_read_the_runs_the_cursors_and_the_bash_spans_of_the_database(
 
 def challenge_run(session: str | None, **fields: object) -> dict[str, object]:
     """A row of `challenges` or `failed_challenge_runs` of project 1 by `session`."""
-    return {"project_id": 1, "model": OPUS, "session_id": session, "started_at": T0, "ended_at": T1} | fields
+    times = {"started_at": T0, "ended_at": T1, "recorded_at": T1}
+    return {"project_id": 1, "model": OPUS, "session_id": session} | times | fields
 
 
 def answer(kind: InputKind, at: datetime, call_id: str | None) -> AnsweredInput:

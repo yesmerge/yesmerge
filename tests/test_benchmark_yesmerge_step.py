@@ -25,10 +25,18 @@ from benchmark.records import (
     TrajectoryRecord,
 )
 from benchmark.step import Progress
-from benchmark.yesmerge_step import CAP_REASON, REVIEW_TOKENS_HEADER, cap_item, issue_of_item, review_tokens
+from benchmark.yesmerge_step import (
+    CAP_REASON,
+    CODEX_AND_GEMINI_TOKENS_HEADER,
+    cap_item,
+    codex_and_gemini_tokens,
+    issue_of_item,
+)
+from yesmerge.models.challenges import ChallengeSubject, NewChallenge, NewFailedChallengeRun, NewShadowRanking
 from yesmerge.models.reviews import NewReviewRun, Vendor
 from yesmerge.models.usage import TokenCounts, UsageByModel
 from yesmerge.models.work import NewWorkItem
+from yesmerge.store.challenges import add_challenge, add_failed_challenge_runs, add_shadow_ranking
 from yesmerge.store.connection import open_database
 from yesmerge.store.projects import add_project
 from yesmerge.store.reviews import add_review_run
@@ -272,9 +280,92 @@ def test_the_review_tokens_of_a_step_count_each_codex_and_gemini_session_recorde
             add_review_run(connection, review_run(item, reviewed), [])
     monkeypatch.setattr(container, "checked_run", run_on_this_machine)
 
-    tokens = review_tokens(trajectory(TOY_ROADMAP), NOW, NOW + timedelta(hours=4))
+    tokens = codex_and_gemini_tokens(trajectory(TOY_ROADMAP), NOW, NOW + timedelta(hours=4))
 
     assert tokens == {CODEX_MODEL: newest[CODEX_MODEL] + first[CODEX_MODEL]} | gemini
+
+
+#: The end of each run of the direction check that the test stores, before every window of the test.
+#: The store writes the row of each run at the real time of the write, and the test reads the same
+#: clock between the writes to place the start and the end of the window.
+RUN_ENDED_AT = datetime(2026, 1, 4, 9, tzinfo=UTC)
+
+
+class StoredRun(NamedTuple):
+    """One run of the direction check to store: its session, its model and its tokens. A Claude run
+    has no tokens."""
+
+    session: str
+    model: str
+    usage: UsageByModel | None
+
+
+def answered_run(subject: ChallengeSubject, run: StoredRun) -> NewChallenge:
+    return NewChallenge(
+        **subject.model_dump(),
+        model=run.model,
+        session_id=run.session,
+        answer=None,
+        cause=None,
+        outside_path=None,
+        report="the report",
+        started_at=RUN_ENDED_AT - timedelta(hours=1),
+        ended_at=RUN_ENDED_AT,
+        usage=run.usage,
+    )
+
+
+@only_on_posix
+def test_the_tokens_of_a_step_count_each_codex_and_gemini_run_of_the_direction_check_written_in_its_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inventor = {CODEX_MODEL: TokenCounts(input=10, output=20, cache_read=30)}
+    judge = {GEMINI_MODEL: TokenCounts(input=1, output=2, cache_read=3)}
+    shadow = {CODEX_MODEL: TokenCounts(input=4, output=5, cache_write=6, cache_read=7)}
+    failed = {GEMINI_MODEL: TokenCounts(input=7, output=8, cache_read=9)}
+    with open_database() as connection:
+        project, _ = add_project(connection, REPOSITORY, tmp_path)
+        subject = ChallengeSubject(
+            project_id=project.id, kind="inventor", work_item_id=None, signal=None, path="src/app.py", issue=9
+        )
+        add_challenge(connection, answered_run(subject, StoredRun("inventor-before", CODEX_MODEL, inventor)))
+        start = datetime.now(UTC)
+        add_challenge(connection, answered_run(subject, StoredRun("inventor-1", CODEX_MODEL, inventor)))
+        add_challenge(connection, answered_run(subject, StoredRun("claude-inventor", MODELS["claude"], None)))
+        judged = subject.model_copy(update={"kind": "judge"})
+        judge_row = add_challenge(connection, answered_run(judged, StoredRun("judge-1", GEMINI_MODEL, judge)))
+        shadow_row = NewShadowRanking(
+            judge_id=judge_row.id,
+            model=CODEX_MODEL,
+            session_id="shadow-1",
+            report="the shadow report",
+            first_title="the first entry",
+            first_kind="cause",
+            usage=shadow,
+            started_at=RUN_ENDED_AT - timedelta(hours=1),
+            ended_at=RUN_ENDED_AT,
+        )
+        add_shadow_ranking(connection, shadow_row)
+        failed_run = NewFailedChallengeRun(
+            **subject.model_dump(),
+            model=GEMINI_MODEL,
+            session_id="failed-1",
+            failure="the run printed no report",
+            usage=failed,
+            started_at=RUN_ENDED_AT - timedelta(hours=1),
+            ended_at=RUN_ENDED_AT,
+        )
+        add_failed_challenge_runs(connection, [failed_run])
+        end = datetime.now(UTC)
+        add_challenge(connection, answered_run(subject, StoredRun("inventor-after", CODEX_MODEL, inventor)))
+    monkeypatch.setattr(container, "checked_run", run_on_this_machine)
+
+    tokens = codex_and_gemini_tokens(trajectory(TOY_ROADMAP), start, end)
+
+    assert tokens == {
+        CODEX_MODEL: inventor[CODEX_MODEL] + shadow[CODEX_MODEL],
+        GEMINI_MODEL: judge[GEMINI_MODEL] + failed[GEMINI_MODEL],
+    }
 
 
 #: The container of the resumed trajectory of the system tests.
@@ -307,7 +398,7 @@ def resumed_answers(answers: Path, port: int, *replies: tuple[str, str, int]) ->
         ("gh issue list --state all", "[]", 0),
         ("yesmerge backlog file", json.dumps({"number": FILED_ISSUE}), 0),
         ("gh issue view", closed_at, 0),
-        ("yesmerge sql --readonly", REVIEW_TOKENS_HEADER, 0),
+        ("yesmerge sql --readonly", CODEX_AND_GEMINI_TOKENS_HEADER, 0),
     )
 
 

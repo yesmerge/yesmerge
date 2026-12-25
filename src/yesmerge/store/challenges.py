@@ -8,7 +8,7 @@ of the dashboard end the module."""
 
 import sqlite3
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 
 from yesmerge.models import YesMergeError
 from yesmerge.models.challenges import (
@@ -29,9 +29,11 @@ from yesmerge.models.work import BACKLOG_BRANCH_PREFIX
 from yesmerge.store.rows import fetch_all, fetch_one, insert_returning, usage_text
 from yesmerge.store.transaction import write_transaction
 
-_COLUMNS = tuple(NewChallenge.model_fields)
-_FAILED_RUN_COLUMNS = tuple(NewFailedChallengeRun.model_fields)
-_SHADOW_COLUMNS = tuple(NewShadowRanking.model_fields)
+#: The column of each run of the direction check that the store fills at the write, as `_stored` says.
+_RECORDED_AT = "recorded_at"
+_COLUMNS = (*NewChallenge.model_fields, _RECORDED_AT)
+_FAILED_RUN_COLUMNS = (*NewFailedChallengeRun.model_fields, _RECORDED_AT)
+_SHADOW_COLUMNS = (*NewShadowRanking.model_fields, _RECORDED_AT)
 #: A row whose answer is a "keep" answer.
 KEEP_ANSWER = f"challenges.answer IN ({', '.join(f"'{answer}'" for answer in sorted(KEEP_ANSWERS))})"
 #: The rows of the list of keeps: each "keep" answer, and each "change" of a file whose
@@ -82,10 +84,7 @@ def add_failed_challenge_runs(
     values = ", ".join(f":{column}" for column in _FAILED_RUN_COLUMNS)
     sql = f"INSERT INTO failed_challenge_runs ({columns}) VALUES ({values}) RETURNING *"
     with write_transaction(connection):
-        return [
-            insert_returning(connection, FailedChallengeRun, sql, run.model_dump() | {"usage": usage_text(run.usage)})
-            for run in runs
-        ]
+        return [insert_returning(connection, FailedChallengeRun, sql, _stored(run)) for run in runs]
 
 
 def add_judge(  # noqa: PLR0913 -- one model of the list and the ids would serve only this call
@@ -124,7 +123,7 @@ def add_shadow_ranking(connection: sqlite3.Connection, shadow: NewShadowRanking)
     with write_transaction(connection):
         connection.execute(
             f"INSERT INTO shadow_rankings ({columns}) VALUES ({values})",
-            shadow.model_dump() | {"usage": usage_text(shadow.usage)},
+            _stored(shadow),
         )
 
 
@@ -187,8 +186,15 @@ def _insert_challenge(connection: sqlite3.Connection, challenge: NewChallenge) -
         connection,
         Challenge,
         f"INSERT INTO challenges ({columns}) VALUES ({values}) RETURNING *",
-        challenge.model_dump() | {"usage": usage_text(challenge.usage)},
+        _stored(challenge),
     )
+
+
+def _stored(run: NewChallenge | NewFailedChallengeRun | NewShadowRanking) -> Mapping[str, object]:
+    """The values of the row of `run`: its fields, its tokens as JSON text, and the time of the write
+    in `recorded_at`. YesMerge writes the row after the run ends, so `recorded_at` can lie after the
+    run's `ended_at`."""
+    return run.model_dump() | {"usage": usage_text(run.usage), _RECORDED_AT: datetime.now(UTC)}
 
 
 def challenge_of_id(connection: sqlite3.Connection, project_id: int, challenge_id: int) -> Challenge:
