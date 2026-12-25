@@ -1,3 +1,4 @@
+import hashlib
 import json
 import socket
 import time
@@ -6,10 +7,10 @@ from pathlib import Path
 from typing import NamedTuple
 from uuid import UUID
 
+import container_tools
 import pytest
 from benchmark_fakes import (
     CLAUDE_TOKEN,
-    GITHUB_TOKEN,
     SESSIONS,
     TOY_ROADMAP,
     result_line,
@@ -64,12 +65,16 @@ def test_run_hands_out_each_task_and_bug_report_resumes_each_stop_and_records_th
     fake_docker: Path, seed_app: int, capsys: pytest.CaptureFixture[str]
 ) -> None:
     log = trajectory_answers(fake_docker, seed_app)
+    # The test account's token stands in for a token that the first session printed.
+    written_token = f"GH_TOKEN={SESSIONS[0]}"
+    container_tools.TEST_ACCOUNT_FILE.write_text(f"{written_token}\n", encoding="utf-8")
 
     status = benchmark_main.main(["run", "--arm", "bare", "--block", "0", "--roadmap", str(TOY_ROADMAP)])
 
     output = capsys.readouterr().out
     assert status == 0, output
-    assert "secret" not in output
+    assert_first_token_masked(run.RESULTS / "bare-0")
+    assert [text for text in ("secret", str(SESSIONS[0])) if text in output] == []
     assert output.startswith("stop T01: spend\nstep T01: delivered\nstop T01-B01: spend\nstep T01-B01: delivered\n")
     lines = records_of(run.RESULTS / "bare-0")
     kinds = [json.loads(line)["kind"] for line in lines]
@@ -110,8 +115,18 @@ def test_run_hands_out_each_task_and_bug_report_resumes_each_stop_and_records_th
     assert measured.source_lines is not None
     assert measured.source_lines > 0
     written = {call["stdin"] for call in logged_calls(log) if call["stdin"]}
-    assert {f"{GITHUB_TOKEN}\n", f"{CLAUDE_TOKEN}\n"} <= written
+    assert {f"{written_token}\n", f"{CLAUDE_TOKEN}\n"} <= written
     assert calls[-1] == f"rm --force {measured.repository}"
+
+
+def assert_first_token_masked(folder: Path) -> None:
+    """The first session's id, the written token of the test account, is in no copied transcript of
+    the session and in no file of digests, which holds its digest."""
+    first_transcript = folder / "transcripts" / "T01" / "-home-yesmerge-test-repository" / f"{SESSIONS[0]}.jsonl"
+    assert str(SESSIONS[0]) not in first_transcript.read_text(encoding="utf-8")
+    digests = (folder / run.DIGESTS_FILE).read_text(encoding="utf-8")
+    assert str(SESSIONS[0]) not in digests
+    assert hashlib.sha256(str(SESSIONS[0]).encode()).hexdigest() in digests
 
 
 def write_records(folder: Path, *lines: str) -> None:
@@ -150,10 +165,14 @@ def test_resume_continues_the_session_of_a_hand_over_without_its_step(
     later_sessions = iter(SESSIONS[2:])
     monkeypatch.setattr(arms, "uuid4", lambda: next(later_sessions))
     log = trajectory_answers(fake_docker, seed_app, saved=(SESSIONS[1],))
+    # The host's token stands in for a token that the resumed session printed.
+    container_tools.TEST_ACCOUNT_FILE.write_text(f"GH_TOKEN={SESSIONS[1]}\n", encoding="utf-8")
 
     status = benchmark_main.main(["run", "--arm", "bare", "--block", "0", "--roadmap", str(TOY_ROADMAP), "--resume"])
 
     assert status == 0
+    repair = folder / "transcripts" / "T01-B01" / "-home-yesmerge-test-repository" / f"{SESSIONS[1]}.jsonl"
+    assert str(SESSIONS[1]) not in repair.read_text(encoding="utf-8")
     calls = [call["arguments"] for call in logged_calls(log)]
     assert calls[0] == "start benchmark-bare-0-abcdef"
     assert not [call for call in calls if "gh repo create" in call or f"--session-id {SESSIONS[1]}" in call]
@@ -202,6 +221,43 @@ def test_run_refuses_a_second_start_and_a_resume_without_a_hand_over(
 
     with pytest.raises(run.RunError, match=case.fault):
         run.run_trajectory("bare", 0, load(TOY_ROADMAP), resume=case.resume)
+
+
+class DigestCase(NamedTuple):
+    """The line of the container's token file of the test account at the resume, and the fault of
+    the resume, None when it passes."""
+
+    held: str
+    fault: str | None
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        DigestCase("GH_TOKEN=written-secret", None),
+        DigestCase("GH_TOKEN=changed-by-the-arm", "a token of test-account.env that the driver wrote"),
+    ],
+)
+def test_a_resume_refuses_a_written_token_that_no_token_file_holds(
+    driver_folders: Path, fake_docker: Path, case: DigestCase
+) -> None:
+    write_answers(
+        fake_docker,
+        ("8000/tcp", "127.0.0.1:1", 0),
+        (f"cat {container.TOKENS}/test-account.env", case.held, 0),
+    )
+    folder = driver_folders / "bare-0"
+    write_records(folder, handover("T01", SESSIONS[0]))
+    digest = hashlib.sha256(b"written-secret").hexdigest()
+    (folder / run.DIGESTS_FILE).write_text(json.dumps({"test-account.env": [digest]}), encoding="utf-8")
+
+    if case.fault is None:
+        resumed = run._resumed("bare", 0, load(TOY_ROADMAP))  # pyright: ignore[reportPrivateUsage]
+        assert "written-secret" in resumed.tokens
+    else:
+        with pytest.raises(run.RunError, match=case.fault) as refusal:
+            run._resumed("bare", 0, load(TOY_ROADMAP))  # pyright: ignore[reportPrivateUsage]
+        assert str(container_tools.TEST_ACCOUNT_FILE) in str(refusal.value)
 
 
 @only_on_posix
@@ -354,28 +410,48 @@ def test_a_step_at_the_cap_closes_each_open_pull_request(fake_docker: Path, tmp_
     assert any(arms.CLOSE_OPEN_PULL_REQUESTS in call["arguments"] for call in logged_calls(log))
 
 
-def test_a_step_records_each_transcript_that_holds_a_token_value_of_the_container(
-    fake_docker: Path, tmp_path: Path
+class MaskedStepCase(NamedTuple):
+    """The token values that the run knows the driver wrote, and the line of the container's token
+    file of the test account at the step's end."""
+
+    written: tuple[str, ...]
+    held: str
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        MaskedStepCase((str(SESSIONS[0]),), "GH_TOKEN=changed-by-the-arm"),
+        MaskedStepCase((), f"GH_TOKEN={SESSIONS[0]}\nOTHER="),
+    ],
+)
+def test_a_step_masks_each_written_and_each_held_token_value_in_its_transcripts(
+    fake_docker: Path, tmp_path: Path, case: MaskedStepCase
 ) -> None:
     # The fake Docker writes the session id into the copied transcript, so the id stands in for a
-    # token that the session printed. The token of the Claude file is in no transcript.
+    # token that the session printed.
     write_answers(
         fake_docker,
         ("claude -p", "", 124),
-        (f"cat {container.TOKENS}/test-account.env", f"GH_TOKEN={SESSIONS[0]}\nOTHER=", 0),
+        (f"cat {container.TOKENS}/test-account.env", case.held, 0),
         (f"cat {container.TOKENS}/claude.env", 'CLAUDE_CODE_OAUTH_TOKEN="claude-secret"', 0),
     )
     folder = tmp_path / "trajectory"
     folder.mkdir()
-    trajectory = run.Trajectory(arm="bare", block=0, roadmap=load(TOY_ROADMAP), container="c", port=1, folder=folder)
+    trajectory = run.Trajectory(
+        arm="bare", block=0, roadmap=load(TOY_ROADMAP), container="c", port=1, folder=folder, tokens=case.written
+    )
     started = Handover(arm="bare", block=0, item="T01", session_id=str(SESSIONS[0]), at=NOW - steps.STEP_CAP)
 
     worked(trajectory, started)
 
+    transcript = folder / "transcripts" / "T01" / "-home-yesmerge-test-repository" / f"{SESSIONS[0]}.jsonl"
+    text = transcript.read_text(encoding="utf-8")
+    assert str(SESSIONS[0]) not in text
+    assert '"id": "{secret}first"' in text
     (record,) = records.read(folder / "records.jsonl")
     assert isinstance(record, StepRecord)
-    ((path, hit),) = record.token_hits.items()
-    assert (path, hit.labels) == (f"-home-yesmerge-test-repository/{SESSIONS[0]}.jsonl", ("token 1 of the container",))
+    assert record.tokens["claude-opus-5-5"].output == 400
     assert record.audit_hits == ()
 
 

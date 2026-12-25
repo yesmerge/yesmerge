@@ -613,9 +613,13 @@ its block and its kind.
   built YesMerge, and that agents under YesMerge's cycle built the benchmark.
 - **One command**: The README of `benchmark/` gives the commands that build the image and run one
   block, so that an outside reader can repeat a block with their own plans.
-- **A secret in a transcript**: Before the publication, `benchmark audit --secrets` searches every
-  transcript with `found_secrets` and `found_labels`, for each token that the driver wrote into a
-  container. The publication waits while a hit stands.
+- **A secret in a transcript**: After the driver copies the transcripts of a step out of the
+  container, it writes `{secret}` in place of each token value that it wrote into the container,
+  and of each one that the container holds at the step's end. Before the publication,
+  `benchmark audit --secrets` searches every transcript with `found_secrets`, and with
+  `found_labels` for each token of the current token files. The publication waits while a hit
+  stands. The protocol document says that a published transcript may hold `{secret}` in place of a
+  token.
 
 #### 3.10 What the benchmark does not measure
 

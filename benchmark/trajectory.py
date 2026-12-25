@@ -35,7 +35,9 @@ class _VerifyOutput(FrozenModel):
 @dataclass(frozen=True)
 class Trajectory:
     """One trajectory: its arm, its block, its roadmap, its container, which also names its
-    repository, the host's port of the app, and its folder on the host."""
+    repository, the host's port of the app, and its folder on the host. `tokens` holds the token
+    values that the driver wrote into the container: at a new trajectory the values of the written
+    files, and at a resume the values of the token files of the container and of the host."""
 
     arm: str
     block: int
@@ -43,6 +45,7 @@ class Trajectory:
     container: str
     port: int
     folder: Path
+    tokens: tuple[str, ...] = ()
 
     @property
     def checkout(self) -> str:

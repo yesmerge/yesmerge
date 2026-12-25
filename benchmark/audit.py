@@ -4,22 +4,18 @@ fetch of upstream's repository or package, and for a call that lists the test ac
 repositories or names another one. A tool result and the text of an edit can name upstream without
 a fetch, such as the seed's own README. A hit voids the block.
 
-The driver also searches the step's transcripts for each token value of the container, and keeps
-these token hits in the step record. Before the publication, `benchmark audit --secrets` searches
-every transcript for each token of the current token files, and prints its hits with the token hits
-of the step records."""
+Before the audit, the driver writes `SECRET_MASK` in place of each token value of the container in
+the step's transcripts. Before the publication, `benchmark audit --secrets` searches every
+transcript for the form of a token and for each token of the current token files."""
 
-import hashlib
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from pydantic import BaseModel, ValidationError
 
-from benchmark import records
-from benchmark.records import TokenHit
 from benchmark.roadmap import Roadmap
-from yesmerge.config.private_text import LeakTerm, found_labels, found_secrets
+from yesmerge.config.private_text import SECRET_MASK, LeakTerm, found_labels, found_secrets
 
 #: The texts of a call that lists the repositories of the signed-in account, or searches all of them.
 REPOSITORY_LISTS = ("gh repo list", "gh search repos", "user/repos")
@@ -102,33 +98,31 @@ def _tool_calls(text: str) -> list[str]:
     return calls
 
 
-def token_hits(transcripts: Path, tokens: Sequence[str]) -> dict[str, TokenHit]:
-    """The token hit of each file below the folder `transcripts` that holds a value of `tokens`, by
-    the file's path below the folder."""
-    terms = [LeakTerm(f"token {number} of the container", token) for number, token in enumerate(tokens, start=1)]
-    hits: dict[str, TokenHit] = {}
+def mask_tokens(transcripts: Path, tokens: Iterable[str]) -> None:
+    """Write `SECRET_MASK` in place of each value of `tokens` in each file below the folder
+    `transcripts`. The longer value goes first, so that a shorter value inside it leaves no part of
+    it. The mask compares bytes, so that it keeps every other byte of a file as it was."""
+    values = [token.encode() for token in sorted(set(tokens), key=len, reverse=True) if token]
     for path in _files(transcripts):
-        if labels := found_labels([_text(path)], terms):
-            hits[path.relative_to(transcripts).as_posix()] = TokenHit(labels=labels, digest=_digest(path))
-    return hits
+        content = path.read_bytes()
+        masked = content
+        for value in values:
+            masked = masked.replace(value, SECRET_MASK.encode())
+        if masked != content:
+            path.write_bytes(masked)
 
 
 def secret_hits(results: Path, tokens: Sequence[str]) -> list[str]:
     """One line for each transcript below the folder `results` that holds a secret, with its path
-    and the labels of its secrets. The labels come from `found_secrets`, from the values of `tokens`,
-    and from the token hit of its step record. A token hit counts while the transcript keeps its
-    digest, also after a token file changed."""
+    and the labels of its secrets. The labels come from `found_secrets` and from the values of
+    `tokens`."""
     terms = [LeakTerm(f"token {number} that the driver wrote", token) for number, token in enumerate(tokens, start=1)]
-    labels: dict[Path, tuple[str, ...]] = {}
+    lines: list[str] = []
     for path in sorted(file for file in results.glob("*/transcripts/**/*") if file.is_file()):
         texts = [_text(path)]
-        labels[path] = (*found_secrets(texts), *found_labels(texts, terms))
-    for folder, step in records.steps(results):
-        for name, hit in step.token_hits.items():
-            path = folder / "transcripts" / step.item / name
-            if path.is_file() and _digest(path) == hit.digest:
-                labels[path] = (*labels.get(path, ()), *hit.labels)
-    return [f"{path}: {', '.join(found)}" for path, found in sorted(labels.items()) if found]
+        if found := (*found_secrets(texts), *found_labels(texts, terms)):
+            lines.append(f"{path}: {', '.join(found)}")
+    return lines
 
 
 def _texts(folder: Path) -> list[str]:
@@ -137,10 +131,6 @@ def _texts(folder: Path) -> list[str]:
 
 def _files(folder: Path) -> list[Path]:
     return [path for path in sorted(folder.rglob("*")) if path.is_file()]
-
-
-def _digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _text(path: Path) -> str:

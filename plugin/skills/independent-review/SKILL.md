@@ -218,7 +218,7 @@ breadth and concentration in round 1, and for a repeat in each later round.
 |---|---|---|
 | **Breadth** | two or more groups whose fixes share no code and could merge as separate PRs | the PR is several PRs |
 | **Concentration** | three or more distinct defects on one subject, each with a fix of its own | that subject is too complicated |
-| **Repeat** | a finding that scores 4 or higher and touches a fix of an earlier round | the earlier fix treated one case, and the cause of the defects lies in the requirement, the design or the code around the fix |
+| **Repeat** | a finding that scores 4 or higher, touches a fix of an earlier round, and needs a fix outside the test files, such as outside `tests/` | the earlier fix treated one case, and the cause of the defects lies in the requirement, the design or the code around the fix |
 
 - **One smell**: Name at most one smell in a round.
 - **Escalate**: Escalate the finding that shows the smell most clearly. Name the smell in a new
