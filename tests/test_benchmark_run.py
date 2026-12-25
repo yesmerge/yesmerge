@@ -313,6 +313,7 @@ class RefusedRunCase(NamedTuple):
     "case",
     [
         RefusedRunCase(True, False, False, "already holds a trajectory: continue it with --resume"),
+        RefusedRunCase(False, True, False, "already holds a trajectory: continue it with --resume"),
         RefusedRunCase(False, False, True, "holds no trajectory to resume"),
         RefusedRunCase(True, False, True, "holds no hand-over: remove the container benchmark-bare-0-abcdef"),
         RefusedRunCase(True, True, True, "holds a finished trajectory"),

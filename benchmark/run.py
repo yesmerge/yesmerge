@@ -210,7 +210,7 @@ def _locked(folder: Path) -> Generator[None]:
 def _started(arm: str, block: int, roadmap: Roadmap) -> Trajectory:
     """Start the container of a new trajectory, and prepare its repository."""
     folder = trajectory_folder(arm, block)
-    if (folder / CONTAINER_FILE).exists():
+    if (folder / CONTAINER_FILE).exists() or (folder / RECORDS_FILE).exists():
         raise RunError(f"{folder} already holds a trajectory: continue it with --resume")
     files = token_files()
     for image, image_folder in ((BASE_IMAGE, BASE_IMAGE_FOLDER), (container.IMAGE, IMAGE_FOLDER)):
