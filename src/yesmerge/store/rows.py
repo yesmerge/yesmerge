@@ -24,6 +24,7 @@ JSON_COLUMNS = frozenset(
         "later_repairs",
         "answered",
         "called",
+        "smells",
     }
 )
 _USAGE = TypeAdapter(UsageByModel)

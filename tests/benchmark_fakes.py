@@ -1,6 +1,6 @@
 """The fakes of the tests of the benchmark's driver: a fake Docker program that also copies folders
-out, the toy roadmap's seed app on the host, token files and a results folder in place of the
-machine's own, and a delivery after each resumed turn. `conftest.py` loads this module as a plugin,
+out, the toy roadmap's seed app on the host, token files, a results folder and a file of sign-ins in
+place of the machine's own, and a delivery after each resumed turn. `conftest.py` loads this module as a plugin,
 so that each test file of the driver gets its fixtures."""
 
 import json
@@ -17,7 +17,7 @@ import container_tools
 import pytest
 from test_linux_scenario import FAKE_DOCKER, logged_calls, use_fake_docker
 
-from benchmark import arms, run
+from benchmark import arms, run, sign_ins
 
 TOY_ROADMAP = Path(__file__).resolve().parents[1] / "benchmark" / "toy_roadmap"
 CLAUDE_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN=claude-secret"
@@ -154,6 +154,14 @@ def driver_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     sessions = iter(SESSIONS)
     monkeypatch.setattr(arms, "uuid4", lambda: next(sessions))
     return tmp_path / "results"
+
+
+@pytest.fixture
+def sign_ins_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The file of the sign-ins of the arm `yesmerge`, in place of the machine's own."""
+    path = tmp_path / "benchmark-sign-ins.tar"
+    monkeypatch.setattr(sign_ins, "SIGN_INS_FILE", path)
+    return path
 
 
 @pytest.fixture

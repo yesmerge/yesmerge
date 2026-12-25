@@ -1,5 +1,6 @@
 """The `review_runs` and `review_findings` tables: the reviews of a work item and their findings."""
 
+import json
 import sqlite3
 from collections.abc import Sequence
 from datetime import datetime
@@ -44,6 +45,9 @@ _TRIAGE_FIELDS = (
     "score",
     "fix_disposition",
     "note",
+    "smells",
+    "same_defect_as",
+    "escalation_reason",
 )
 #: The fields of a run that a second record of the run must repeat. A second record neither
 #: compares nor writes the effort and the skip reason, so it refuses no run that YesMerge recorded
@@ -126,7 +130,7 @@ def add_review_run(
             return StoredReviewRun(run=_retriage(connection, run, findings), retriaged=True)
         connection.executemany(
             _insert("review_findings", _FINDING_COLUMNS),
-            [finding.model_dump() | {"run_id": stored.id} for finding in findings],
+            [_finding_row(finding) | {"run_id": stored.id} for finding in findings],
         )
     return StoredReviewRun(run=stored, retriaged=False)
 
@@ -256,7 +260,11 @@ def _retriage(connection: sqlite3.Connection, run: NewReviewRun, findings: Seque
     assignments = ", ".join(f"{field} = :{field}" for field in _TRIAGE_FIELDS)
     connection.executemany(
         f"UPDATE review_findings SET {assignments} WHERE run_id = :run_id AND dedup_key = :dedup_key",
-        [finding.model_dump(include={"dedup_key", *_TRIAGE_FIELDS}) | {"run_id": stored.id} for finding in findings],
+        [
+            {field: value for field, value in _finding_row(finding).items() if field in {"dedup_key", *_TRIAGE_FIELDS}}
+            | {"run_id": stored.id}
+            for finding in findings
+        ],
     )
     return stored
 
@@ -272,6 +280,12 @@ def _stored_run(connection: sqlite3.Connection, run: NewReviewRun) -> ReviewRun:
     if stored is None:
         raise AssertionError(f"the unique key of review_runs refused a run it cannot find: {run}")
     return stored
+
+
+def _finding_row(finding: NewReviewFinding) -> dict[str, object]:
+    """The columns of a finding's row, with its smells as JSON text."""
+    row: dict[str, object] = finding.model_dump()
+    return row | {"smells": json.dumps(finding.smells)}
 
 
 def _insert(table: str, columns: Sequence[str]) -> str:

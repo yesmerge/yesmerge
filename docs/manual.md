@@ -1449,7 +1449,9 @@ age old.
 
   The JSON lists under `problems` each board read, each read of a PR body, each read of a session
   file and a read of the session list or the process table that failed, with its project. A failed read of one task leaves that part of the task
-  empty, and keeps the task. The command still exits 0. The command refuses `--all` without
+  empty, and keeps the task. Each problem has a `kind`: `board` for a failed board read, which can
+  leave out a waiting task, and `task` for every other failed read, which keeps every task. The
+  command still exits 0. The command refuses `--all` without
   `--json` or `--tree`.
 - `yesmerge inbox --tree` prints the same tasks as markdown, short enough for a phone:
   each project, its plans, and the tasks of each plan, numbered in one sequence. A project and a plan
@@ -2320,7 +2322,9 @@ a `throttled` launch note on each such issue.
   "change" of a file whose cause is the code.
 
 At tier auto the gate's check `escalations_answered` fails while an escalated finding holds neither
-the answer `keep, apply the fix` nor the answer `keep, leave the fix out`. The gate's check
+the answer `keep, apply the fix` nor the answer `keep, leave the fix out`. One answer holds for each
+escalated finding of one defect: the findings that share one `dedup_key`, and each finding that names
+the first finding of the defect in `same_defect_as`. The gate's check
 `direction` fails while an event of the signal `forecast`, `second-review`, `complexity` or
 `review-fixes` holds no `keep` answer. At the signal `second-review` the answer `change, rewrite`
 passes too. The gate's check `protected_paths` reads the signal `protected-change`, as the section

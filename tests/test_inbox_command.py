@@ -130,7 +130,7 @@ def test_a_failed_read_of_a_pr_body_leaves_the_task_with_an_empty_ask_and_names_
         ("acme/widget#9", PULL_REQUEST_BODY),
     ]
     [problem] = shown.problems
-    assert problem.repo == "acme/widget"
+    assert (problem.repo, problem.kind) == ("acme/widget", "task")
     assert problem.problem.startswith("PR #2: the whole ask lacks the body: ")
 
 
@@ -158,6 +158,7 @@ def test_a_session_file_that_cannot_be_read_leaves_the_task_without_a_link_and_n
     assert [task.task for task in shown.tasks] == ["acme/widget#2", "acme/widget#9"]
     assert shown.tasks[0].remote_control_url is None
     [problem] = shown.problems
+    assert problem.kind == "task"
     assert problem.problem.startswith("session session-new: no Remote Control link: ")
 
 
@@ -212,7 +213,7 @@ def test_every_project_lists_its_tasks_in_the_order_of_needs_you_and_a_failed_re
     (gadget / "yesmerge.toml").write_text("[project\n", encoding="utf-8")
     shown = inbox_command(capsys, "--all")
     assert [task.task for task in shown.tasks] == ["acme/widget#2", "acme/widget#9", "acme/widget:widget/T4"]
-    assert [problem.repo for problem in shown.problems] == ["acme/gadget"]
+    assert [(problem.repo, problem.kind) for problem in shown.problems] == [("acme/gadget", "board")]
 
 
 @pytest.mark.usefixtures("board_database")
@@ -409,6 +410,7 @@ def test_a_failed_read_of_the_session_list_still_prints_the_json(  # noqa: PLR09
     ]
     interactive_session_problem = InboxProblem(
         repo="acme/widget",
+        kind="task",
         problem="the session list or the process table: no task names its interactive session: `claude agents --json` "
         "did not finish within 30 seconds",
     )
@@ -416,7 +418,9 @@ def test_a_failed_read_of_the_session_list_still_prints_the_json(  # noqa: PLR09
     fake_claude.list_fails = True
     shown = inbox_command(capsys)
     assert shown.tasks == ()
-    board_problem = InboxProblem(repo="acme/widget", problem="`claude agents --json` exited 1: not logged in")
+    board_problem = InboxProblem(
+        repo="acme/widget", kind="board", problem="`claude agents --json` exited 1: not logged in"
+    )
     assert shown.problems == (board_problem, interactive_session_problem)
 
 

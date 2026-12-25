@@ -2111,6 +2111,26 @@ def test_the_second_review_reads_the_diff_comments_through_the_records_only_afte
     assert (len(events), asked) == ((1, [PR]) if reads else (0, []))
 
 
+def test_a_smell_of_round_1_raises_second_review_after_a_round_2_without_a_serious_finding(
+    database: sqlite3.Connection, fake_github: FakeGithub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The challenger reads the smell sentence, and the command reads no diff comment for a smell."""
+    second_round(database, work_item(database, fake_github), monkeypatch, 1)
+    database.execute(f"UPDATE review_findings SET smells = '[\"breadth\"]' WHERE dedup_key = '{PR}-code-01'")
+    database.commit()
+
+    def ask_github(_repo: str, _number: int, _timeout: float) -> list[DiffComment]:
+        pytest.fail("the records asked GitHub for the diff comments of a smell")
+
+    monkeypatch.setattr(github, "diff_comments", ask_github)
+    runs = FakeRuns((0, "## 11. Verdict\nThe design holds.\nANSWER: keep\nOUTSIDE: none\nCAUSE: code"))
+    assert challenge_pr(monkeypatch, runs, "second-review") == 0
+    assert (
+        "recorded a smell on a finding: finding 1, the smells breadth, with the score 1 of 10" in runs.commands[0][-1]
+    )
+    assert rows(database) == [("second-review", "keep", second_review_key(ROUND_1_HEAD))]
+
+
 def test_change_rewrite_at_second_review_is_stored_keeps_the_tier_and_prints_the_subject_and_the_rule(  # noqa: PLR0913
     database: sqlite3.Connection,
     fake_github: FakeGithub,
