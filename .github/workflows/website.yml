@@ -23,6 +23,9 @@ jobs:
       github.repository == 'yesmerge/yesmerge'
       && (github.event_name == 'workflow_dispatch' || github.event.repository.has_pages)
     runs-on: ubuntu-latest
+    # A hung step fails the job in minutes, not after GitHub's default of 6 hours. The four newest deployments
+    # took at most 15 seconds, and the action deploy-pages waits at most 10 minutes for GitHub Pages.
+    timeout-minutes: 15
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
