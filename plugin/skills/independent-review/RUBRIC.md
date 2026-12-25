@@ -1,6 +1,6 @@
 # The fields of a recorded finding
 
-When you record a round, write these three fields of each finding in the triage file.
+When you record a round, write these fields of each finding in the triage file.
 
 ## `gate_failed`
 
@@ -19,6 +19,18 @@ the `independent-review` skill. Write `1` for **Correct?**, `2` for **Worth it?*
 | `replaced` | you applied a fix of your own, such as a fix in another function |
 | `escalated` | the finding is escalated, as *Escalated findings* of the `independent-review` skill says |
 | `none` | the finding failed a gate, so you applied no fix |
+
+## `escalation_reason`
+
+`escalation_reason` names the rule of *Escalated findings* of the `independent-review` skill that
+escalated the finding. Write it on each escalated finding, and leave it out on every other finding.
+When two rules hold, write the value of the first row that holds.
+
+| Value | The rule |
+|---|---|
+| `tier` | the rule on the PR's tier and the tier-human list |
+| `cause` | the rule on a Fix that names the requirement or the design, on a file other than a design spec or a plan |
+| `measure` | the rule on the line `escalate the finding` |
 
 ## `score`
 
