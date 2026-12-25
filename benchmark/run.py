@@ -291,7 +291,7 @@ def _record(step: Step, item: Item) -> None:
     shutil.rmtree(transcripts, ignore_errors=True)
     transcripts.parent.mkdir(exist_ok=True)
     staged = f"{HOME}/step-transcripts/{item.id}"
-    sessions = arms.sessions_of(step)
+    sessions = step.sessions()
     patterns = "*" if sessions is None else " ".join(f"*/{session}.jsonl */{session}" for session in sessions)
     container.checked_run(trajectory.container, STAGE_TRANSCRIPTS.format(staged=staged, patterns=patterns))
     container.copy_out(trajectory.container, staged, transcripts)

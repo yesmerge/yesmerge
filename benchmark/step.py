@@ -97,6 +97,14 @@ class Step:
         waited = sum((wait.end - wait.start for wait in self.progress.waits), timedelta())
         return (STEP_CAP - (datetime.now(UTC) - self.handover.at - waited)).total_seconds()
 
+    def sessions(self) -> tuple[str, ...] | None:
+        """The sessions of the step, or None for every session of the step's time: the runner of
+        `yesmerge` starts the worker's sessions and the reviewers' sessions."""
+        if self.handover.session_id is None:
+            return None
+        review = self.progress.review
+        return (self.handover.session_id,) if review is None else (self.handover.session_id, review.session_id)
+
     def stop(self, kind: StopKind, named: str) -> None:
         """Count one stop of the step, and print it."""
         self.progress.stops.append(Stop(kind=kind, named=named, at=datetime.now(UTC)))
@@ -115,10 +123,8 @@ def opened(trajectory: Trajectory, handover: Handover, *, fresh: bool) -> Step:
     if step.progress_file.exists():
         step.progress = Progress.model_validate_json(step.progress_file.read_text(encoding="utf-8"))
     last = max(step.progress.saved_at, handover.at)
-    review = step.progress.review
-    sessions = (EVERY_SESSION,) if handover.session_id is None else (handover.session_id,)
-    for session_id in (*sessions, None if review is None else review.session_id):
-        if session_id is not None and saved(trajectory, session_id):
+    for session_id in step.sessions() or (EVERY_SESSION,):
+        if saved(trajectory, session_id):
             last = max(last, _last_write(trajectory, session_id))
     now = datetime.now(UTC)
     step.progress.waits.append(Wait(start=min(last, now), end=now))

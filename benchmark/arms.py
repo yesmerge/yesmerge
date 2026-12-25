@@ -159,15 +159,6 @@ def work(step: Step, item: Item) -> None:
         step.trajectory.run(CLOSE_OPEN_PULL_REQUESTS)
 
 
-def sessions_of(step: Step) -> tuple[str, ...] | None:
-    """The sessions of the step whose tokens count, or None for every session of the step's time:
-    the runner of `yesmerge` starts the worker's sessions and the reviewers' sessions."""
-    if step.handover.session_id is None:
-        return None
-    review = step.progress.review
-    return (step.handover.session_id,) if review is None else (step.handover.session_id, review.session_id)
-
-
 def review_of(step: Step) -> Review | None:
     """The review of a `bare-review` step, or None for a step without a finished review."""
     review = step.progress.review

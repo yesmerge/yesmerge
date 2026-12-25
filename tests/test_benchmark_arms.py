@@ -208,7 +208,7 @@ def test_a_resumed_bare_review_step_goes_on_at_the_session_in_work(
     assert turn.endswith(f"-- '{arms.AFTER_REVIEW_PROMPT}'")
     # The driver ends a process of the first session that a stopped driver left running.
     assert any(f"pkill --full '[ ]{SESSIONS[0]}'" in call["arguments"] for call in logged_calls(log))
-    assert (step.progress.delivered, step.progress.turns_ended, arms.sessions_of(step)) == (
+    assert (step.progress.delivered, step.progress.turns_ended, step.sessions()) == (
         True,
         True,
         (str(SESSIONS[0]), str(SESSIONS[1])),
@@ -288,7 +288,7 @@ def test_a_yesmerge_item_is_filed_and_each_ask_gets_one_stop_and_its_answer(
         ("approval", "o/r#5: Approve the implementation"),
         ("decision", "o/r#5: Decide"),
     ]
-    assert (step.progress.delivered, step.progress.cap, arms.sessions_of(step)) == (True, None, None)
+    assert (step.progress.delivered, step.progress.cap, step.sessions()) == (True, None, None)
     written = Handover.model_validate_json((tmp_path / "folder" / "records.jsonl").read_text(encoding="utf-8"))
     assert (written.item, written.issue, written.head) == ("T01", 5, "c0ffee")
     calls = logged_calls(log)
