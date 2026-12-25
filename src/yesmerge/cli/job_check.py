@@ -30,19 +30,22 @@ from yesmerge.store.runner_errors import ErrorLevel, log_runner_error
 BACKUP_LATE_AFTER = timedelta(days=2)
 #: What an unloaded job also stops, by the job's name.
 _UNLOADED_EFFECT = {DASHBOARD_JOB_NAME: ", so the runner's watchdog does not run either"}
-#: The line of a check that a running install of a release skips.
+#: The line that `check_the_jobs` returns in place of its reports while a release installs.
 SKIPPED_FOR_AN_INSTALL = "skipped: a release installs, and its pause of the jobs ends with the install"
 
 
 def check_the_jobs(now: datetime, timeout: float) -> str:
     """Log each report of `job_reports` to the runner's error log, and return one line per report.
     Return no line outside a pass of the scheduled runner job. While the install marker stands, log
-    nothing and return `SKIPPED_FOR_AN_INSTALL`."""
+    nothing and return `SKIPPED_FOR_AN_INSTALL`. The check reads the marker before and after it reads
+    the scheduler, because an install can start or end during that read."""
     if job_name_of_this_process() != RUNNER_JOB_NAME:
         return ""
     if installing(now):
         return SKIPPED_FOR_AN_INSTALL
     reports = current_reports(now, timeout)
+    if installing(now):
+        return SKIPPED_FOR_AN_INSTALL
     for level, report in reports:
         log_runner_error(None, report, level)
     return "\n".join(report for _level, report in reports)

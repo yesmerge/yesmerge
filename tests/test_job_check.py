@@ -141,11 +141,17 @@ def test_the_backup_is_late_from_the_later_of_its_newest_copy_and_its_install(  
     assert check_the_jobs(now, 1.0).splitlines() == late
 
 
+#: The age of the install marker in a case where the stand-in launchctl writes the marker, as an
+#: install that starts during the read of the jobs writes it.
+WRITTEN_BY_THE_READ = 0
+
+
 @pytest.mark.parametrize(
     ("marker_age_seconds", "skipped"),
     [
         pytest.param(None, False, id="no install"),
         pytest.param(60, True, id="an install that paused the backup and the dashboard"),
+        pytest.param(WRITTEN_BY_THE_READ, True, id="an install that starts during the read of the jobs"),
         pytest.param(INSTALL_MARKER_SECONDS + 1, False, id="a marker that a killed install left"),
     ],
 )
@@ -155,14 +161,16 @@ def test_the_check_reports_nothing_while_a_release_installs(
 ) -> None:
     monkeypatch.setenv(SERVICE_NAME_VARIABLE, launchd.label(RUNNER_JOB_NAME))
     listed = f"PID\tStatus\tLabel\n1\t0\t{launchd.label(RUNNER_JOB_NAME)}\n"
+    now = datetime.now(UTC)
+    install_marker().parent.mkdir(parents=True, exist_ok=True)
 
     def launchctl(command: Sequence[str], timeout: float) -> str:
+        if marker_age_seconds == WRITTEN_BY_THE_READ:
+            install_marker().touch()
         return listed
 
     monkeypatch.setattr(launchd, "run", launchctl)
-    now = datetime.now(UTC)
-    if marker_age_seconds is not None:
-        install_marker().parent.mkdir(parents=True, exist_ok=True)
+    if marker_age_seconds not in (None, WRITTEN_BY_THE_READ):
         install_marker().touch()
         written = now.timestamp() - marker_age_seconds
         os.utime(install_marker(), (written, written))
