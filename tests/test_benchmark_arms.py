@@ -450,7 +450,8 @@ def test_the_sleep_between_polls_ends_at_the_cap(
 
 # A failed read of a task's own facts leaves every task, so an empty list of tasks shows that the
 # decision left the inbox. A failed read of a board can leave out the task, so its ask stays. The
-# kind decides, and the words of the problem do not.
+# kind decides, and the words of the problem do not. A problem without a kind, from a released
+# YesMerge before the field, counts as a failed board read.
 @pytest.mark.parametrize(
     ("problem", "stops"),
     [
@@ -463,8 +464,9 @@ def test_the_sleep_between_polls_ends_at_the_cap(
         ),
         ({"kind": "task", "problem": "a read of the task that no constant names failed"}, 2),
         ({"kind": "board", "problem": "the board of o/r: gh failed"}, 1),
+        ({"problem": inbox_command.SESSION_LIST_PROBLEM.format(error="`claude agents --json` exited 1: no login")}, 1),
     ],
-    ids=["session list", "new task read", "board"],
+    ids=["session list", "new task read", "board", "no kind"],
 )
 def test_an_empty_inbox_under_a_problem_forgets_an_ask_only_when_no_board_failed(  # noqa: PLR0913 -- the fixtures and the two values of a case
     fake_docker: Path, tmp_path: Path, problem: dict[str, str], stops: int

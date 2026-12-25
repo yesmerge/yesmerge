@@ -106,7 +106,9 @@ class _Task(FrozenModel):
 
 class _Problem(FrozenModel):
     repo: str
-    kind: ProblemKind
+    #: A container can run a released YesMerge whose output has no `kind`. Such a problem counts
+    #: as a failed board read, which keeps each ask that the poll does not show.
+    kind: ProblemKind = "board"
     problem: str
 
 
