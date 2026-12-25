@@ -10,7 +10,7 @@
 |---|---|---|---|
 | T1 | S1, S3 and S10 for the arm `bare`; section 3.5, *The machine of a trajectory*, without the audit; steps 1, 3 and 4 of section 3.6, *A step*; the records of section 3.7, *The records and the measures* | `benchmark run --arm bare`, the format of a roadmap folder, the format of a record, the functions that start a container and run a command in it, and the toy roadmap | nothing |
 | T2 | S7, S8, S9 and S11; the audit, the failure path and the lock of section 3.5; steps 5 and 6 and the step cap of section 3.6 | the bug reports, the second checkpoint, `--resume`, and the audit of a step's transcripts | the step loop, the record format and the container functions of T1 |
-| T3 | S2 and S4; section 3.2, *The arms*; section 3.3, *Stops and the scripted human*; the tokens and the readiness check of section 3.5 | the arms `bare-review` and `yesmerge`, the stop rows of a record, the benchmark image, and the three prompts | the step loop, the record format and the container functions of T1 |
+| T3 | S2 and S4; section 3.2, *The arms*; section 3.3, *Stops and the scripted human*; the tokens and the readiness check of section 3.5 | the arms `bare-review`, `skills` and `yesmerge`, the stop rows of a record, the benchmark image, and the prompts | the step loop, the record format and the container functions of T1 |
 | T4 | S12 and the report of S13; the measures of section 3.7; the analysis of section 3.8, *The pilot and the full run* | `benchmark report` | the record format of T1 |
 | T5 | S5, S6 and S14; section 3.1, *The claims under test*; section 3.4, *The seed and the roadmap*; the first bullet of section 3.9, *Publication* | the roadmap repository at its frozen commit, and `docs/benchmark/protocol.md` | the format of a roadmap folder of T1, and the prompts of T3 |
 | T6 | S13 and S15; the pilot of section 3.8 | the pilot's report, and the decision brief on the full run | every part of T1 to T5 |
@@ -31,9 +31,9 @@ tasks:
     forecast: 220
     where: [benchmark/feedback.py, benchmark/audit.py, benchmark/run.py, tests/test_benchmark_feedback.py, tests/test_benchmark_audit.py]
   - id: T3
-    title: Add the arms bare-review and yesmerge, and the scripted human that answers each stop
+    title: Add the arms bare-review, skills and yesmerge, and the scripted human that answers each stop
     start_after: [T1]
-    forecast: 300
+    forecast: 340
     where: [benchmark/arms.py, benchmark/human.py, benchmark/image/Dockerfile, benchmark/run.py, scripts/scenario_driver.py, tests/test_benchmark_arms.py]
   - id: T4
     title: Add benchmark report, which computes the measures and the paired analysis from the records

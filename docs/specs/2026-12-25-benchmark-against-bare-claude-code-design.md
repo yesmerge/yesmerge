@@ -14,19 +14,20 @@
 
 ### Proposal
 
-The benchmark runs three arms over one roadmap of 40 tasks on a copy of an open-source app. It
+The benchmark runs four arms over one roadmap of 40 tasks on a copy of an open-source app. It
 measures the defects that reach production, and the cost.
 
 - **What you pay**: The pilot runs on your plans, beside your own work. Its upper bound is about
-  $2,100 at list prices, or 13 days of your recent usage.
+  $2,850 at list prices, or 17 days of your recent usage.
 - **What you approve**: The pilot makes no claim, and the full run starts only after your yes.
 - **What your accounts get**: The test account gets private repositories, and the containers of
   one arm get sign-ins for Codex and Gemini.
-- **Three arms**: `bare` is Claude Code with one prompt per task. `bare-review` adds
-  `/code-review high --fix` before each merge. `yesmerge` is YesMerge as a new project gets it. All
-  use the same model, effort and permission mode.
-- **Nobody waits**: Each arm stops only at the risks of the tier-human list. The driver answers each
-  stop with a yes at once, and counts it.
+- **Four arms**: `bare` is Claude Code with one prompt per task. `bare-review` adds
+  `/code-review high --fix` before each merge. `skills` adds the most-starred workflow skill set,
+  probably Superpowers. `yesmerge` is YesMerge as a new project gets it. All use one model, effort
+  and permission mode.
+- **Nobody waits**: The bare arms stop only at the risks of the tier-human list. The driver answers
+  each stop at once, and counts it.
 - **A defect costs its repair**: After each task, the driver runs hidden tests against the deployed
   app, and files a bug report for each failing task.
 - **What we publish**: We publish the protocol and the roadmap's hash before the runs, and the
@@ -54,18 +55,18 @@ flowchart LR
   keeps no repository over 40 tasks.
 - The roadmap repository holds the task texts and the hidden tests. The closest part,
   `tests/existing_projects/`, is public, so an arm could read it.
-- The sessions of the two bare arms build a task without YesMerge. The closest part, the worker, is
-  the thing under test.
+- The sessions of the three other arms build a task without YesMerge. The closest part, the worker,
+  is the thing under test.
 - `benchmark run` runs one trajectory. The closest part, `scripts/linux_scenario.py`, runs four
   fixed issues and grades nothing.
-- `benchmark report` computes the measures. The closest part, the usage tab of the dashboard, reads
-  the cycle database, and a bare arm writes none.
+- `benchmark report` computes the measures. The closest part, the dashboard's usage tab, reads the
+  cycle database, and these arms write none.
 - Four thresholds have their data in sections 3.4, 3.6 and 3.8: 40 tasks, a seed of 14,000 source
   lines, a step cap of 4 hours, and 3 pilot blocks.
 
 ### Size
 
-The plan has 6 tasks and about 1,150 net source lines, with no new table and no new service.
+The plan has 6 tasks and about 1,190 net source lines, and adds no table and no service.
 
 ### Examples
 
@@ -106,6 +107,7 @@ The first table of the report:
 arm          production defects   list price   active hours   stops   first-pass rate
 bare         <per block> mean     ...
 bare-review  ...
+skills       ...
 yesmerge     ...
 yesmerge minus bare, paired by block: <difference> [<interval>]
 ```
@@ -124,9 +126,9 @@ yesmerge minus bare, paired by block: <difference> [<interval>]
 | Id | Requirement |
 |---|---|
 | S1 | `benchmark run` runs one trajectory: one arm over the whole roadmap, in a new container, on a new private repository that starts as a copy of the seed. |
-| S2 | The three arms are `bare`, `bare-review` and `yesmerge`, as section 3.2 defines them. |
+| S2 | The four arms are `bare`, `bare-review`, `skills` and `yesmerge`, as section 3.2 defines them. |
 | S3 | Every arm gets the same task text, the same seed and the same file of project facts. Every arm runs the same version of Claude Code with the same Claude model, effort and permission mode. |
-| S4 | A bare arm stops only with a `STOP:` line. The `yesmerge` arm stops only with an approval request or a decision brief. The driver answers each stop at once, as section 3.3 says, and records it. |
+| S4 | The driver answers each stop of an arm at once, as section 3.3 says, and records it. A stop is a `STOP:` line, a session that ends before the delivery, an approval request or a decision brief. |
 | S5 | The roadmap is the first 40 qualifying changes of upstream after the seed commit, in the order of their merge. The rule of section 3.4 chooses them, and no judgment of difficulty does. |
 | S6 | Each task has hidden tests that call the deployed app from outside. On upstream's code, the hidden tests of a task fail at the commit before the change and pass at the commit of the change. |
 | S7 | No file of the roadmap repository enters a container. The driver voids a trajectory whose transcripts show a read of the canary or of upstream's repository. |
@@ -161,7 +163,7 @@ yesmerge minus bare, paired by block: <difference> [<interval>]
 
 #### 3.1 The claims under test
 
-The protocol document states four claims before the first block. Each claim names a direction and
+The protocol document states five claims before the first block. Each claim names a direction and
 no size.
 
 | Claim | Statement |
@@ -170,10 +172,12 @@ no size.
 | H2 | `yesmerge` has a higher list price per trajectory than `bare`. |
 | H3 | `yesmerge` has fewer production defects per trajectory than `bare-review`. |
 | H4 | The difference of H1 is larger over tasks 21 to 40 than over tasks 1 to 20. |
+| H5 | `yesmerge` has fewer production defects per trajectory than `skills`. |
 
 - **What counts against YesMerge**: When the full run does not show H1, the published text says
   that the benchmark found no gain over bare Claude Code. When it shows H1 and not H3, the text says
-  that Claude Code's own review gave the same gain.
+  that Claude Code's own review gave the same gain. When it shows H1 and not H5, the text says that
+  the skill set gave the same gain.
 - **The price of a gain**: When H1 holds, the report gives the list-price dollars per avoided
   production defect: the cost difference divided by the defect difference, with its interval. A
   reader compares that number with what a defect costs in the reader's own project.
@@ -188,19 +192,23 @@ The sources of the numbers that this design uses:
 | no significant gain of agent teams at 1.8 to 5.1 times the cost | <https://www.vals.ai/research/multi-agent-vibe-code-bench> | the page |
 | 10 sequential requests per app | <https://www.vals.ai/benchmarks/vcb-1-100> and <https://arxiv.org/abs/2610.16402> | the pages |
 | a single run varies by 2.2 to 6.0 points | <https://arxiv.org/abs/2602.07150> | the abstract |
+| Superpowers on 42 hard issues with Codex: a lower solve rate on the two stronger models, a higher one on the weakest, at up to 2.9 times the cost | <https://www.randalolson.com/2026/12/12/superpowers-plugin-coding-agent/> | the page; the author works at OpenAI |
+| Superpowers on one Go task with Claude Code: the same score in every run, at 2.6 to 2.8 times the cost; with a plain prompt, no skill started | <https://blog.herlein.com/post/superpowers-claude-code-ab-test/> | the page; 5 runs per arm |
+| eight setups on 3 tasks: no significant lead of any skill set over bare Claude Code | <https://claude-tool-benchmark.pages.dev/preview/paper> | the page; LLM judges with low agreement |
+| the stars of the skill sets on 2026-12-25: 357,100 for `mattpocock/skills`, 343,400 for `obra/superpowers` | their GitHub pages | the pages |
 | the escape rate, the PR counts | `README.md`, *The numbers* | the file |
 | the cost, the time and the repair share of a PR | the cycle database, read on 2026-12-25 | 1,525 finished PRs since 2026-11-01 |
 
 #### 3.2 The arms
 
-| | `bare` | `bare-review` | `yesmerge` |
-|---|---|---|---|
-| What builds a task | one headless session with the prompt of *Examples* | three headless sessions, in the order below | a backlog issue, which the runner gives to a worker |
-| Instructions | the project facts and `RISKS.md` | the project facts and `RISKS.md` | the project facts, and what `yesmerge init` writes |
-| Review | none | `/code-review high --fix` | stage E, with the vendors that are signed in |
-| Installed | Claude Code | Claude Code | Claude Code, YesMerge and its plugin, Codex, the Antigravity CLI |
+| | `bare` | `bare-review` | `skills` | `yesmerge` |
+|---|---|---|---|---|
+| What builds a task | one headless session with the prompt of *Examples* | three headless sessions, in the order below | one headless session with the prompt of `bare` and the start line of the skill set | a backlog issue, which the runner gives to a worker |
+| Instructions | the project facts and `RISKS.md` | the project facts and `RISKS.md` | the project facts, `RISKS.md` and the skill set | the project facts, and what `yesmerge init` writes |
+| Review | none | `/code-review high --fix` | what the skill set runs | stage E, with the vendors that are signed in |
+| Installed | Claude Code | Claude Code | Claude Code and the skill set | Claude Code, YesMerge and its plugin, Codex, the Antigravity CLI |
 
-- **The same engine**: The driver starts each bare session with the `--model`, the `--effort` and
+- **The same engine**: The driver starts each session of the three other arms with the `--model`, the `--effort` and
   the `--permission-mode` that YesMerge's worker launch of `src/yesmerge/origins/claude.py` passes.
   The image pins one version of Claude Code for every arm.
 - **The project facts**: One file says how to run the tests, and that `./deploy` and `./verify`
@@ -210,19 +218,30 @@ The sources of the numbers that this design uses:
   line asks for an open pull request without a merge. The second session is
   `/code-review high --fix` on the branch. The driver then resumes the first session, and asks it
   to commit the fixes, run the tests and deliver. The driver starts the review itself, so that every
-  task gets one. The protocol document holds the three prompts word for word.
+  task gets one. The protocol document holds each prompt word for word.
 - **Why `high`**: `high` is the highest level below `max` and `ultra`. The documentation of
   `/code-review` keeps those two for an explicit request, and `ultra` is a paid cloud run. A
   baseline below the strongest everyday setting would invite the objection that the baseline is
   weak.
+- **The skill set of `skills`**: The worker of task T5 reads the skill sets for Claude Code in the
+  order of their GitHub stars at the freeze. It takes the first set that qualifies, and names each
+  skipped set with the reason in the protocol. A set qualifies when its README gives one way to
+  start a workflow from a task text to finished code. No step of that workflow may need an answer
+  that only a person can write, such as an interview about the wanted product. The research of
+  2026-12-25 expects Superpowers.
+- **Why one skill set**: Each arm adds a third to the cost of a block of three. The one comparison
+  of eight setups found no significant difference between the sets.
+- **The setup of `skills`**: The driver installs the set as its README says, and changes no setting.
+  The start line is the sentence or the command with which the README starts the workflow. In one
+  test, no skill started on a plain prompt, so the arm without a start line would equal `bare`.
 - **Why no Claude Ship**: Code Review, PR Steward and Claude Approvals need a Team or an Enterprise
   plan, and the README offers YesMerge for a personal plan. The protocol names this limit.
 - **The `yesmerge` setup**: The driver installs YesMerge as *Install* of the manual says, runs
   `yesmerge init` and `yesmerge project add`, and turns on the runner switch and the backlog switch.
   It sets `approve_every_pr = false`, because the template asks for that after the first week. It
   changes no other key. It files no checkup issue, because a checkup ends in a pick of the human.
-- **Trade-off**: A reader can still say that a better prompt would lift `bare`. The protocol PR
-  invites comments on the baseline prompts. A proposed prompt that arrives before the pilot's report
+- **Trade-off**: A reader can still say that a better prompt would lift `bare` or `skills`. The
+  protocol PR invites comments on the prompts and on the setup of the skill set. A proposed prompt that arrives before the pilot's report
   runs as a fourth arm of the full run.
 
 #### 3.3 Stops and the scripted human
@@ -235,12 +254,16 @@ arms, or every tier item at `auto`. The design takes the first, with a yes that 
   at `auto`, and the driver needs an answer for a stop in any case.
 - **Why the shipped list**: A result on the list that a new project gets is a result on the
   product. The same runs also show how well each arm finds a risky change.
-- **The stop rule of the bare arms**: `RISKS.md` holds the words of each built-in item that has a
+- **The stop rule of the three other arms**: `RISKS.md` holds the words of each built-in item that has a
   switch and is at `human` by default. The driver copies the words from `BUILT_IN_ITEMS` of
   `src/yesmerge/domain/human_list.py`. Those are items 1, 2, 3, 5, 6, 7 and 11. Item 4, a design
-  spec, stays out, because a bare arm writes none.
-- **The answer to a bare stop**: When a bare session ends with a `STOP:` line, the driver resumes
-  the session with "Yes, go on."
+  spec, stays out, because these arms write none.
+- **The answer to a `STOP:` line**: When a session of `bare`, `bare-review` or `skills` ends with a
+  `STOP:` line, the driver resumes the session with "Yes, go on."
+- **The answer to an early end**: A session of these three arms can end before the delivery without
+  a `STOP:` line, such as with a question of a skill. The driver then resumes the session with
+  "Take your recommended option, and go on until the change is delivered." It counts a stop of the
+  kind `question`.
 - **The answer to a `yesmerge` stop**: The driver reads `yesmerge inbox --json` once per minute, the
   poll interval of `scripts/scenario_driver.py`. For an approval request, it types
   "yes, merge #<pr>" into an interactive session in the primary checkout. For a decision brief, it
@@ -253,8 +276,8 @@ arms, or every tier item at `auto`. The design takes the first, with a yes that 
   folder for item 5. The report gives, per arm, the share of risky tasks with a stop and the share
   of other tasks with a stop, each beside its counts.
 - **Failure path**: When the typed yes does not move the gate within the step cap, the step ends as
-  not delivered. When a bare session ends with a `STOP:` line a second time on the same risk, the
-  driver answers again and counts a second stop.
+  not delivered. When a session stops a second time on the same risk or question, the driver answers
+  again and counts a second stop.
 - **Trade-off**: A yes at once hides the cost of a person's delay. The count of stops is the only
   trace of that cost.
 
@@ -307,7 +330,7 @@ The upstream project is a public app that the worker of task T5 picks by these c
   `scripts/linux_scenario/Dockerfile`, as a new user. The benchmark image adds Codex and the
   Antigravity CLI for the `yesmerge` arm, and the app's own needs, such as a database server.
 - **Why a container**: The hidden tests stay on the host, where no session of an arm can read them.
-  The home folder is new, so a bare arm loads no plugin, no hook and no memory of the host. An
+  The home folder is new, so an arm loads no plugin, no hook and no memory of the host. An
   outside reader can build the same machine.
 - **Trade-off**: macOS has the most use of YesMerge so far, and the benchmark measures Linux. The
   release scenario already runs the cycle in this container.
@@ -342,8 +365,9 @@ or a bug report.
 1. The driver takes the next roadmap task, and gives it to the arm as section 3.2 says. For
    `yesmerge`, it files the task with `yesmerge backlog file`, with the task text as `--quote`.
 2. The driver answers each stop, as section 3.3 says.
-3. The step ends when the arm delivered. A bare arm delivered when its last session ends without a
-   `STOP:` line. The `yesmerge` arm delivered when the task's issue closes.
+3. The step ends when the arm delivered. The `yesmerge` arm delivered when the task's issue closes.
+   Each other arm delivered when its session ends without a `STOP:` line, and the default branch
+   moved since the hand-over.
 4. The driver runs the hidden tests of every released task against the deployed app. It runs a
    failing test a second time, and counts the failure only when both runs fail. This is the first
    checkpoint of the task.
@@ -398,15 +422,16 @@ of each model by class, and the start and the end of the step.
 
 #### 3.8 The pilot and the full run
 
-- **A block**: The three trajectories of a block start together and run side by side. A change on
-  the vendor's side, such as a new model build, then reaches all three arms alike.
+- **A block**: The four trajectories of a block start together and run side by side. A change on
+  the vendor's side, such as a new model build, then reaches all four arms alike.
 - **The pilot**: 3 blocks, one after another. Three is the smallest count that gives the standard
   deviation of the paired differences more than one degree of freedom. The pilot finds the faults of
   the harness and measures the spread. Its report prints each trajectory's measures and states no
-  claim on H1 to H4.
-- **The cost of the pilot**: 9 trajectories of 40 tasks at the measured mean of $5.34 per PR come to
-  $1,922. The measured repair share of 11% lifts that to about $2,100. The bound assumes that a bare
-  task costs no more than a `yesmerge` task, and the pilot measures whether that holds.
+  claim on H1 to H5.
+- **The cost of the pilot**: 12 trajectories of 40 tasks at the measured mean of $5.34 per PR come
+  to $2,563. The measured repair share of 11% lifts that to about $2,850. The bound assumes that a
+  task of another arm costs no more than a `yesmerge` task, and the pilot measures whether that
+  holds.
 - **The full run**: at least 6 blocks. A paired sign-flip test over the blocks has 64 outcomes with
   6 blocks, so its smallest two-sided p value is 0.031. With 5 blocks, that value is 0.0625, above
   0.05. The pilot's report proposes the count of blocks from the measured spread, with the list
@@ -446,6 +471,7 @@ The protocol document lists these limits:
 - no health monitor and no checkup, which both need a setup or a pick of the human
 - no app builder, such as Base44, because the driver hands a task to a terminal session on a
   GitHub repository, and an app builder works through its own web page
+- one skill set, with a scripted answer where the set expects a person
 - the models of one month
 
 ### 4. Size forecast
@@ -454,7 +480,7 @@ The protocol document lists these limits:
 |---|---|---|
 | T1 | 350 | `benchmark/run.py`, `benchmark/container.py`, `benchmark/grader.py`, `benchmark/roadmap.py`, the toy roadmap |
 | T2 | 220 | `benchmark/feedback.py`, `benchmark/audit.py` |
-| T3 | 300 | `benchmark/arms.py`, `benchmark/human.py`, `benchmark/image/Dockerfile` |
+| T3 | 340 | `benchmark/arms.py`, `benchmark/human.py`, `benchmark/image/Dockerfile` |
 | T4 | 280 | `benchmark/report.py` |
 | T5 | 0 | the roadmap repository, `docs/benchmark/protocol.md` |
 | T6 | 0 | the pilot's report |
@@ -464,7 +490,9 @@ roadmap repository, all under the test account.
 
 ### 5. Terms
 
-- arm: one way to build the roadmap: `bare`, `bare-review` or `yesmerge`.
+- arm: one way to build the roadmap: `bare`, `bare-review`, `skills` or `yesmerge`.
+- skill set: a public collection of skills for Claude Code that a person installs as a plugin or
+  as files, such as Superpowers.
 - upstream: the public project whose code is the seed and whose later changes are the roadmap.
 - seed: upstream's code at the seed commit, with the file of project facts, `./deploy` and
   `./verify`.
