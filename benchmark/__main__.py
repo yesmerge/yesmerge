@@ -13,6 +13,7 @@ from pathlib import Path
 from benchmark.container import ContainerError
 from benchmark.roadmap import RoadmapError, load
 from benchmark.run import ARMS, RunError, run_trajectory
+from yesmerge.models import YesMergeError
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
@@ -27,7 +28,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     options = parser.parse_args(arguments)
     try:
         folder = run_trajectory(options.arm, options.block, load(options.roadmap))
-    except (RoadmapError, RunError, ContainerError) as error:
+    except (RoadmapError, RunError, ContainerError, YesMergeError) as error:
         print(f"failed: {error}", flush=True)
         return 1
     print(f"records: {folder}", flush=True)

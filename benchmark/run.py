@@ -43,7 +43,7 @@ from yesmerge.domain.human_list import BUILT_IN_ITEMS
 from yesmerge.domain.model_roles import EFFORT_OF_ROLE, MODEL_OF_ROLE, WORKER_ROLE
 from yesmerge.models import FrozenModel
 from yesmerge.models.deliveries import Probe
-from yesmerge.origins import claude
+from yesmerge.origins import claude, git
 from yesmerge.origins.transcripts import usage_by_model
 from yesmerge.project import ComplexitySection, ProjectSection
 from yesmerge.workers import SETTINGS_FILE
@@ -72,6 +72,8 @@ FACTS_PATH = f".claude/rules/{FACTS_FILE}"
 #: response of the session, also when the container's clock differs from the host's clock.
 FIRST_TIME = datetime.min.replace(tzinfo=UTC)
 LAST_TIME = datetime.max.replace(tzinfo=UTC)
+#: How long one git command of the host may take.
+GIT_SECONDS = 300
 #: The arms that this driver runs.
 ARMS = ("bare",)
 #: The prompt of the arm `bare`, of *Examples* of the design spec.
@@ -368,13 +370,12 @@ def _measured(trajectory: Trajectory) -> TrajectoryRecord:
     )
     tree = trajectory.folder / "last-tree"
     container.copy_out(trajectory.container, clone, tree)
-    listed = _git("-C", str(tree), "ls-files", "*.py")
     meters = Meters(
         section=ComplexitySection(ruff="uv run ruff", complexipy="uv run complexipy"),
         test_paths=ProjectSection().test_paths,
         folder=REPOSITORY,
     )
-    totals = measure(tree, listed.split(), meters).totals
+    totals = measure(tree, git.python_files(tree, GIT_SECONDS), meters).totals
     return TrajectoryRecord(
         arm=trajectory.arm,
         block=trajectory.block,
