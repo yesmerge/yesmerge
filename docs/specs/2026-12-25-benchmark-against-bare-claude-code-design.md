@@ -9,7 +9,7 @@
 - The cycle database gives a mean list price of $5.34 over 1,525 finished PRs, and no price of a PR
   without the cycle.
 - No run compares YesMerge with Claude Code's `/code-review --fix`.
-- The published tests of skill sets cover only single short tasks.
+- The published tests of skill sets cover single short tasks.
 - The public benchmarks of sequential requests stop at 10 requests. At that rate, 10 tasks bring
   fewer than one escape.
 
