@@ -55,10 +55,10 @@ AFTER_REVIEW_PROMPT = (
     "The review of the pull request is done. Commit each fix that the review left in this checkout,"
     " if it left any, run the tests, and deliver."
 )
-#: The first line of the report of `/code-review`, as the runs of Claude Code 2.1.358 on 2026-12-25
-#: printed it: `<n> finding:` or `<n> findings:`, and `Code review found no issues.` for a review that
-#: found nothing.
-REVIEW_REPORT = re.compile(r"^(?:(\d+) findings?:|Code review found no issues\.)$", re.MULTILINE)
+#: The line of a `/code-review` report that counts its findings, as the runs of Claude Code 2.1.358
+#: on 2026-12-25 printed it: `<n> finding:` or `<n> findings:`. A report without a finding words its
+#: text in more than one way, such as `Code review found no issues.`, and holds no such line.
+FINDINGS_LINE = re.compile(r"^(\d+) findings?:$", re.MULTILINE)
 #: The goals of the sessions, in the words of the answer to an early end.
 DELIVERED_WORDS = "the change is delivered"
 OPEN_WORDS = "the pull request is open, without a merge"
@@ -182,19 +182,25 @@ def _reviewed(first: Conversation, prompt: str, goal: Goal) -> Outcome:
     if pr is None:
         raise RunError("the first session of bare-review left no open pull request for the review")
     review = Conversation(trajectory, _session())
-    findings: list[int] = []
+    reports: list[str] = []
 
+    # A turn of `/code-review` ends with its report, so the first turn of the review reaches the goal.
     def reported(printed: str) -> bool:
-        found = REVIEW_REPORT.search(claude.printed_text(printed))
-        findings[:] = [] if found is None else [int(found.group(1) or 0)]
-        return found is not None
+        reports.append(claude.printed_text(printed))
+        return True
 
     stops += review.until(REVIEW_PROMPT.format(pr=pr), Goal(REVIEWED_WORDS, reported))
     commits = _commit_count(trajectory, pr)
     stops += first.until(AFTER_REVIEW_PROMPT, goal)
-    facts = Review(findings=findings[0], commits_after_review=_commit_count(trajectory, pr) - commits)
+    facts = Review(findings=findings_of(reports[0]), commits_after_review=_commit_count(trajectory, pr) - commits)
     sessions = (first.session.session_id, review.session.session_id)
     return Outcome(stops=tuple(stops), delivered=True, sessions=sessions, review=facts)
+
+
+def findings_of(report: str) -> int:
+    """The count of findings of a `/code-review` report, and 0 for a report without `FINDINGS_LINE`."""
+    found = FINDINGS_LINE.search(report)
+    return 0 if found is None else int(found.group(1))
 
 
 def _session() -> claude.HeadlessSession:

@@ -129,6 +129,20 @@ def test_skills_installs_the_set_and_answers_an_early_end_until_the_delivery(
     assert [(stop.kind, stop.named) for stop in step.stops] == [("question", "Shall I add a test?")]
 
 
+@pytest.mark.parametrize(
+    ("report", "count"),
+    [
+        ("2 findings:\n\n1. `app.py:7`: the version is empty.\n2. `app.py:9`: no test.", 2),
+        ("1 finding:\n\n1. `app.py:7`: the version is empty.", 1),
+        ("Code review found no issues.", 0),
+        # The words of a real review of 2026-12-25 that left out its minor findings.
+        ("`/code-review high --fix 1` found nothing important. 2 findings were minor.", 0),
+    ],
+)
+def test_the_count_of_findings_reads_the_line_that_counts_them(report: str, count: int) -> None:
+    assert arms.findings_of(report) == count
+
+
 @pytest.mark.usefixtures("skill_set_file")
 def test_a_missing_skill_set_names_the_task_that_writes_it() -> None:
     with pytest.raises(RunError, match="task T5 of the plan writes it"):
