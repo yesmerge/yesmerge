@@ -4,7 +4,9 @@ holds one example record of each kind."""
 
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
+
+from pydantic import Field, TypeAdapter
 
 from yesmerge.models import FrozenModel
 from yesmerge.models.usage import TokenCounts
@@ -49,7 +51,8 @@ class Wait(FrozenModel):
 
 class StepRecord(Record):
     """One step from its hand-over to its end. `task` names the roadmap task that the item belongs
-    to, and `tokens` holds the tokens of each model, by the four classes."""
+    to: the task itself, or for a bug report the roadmap task after which the driver filed it, such
+    as `T07` for `T07-B03`. `tokens` holds the tokens of each model, by the four classes."""
 
     kind: Literal["step"] = "step"
     item: str
@@ -64,7 +67,8 @@ class StepRecord(Record):
 
 class Grade(FrozenModel):
     """The grade of one hidden test at a checkpoint: its task, its file, whether it passed, and how
-    many runs it took. A test fails only when both of its runs failed."""
+    many runs it took. A test fails only when both of its runs failed. Every checkpoint holds one
+    grade of the app task, whose `task` is `benchmark.roadmap.APP_TASK`."""
 
     task: str
     test: str
@@ -95,9 +99,16 @@ class TrajectoryRecord(Record):
 
 
 AnyRecord = Handover | StepRecord | CheckpointRecord | TrajectoryRecord
+_RECORD: TypeAdapter[AnyRecord] = TypeAdapter(Annotated[AnyRecord, Field(discriminator="kind")])
 
 
 def append(records: Path, record: AnyRecord) -> None:
     """Append `record` as one JSON line to the file `records`."""
     with records.open("a", encoding="utf-8") as file:
         file.write(record.model_dump_json() + "\n")
+
+
+def read(records: Path) -> list[AnyRecord]:
+    """The records of the file `records`, in the order of their lines."""
+    lines = records.read_text(encoding="utf-8").splitlines()
+    return [_RECORD.validate_json(line) for line in lines if line.strip()]

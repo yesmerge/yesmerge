@@ -90,8 +90,23 @@ class Roadmap(FrozenModel):
 
 
 def item_id(number: int) -> str:
-    """The id of roadmap task `number`, counted from 1, such as `T07`."""
+    """The id of roadmap task `number`, counted from 1, such as `T07`. Number 0 gives `APP_TASK`."""
     return f"T{number:02d}"
+
+
+#: The id of the app task, the graded task whose one hidden test passes while the deployed app answers.
+APP_TASK = item_id(0)
+
+
+def task_number(task: str) -> int:
+    """The number of the roadmap task whose id is `task`, such as 7 for `T07`."""
+    return int(task.removeprefix("T"))
+
+
+def bug_report_id(after: str, task: str) -> str:
+    """The id of the bug report on task `task` that the driver files after roadmap task `after`, such
+    as `T07-B03` for task `T03` after task `T07`."""
+    return f"{after}-B{task_number(task):02d}"
 
 
 def load(folder: Path) -> Roadmap:

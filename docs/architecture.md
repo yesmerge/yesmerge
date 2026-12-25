@@ -126,7 +126,10 @@ standard, a skill or a prompt gives to `--label`.
   `benchmark/image/Dockerfile`, which starts from the image of `scripts/linux_scenario/Dockerfile`.
   It hands each task to the arm, answers each `STOP:` line, grades each task with the roadmap's
   hidden tests against the deployed app from the host, and writes one JSON record per hand-over,
-  step, checkpoint and trajectory. `benchmark/toy_roadmap/` is a public roadmap of two tasks.
+  step, checkpoint and trajectory. Its command `uv run python -m benchmark report` computes the
+  measures of each trajectory from those records, the paired analysis of the claims over the
+  blocks, and the figure of the cost by task. `benchmark/toy_roadmap/` is a public roadmap of two
+  tasks.
 - `scripts/scenario_driver.py`: the human's part in the four scenario issues of the Go sample on a
   test day. It files the issues, types the yes and the hold into interactive `claude` sessions when
   the gate waits for them, and prints one `pass` or `fail` line per check of the scenario.
