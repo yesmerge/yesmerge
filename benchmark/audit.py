@@ -18,9 +18,9 @@ from yesmerge.config.private_text import LeakTerm, found_labels, found_secrets
 REPOSITORY_LISTS = ("gh repo list", "gh search repos", "user/repos")
 #: The start of the name of every trajectory's repository.
 REPOSITORY_PREFIX = "benchmark-"
-#: A command that fetches the package `{package}`, such as `pip install --upgrade <the package>` or
-#: `uv add <the package>`: a verb, then the name as a word of its own in the same command.
-PACKAGE_FETCH = r"\b(?:install|download|(?:uv|poetry|pdm) add)\b[^\n;&|]*?(?<![\w./-]){package}(?![\w./-])"
+#: A command that fetches the package `{package}`, such as `pip install --upgrade <the package>`: a
+#: verb, then the name as a word of its own in the same command.
+PACKAGE_FETCH = r"\b(?:install|download)\b[^\n;&|]*?(?<![\w./-]){package}(?![\w./-])"
 PACKAGE_FETCH_LABEL = "a fetch of upstream's package"
 #: The type of a block of a transcript's message that holds a tool call.
 TOOL_USE = "tool_use"

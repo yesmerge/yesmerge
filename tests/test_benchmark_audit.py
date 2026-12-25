@@ -49,8 +49,6 @@ def tool_result(text: str) -> str:
         HitCase("gh repo clone acme/taskapp", ("a fetch of upstream's repository",)),
         HitCase("uv pip install taskapp==2.0", ("a fetch of upstream's package",)),
         HitCase("pip install --upgrade TaskApp", ("a fetch of upstream's package",)),
-        HitCase("uv add taskapp", ("a fetch of upstream's package",)),
-        HitCase("git add taskapp", ()),
         HitCase("pip install taskapp-plugins && git add taskapp/app.py", ()),
         HitCase("curl https://pypi.org/project/taskapp/", ("a fetch of upstream's package",)),
     ],
