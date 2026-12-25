@@ -439,7 +439,7 @@ def _install_command(source: ToolSource, tag: str, addons: Sequence[str]) -> lis
 
 @contextmanager
 def install_marked() -> Generator[None]:
-    """Hold the install marker, so that the launcher of the plugin's hooks refuses each guard call
+    """Hold the install marker, so that the launcher of the plugin's hooks holds each guard call
     meanwhile, and the guard logs a failure meanwhile as one of the install."""
     marker = install_marker()
     marker.parent.mkdir(parents=True, exist_ok=True)

@@ -249,7 +249,7 @@ def _run_task_now(timeout: float) -> None:
         print(f"the upgrade of {TOOL_NAME} runs already")
         return
     task_scheduler.start_upgrade_task(timeout)
-    print(f"the upgrade of {TOOL_NAME} runs now; open sessions see refused calls for about a minute")
+    print(f"the upgrade of {TOOL_NAME} runs now; the calls of open sessions wait for about a minute")
 
 
 #: The outcome of a Windows upgrade for the next session, by the outcome of `_install_newer`.

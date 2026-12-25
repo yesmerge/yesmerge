@@ -634,16 +634,10 @@ command that starts the check for such an edit of any size, a `yesmerge challeng
    Invoke the `writing-instructions` skill, and test each instruction that the report of the check
    quotes as added. Then continue the cycle, and ask for the human's yes at stage F.
 
-**Demotion.** Run `yesmerge tier demote <pr> --trigger <the case> --reason "<why>"` on a PR at
-tier auto, without asking, in these two cases:
-
-- `list-item`: during the work, the PR's diff comes to match an item at `human` of the tier-human
-  list.
-- `contradiction`: a PR of another session, open or merged, makes the opposite choice on a decision
-  of this PR.
-
-The command moves the PR to tier human, or prints why the PR keeps its tier. For `list-item`, write
-the item in the reason as the tier line writes it, `list item N: "<the item>"`. A command also
+**Demotion.** When, during the work, the diff of a PR at tier auto comes to match an item at
+`human` of the tier-human list, run `yesmerge tier demote <pr> --trigger list-item --reason "<why>"`,
+without asking. Write the item in the reason as the tier line writes it, `list item N: "<the item>"`.
+The command moves the PR to tier human. A command also
 demotes a PR on its own, such as `yesmerge challenge pr`, or `yesmerge complexity checkpoint`, which
 measures the PR after each round of the review. After each demotion, keep the tier line as the PR
 opened with it, because the gate's check `intake_line` compares the line with the PR's first tier.
@@ -662,6 +656,13 @@ When the command refuses the promotion, keep the tier, because only the human ca
 When a `yesmerge` command prints the challenger's answer, or a `yesmerge challenge pr` command at a
 signal other than `protected-change`, invoke the `direction-check` skill, and act as the skill
 says. At every signal, invoke the skill also when the command prints that the runs failed.
+
+**A contradiction.** A contradiction is a PR of another session, open or merged, that makes the
+opposite choice on a decision of your PR. On a contradiction with a PR of the same repository,
+invoke the `direction-check` skill, and run
+`yesmerge challenge pr <pr> --signal contradiction --other <the other PR> --reason "<the decision and the two choices>"`.
+Run the command at either tier. On a contradiction with a PR of another repository, write the
+contradiction and your choice under **Decisions I made**.
 
 ## Filing a backlog issue
 

@@ -49,8 +49,8 @@ from yesmerge.store.tier_changes import add_tier_change, tier_changes_of, tier_c
 #: The cause of the human's `yesmerge tier set`.
 SET_CAUSE = "set by the human"
 _STATES = TypeAdapter(list[TierState])
-#: The PR comment of a contradiction that moves no tier: its title, and the note after the reason. The
-#: note names no command, because `yesmerge tier demote` and `yesmerge challenge pr` both post it.
+#: The PR comment of a contradiction that moves no tier: its title, and the note after the reason.
+#: `yesmerge challenge pr` posts it, after an answer of the challenger at the signal `contradiction`.
 KEPT_TITLE = f"**Tier kept**, trigger `{CONTRADICTION_TRIGGER}`"
 KEPT_NOTE = (
     "`[tiers.human] contradictions` is at `auto`, so a contradiction with a PR of another session moves no tier."
@@ -87,11 +87,24 @@ def show(pr: int | None) -> int:
     return 0
 
 
+def demote(request: TierMove) -> int:
+    """`yesmerge tier demote`: refuse the trigger `contradiction`, which only `yesmerge challenge pr`
+    moves a tier on, and make every other demotion with `move`."""
+    if request.cause == CONTRADICTION_TRIGGER:
+        raise YesMergeError(
+            f"PR #{request.pr}: the trigger {CONTRADICTION_TRIGGER} moves no tier here. Settle the contradiction with "
+            f"`yesmerge challenge pr {request.pr} --signal {CONTRADICTION_TRIGGER} --other <the other PR> "
+            '--reason "<the decision and the two choices>"`. For a PR of another repository, write the '
+            "contradiction and your choice under **Decisions I made**."
+        )
+    return move(request)
+
+
 def move(request: TierMove) -> int:
     """Write the move and commit it, then make the PR's tier label show the new tier and post the
     comment that says why. A failed write on GitHub leaves the database as it is and is printed. A
     demotion then refreshes the PR's complexity summary, which names the tier. A demotion on a
-    contradiction that the command does not refuse moves nothing while the project's switch of
+    contradiction, which `yesmerge challenge pr` makes, moves nothing while the project's switch of
     contradictions is at `auto`."""
     timeout = load_machine_config().call_timeout_seconds
     with project_database() as (connection, project):
