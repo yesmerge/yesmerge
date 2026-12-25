@@ -436,7 +436,11 @@ The upstream project is a public app that the worker of task T5 picks by these c
   lists the test account's repositories or names another one. A hit voids the block, and the report
   lists each void block with its hit.
 - **Failure path**: When Docker, the network or a sign-in fails, the driver stops the trajectory,
-  keeps the container and prints the failed call. `--resume` continues it. When Claude refuses a
+  keeps the container and prints the failed call. `--resume` continues a trajectory that holds a
+  hand-over record. A failure before the first hand-over, such as of `gh repo create` or of the
+  readiness check, leaves no repository that a resume can trust. So `--resume` refuses such a
+  trajectory, and asks the human to remove the container, the repository and the trajectory's
+  folder, and to run again without `--resume`. When Claude refuses a
   session for the usage limit, `limits_of_printed` gives a failed row of the kind `rate_limited`.
   The driver then tries the session again once per minute, the poll interval of the scripted human,
   until Claude accepts it. The step record holds the wait. The active time and the step cap leave
@@ -551,6 +555,13 @@ its block and its kind.
   switch on. The step record of a roadmap task without its first checkpoint asks for that
   checkpoint. A first checkpoint with a failing task asks for each repair step that has no record,
   and then for the second checkpoint.
+- **A step in work**: The step record comes only at the end of a step. So the driver keeps the
+  stops, the waits and the cap of a step in work in `steps/<the item>.json` of the trajectory's
+  folder. The driver writes that file at each turn, each wait and the cap. A resume reads the file,
+  and adds one wait, from the driver's last sign of the step to the resume. The last sign is the
+  latest of the last write of the file, the last write of a transcript of the step and the
+  hand-over. The active time and the step cap leave that wait out, as they leave out each other
+  wait.
 - **An issue without its record**: The network can fail after GitHub created an issue and before
   the driver wrote the hand-over record. So on a resume of a `yesmerge` trajectory, the driver
   first lists the issues of the repository with `gh issue list --state all`. It takes the issue

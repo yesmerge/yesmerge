@@ -9,7 +9,6 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
-from uuid import UUID
 
 import pytest
 import scenario_driver
@@ -18,31 +17,21 @@ from platform_marks import only_on_posix
 from test_linux_scenario import logged_calls
 
 from benchmark import __main__ as benchmark_main
-from benchmark import arms, human, run, sign_ins
-from benchmark.records import Handover, StepRecord
+from benchmark import arms, feedback, human, run, sign_ins, yesmerge_step
+from benchmark import step as steps
+from benchmark.records import Cap, Handover, StepRecord
 from benchmark.roadmap import Checks, load
 from benchmark.sign_ins import SignInError
 from benchmark.trajectory import RunError, Trajectory
 from yesmerge.project import strict_project_config
 
 GREEN = '{"probes": [{"name": "health", "passed": true, "detail": "ok"}]}'
-#: The head of the default branch at each read: each task reads it at its hand-over and after its
-#: last turn, and the app serves the head of the last read.
-HEADS = [f"{head}\trefs/heads/main" for head in ("old", "c0ffee", "c0ffee", "beef")]
-SERVED = ["c0ffee 100 200", "c0ffee 100 200", "beef 100 200"]
 SKILL_SET = """\
 repository = "https://github.com/example/skills"
 commit = "0123abc"
 install = "claude plugin install skills"
 start_line = "/skills:build"
 """
-
-
-@pytest.fixture
-def four_sessions(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fixed ids of four sessions, the two of `SESSIONS` first, which the fake Docker gives transcripts."""
-    sessions = iter([*SESSIONS, UUID(int=3), UUID(int=4)])
-    monkeypatch.setattr(arms, "uuid4", lambda: next(sessions))
 
 
 @pytest.fixture
@@ -62,7 +51,7 @@ def launches(log: Path) -> list[str]:
 
 
 @only_on_posix
-@pytest.mark.usefixtures("driver_folders", "four_sessions")
+@pytest.mark.usefixtures("driver_folders", "resumed_turns_deliver")
 def test_bare_review_opens_a_pull_request_reviews_it_and_delivers_it(
     fake_docker: Path, seed_app: int, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -74,10 +63,11 @@ def test_bare_review_opens_a_pull_request_reviews_it_and_delivers_it(
         # The real first session of 2026-12-25 ended its turn at the open pull request with this line.
         ("--session-id", result_line("Opened it.\n\nSTOP: pull request open, as instructed for this run"), 0),
         ("gh pr list --state open", "7", 0),
-        ("gh pr view 7 --json commits", ["2", "3"], 0),
-        ("ss -ltnpH", SERVED, 0),
-        ("ls-remote", HEADS, 0),
+        ("ss -ltnpH", "c0ffee 100 200", 0),
+        ("ls-remote", "c0ffee\trefs/heads/main", 0),
         ("bash -s", GREEN, 0),
+        # The pull request holds 2 commits after the review, and 3 at the step's end.
+        sequences={"gh pr view 7 --json commits": [("2", 0), ("3", 0)]},
     )
 
     status = benchmark_main.main(["run", "--arm", "bare-review", "--block", "0", "--roadmap", str(TOY_ROADMAP)])
@@ -91,7 +81,7 @@ def test_bare_review_opens_a_pull_request_reviews_it_and_delivers_it(
     assert turns[2].endswith(f"-- '{arms.AFTER_REVIEW_PROMPT}'")
     assert not any(turn.endswith(f"-- '{human.STOP_ANSWER}'") for turn in turns)
     step = StepRecord.model_validate_json(records_of("bare-review")[1])
-    assert step.stops == ()
+    assert (step.stops, step.delivered) == ((), True)
     assert step.review is not None
     assert (step.review.findings, step.review.commits_after_review) == (1, 1)
     # The fake writes two responses of each session, so the two sessions count four.
@@ -99,20 +89,18 @@ def test_bare_review_opens_a_pull_request_reviews_it_and_delivers_it(
 
 
 @only_on_posix
-@pytest.mark.usefixtures("driver_folders")
+@pytest.mark.usefixtures("driver_folders", "resumed_turns_deliver")
 def test_skills_installs_the_set_and_answers_an_early_end_until_the_delivery(
     fake_docker: Path, seed_app: int, skill_set_file: Path
 ) -> None:
     skill_set_file.write_text(SKILL_SET, encoding="utf-8")
-    # Each task reads its head once more, after the early end of its first turn.
-    heads = [HEADS[0], HEADS[0], HEADS[1], HEADS[1], HEADS[1], HEADS[3]]
     log = write_answers(
         fake_docker,
         ("8000/tcp", f"127.0.0.1:{seed_app}", 0),
         ("--resume", result_line("Delivered."), 0),
         ("--session-id", result_line("Shall I add a test?"), 0),
-        ("ss -ltnpH", ["c0ffee 100 200"] * 4 + ["beef 100 200"], 0),
-        ("ls-remote", heads, 0),
+        ("ss -ltnpH", "c0ffee 100 200", 0),
+        ("ls-remote", "c0ffee\trefs/heads/main", 0),
         ("bash -s", GREEN, 0),
     )
 
@@ -127,6 +115,37 @@ def test_skills_installs_the_set_and_answers_an_early_end_until_the_delivery(
     assert early_end.endswith("-- 'Take your recommended option, and go on until the change is delivered.'")
     step = StepRecord.model_validate_json(records_of("skills")[1])
     assert [(stop.kind, stop.named) for stop in step.stops] == [("question", "Shall I add a test?")]
+    assert step.delivered is True
+
+
+def a_step(trajectory: Trajectory, handover: Handover, progress: steps.Progress | None = None) -> steps.Step:
+    """The step of `handover`, with `progress`, or with a new progress."""
+    return steps.Step(trajectory=trajectory, handover=handover, progress=progress or steps.Progress(saved_at=NOW))
+
+
+def test_a_resumed_bare_review_step_goes_on_at_the_session_in_work(
+    fake_docker: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def delivered(*_: object, **__: object) -> bool:
+        return True
+
+    monkeypatch.setattr(arms, "delivered", delivered)
+    log = write_answers(fake_docker, ("--resume", result_line("Delivered."), 0), saved=(SESSIONS[0], SESSIONS[1]))
+    trajectory = a_trajectory("bare-review", tmp_path / "folder")
+    handover = Handover(arm="bare-review", block=0, item="T01", session_id=str(SESSIONS[0]), head="c0ffee", at=NOW)
+    review = steps.ReviewProgress(pr=7, session_id=str(SESSIONS[1]), findings=0, commits=2)
+    step = a_step(trajectory, handover, steps.Progress(review=review, saved_at=NOW))
+
+    arms.work(step, feedback.roadmap_item(trajectory.roadmap, 1))
+
+    (turn,) = launches(log)
+    assert f"--resume {SESSIONS[0]}" in turn
+    assert turn.endswith(f"-- '{arms.AFTER_REVIEW_PROMPT}'")
+    assert (step.progress.delivered, step.progress.turns_ended, arms.sessions_of(step)) == (
+        True,
+        True,
+        (str(SESSIONS[0]), str(SESSIONS[1])),
+    )
 
 
 @pytest.mark.parametrize(
@@ -169,6 +188,11 @@ def a_trajectory(arm: str, folder: Path) -> Trajectory:
     return Trajectory(arm=arm, block=0, roadmap=load(TOY_ROADMAP), container="c", port=1, folder=folder)
 
 
+#: The time of the hand-overs of the tests: an hour ago, well inside the step cap.
+NOW = datetime.now(UTC) - steps.STEP_CAP / 4
+ITEM = feedback.Item(id="T01", task="T01", title="Show the version", body="the text")
+
+
 def test_a_yesmerge_item_is_filed_and_each_ask_gets_one_stop_and_its_answer(
     fake_docker: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -176,22 +200,28 @@ def test_a_yesmerge_item_is_filed_and_each_ask_gets_one_stop_and_its_answer(
     # The approval stays over two polls, and the decision comes at the second one.
     log = write_answers(
         fake_docker,
+        ("ls-remote", "c0ffee\trefs/heads/main", 0),
+        ("gh issue list --state all", "[]", 0),
         ("yesmerge backlog file", '{"number": 5}', 0),
-        ("gh issue view 5", ["OPEN", "OPEN", "CLOSED"], 0),
-        ("yesmerge inbox --json", [inbox(APPROVAL), inbox(APPROVAL, DECISION)], 0),
         ("--answer", "typed", 0),
+        sequences={
+            "gh issue view 5": [("OPEN", 0), ("OPEN", 0), ("CLOSED", 0)],
+            "yesmerge inbox --json": [(inbox(APPROVAL), 0), (inbox(APPROVAL, DECISION), 0)],
+        },
     )
     trajectory = a_trajectory("yesmerge", tmp_path / "folder")
 
-    outcome = arms.hand_over(trajectory, arms.Item(id="T01", title="Show the version", text="the text"), "old")
+    handover = arms.hand_over(trajectory, ITEM)
+    step = steps.opened(trajectory, handover, fresh=True)
+    arms.work(step, ITEM)
 
-    assert [(stop.kind, stop.named) for stop in outcome.stops] == [
+    assert [(stop.kind, stop.named) for stop in step.progress.stops] == [
         ("approval", "o/r#5: Approve the implementation"),
         ("decision", "o/r#5: Decide"),
     ]
-    assert (outcome.delivered, outcome.sessions) == (True, None)
-    handover = Handover.model_validate_json((tmp_path / "folder" / "records.jsonl").read_text(encoding="utf-8"))
-    assert (handover.item, handover.issue) == ("T01", 5)
+    assert (step.progress.delivered, step.progress.cap, arms.sessions_of(step)) == (True, None, None)
+    written = Handover.model_validate_json((tmp_path / "folder" / "records.jsonl").read_text(encoding="utf-8"))
+    assert (written.item, written.issue, written.head) == ("T01", 5, "c0ffee")
     calls = logged_calls(log)
     (filing,) = [call["arguments"] for call in calls if "backlog file" in call["arguments"]]
     assert "--title 'Show the version' --quote 'the text'" in filing
@@ -203,17 +233,56 @@ def test_a_yesmerge_item_is_filed_and_each_ask_gets_one_stop_and_its_answer(
     assert typed[0]["stdin"] == human.SCENARIO_DRIVER.read_text(encoding="utf-8")
 
 
+def test_a_yesmerge_hand_over_takes_the_issue_of_an_earlier_try(fake_docker: Path, tmp_path: Path) -> None:
+    earlier = json.dumps([{"number": 6, "body": "the text\n\nItem: T01"}])
+    log = write_answers(
+        fake_docker, ("ls-remote", "c0ffee\trefs/heads/main", 0), ("gh issue list --state all", earlier, 0)
+    )
+
+    handover = arms.hand_over(a_trajectory("yesmerge", tmp_path / "folder"), ITEM)
+
+    assert handover.issue == 6
+    assert not [call for call in logged_calls(log) if "backlog file" in call["arguments"]]
+
+
+def test_a_yesmerge_step_at_the_cap_ends_its_item(
+    fake_docker: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    capped: list[int] = []
+
+    def cap_item(_: Trajectory, issue: int) -> Cap:
+        capped.append(issue)
+        return Cap(resolved_stage=4)
+
+    monkeypatch.setattr(yesmerge_step, "cap_item", cap_item)
+    log = write_answers(fake_docker, ("gh issue view 5", "OPEN", 0))
+    handover = Handover(arm="yesmerge", block=0, item="T01", issue=5, at=NOW - steps.STEP_CAP)
+    step = a_step(a_trajectory("yesmerge", tmp_path / "folder"), handover)
+
+    arms.work(step, ITEM)
+
+    assert (capped, step.progress.cap, step.progress.delivered) == ([5], Cap(resolved_stage=4), False)
+    assert not [call for call in logged_calls(log) if "inbox" in call["arguments"]]
+
+
 def test_an_ask_counts_again_after_it_left_the_inbox_and_a_failed_answer_is_typed_again(
     fake_docker: Path, tmp_path: Path
 ) -> None:
+    polls = [inbox(APPROVAL), inbox(APPROVAL), inbox(), inbox(APPROVAL)]
     log = write_answers(
         fake_docker,
-        ("yesmerge inbox --json", [inbox(APPROVAL), inbox(APPROVAL), inbox(), inbox(APPROVAL)], 0),
         ("--answer", "fail typing", 1),
+        sequences={"yesmerge inbox --json": [(poll, 0) for poll in polls]},
     )
-    scripted = human.ScriptedHuman(a_trajectory("yesmerge", tmp_path / "folder"))
+    handover = Handover(arm="yesmerge", block=0, item="T01", issue=5, at=NOW)
+    step = a_step(a_trajectory("yesmerge", tmp_path / "folder"), handover)
+    scripted = human.ScriptedHuman(step)
 
-    counts = [len(scripted.answer()) for _ in range(4)]
+    counts: list[int] = []
+    for _ in polls:
+        before = len(step.progress.stops)
+        scripted.answer()
+        counts.append(len(step.progress.stops) - before)
 
     assert counts == [1, 0, 0, 1]
     # Each typing fails, so the second poll types again, the third finds no ask, and the fourth types its return.

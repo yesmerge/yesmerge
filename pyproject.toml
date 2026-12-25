@@ -53,6 +53,12 @@ exclude = ["/src/yesmerge/hooks/message_display_hook.sh"]
 [tool.hatch.build.targets.sdist.force-include]
 "plugin/hooks/message_display_hook.sh" = "src/yesmerge/hooks/message_display_hook.sh"
 
+[tool.hatch.build.targets.wheel]
+# The editable install of `uv sync` and `uv run` puts `scripts/` on the path beside `src/`, so that the
+# benchmark's driver, which runs with the top folder on its path, imports `scripts/container_tools.py`.
+# The wheel itself holds only the package.
+dev-mode-dirs = ["src", "scripts"]
+
 [tool.hatch.version]
 # The version is the newest tag `vX.Y.Z` that `git describe` finds. The deploy step of
 # scripts/release.py tags each merge that changes the package.

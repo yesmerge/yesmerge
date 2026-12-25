@@ -8,21 +8,20 @@ interactive session in the primary checkout with `--answer` of `scripts/scenario
 
 import shlex
 from collections.abc import Callable
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from dataclasses import dataclass
 from pathlib import Path
 
 from benchmark import container
-from benchmark.records import Stop
-from benchmark.trajectory import Trajectory, session_turn
+from benchmark.step import AskKey, SessionTurns, Step, last_line, stop_line
 from yesmerge.models import FrozenModel
-from yesmerge.origins import claude
 
-#: The answer to a `STOP:` line, and the start of that line.
+#: The answer to a `STOP:` line.
 STOP_ANSWER = "Yes, go on."
-STOP_PREFIX = "STOP:"
 #: The answer to a session that ended before its goal and without a `STOP:` line.
 EARLY_END_ANSWER = "Take your recommended option, and go on until {goal}."
+#: The answer that continues a session whose turn the driver did not finish, such as after a failure
+#: of Docker.
+CONTINUE_ANSWER = "Go on until {goal}."
 #: The answers to an approval item and to a decision item of `yesmerge inbox --json`. The approval
 #: is the message of `scripts/scenario_driver.py`.
 APPROVAL_ANSWER = "yes, approve PR #{pr} and deliver it"
@@ -48,50 +47,34 @@ class Goal:
     reached: Callable[[str], bool]
 
 
-def stop_line(printed: str) -> str | None:
-    """The risk that the last line of the session's result names after `STOP:`, or None when the
-    result ends without a `STOP:` line."""
-    last = _last_line(printed)
-    return last.removeprefix(STOP_PREFIX).strip() if last.startswith(STOP_PREFIX) else None
-
-
-def _last_line(printed: str) -> str:
-    lines = claude.printed_text(printed).strip().splitlines()
-    return lines[-1].strip() if lines else ""
-
-
-def resumed(command: list[str]) -> list[str]:
-    """The command `command` of a first turn, which resumes its session in place of starting it."""
-    return ["--resume" if word == "--session-id" else word for word in command]
-
-
 @dataclass
 class Conversation:
-    """One headless session of an arm in the trajectory's checkout. `started` holds whether a turn
-    of the session ran, after which each prompt resumes the session."""
+    """The turns of one session of a step, with the answers of the scripted human."""
 
-    trajectory: Trajectory
-    session: claude.HeadlessSession
-    started: bool = False
+    turns: SessionTurns
 
-    def until(self, prompt: str, goal: Goal) -> list[Stop]:
-        """Run the session on `prompt` until a turn reaches `goal`, and return the stops. A turn that
-        reaches the goal ends the run also with a `STOP:` line, because a session that stops at its
-        goal on purpose, such as at an open pull request, would read "Yes, go on." as a yes to go
-        past it."""
-        stops: list[Stop] = []
-        while True:
-            command = claude.headless_command(self.session, prompt)
-            printed = session_turn(self.trajectory, resumed(command) if self.started else command)
-            self.started = True
+    def until(self, prompt: str, goal: Goal, *, begun: bool = True) -> bool:
+        """Run the session on `prompt` until a turn reaches `goal`, count each stop in the step's
+        progress, and return whether the goal came before the step cap. A turn that reaches the goal
+        ends the run also with a `STOP:` line, because a session that stops at its goal on purpose,
+        such as at an open pull request, would read "Yes, go on." as a yes to go past it. When
+        `begun` and the container holds the session's transcript, an earlier driver already sent
+        `prompt`, so the session gets `CONTINUE_ANSWER` in its place."""
+        step = self.turns.step
+        answer = prompt
+        if begun and self.turns.saved():
+            self.turns.end_a_stale_process()
+            answer = CONTINUE_ANSWER.format(goal=goal.words)
+        while (printed := self.turns.turn(answer)) is not None:
             if goal.reached(printed):
-                return stops
+                return True
             if (risk := stop_line(printed)) is not None:
-                stops.append(Stop(kind="risk", named=risk, at=datetime.now(UTC)))
-                prompt = STOP_ANSWER
+                step.stop("risk", risk)
+                answer = STOP_ANSWER
             else:
-                stops.append(Stop(kind="question", named=_last_line(printed), at=datetime.now(UTC)))
-                prompt = EARLY_END_ANSWER.format(goal=goal.words)
+                step.stop("question", last_line(printed))
+                answer = EARLY_END_ANSWER.format(goal=goal.words)
+        return False
 
 
 class _Item(FrozenModel):
@@ -124,48 +107,41 @@ class _Inbox(FrozenModel):
     tasks: tuple[_Task, ...]
 
 
-#: The key of one ask: the task id of its row, and the ask and the PR of its item.
-type AskKey = tuple[str, str, int | None]
-
-
 @dataclass
 class ScriptedHuman:
-    """The answers to the stops of a `yesmerge` trajectory. `counted` holds each ask that got its
-    stop, and `typed` each ask whose answer a session took. An ask that leaves the inbox leaves
-    both, so that its return after the gate moved counts again."""
+    """The answers to the stops of a `yesmerge` step. The step's progress holds in `counted` each
+    ask that got its stop, and in `typed` each ask whose answer a session took. An ask that leaves
+    the inbox leaves both, so that its return after the gate moved counts again."""
 
-    trajectory: Trajectory
-    counted: set[AskKey] = field(default_factory=set[AskKey])
-    typed: set[AskKey] = field(default_factory=set[AskKey])
+    step: Step
 
-    def answer(self) -> list[Stop]:
-        """Read the inbox once, type the answer to each ask whose answer no session took yet, and
-        return the stops of the asks that are new."""
-        answers = {
+    def answer(self) -> None:
+        """Read the inbox once, count a stop for each ask that is new, and type the answer to each
+        ask whose answer no session took yet."""
+        progress = self.step.progress
+        printed = self.step.trajectory.run("yesmerge inbox --json")
+        answers: dict[AskKey, tuple[str, str]] = {
             (task.task, ask.item.ask, ask.item.pr): (ask.item.kind, answer)
-            for task in _Inbox.model_validate_json(self.trajectory.run("yesmerge inbox --json")).tasks
+            for task in _Inbox.model_validate_json(printed).tasks
             for ask in task.row.asks
             if (answer := _answer_of(task.row, ask.item)) is not None
         }
-        self.counted &= answers.keys()
-        self.typed &= answers.keys()
-        stops: list[Stop] = []
+        progress.counted &= answers.keys()
+        progress.typed &= answers.keys()
         for key, (kind, answer) in answers.items():
-            if key not in self.counted:
-                self.counted.add(key)
-                stop_kind = "decision" if kind == DECISION_KIND else "approval"
-                stops.append(Stop(kind=stop_kind, named=f"{key[0]}: {key[1]}", at=datetime.now(UTC)))
-            if key not in self.typed and self._type(answer):
-                self.typed.add(key)
-        return stops
+            if key not in progress.counted:
+                progress.counted.add(key)
+                self.step.stop("decision" if kind == DECISION_KIND else "approval", f"{key[0]}: {key[1]}")
+            if key not in progress.typed and self._type(answer):
+                progress.typed.add(key)
 
     def _type(self, message: str) -> bool:
         """Type `message` into a new interactive session in the primary checkout, and return
         whether the session ended its turn."""
-        checkout = self.trajectory.checkout
-        script = f"python3 - {checkout} --answer {shlex.quote(message)} --limit {ANSWER_LIMIT_MINUTES}"
+        trajectory = self.step.trajectory
+        script = f"python3 - {trajectory.checkout} --answer {shlex.quote(message)} --limit {ANSWER_LIMIT_MINUTES}"
         stdin = SCENARIO_DRIVER.read_text(encoding="utf-8")
-        return container.run(self.trajectory.container, script, checkout, stdin=stdin).returncode == 0
+        return container.run(trajectory.container, script, trajectory.checkout, stdin=stdin).returncode == 0
 
 
 def _answer_of(row: _Row, item: _Item) -> str | None:

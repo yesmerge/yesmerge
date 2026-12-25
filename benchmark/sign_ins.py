@@ -15,8 +15,9 @@ host's CLIs use too."""
 import base64
 from pathlib import Path
 
+from container_tools import ContainerError
+
 from benchmark import container
-from benchmark.container import ContainerError
 
 #: The archive of the files of both sign-ins, relative to the home folder of the container's user.
 SIGN_INS_FILE = Path.home() / ".config" / "yesmerge" / "benchmark-sign-ins.tar"
@@ -62,6 +63,11 @@ def check_file() -> None:
     """Raise `SignInError` when `SIGN_INS_FILE` is missing."""
     if not SIGN_INS_FILE.is_file():
         raise SignInError(f"{SIGN_INS_FILE} is missing: run `uv run python -m benchmark sign-in` in a terminal")
+
+
+def unlock(name: str) -> None:
+    """Unlock the keyring of the container `name` again, such as after a restart of the container."""
+    container.checked_run(name, UNLOCK)
 
 
 def write(name: str) -> None:

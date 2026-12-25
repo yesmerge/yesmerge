@@ -15,25 +15,23 @@ import json
 import re
 import shlex
 import tomllib
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from time import sleep
 from uuid import uuid4
 
-from benchmark import container, human, sign_ins
+from benchmark import container, human, sign_ins, yesmerge_step
 from benchmark.container import TOKENS
+from benchmark.feedback import Item
 from benchmark.human import Conversation, Goal, ScriptedHuman
-from benchmark.records import Handover, Review, Stop
+from benchmark.records import Cap, Handover, Review
 from benchmark.roadmap import Checks, Roadmap
-from benchmark.trajectory import CLAUDE_TOKEN_FILE, CLAUDE_TOKEN_LINE, RunError, Trajectory, delivered
-from yesmerge.domain.model_roles import EFFORT_OF_ROLE, MODEL_OF_ROLE, WORKER_ROLE
+from benchmark.step import ReviewProgress, SessionTurns, Step, new_session
+from benchmark.trajectory import CLAUDE_TOKEN_FILE, CLAUDE_TOKEN_LINE, RunError, Trajectory, default_head, delivered
 from yesmerge.models import FrozenModel
 from yesmerge.origins import claude
 
 ARMS = ("bare", "bare-review", "skills", "yesmerge")
-#: The settings file of the sessions in the container: the settings of a YesMerge worker.
-SESSION_SETTINGS = Path(TOKENS) / "settings.json"
 #: The prompt of the arm `bare`, of *Examples* of the design spec.
 BARE_PROMPT = """\
 Build this change in this repository, and deliver it.
@@ -99,27 +97,6 @@ def load_skill_set() -> SkillSet:
     return SkillSet.model_validate(tomllib.loads(SKILL_SET_FILE.read_text(encoding="utf-8")))
 
 
-@dataclass(frozen=True)
-class Item:
-    """One item as every arm gets it: its id, such as `T07`, its title, and its text, whose last line
-    holds the id."""
-
-    id: str
-    title: str
-    text: str
-
-
-@dataclass(frozen=True)
-class Outcome:
-    """What the arm did with one item: its stops, whether it delivered, the sessions whose tokens
-    count, None for every session of the step's time, and the review of `bare-review`."""
-
-    stops: tuple[Stop, ...]
-    delivered: bool
-    sessions: tuple[str, ...] | None
-    review: Review | None = None
-
-
 def check_needs(arm: str, roadmap: Roadmap) -> None:
     """Raise before the run starts a container when a file that the arm needs is missing: the skill
     set of `skills`, and the `[checks]` of the roadmap and the sign-ins of `yesmerge`."""
@@ -148,69 +125,122 @@ def prepare(trajectory: Trajectory) -> None:
         _set_up_yesmerge(trajectory)
 
 
-def hand_over(trajectory: Trajectory, item: Item, before: str) -> Outcome:
-    """Give `item` to the arm, answer each stop, and write the hand-over record. `before` is the head
-    of the default branch at the hand-over."""
+def hand_over(trajectory: Trajectory, item: Item) -> Handover:
+    """Hand `item` to the arm: a new session id, or for `yesmerge` the backlog issue of the item.
+    Write the hand-over record, and return it. The network can fail after GitHub created the issue
+    and before the driver wrote the record, so the issue of an earlier try counts."""
+    head = default_head(trajectory)
+    at = datetime.now(UTC)
     if trajectory.arm == "yesmerge":
-        return _yesmerge_step(trajectory, item)
-    first = Conversation(trajectory, _session())
-    trajectory.write(
-        Handover(
-            arm=trajectory.arm,
-            block=trajectory.block,
-            item=item.id,
-            session_id=first.session.session_id,
-            at=datetime.now(UTC),
+        issue = yesmerge_step.issue_of_item(trajectory, item.id) or _filed(trajectory, item)
+        handover = Handover(arm=trajectory.arm, block=trajectory.block, item=item.id, issue=issue, head=head, at=at)
+    else:
+        session_id = str(uuid4())
+        handover = Handover(
+            arm=trajectory.arm, block=trajectory.block, item=item.id, session_id=session_id, head=head, at=at
         )
-    )
-    prompt = BARE_PROMPT.format(title=item.title, body=item.text)
-    goal = Goal(DELIVERED_WORDS, lambda _: delivered(trajectory, before))
+    trajectory.write(handover)
+    return handover
+
+
+def work(step: Step, item: Item) -> None:
+    """Let the arm build the item until it delivered or the step cap passed, and write the end into
+    the step's progress. A step whose turns ended needs no more turns. At the cap of a session arm,
+    close each open pull request of the repository, also again on a resume."""
+    progress = step.progress
+    if not progress.turns_ended:
+        if step.trajectory.arm == "yesmerge":
+            _issue_closed_or_capped(step)
+        elif not _sessions_delivered(step, item):
+            progress.cap = Cap()
+        progress.turns_ended = True
+        step.save()
+    if progress.cap is not None and step.trajectory.arm != "yesmerge":
+        step.trajectory.run(CLOSE_OPEN_PULL_REQUESTS)
+
+
+def sessions_of(step: Step) -> tuple[str, ...] | None:
+    """The sessions of the step whose tokens count, or None for every session of the step's time:
+    the runner of `yesmerge` starts the worker's sessions and the reviewers' sessions."""
+    if step.handover.session_id is None:
+        return None
+    review = step.progress.review
+    return (step.handover.session_id,) if review is None else (step.handover.session_id, review.session_id)
+
+
+def review_of(step: Step) -> Review | None:
+    """The review of a `bare-review` step, or None for a step without a finished review."""
+    review = step.progress.review
+    if review is None or review.findings is None or review.commits is None:
+        return None
+    after = _commit_count(step.trajectory, review.pr) - review.commits
+    return Review(findings=review.findings, commits_after_review=after)
+
+
+def _sessions_delivered(step: Step, item: Item) -> bool:
+    """Run the sessions of a session arm on `item`, and return whether the arm delivered before the
+    step cap."""
+    trajectory, handover = step.trajectory, step.handover
+    if handover.session_id is None:
+        raise RunError(f"the hand-over of {handover.item} names no session")
+    first = Conversation(SessionTurns(step, new_session(handover.session_id)))
+    prompt = BARE_PROMPT.format(title=item.title, body=item.body)
+    goal = Goal(DELIVERED_WORDS, lambda _: delivered(trajectory, handover.head, needs_commit=item.needs_commit))
     if trajectory.arm == "bare-review":
-        return _reviewed(first, f"{prompt}\n{OPEN_ONLY_LINE}", goal)
-    if trajectory.arm == "skills":
-        prompt = f"{load_skill_set().start_line}\n\n{prompt}"
-    stops = first.until(prompt, goal)
-    return Outcome(stops=tuple(stops), delivered=True, sessions=(first.session.session_id,))
+        step.progress.delivered = _reviewed(first, goal, f"{prompt}\n{OPEN_ONLY_LINE}")
+    else:
+        if trajectory.arm == "skills":
+            prompt = f"{load_skill_set().start_line}\n\n{prompt}"
+        step.progress.delivered = first.until(prompt, goal)
+    return step.progress.delivered
 
 
-def _reviewed(first: Conversation, prompt: str, goal: Goal) -> Outcome:
+#: Closes each open pull request of the repository, at the step cap.
+CLOSE_OPEN_PULL_REQUESTS = (
+    "gh pr list --state open --json number --jq '.[].number' | while read -r number; do gh pr close \"$number\"; done"
+)
+
+
+def _reviewed(first: Conversation, goal: Goal, prompt: str) -> bool:
     """The three sessions of `bare-review`: the first one on `prompt` until its pull request is
-    open, the review of that pull request, and the first one again until it reaches `goal`."""
-    trajectory = first.trajectory
-    stops = first.until(prompt, Goal(OPEN_WORDS, lambda _: _open_pull_request(trajectory) is not None))
-    pr = _open_pull_request(trajectory)
-    if pr is None:
-        raise RunError("the first session of bare-review left no open pull request for the review")
-    review = Conversation(trajectory, _session())
-    reports: list[str] = []
+    open, the review of that pull request, and the first one again until it reaches `goal`. Return
+    whether the goal came before the step cap. The step's progress holds the review, so that a
+    resume continues at the session in work."""
+    step = first.turns.step
+    trajectory, progress = step.trajectory, step.progress
+    if progress.review is None:
+        opened: list[int] = []
 
-    # A turn of `/code-review` ends with its report, so the first turn of the review reaches the goal.
-    def reported(printed: str) -> bool:
-        reports.append(claude.printed_text(printed))
-        return True
+        def pull_request_open(_: str) -> bool:
+            opened[:] = [number] if (number := _open_pull_request(trajectory)) is not None else []
+            return bool(opened)
 
-    stops += review.until(REVIEW_PROMPT.format(pr=pr), Goal(REVIEWED_WORDS, reported))
-    commits = _commit_count(trajectory, pr)
-    stops += first.until(AFTER_REVIEW_PROMPT, goal)
-    facts = Review(findings=findings_of(reports[0]), commits_after_review=_commit_count(trajectory, pr) - commits)
-    sessions = (first.session.session_id, review.session.session_id)
-    return Outcome(stops=tuple(stops), delivered=True, sessions=sessions, review=facts)
+        if not first.until(prompt, Goal(OPEN_WORDS, pull_request_open)):
+            return False
+        progress.review = ReviewProgress(pr=opened[0], session_id=str(uuid4()))
+        step.save()
+    review = progress.review
+    if review.findings is None:
+        reports: list[str] = []
+
+        # A turn of `/code-review` ends with its report, so the first turn of the review reaches the goal.
+        def reported(printed: str) -> bool:
+            reports.append(claude.printed_text(printed))
+            return True
+
+        reviewer = Conversation(SessionTurns(step, new_session(review.session_id)))
+        if not reviewer.until(REVIEW_PROMPT.format(pr=review.pr), Goal(REVIEWED_WORDS, reported)):
+            return False
+        review.findings, review.commits = findings_of(reports[-1]), _commit_count(trajectory, review.pr)
+        step.save()
+    begun, review.after_begun = review.after_begun, True
+    return first.until(AFTER_REVIEW_PROMPT, goal, begun=begun)
 
 
 def findings_of(report: str) -> int:
     """The count of findings of a `/code-review` report, and 0 for a report without `FINDINGS_LINE`."""
     found = FINDINGS_LINE.search(report)
     return 0 if found is None else int(found.group(1))
-
-
-def _session() -> claude.HeadlessSession:
-    """A new headless session with the model, the effort and the settings of a YesMerge worker."""
-    return claude.HeadlessSession(
-        session_id=str(uuid4()),
-        model=MODEL_OF_ROLE[WORKER_ROLE],
-        effort=EFFORT_OF_ROLE[WORKER_ROLE],
-        settings=SESSION_SETTINGS,
-    )
 
 
 def _open_pull_request(trajectory: Trajectory) -> int | None:
@@ -223,21 +253,30 @@ def _commit_count(trajectory: Trajectory, pr: int) -> int:
     return int(trajectory.run(f"gh pr view {pr} --json commits --jq '.commits | length'"))
 
 
-def _yesmerge_step(trajectory: Trajectory, item: Item) -> Outcome:
-    """File the item as a backlog issue, answer each stop of the inbox once per poll, and end when
-    the issue closes."""
+def _filed(trajectory: Trajectory, item: Item) -> int:
+    """File the item as a backlog issue, and return its number."""
     filing = [
-        *("yesmerge", "backlog", "file", "--title", item.title, "--quote", item.text),
+        *("yesmerge", "backlog", "file", "--title", item.title, "--quote", item.body),
         *("--why", FILING_WHY, "--where", FILING_WHERE, "--source", FILING_SOURCE, "--json"),
     ]
-    issue = int(json.loads(trajectory.run(shlex.join(filing)))["number"])
-    at = datetime.now(UTC)
-    trajectory.write(Handover(arm=trajectory.arm, block=trajectory.block, item=item.id, issue=issue, at=at))
-    answers, stops = ScriptedHuman(trajectory), list[Stop]()
+    return int(json.loads(trajectory.run(shlex.join(filing)))["number"])
+
+
+def _issue_closed_or_capped(step: Step) -> None:
+    """Answer each stop of the inbox once per poll until the item's issue closes, or end the item at
+    the step cap."""
+    trajectory, issue = step.trajectory, step.handover.issue
+    if issue is None:
+        raise RunError(f"the hand-over of {step.handover.item} names no issue")
+    answers = ScriptedHuman(step)
     while trajectory.run(f"gh issue view {issue} --json state --jq .state").strip() != "CLOSED":
-        stops += answers.answer()
+        if step.remaining_seconds() <= 0:
+            step.progress.cap = yesmerge_step.cap_item(trajectory, issue)
+            return
+        answers.answer()
+        step.save()
         sleep(human.POLL_SECONDS)
-    return Outcome(stops=tuple(stops), delivered=True, sessions=None)
+    step.progress.delivered = True
 
 
 def _set_up_yesmerge(trajectory: Trajectory) -> None:

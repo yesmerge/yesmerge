@@ -4,7 +4,9 @@ holds one example record of each kind."""
 
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
+
+from pydantic import Field, TypeAdapter
 
 from yesmerge.models import FrozenModel
 from yesmerge.models.usage import TokenCounts
@@ -23,12 +25,14 @@ class Record(FrozenModel):
 
 class Handover(Record):
     """The driver handed out an item. `session_id` names the first session of a session arm, and
-    `issue` the backlog issue of the `yesmerge` arm."""
+    `issue` the backlog issue of the `yesmerge` arm. `head` is the head of the default branch at the
+    hand-over, which a resumed step compares with the head at its end."""
 
     kind: Literal["handover"] = "handover"
     item: str
     session_id: str | None = None
     issue: int | None = None
+    head: str | None = None
     at: datetime
 
 
@@ -47,6 +51,13 @@ class Wait(FrozenModel):
     end: datetime
 
 
+class Cap(FrozenModel):
+    """The end of a step at the step cap. `resolved_stage` is the stage of the delivery that the cap
+    of a `yesmerge` step resolved, and None when the cap resolved no delivery."""
+
+    resolved_stage: int | None = None
+
+
 class Review(FrozenModel):
     """The review of a step of the arm `bare-review`: the count of findings that its report names,
     0 for a report that found nothing, and the count of commits that the first session added to the
@@ -56,10 +67,23 @@ class Review(FrozenModel):
     commits_after_review: int
 
 
+class TokenHit(FrozenModel):
+    """The labels of the token values of the container that one transcript of a step holds, and the
+    SHA-256 digest of the transcript at the step's end."""
+
+    labels: tuple[str, ...]
+    digest: str
+
+
 class StepRecord(Record):
     """One step from its hand-over to its end. `task` names the roadmap task that the item belongs
-    to, and `tokens` holds the tokens of each model, by the four classes. `review` is None for every
-    arm but `bare-review`."""
+    to: the task itself, or the failing task of a bug report, `T00` for the app task. `tokens` holds
+    the tokens of each model, by the four classes. `cap` is None for a step that ended before the
+    step cap. `audit_hits` holds the label of each hit of the audit in the step's transcripts.
+    `token_hits` holds the token hit of each transcript that holds a token value of the container,
+    by the transcript's path below the step's folder of transcripts. A token hit voids no block.
+    `review` is None for every arm but `bare-review`, and for a step that the cap ended before its
+    review."""
 
     kind: Literal["step"] = "step"
     item: str
@@ -70,12 +94,16 @@ class StepRecord(Record):
     start: datetime
     end: datetime
     delivered: bool
+    cap: Cap | None = None
+    audit_hits: tuple[str, ...] = ()
+    token_hits: dict[str, TokenHit] = Field(default_factory=dict[str, TokenHit])
     review: Review | None = None
 
 
 class Grade(FrozenModel):
     """The grade of one hidden test at a checkpoint: its task, its file, whether it passed, and how
-    many runs it took. A test fails only when both of its runs failed."""
+    many runs it took. A test fails only when both of its runs failed. Every checkpoint holds one
+    grade of the app task, whose `task` is `benchmark.roadmap.APP_TASK`."""
 
     task: str
     test: str
@@ -106,9 +134,29 @@ class TrajectoryRecord(Record):
 
 
 AnyRecord = Handover | StepRecord | CheckpointRecord | TrajectoryRecord
+_RECORD: TypeAdapter[AnyRecord] = TypeAdapter(Annotated[AnyRecord, Field(discriminator="kind")])
 
 
 def append(records: Path, record: AnyRecord) -> None:
     """Append `record` as one JSON line to the file `records`."""
     with records.open("a", encoding="utf-8") as file:
         file.write(record.model_dump_json() + "\n")
+
+
+def read(records: Path) -> list[AnyRecord]:
+    """The records of the file `records`, in the order of their lines, or none when the file does
+    not exist, as in the folder of a trajectory that has not started."""
+    if not records.exists():
+        return []
+    lines = records.read_text(encoding="utf-8").splitlines()
+    return [_RECORD.validate_json(line) for line in lines if line.strip()]
+
+
+def steps(results: Path) -> list[tuple[Path, StepRecord]]:
+    """Each step record of each trajectory folder of the folder `results`, with its folder."""
+    return [
+        (path.parent, record)
+        for path in sorted(results.glob(f"*/{RECORDS_FILE}"))
+        for record in read(path)
+        if isinstance(record, StepRecord)
+    ]

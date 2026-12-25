@@ -1,7 +1,7 @@
-"""The fakes of the benchmark's tests: a fake Docker program that also copies folders out, the toy
-roadmap's seed app on the host, and token files and a results folder in place of the machine's own.
-`conftest.py` loads this module as a plugin, so each test file gets the fixtures `fake_docker`,
-`seed_app` and `driver_folders`."""
+"""The fakes of the tests of the benchmark's driver: a fake Docker program that also copies folders
+out, the toy roadmap's seed app on the host, token files and a results folder in place of the
+machine's own, and a delivery after each resumed turn. `conftest.py` loads this module as a plugin,
+so that each test file of the driver gets its fixtures."""
 
 import json
 import os
@@ -13,15 +13,16 @@ from collections.abc import Iterator
 from pathlib import Path
 from uuid import UUID
 
+import container_tools
 import pytest
-from test_linux_scenario import FAKE_DOCKER
+from test_linux_scenario import FAKE_DOCKER, logged_calls, use_fake_docker
 
-from benchmark import arms, container, run
+from benchmark import arms, run
 
 TOY_ROADMAP = Path(__file__).resolve().parents[1] / "benchmark" / "toy_roadmap"
 CLAUDE_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN=claude-secret"
 GITHUB_TOKEN = "GH_TOKEN=github-secret"
-SESSIONS = (UUID("00000000-0000-4000-8000-000000000001"), UUID("00000000-0000-4000-8000-000000000002"))
+SESSIONS = tuple(UUID(f"00000000-0000-4000-8000-0000000000{number:02}") for number in range(1, 13))
 #: The usage of each response of each session, which the fake Docker writes into the copied transcripts.
 USAGE = {
     "input_tokens": 10,
@@ -29,16 +30,35 @@ USAGE = {
     "cache_creation_input_tokens": 3000,
     "cache_read_input_tokens": 40000,
 }
-#: The fake Docker of `tests/test_linux_scenario.py`, which also copies out a folder. A copy of the
-#: transcripts writes two responses of each session that a call so far named, dated when a call first
+#: The fake Docker of `tests/test_linux_scenario.py`, which also answers three more kinds of call.
+#: The search for a session's transcript finds it when the session is in `saved`, or when an earlier
+#: call ran `claude -p` on it. A text of `sequences` gets its next answer at each call. A copy of the
+#: staged transcripts of a step writes two responses of each session that a call so far named, dated when a call first
 #: named it. Any other copy copies the folder of `last_tree`.
 FAKE_DOCKER_WITH_COPIES = (
     FAKE_DOCKER
     + """
 import datetime, shutil
+if "compgen -G" in arguments:
+    earlier = open(config["log"], encoding="utf-8").read().splitlines()[:-1]
+    named = [session for session in config["sessions"] if session in arguments]
+    saved = [session for session in named if session in config["saved"] or any(
+        session in line and "claude -p" in line for line in earlier
+    )]
+    print("SAVED" if saved else "MISSING")
+    sys.exit(0)
+for text, replies in config["sequences"].items():
+    if text in arguments:
+        counts = json.load(open(config["counts"], encoding="utf-8")) if os.path.exists(config["counts"]) else {}
+        count = counts.get(text, 0)
+        counts[text] = count + 1
+        json.dump(counts, open(config["counts"], "w", encoding="utf-8"))
+        output, status = replies[min(count, len(replies) - 1)]
+        print(output)
+        sys.exit(status)
 if sys.argv[1] == "cp":
     target = sys.argv[3]
-    if not sys.argv[2].endswith("/.claude/projects"):
+    if "/step-transcripts/" not in sys.argv[2]:
         shutil.copytree(config["last_tree"], target)
         sys.exit(0)
     state = json.load(open(config["state"], encoding="utf-8")) if os.path.exists(config["state"]) else {}
@@ -66,17 +86,22 @@ def result_line(text: str) -> str:
 
 @pytest.fixture
 def fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    return point_at_fake_docker(tmp_path, monkeypatch)
+
+
+def point_at_fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point the driver at the fake Docker program, and return the file of its answers."""
-    program = tmp_path / "docker.py"
-    program.write_text(FAKE_DOCKER_WITH_COPIES, encoding="utf-8")
-    monkeypatch.setattr(container, "DOCKER", (sys.executable, str(program)))
-    answers = tmp_path / "answers.json"
-    monkeypatch.setenv("FAKE_DOCKER", str(answers))
-    return answers
+    return use_fake_docker(FAKE_DOCKER_WITH_COPIES, tmp_path, monkeypatch)
 
 
-def write_answers(answers: Path, *replies: tuple[str, str | list[str], int]) -> Path:
-    """Write the fake Docker's answers and its copies, and return the file of its call log."""
+def write_answers(
+    answers: Path,
+    *replies: tuple[str, str, int],
+    saved: tuple[UUID, ...] = (),
+    sequences: dict[str, list[tuple[str, int]]] | None = None,
+) -> Path:
+    """Write the fake Docker's answers and its copies, and return the file of its call log. `saved`
+    names the sessions whose transcripts the container already holds."""
     log = answers.with_name("calls.jsonl")
     last_tree = answers.with_name("last-tree")
     last_tree.mkdir()
@@ -89,6 +114,9 @@ def write_answers(answers: Path, *replies: tuple[str, str | list[str], int]) -> 
         "last_tree": str(last_tree),
         "state": str(answers.with_name("state.json")),
         "sessions": [str(session) for session in SESSIONS],
+        "saved": [str(session) for session in saved],
+        "sequences": sequences or {},
+        "counts": str(answers.with_name("counts.json")),
         "usage": USAGE,
     }
     answers.write_text(json.dumps(config), encoding="utf-8")
@@ -117,9 +145,22 @@ def driver_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Token files and a results folder in place of the machine's own, and fixed session ids."""
     (tmp_path / "test-account.env").write_text(f"{GITHUB_TOKEN}\n", encoding="utf-8")
     (tmp_path / "worker.env").write_text(f"GH_TOKEN=agents-secret\n{CLAUDE_TOKEN}\n", encoding="utf-8")
-    monkeypatch.setattr(run, "TEST_ACCOUNT_FILE", tmp_path / "test-account.env")
-    monkeypatch.setattr(run, "WORKER_FILE", tmp_path / "worker.env")
+    monkeypatch.setattr(container_tools, "TEST_ACCOUNT_FILE", tmp_path / "test-account.env")
+    monkeypatch.setattr(container_tools, "WORKER_FILE", tmp_path / "worker.env")
     monkeypatch.setattr(run, "RESULTS", tmp_path / "results")
     sessions = iter(SESSIONS)
     monkeypatch.setattr(arms, "uuid4", lambda: next(sessions))
     return tmp_path / "results"
+
+
+@pytest.fixture
+def resumed_turns_deliver(fake_docker: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The arm delivered after each resumed turn of a session, and after no first turn. The test of a
+    delivery has its own tests below."""
+    log = fake_docker.with_name("calls.jsonl")
+
+    def resumed_last(*_: object, **__: object) -> bool:
+        turns = [call["arguments"] for call in logged_calls(log) if "claude -p" in call["arguments"]]
+        return bool(turns) and "--resume" in turns[-1]
+
+    monkeypatch.setattr(arms, "delivered", resumed_last)

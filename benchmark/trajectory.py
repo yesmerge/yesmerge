@@ -1,14 +1,13 @@
-"""One trajectory, and the driver's reads and runs in its container that every arm shares: a turn of
-a Claude session in the arm's checkout, the head of the default branch, the driver's own `verify`,
-and the test of a delivery."""
+"""One trajectory, and the driver's reads in its container that every arm shares: the head of the
+default branch, the driver's own `verify`, and the test of a delivery."""
 
-import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
+from container_tools import last_lines
 from pydantic import ValidationError
 
-from benchmark import container
+from benchmark import container, records
 from benchmark.container import HOME, TOKENS
 from benchmark.records import RECORDS_FILE, AnyRecord, append
 from benchmark.roadmap import Roadmap
@@ -57,31 +56,24 @@ class Trajectory:
     def write(self, record: AnyRecord) -> None:
         append(self.folder / RECORDS_FILE, record)
 
+    def records(self) -> list[AnyRecord]:
+        return records.read(self.folder / RECORDS_FILE)
+
     def run(self, script: str) -> str:
         """Run the shell lines `script` in the arm's checkout, and return their output. A failure
         raises `ContainerError`."""
         return container.checked_run(self.container, script, self.checkout)
 
 
-def session_turn(trajectory: Trajectory, command: list[str]) -> str:
-    """Run one turn of a Claude session in the arm's checkout, with the Claude token, and return
-    what it printed."""
-    script = f"{CLAUDE_TOKEN_LINE}\n{shlex.join(command)}"
-    done = container.run(trajectory.container, script, trajectory.checkout)
-    if done.returncode != 0:
-        raise RunError(f"the session failed: exit {done.returncode}: {container.last_lines(done.stderr + done.stdout)}")
-    return done.stdout
-
-
 def verified(trajectory: Trajectory) -> bool:
     """Whether the roadmap folder's own `verify`, run in the arm's checkout, shows no red probe."""
     done = container.run_host_script(trajectory.container, trajectory.roadmap.verify, trajectory.checkout)
     if done.returncode != 0:
-        raise RunError(f"the roadmap's verify failed: exit {done.returncode}: {container.last_lines(done.stderr)}")
+        raise RunError(f"the roadmap's verify failed: exit {done.returncode}: {last_lines(done.stderr)}")
     try:
         probes = _VerifyOutput.model_validate_json(done.stdout).probes
     except ValidationError as error:
-        raise RunError(f"the roadmap's verify printed no probes: {container.last_lines(done.stdout)}") from error
+        raise RunError(f"the roadmap's verify printed no probes: {last_lines(done.stdout)}") from error
     return bool(probes) and all(probe.passed for probe in probes)
 
 
@@ -90,9 +82,10 @@ def default_head(trajectory: Trajectory) -> str:
     return trajectory.run(f"git ls-remote origin refs/heads/{DEFAULT_BRANCH}").split()[0]
 
 
-def delivered(trajectory: Trajectory, before: str) -> bool:
-    """Whether the arm delivered the roadmap task: the default branch holds a new commit, the app
-    serves it, and the roadmap folder's own `verify` shows no red probe."""
+def delivered(trajectory: Trajectory, before: str | None, *, needs_commit: bool) -> bool:
+    """Whether the arm delivered the item: the app serves the head of the default branch, and the
+    roadmap folder's own `verify` shows no red probe. With `needs_commit`, the head must also differ
+    from `before`, the head at the hand-over."""
     head = default_head(trajectory)
     served = container.served_commit(trajectory.container, trajectory.roadmap.port)
-    return head != before and served == head and verified(trajectory)
+    return (head != before or not needs_commit) and served == head and verified(trajectory)

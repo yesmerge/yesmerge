@@ -45,10 +45,62 @@ uv run python -m benchmark run --arm bare --block 1 --roadmap benchmark/toy_road
 `--arm` takes `bare`, `bare-review`, `skills` or `yesmerge`.
 
 The command builds the image of `scripts/linux_scenario/Dockerfile` and the image of
-`benchmark/image/Dockerfile`, then runs every task of the roadmap. It writes the records into
+`benchmark/image/Dockerfile`, then runs every task of the roadmap. After each task, it hands out
+one bug report for each task that fails, and grades again after the repairs. A step ends as not
+delivered after 4 hours of active time. The command writes the records into
 `~/benchmark-results/<the arm>-<the block>/records.jsonl`, the transcripts of each step beside them, and
 removes the container at the end. `example_records.jsonl` holds one record of each kind, and
 `records.py` describes each field.
+
+The command hands out no new item once the steps of every trajectory in `~/benchmark-results` cost
+$2,850 of list price or more. It then prints a line that starts with `stopped:`.
+
+When Docker, the network or a sign-in fails, the command prints the failed call, and keeps the
+container. Continue the trajectory at its first unfinished action:
+
+```bash
+uv run python -m benchmark run --arm bare --block 1 --roadmap benchmark/toy_roadmap --resume
+```
+
+The file `steps/<the item>.json` of the folder keeps the stops and the waits of the step in work,
+so that a resume keeps them. The time from the later of the last write of that file and the last
+write of the session's transcript to the resume counts as a wait. Without either file, the wait
+starts at the hand-over. A second run on the same trajectory exits with the process that holds it.
+
+## Before the publication
+
+Search every transcript for each token that the driver wrote into a container:
+
+```bash
+uv run python -m benchmark audit --secrets ~/benchmark-results
+```
+
+The command prints each transcript that holds a token, and exits 1 while one does. At the end of
+each step, the driver searches the step's transcripts for each token value that the container
+holds, and keeps the hits in the step record. The command prints these hits too, so a hit stays
+after you replace a token in `~/.config/yesmerge/test-account.env` or
+`~/.config/yesmerge/worker.env`. A hit of a step record ends at any change of its transcript, so
+remove every copy of the token from the transcript, or remove the transcript.
+
+## The report
+
+```bash
+uv run python -m benchmark report ~/benchmark-results --roadmap benchmark/toy_roadmap
+```
+
+The command reads `records.jsonl` of each folder of `~/benchmark-results`, and prints the measures
+of each arm and of each trajectory. It also prints, for each claim, the difference of each block
+paired by block: its mean, a bootstrap interval over the blocks and the p value of the sign-flip
+test. It lists each commit of the checkout that changed `docs/benchmark/protocol.md` after its
+merge, and writes the figure of the cost by task into `~/benchmark-results/cost-by-task.svg`.
+
+- `--blocks <block> ...` reads only the named blocks, such as the blocks of the full run without
+  those of the pilot.
+- `--pilot` gives every measure and states no claim.
+
+The command refuses a trajectory whose records lack a record that a measure needs, and names the
+trajectory and the record. It leaves out of the analysis each block whose audit found a hit, and
+lists that block with its hits. `measures.py` defines each measure, and `analysis.py` the claims.
 
 ## A roadmap folder
 

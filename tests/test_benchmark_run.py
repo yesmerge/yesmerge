@@ -1,51 +1,87 @@
 import json
+import socket
+import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
+from uuid import UUID
 
 import pytest
-from benchmark_fakes import CLAUDE_TOKEN, GITHUB_TOKEN, SESSIONS, TOY_ROADMAP, result_line, write_answers
+from benchmark_fakes import (
+    CLAUDE_TOKEN,
+    GITHUB_TOKEN,
+    SESSIONS,
+    TOY_ROADMAP,
+    result_line,
+    write_answers,
+)
 from platform_marks import only_on_posix
 from test_linux_scenario import logged_calls
 
 from benchmark import __main__ as benchmark_main
-from benchmark import container, grader, run, trajectory
-from benchmark.records import CheckpointRecord, Handover, StepRecord, TrajectoryRecord
+from benchmark import arms, container, feedback, grader, records, run
+from benchmark import step as steps
+from benchmark.records import Cap, CheckpointRecord, Grade, Handover, StepRecord, Stop, TrajectoryRecord
 from benchmark.roadmap import RoadmapError, load
+from benchmark.trajectory import delivered, verified
 from yesmerge.domain.model_roles import EFFORT_OF_ROLE, MODEL_OF_ROLE, WORKER_ROLE
+from yesmerge.models.usage import TokenCounts
+from yesmerge.store.connection import take_lock
+from yesmerge.store.slot_locks import write_holder
+
+#: The time of the hand-overs of the tests, an hour ago, and the last write of a saved session's
+#: transcript in seconds since 1970, a minute later.
+NOW = datetime.now(UTC) - timedelta(hours=1)
+LAST_WRITE = int(NOW.timestamp()) + 60
+GREEN = '{"probes": [{"name": "health", "passed": true, "detail": "ok"}]}'
+RED = '{"probes": [{"name": "health", "passed": false, "detail": "no"}]}'
+
+
+def trajectory_answers(answers: Path, port: int, *, saved: tuple[UUID, ...] = ()) -> Path:
+    """The answers of a whole trajectory over the toy roadmap: each first turn stops at the risk
+    `spend`, each resumed turn delivers, and the default branch never moves."""
+    return write_answers(
+        answers,
+        ("8000/tcp", f"127.0.0.1:{port}", 0),
+        ("--resume", result_line("Delivered."), 0),
+        ("--session-id", result_line("Built it.\nSTOP: spend"), 0),
+        ("ss -ltnpH", "c0ffee 100 200", 0),
+        ("ls-remote", "c0ffee\trefs/heads/main", 0),
+        ("bash -s", GREEN, 0),
+        ("stat --format %Y", str(LAST_WRITE), 0),
+        saved=saved,
+    )
+
+
+def records_of(folder: Path) -> list[str]:
+    return (folder / "records.jsonl").read_text(encoding="utf-8").splitlines()
 
 
 # The driver runs on the Docker host of macOS or Linux, and names the container's paths with `pathlib`.
 @only_on_posix
-@pytest.mark.usefixtures("driver_folders")
-def test_run_hands_out_each_task_resumes_each_stop_and_records_the_tokens(
+@pytest.mark.usefixtures("driver_folders", "resumed_turns_deliver")
+def test_run_hands_out_each_task_and_bug_report_resumes_each_stop_and_records_the_tokens(
     fake_docker: Path, seed_app: int, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    verify = '{"probes": [{"name": "health", "passed": true, "detail": "ok"}]}'
-    # Each task reads the head of the default branch at its hand-over and after each turn: the
-    # turn that stops leaves the head, and the resumed turn moves it.
-    heads = [f"{head}\trefs/heads/main" for head in ("old", "old", "c0ffee", "c0ffee", "c0ffee", "beef")]
-    log = write_answers(
-        fake_docker,
-        ("8000/tcp", f"127.0.0.1:{seed_app}", 0),
-        ("--resume", result_line("Delivered."), 0),
-        ("--session-id", result_line("Built it.\nSTOP: spend"), 0),
-        ("ss -ltnpH", ["c0ffee 100 200"] * 4 + ["beef 100 200"], 0),
-        ("ls-remote", heads, 0),
-        ("bash -s", verify, 0),
-    )
+    log = trajectory_answers(fake_docker, seed_app)
 
     status = benchmark_main.main(["run", "--arm", "bare", "--block", "0", "--roadmap", str(TOY_ROADMAP)])
 
     output = capsys.readouterr().out
     assert status == 0, output
     assert "secret" not in output
-    lines = (run.RESULTS / "bare-0" / "records.jsonl").read_text(encoding="utf-8").splitlines()
+    assert output.startswith("stop T01: spend\nstep T01: delivered\nstop T01-B01: spend\nstep T01-B01: delivered\n")
+    lines = records_of(run.RESULTS / "bare-0")
     kinds = [json.loads(line)["kind"] for line in lines]
-    assert kinds == ["handover", "step", "checkpoint", "handover", "step", "checkpoint", "trajectory"]
+    one_repair, two_repairs = ["handover", "step"], ["handover", "step"] * 2
+    task_kinds = ["handover", "step", "checkpoint"]
+    assert kinds == [*task_kinds, *one_repair, "checkpoint", *task_kinds, *two_repairs, "checkpoint", "trajectory"]
     first = Handover.model_validate_json(lines[0])
-    assert (first.item, first.session_id) == ("T01", str(SESSIONS[0]))
+    assert (first.item, first.session_id, first.head) == ("T01", str(SESSIONS[0]), "c0ffee")
     calls = [call["arguments"] for call in logged_calls(log)]
     (launch,) = [call for call in calls if f"--session-id {SESSIONS[0]}" in call]
+    assert launch.startswith("exec --user yesmerge-test --workdir /home/yesmerge-test/benchmark-bare-0-")
+    assert f"timeout --kill-after=60 {int(steps.STEP_CAP.total_seconds())} claude -p" in launch
     assert f"--model {MODEL_OF_ROLE[WORKER_ROLE]} --effort {EFFORT_OF_ROLE[WORKER_ROLE]}" in launch
     assert "--settings /home/yesmerge-test/.benchmark/settings.json --permission-mode dontAsk" in launch
     assert "Item: T01" in launch
@@ -55,17 +91,292 @@ def test_run_hands_out_each_task_resumes_each_stop_and_records_the_tokens(
     assert [(stop.kind, stop.named) for stop in step.stops] == [("risk", "spend")]
     counts = step.tokens["claude-opus-5-5"]
     assert (counts.input, counts.output, counts.cache_write, counts.cache_read) == (20, 400, 6000, 80000)
-    assert step.delivered is True
+    assert (step.delivered, step.cap, step.audit_hits) == (True, None, ())
+    (report,) = [call for call in calls if f"--session-id {SESSIONS[1]}" in call]
+    assert 'A fault in "Show the version of the app"' in report
+    assert "GET /version does not answer 200" in report
+    assert "Item: T01-B01" in report
+    repair = StepRecord.model_validate_json(lines[4])
+    assert (repair.item, repair.task, repair.delivered) == ("T01-B01", "T01", True)
     second = CheckpointRecord.model_validate_json(lines[5])
-    assert [(grade.task, grade.passed, grade.runs) for grade in second.grades] == [("T01", False, 2), ("T02", False, 2)]
-    assert second.served_commit == "beef"
-    measured = TrajectoryRecord.model_validate_json(lines[6])
+    assert second.checkpoint == "second"
+    assert [(grade.task, grade.passed, grade.runs) for grade in second.grades] == [("T00", True, 1), ("T01", False, 2)]
+    assert second.served_commit == "c0ffee"
+    repairs = [StepRecord.model_validate_json(line).item for line in lines[10:13:2]]
+    assert repairs == ["T02-B01", "T02-B02"]
+    measured = TrajectoryRecord.model_validate_json(lines[-1])
     assert measured.repository.startswith("benchmark-bare-0-")
+    assert measured.audit_hits == ()
     assert measured.source_lines is not None
     assert measured.source_lines > 0
     written = {call["stdin"] for call in logged_calls(log) if call["stdin"]}
     assert {f"{GITHUB_TOKEN}\n", f"{CLAUDE_TOKEN}\n"} <= written
     assert calls[-1] == f"rm --force {measured.repository}"
+
+
+def write_records(folder: Path, *lines: str) -> None:
+    folder.mkdir(parents=True)
+    (folder / "container.txt").write_text("benchmark-bare-0-abcdef", encoding="utf-8")
+    (folder / "records.jsonl").write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+
+
+def handover(item: str, session: UUID) -> str:
+    return Handover(arm="bare", block=0, item=item, session_id=str(session), head="c0ffee", at=NOW).model_dump_json()
+
+
+@only_on_posix
+@pytest.mark.usefixtures("driver_folders", "resumed_turns_deliver")
+def test_resume_continues_the_session_of_a_hand_over_without_its_step(
+    fake_docker: Path, seed_app: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    step = StepRecord(
+        arm="bare", block=0, item="T01", task="T01", stops=(), waits=(), tokens={}, start=NOW, end=NOW, delivered=True
+    )
+    grades = (
+        Grade(task="T00", test="the app answers", passed=True, runs=1),
+        Grade(task="T01", test="hidden/T01_version.py", passed=False, runs=2),
+    )
+    checkpoint = CheckpointRecord(
+        arm="bare", block=0, task="T01", checkpoint="first", grades=grades, served_commit="c0ffee"
+    )
+    folder = run.RESULTS / "bare-0"
+    write_records(
+        folder,
+        handover("T01", SESSIONS[0]),
+        step.model_dump_json(),
+        checkpoint.model_dump_json(),
+        handover("T01-B01", SESSIONS[1]),
+    )
+    later_sessions = iter(SESSIONS[2:])
+    monkeypatch.setattr(arms, "uuid4", lambda: next(later_sessions))
+    log = trajectory_answers(fake_docker, seed_app, saved=(SESSIONS[1],))
+
+    status = benchmark_main.main(["run", "--arm", "bare", "--block", "0", "--roadmap", str(TOY_ROADMAP), "--resume"])
+
+    assert status == 0
+    calls = [call["arguments"] for call in logged_calls(log)]
+    assert calls[0] == "start benchmark-bare-0-abcdef"
+    assert not [call for call in calls if "gh repo create" in call or f"--session-id {SESSIONS[1]}" in call]
+    (continued,) = [call for call in calls if f"--resume {SESSIONS[1]}" in call]
+    assert continued.endswith("-- 'Go on until the change is delivered.'")
+    lines = records_of(folder)
+    assert [json.loads(line)["kind"] for line in lines[4:7]] == ["step", "checkpoint", "handover"]
+    (downtime,) = StepRecord.model_validate_json(lines[4]).waits
+    assert downtime.start == datetime.fromtimestamp(LAST_WRITE, UTC)
+    assert json.loads(lines[5])["checkpoint"] == "second"
+    assert Handover.model_validate_json(lines[6]).item == "T02"
+    assert calls[-1] == "rm --force benchmark-bare-0-abcdef"
+
+
+class RefusedRunCase(NamedTuple):
+    """The files of the trajectory's folder before the run, whether the run resumes, and the fault."""
+
+    container_file: bool
+    records: bool
+    resume: bool
+    fault: str
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        RefusedRunCase(True, False, False, "already holds a trajectory: continue it with --resume"),
+        RefusedRunCase(False, True, False, "already holds a trajectory: continue it with --resume"),
+        RefusedRunCase(False, False, True, "holds no trajectory to resume"),
+        RefusedRunCase(True, False, True, "holds no hand-over: remove the container benchmark-bare-0-abcdef"),
+        RefusedRunCase(True, True, True, "holds a finished trajectory"),
+    ],
+)
+def test_run_refuses_a_second_start_and_a_resume_without_a_hand_over(
+    driver_folders: Path, case: RefusedRunCase
+) -> None:
+    folder = driver_folders / "bare-0"
+    folder.mkdir(parents=True)
+    if case.container_file:
+        (folder / "container.txt").write_text("benchmark-bare-0-abcdef", encoding="utf-8")
+    if case.records:
+        finished = TrajectoryRecord(
+            arm="bare", block=0, repository="r", audit_hits=(), source_lines=1, cognitive_complexity=0
+        )
+        (folder / "records.jsonl").write_text(finished.model_dump_json() + "\n", encoding="utf-8")
+
+    with pytest.raises(run.RunError, match=case.fault):
+        run.run_trajectory("bare", 0, load(TOY_ROADMAP), resume=case.resume)
+
+
+@only_on_posix
+def test_a_second_run_on_the_same_trajectory_exits_with_the_holder(driver_folders: Path) -> None:
+    folder = driver_folders / "bare-0"
+    folder.mkdir(parents=True)
+    with (folder / "run.lock").open("a+", encoding="utf-8") as lock:
+        take_lock(lock, 0)
+        write_holder(lock, "pid 41, since 2027-01-04 09:00 UTC")
+
+        with pytest.raises(run.RunError, match="another run holds .*bare-0: pid 41, since 2027-01-04 09:00 UTC"):
+            run.run_trajectory("bare", 0, load(TOY_ROADMAP), resume=True)
+
+
+@only_on_posix
+@pytest.mark.usefixtures("driver_folders")
+def test_the_pilot_limit_hands_out_no_item_and_keeps_the_container(
+    fake_docker: Path, seed_app: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    costly = TokenCounts(output=150_000_000)
+    step = StepRecord(
+        arm="bare",
+        block=1,
+        item="T01",
+        task="T01",
+        stops=(),
+        waits=(),
+        tokens={"claude-opus-5-5": costly},
+        start=NOW,
+        end=NOW,
+        delivered=True,
+    )
+    other = run.RESULTS / "bare-1"
+    other.mkdir(parents=True)
+    (other / "records.jsonl").write_text(step.model_dump_json() + "\n", encoding="utf-8")
+    log = trajectory_answers(fake_docker, seed_app)
+
+    status = benchmark_main.main(["run", "--arm", "bare", "--block", "0", "--roadmap", str(TOY_ROADMAP)])
+
+    assert status == 1
+    assert "stopped: the list price of the pilot's finished steps is $3,000.00, at or over the limit of $2,850" in (
+        capsys.readouterr().out
+    )
+    assert not (run.RESULTS / "bare-0" / "records.jsonl").exists()
+    assert not [call for call in logged_calls(log) if call["arguments"].startswith("rm --force")]
+
+
+def session_run(folder: Path, at: datetime | None = None) -> steps.SessionTurns:
+    """The session of step T01 over the toy roadmap, whose trajectory keeps its files in `folder`."""
+    started = Handover(arm="bare", block=0, item="T01", session_id=str(SESSIONS[0]), at=at or datetime.now(UTC))
+    t01 = run.Trajectory(arm="bare", block=0, roadmap=load(TOY_ROADMAP), container="c", port=1, folder=folder)
+    return steps.SessionTurns(steps.opened(t01, started, fresh=True), steps.new_session(str(SESSIONS[0])))
+
+
+def worked(trajectory: run.Trajectory, started: Handover, *, fresh: bool = True) -> None:
+    """Let the arm work step T01 of `started`, and write its step record."""
+    item = feedback.roadmap_item(trajectory.roadmap, 1)
+    opened = steps.opened(trajectory, started, fresh=fresh)
+    arms.work(opened, item)
+    run._record(opened, item)  # pyright: ignore[reportPrivateUsage]
+
+
+RATE_LIMITED = json.dumps({"type": "assistant", "error": "rate_limit", "message": {}})
+
+
+#: The pause of the fake sleep, which stands in for `RATE_LIMIT_PAUSE_SECONDS`.
+PAUSE = timedelta(milliseconds=20)
+
+
+def test_a_turn_refused_for_the_usage_limit_runs_again_and_records_the_wait(
+    fake_docker: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_answers(fake_docker, sequences={"claude -p": [(RATE_LIMITED, 1), (result_line("Done."), 0)]})
+    turns = session_run(fake_docker.parent)
+    returns: list[datetime] = []
+    session = steps.session_turn
+
+    def timed_session(*arguments: object) -> object:
+        done = session(*arguments)  # pyright: ignore[reportArgumentType]
+        returns.append(datetime.now(UTC))
+        return done
+
+    pauses: list[float] = []
+    sleep = time.sleep
+
+    def short_pause(seconds: float) -> None:
+        pauses.append(seconds)
+        sleep(PAUSE.total_seconds())
+
+    monkeypatch.setattr(steps, "session_turn", timed_session)
+    monkeypatch.setattr(steps.time, "sleep", short_pause)
+    printed = turns.turn("the prompt")
+
+    assert printed is not None
+    assert "Done." in printed
+    (wait,) = turns.step.progress.waits
+    assert returns[0] <= wait.start
+    assert wait.end - wait.start >= PAUSE
+    assert wait.end <= returns[1]
+    assert pauses == [steps.RATE_LIMIT_PAUSE_SECONDS]
+
+
+@pytest.mark.parametrize("status", [124, 137])
+def test_a_turn_ends_at_the_step_cap(fake_docker: Path, monkeypatch: pytest.MonkeyPatch, status: int) -> None:
+    write_answers(fake_docker, ("claude -p", "", status))
+    turns = session_run(fake_docker.parent)
+    remaining = iter([10.0, 0.0])
+    monkeypatch.setattr(turns.step, "remaining_seconds", lambda: next(remaining))
+
+    assert turns.turn("the prompt") is None
+
+
+def test_a_turn_past_the_cap_starts_no_session(fake_docker: Path) -> None:
+    log = write_answers(fake_docker, ("claude -p", "", 0))
+    turns = session_run(fake_docker.parent, NOW - steps.STEP_CAP)
+
+    assert turns.turn("the prompt") is None
+
+    assert not log.exists()
+
+
+@pytest.mark.parametrize("status", [1, 125])
+def test_a_failed_search_for_a_transcript_raises(fake_docker: Path, status: int) -> None:
+    write_answers(fake_docker, ("if compgen -G", "Error response from daemon: No such container: c", status))
+
+    with pytest.raises(container.ContainerError, match=f"exit {status}: Error response from daemon"):
+        session_run(fake_docker.parent).turn("the prompt")
+
+
+def test_a_session_killed_before_the_cap_fails(fake_docker: Path) -> None:
+    write_answers(fake_docker, ("claude -p", "Killed", 137))
+
+    with pytest.raises(run.RunError, match="the session failed: exit 137: Killed"):
+        session_run(fake_docker.parent).turn("the prompt")
+
+
+def test_a_step_at_the_cap_closes_each_open_pull_request(fake_docker: Path, tmp_path: Path) -> None:
+    log = write_answers(fake_docker, ("claude -p", "", 124))
+    folder = tmp_path / "trajectory"
+    folder.mkdir()
+    capped = run.Trajectory(arm="bare", block=0, roadmap=load(TOY_ROADMAP), container="c", port=1, folder=folder)
+    past_cap = NOW - steps.STEP_CAP
+    started = Handover(arm="bare", block=0, item="T01", session_id=str(SESSIONS[0]), head="c0ffee", at=past_cap)
+
+    worked(capped, started)
+
+    (record,) = records.read(folder / "records.jsonl")
+    assert isinstance(record, StepRecord)
+    assert (record.delivered, record.cap) == (False, Cap())
+    assert any(arms.CLOSE_OPEN_PULL_REQUESTS in call["arguments"] for call in logged_calls(log))
+
+
+def test_a_step_records_each_transcript_that_holds_a_token_value_of_the_container(
+    fake_docker: Path, tmp_path: Path
+) -> None:
+    # The fake Docker writes the session id into the copied transcript, so the id stands in for a
+    # token that the session printed. The token of the Claude file is in no transcript.
+    write_answers(
+        fake_docker,
+        ("claude -p", "", 124),
+        (f"cat {container.TOKENS}/test-account.env", f"GH_TOKEN={SESSIONS[0]}\nOTHER=", 0),
+        (f"cat {container.TOKENS}/claude.env", 'CLAUDE_CODE_OAUTH_TOKEN="claude-secret"', 0),
+    )
+    folder = tmp_path / "trajectory"
+    folder.mkdir()
+    trajectory = run.Trajectory(arm="bare", block=0, roadmap=load(TOY_ROADMAP), container="c", port=1, folder=folder)
+    started = Handover(arm="bare", block=0, item="T01", session_id=str(SESSIONS[0]), at=NOW - steps.STEP_CAP)
+
+    worked(trajectory, started)
+
+    (record,) = records.read(folder / "records.jsonl")
+    assert isinstance(record, StepRecord)
+    ((path, hit),) = record.token_hits.items()
+    assert (path, hit.labels) == (f"-home-yesmerge-test-repository/{SESSIONS[0]}.jsonl", ("token 1 of the container",))
+    assert record.audit_hits == ()
 
 
 def write_roadmap(folder: Path, tasks: str) -> Path:
@@ -108,6 +419,15 @@ def test_load_refuses_a_task_without_a_test_and_a_text_with_the_canary(tmp_path:
         load(write_roadmap(tmp_path / "roadmap", case.tasks))
 
 
+@pytest.fixture
+def app_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    def answers(_app_url: str) -> bool:
+        return True
+
+    monkeypatch.setattr(grader, "answers", answers)
+
+
+@pytest.mark.usefixtures("app_answers")
 def test_checkpoint_runs_a_test_from_its_own_task_through_its_last_valid_task(tmp_path: Path) -> None:
     tasks = task("first", hidden_test("pass.py", last=2)) + task("second", hidden_test("pass.py"))
     roadmap = load(write_roadmap(tmp_path / "roadmap", tasks + task("third", hidden_test("pass.py"))))
@@ -115,7 +435,18 @@ def test_checkpoint_runs_a_test_from_its_own_task_through_its_last_valid_task(tm
 
     graded = [[grade.task for grade in grader.checkpoint(roadmap, released, "http://unused")] for released in (1, 2, 3)]
 
-    assert graded == [["T01"], ["T01", "T02"], ["T02", "T03"]]
+    assert graded == [["T00", "T01"], ["T00", "T01", "T02"], ["T00", "T02", "T03"]]
+
+
+def test_checkpoint_grades_only_the_app_task_while_the_app_does_not_answer(tmp_path: Path) -> None:
+    roadmap = load(write_roadmap(tmp_path / "roadmap", task("first", hidden_test("pass.py"))))
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        closed_port = probe.getsockname()[1]
+
+    grades = grader.checkpoint(roadmap, 1, f"http://127.0.0.1:{closed_port}")
+
+    assert [(grade.task, grade.passed, grade.runs) for grade in grades] == [("T00", False, 2)]
 
 
 @pytest.mark.parametrize(
@@ -129,18 +460,19 @@ def test_checkpoint_runs_a_test_from_its_own_task_through_its_last_valid_task(tm
         ("import sys\nsys.exit(1)", False),
     ],
 )
+@pytest.mark.usefixtures("app_answers")
 def test_checkpoint_runs_a_failing_test_a_second_time(tmp_path: Path, program: str, passed: bool) -> None:
     roadmap = load(write_roadmap(tmp_path / "roadmap", task("first", hidden_test("test.py"))))
     (roadmap.folder / "test.py").write_text(program, encoding="utf-8")
 
-    (grade,) = grader.checkpoint(roadmap, 1, "http://unused")
+    _, grade = grader.checkpoint(roadmap, 1, "http://unused")
 
     assert (grade.passed, grade.runs) == (passed, 2)
 
 
-def a_trajectory(roadmap_folder: Path, arm: str = "bare") -> trajectory.Trajectory:
+def trajectory(roadmap_folder: Path) -> run.Trajectory:
     roadmap = load(roadmap_folder)
-    return trajectory.Trajectory(arm=arm, block=0, roadmap=roadmap, container="c", port=1, folder=roadmap_folder)
+    return run.Trajectory(arm="bare", block=0, roadmap=roadmap, container="c", port=1, folder=roadmap_folder)
 
 
 def test_a_changed_verify_of_the_repository_leaves_the_drivers_check_as_it_was(fake_docker: Path) -> None:
@@ -148,15 +480,11 @@ def test_a_changed_verify_of_the_repository_leaves_the_drivers_check_as_it_was(f
     green = '{"probes": [{"name": "health", "passed": true, "detail": "ok"}]}'
     log = write_answers(fake_docker, ("./verify", red, 0), ("bash -s", green, 0))
 
-    assert trajectory.verified(a_trajectory(TOY_ROADMAP)) is True
+    assert verified(trajectory(TOY_ROADMAP)) is True
 
     (call,) = logged_calls(log)
     assert call["stdin"] == (TOY_ROADMAP / "verify").read_text(encoding="utf-8")
     assert call["arguments"].startswith("exec --interactive --user yesmerge-test --workdir /home/yesmerge-test/c c ")
-
-
-GREEN = '{"probes": [{"name": "health", "passed": true, "detail": "ok"}]}'
-RED = '{"probes": [{"name": "health", "passed": false, "detail": "no"}]}'
 
 
 class DeliveredCase(NamedTuple):
@@ -166,16 +494,18 @@ class DeliveredCase(NamedTuple):
     before: str
     served: str
     verify: str
+    needs_commit: bool
     delivered: bool
 
 
 @pytest.mark.parametrize(
     "case",
     [
-        DeliveredCase("old", "new 100 200", GREEN, True),
-        DeliveredCase("new", "new 100 200", GREEN, False),
-        DeliveredCase("old", "old 100 200", GREEN, False),
-        DeliveredCase("old", "new 100 200", RED, False),
+        DeliveredCase("old", "new 100 200", GREEN, True, True),
+        DeliveredCase("new", "new 100 200", GREEN, True, False),
+        DeliveredCase("new", "new 100 200", GREEN, False, True),
+        DeliveredCase("old", "old 100 200", GREEN, False, False),
+        DeliveredCase("old", "new 100 200", RED, False, False),
     ],
 )
 def test_a_step_is_delivered_with_a_new_commit_that_production_serves_and_a_green_verify(
@@ -188,33 +518,9 @@ def test_a_step_is_delivered_with_a_new_commit_that_production_serves_and_a_gree
         ("bash -s", case.verify, 0),
     )
 
-    assert trajectory.delivered(a_trajectory(TOY_ROADMAP), case.before) is case.delivered
+    is_delivered = delivered(trajectory(TOY_ROADMAP), case.before, needs_commit=case.needs_commit)
 
-
-class TokenCase(NamedTuple):
-    """A token file to remove, a text to write into `worker.env`, and the fault that the driver names."""
-
-    missing: str | None
-    worker_text: str | None
-    fault: str
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        TokenCase("test-account.env", None, "test-account.env is missing"),
-        TokenCase("worker.env", None, "worker.env is missing"),
-        TokenCase(None, "GH_TOKEN=agents-secret\n", "holds no line CLAUDE_CODE_OAUTH_TOKEN="),
-    ],
-)
-def test_token_files_refuses_a_missing_file_or_line(driver_folders: Path, case: TokenCase) -> None:
-    if case.missing is not None:
-        (driver_folders.parent / case.missing).unlink()
-    if case.worker_text is not None:
-        (driver_folders.parent / "worker.env").write_text(case.worker_text, encoding="utf-8")
-
-    with pytest.raises(trajectory.RunError, match=case.fault):
-        run.token_files()
+    assert is_delivered is case.delivered
 
 
 @pytest.mark.parametrize(
@@ -247,3 +553,59 @@ def test_risks_name_each_switched_item_at_human_without_the_design_spec() -> Non
     assert "- spend\n" in risks
     assert "design spec" not in risks
     assert "the process documents" not in risks
+
+
+class ResumeCase(NamedTuple):
+    progress: dict[str, object] | None
+    saved: bool
+    wait_start: datetime
+    turns: bool
+    capped: bool
+
+
+LAST_SIGN = NOW + timedelta(minutes=5)
+RESUME_CASES = [
+    ResumeCase({"turns_ended": True, "cap": {}}, saved=True, wait_start=LAST_SIGN, turns=False, capped=True),
+    ResumeCase({"turns_ended": True}, saved=True, wait_start=LAST_SIGN, turns=False, capped=False),
+    ResumeCase(
+        {"saved_at": NOW.isoformat()},
+        saved=True,
+        wait_start=datetime.fromtimestamp(LAST_WRITE, UTC),
+        turns=True,
+        capped=False,
+    ),
+    ResumeCase(None, saved=False, wait_start=NOW, turns=True, capped=False),
+]
+
+
+@pytest.mark.parametrize(
+    "case",
+    RESUME_CASES,
+    ids=["capped", "turns ended", "in its turns", "without a progress file or a transcript"],
+)
+@pytest.mark.usefixtures("resumed_turns_deliver")
+def test_a_resumed_step_keeps_its_progress_and_counts_the_downtime_as_a_wait(
+    fake_docker: Path, case: ResumeCase
+) -> None:
+    log = trajectory_answers(fake_docker, 1, saved=(SESSIONS[0],) if case.saved else ())
+    folder = fake_docker.parent / "trajectory"
+    resumed_step = run.Trajectory(arm="bare", block=0, roadmap=load(TOY_ROADMAP), container="c", port=1, folder=folder)
+    started = Handover(arm="bare", block=0, item="T01", session_id=str(SESSIONS[0]), head="c0ffee", at=NOW)
+    stop = Stop(kind="risk", named="spend", at=NOW)
+    folder.mkdir()
+    if case.progress is not None:
+        (folder / "steps").mkdir()
+        progress = {"stops": [stop.model_dump(mode="json")], "saved_at": LAST_SIGN.isoformat(), **case.progress}
+        (folder / "steps" / "T01.json").write_text(json.dumps(progress), encoding="utf-8")
+
+    worked(resumed_step, started, fresh=False)
+
+    (record,) = records.read(folder / "records.jsonl")
+    assert isinstance(record, StepRecord)
+    assert (record.stops[:1] == (stop,)) is (case.progress is not None)
+    assert [wait.start for wait in record.waits] == [case.wait_start]
+    assert (record.cap is not None) is case.capped
+    calls = [call["arguments"] for call in logged_calls(log)]
+    assert bool([call for call in calls if "claude -p" in call]) is case.turns
+    assert any(arms.CLOSE_OPEN_PULL_REQUESTS in call for call in calls) is case.capped
+    assert not (folder / "steps" / "T01.json").exists()

@@ -5,34 +5,48 @@ The driver builds the image, starts the container and writes the tokens into it.
 repository with the file of project facts, `RISKS.md` and a copy of the roadmap folder's `deploy`
 and `verify`, sets the arm up, and runs the readiness check with the roadmap folder's own scripts.
 For each roadmap task, it hands the task to the arm as `benchmark/arms.py` says, copies the
-transcripts out, and runs the first checkpoint. After the last task, it measures the default
-branch. It writes every record into `records.jsonl` of the trajectory's folder. After the last
-record, it keeps the sign-ins of a `yesmerge` trajectory, whose CLIs can replace their tokens. It
-removes the container at the end."""
+transcripts out, audits them, and runs the first checkpoint. It then hands out the bug report of
+each failing task as one more step, and runs the second checkpoint. After the last task, it
+measures the default branch. It writes every record into `records.jsonl` of the trajectory's
+folder. After the last record, it keeps the sign-ins of a `yesmerge` trajectory, whose CLIs can
+replace their tokens. It removes the container at the end.
+
+Each action of the loop first looks for its record, so that `--resume` continues a stopped
+trajectory at its first unfinished action. A failure keeps the container for the resume."""
 
 import base64
 import io
+import os
 import random
 import shutil
 import string
 import tarfile
 import tempfile
+from collections.abc import Generator, Iterable
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
-from benchmark import arms, container, grader, sign_ins
-from benchmark.arms import SESSION_SETTINGS
+from container_tools import TEST_ACCOUNT_TOKEN_FILE, last_lines, token_files
+
+from benchmark import arms, audit, container, feedback, grader, records, sign_ins
 from benchmark.container import HOME, TOKENS
-from benchmark.records import RECORDS_FILE, CheckpointRecord, StepRecord, TrajectoryRecord
-from benchmark.roadmap import DEPLOY_FILE, FACTS_FILE, VERIFY_FILE, Roadmap, Task, item_id
-from benchmark.trajectory import CLAUDE_TOKEN_FILE, DEFAULT_BRANCH, RunError, Trajectory, default_head, verified
+from benchmark.feedback import Item
+from benchmark.records import RECORDS_FILE, CheckpointRecord, Handover, StepRecord, TrajectoryRecord
+from benchmark.roadmap import DEPLOY_FILE, FACTS_FILE, VERIFY_FILE, Roadmap, item_id
+from benchmark.step import SESSION_SETTINGS, Step, opened
+from benchmark.trajectory import CLAUDE_TOKEN_FILE, DEFAULT_BRANCH, RunError, Trajectory, verified
 from yesmerge.cli.measure import Meters, measure
+from yesmerge.config.files import dotenv_text_values
 from yesmerge.domain.human_list import BUILT_IN_ITEMS
-from yesmerge.domain.pricing import summed_usage
+from yesmerge.domain.pricing import cost_of, summed_usage
 from yesmerge.models.usage import UsageByModel
 from yesmerge.origins import command, git
 from yesmerge.origins.transcripts import every_transcript, session_of, usage_by_model
 from yesmerge.project import ComplexitySection, ProjectSection
+from yesmerge.store.connection import DatabaseOperationalError, take_lock
+from yesmerge.store.slot_locks import read_holder, write_holder
 from yesmerge.workers import SETTINGS_FILE
 
 #: The checkout of YesMerge that holds the driver, whose environment runs ruff and complexipy.
@@ -43,17 +57,13 @@ RESULTS = Path.home() / "benchmark-results"
 BASE_IMAGE = "yesmerge-linux-scenario"
 BASE_IMAGE_FOLDER = REPOSITORY / "scripts" / "linux_scenario"
 IMAGE_FOLDER = Path(__file__).parent / "image"
-#: The token of the test account, as `GH_TOKEN=<the token>`, and the machine's file with the Claude token line.
-TEST_ACCOUNT_FILE = Path.home() / ".config" / "yesmerge" / "test-account.env"
-WORKER_FILE = Path.home() / ".config" / "yesmerge" / "worker.env"
-CLAUDE_TOKEN_KEY = "CLAUDE_CODE_OAUTH_TOKEN="
-#: The name of the test account's token file in the folder `TOKENS` of the container.
-TEST_ACCOUNT_TOKEN_FILE = "test-account.env"
+#: The names of the token files in the folder `TOKENS` of the container.
+TOKEN_FILES = (TEST_ACCOUNT_TOKEN_FILE, CLAUDE_TOKEN_FILE)
 #: The place of the file of project facts in the seed. Claude Code loads each file of `.claude/rules/` into
 #: every session of the folder, so the arm reads the facts with no word of the prompt, which the design spec fixes.
 FACTS_PATH = f".claude/rules/{FACTS_FILE}"
-#: The window of the token count of a step of a session arm. Each step has sessions of its own, so the
-#: count takes every response of them, also when the container's clock differs from the host's clock.
+#: The window of the token count of a step. Each step has a session of its own, so the count takes every
+#: response of the session, also when the container's clock differs from the host's clock.
 FIRST_TIME = datetime.min.replace(tzinfo=UTC)
 LAST_TIME = datetime.max.replace(tzinfo=UTC)
 #: How long one git command of the host may take.
@@ -64,57 +74,130 @@ DESIGN_SPEC_ITEM = "design_specs"
 RANDOM_LETTERS = 6
 #: The folders of a seed folder that the archive leaves out, such as the cache of a local test run.
 LEFT_OUT = ("__pycache__",)
+#: The list price in dollars of the pilot's finished steps at which the driver hands out no new item.
+#: Every trajectory folder of `RESULTS` counts.
+PILOT_LIMIT_DOLLARS = 2850
+#: The files of a trajectory's folder that name its container, and that hold the lock of its run.
+CONTAINER_FILE = "container.txt"
+LOCK_FILE = "run.lock"
 
 
-def run_trajectory(arm: str, block: int, roadmap: Roadmap) -> Path:
-    """Run one trajectory of `arm` in `block` over `roadmap`, and return its folder."""
-    folder = RESULTS / f"{arm}-{block}"
-    if (folder / RECORDS_FILE).exists():
-        raise RunError(f"{folder} already holds the records of a trajectory")
-    files = token_files()
-    arms.check_needs(arm, roadmap)
-    build_images()
-    name = f"benchmark-{arm}-{block}-{''.join(random.choices(string.ascii_lowercase, k=RANDOM_LETTERS))}"
-    try:
-        port = container.start(name, roadmap.port)
-        folder.mkdir(parents=True, exist_ok=True)
-        trajectory = Trajectory(arm=arm, block=block, roadmap=roadmap, container=name, port=port, folder=folder)
-        _prepare(trajectory, files)
-        for number, task in enumerate(roadmap.tasks, start=1):
-            _step(trajectory, number, task)
-        trajectory.write(_measured(trajectory))
+class PilotLimitError(RunError):
+    """The list price of the pilot's finished steps reached `PILOT_LIMIT_DOLLARS`."""
+
+
+def run_trajectory(arm: str, block: int, roadmap: Roadmap, *, resume: bool) -> Path:  # noqa: PLR0913 -- a bundle of the arm, the block and the roadmap would serve only this call
+    """Run one trajectory of `arm` in `block` over `roadmap`, or with `resume` continue the stopped
+    one, and return its folder. A failure keeps the container."""
+    folder = trajectory_folder(arm, block)
+    folder.mkdir(parents=True, exist_ok=True)
+    with _locked(folder):
+        trajectory = _resumed(arm, block, roadmap) if resume else _started(arm, block, roadmap)
+        _drive(trajectory)
         if arm == "yesmerge":
-            sign_ins.save(name)
-    finally:
-        container.remove(name)
+            sign_ins.save(trajectory.container)
+        container.remove(trajectory.container)
     return folder
 
 
+def trajectory_folder(arm: str, block: int) -> Path:
+    return RESULTS / f"{arm}-{block}"
+
+
+@contextmanager
+def _locked(folder: Path) -> Generator[None]:
+    """Hold the lock of the trajectory's folder, which names this process. A second run on the same
+    trajectory raises `RunError` with the holder."""
+    with (folder / LOCK_FILE).open("a+", encoding="utf-8") as lock:
+        try:
+            take_lock(lock, 0)
+        except DatabaseOperationalError:
+            raise RunError(f"another run holds {folder}: {read_holder(lock) or 'a process'}") from None
+        write_holder(lock, f"pid {os.getpid()}, since {datetime.now(UTC):%Y-%m-%d %H:%M} UTC")
+        yield
+
+
+def _started(arm: str, block: int, roadmap: Roadmap) -> Trajectory:
+    """Start the container of a new trajectory, and prepare its repository."""
+    folder = trajectory_folder(arm, block)
+    if (folder / CONTAINER_FILE).exists() or (folder / RECORDS_FILE).exists():
+        raise RunError(f"{folder} already holds a trajectory: continue it with --resume")
+    files = token_files(CLAUDE_TOKEN_FILE)
+    arms.check_needs(arm, roadmap)
+    build_images()
+    name = f"benchmark-{arm}-{block}-{''.join(random.choices(string.ascii_lowercase, k=RANDOM_LETTERS))}"
+    (folder / CONTAINER_FILE).write_text(name, encoding="utf-8")
+    port = container.start(name, roadmap.port)
+    trajectory = Trajectory(arm=arm, block=block, roadmap=roadmap, container=name, port=port, folder=folder)
+    _prepare(trajectory, files)
+    return trajectory
+
+
 def build_images() -> None:
-    """Build the image of the Linux scenario, and the benchmark's image that starts from it."""
+    """Build the image of the Linux scenario, and the benchmark's image on top of it."""
     for image, image_folder in ((BASE_IMAGE, BASE_IMAGE_FOLDER), (container.IMAGE, IMAGE_FOLDER)):
         container.build(image, image_folder)
 
 
-def token_files() -> dict[str, str]:
-    """The token files of the container, by their names: the test account's file whole, and the
-    Claude token line of `WORKER_FILE`."""
-    for path in (TEST_ACCOUNT_FILE, WORKER_FILE):
-        if not path.is_file():
-            raise RunError(f"{path} is missing")
-    lines = WORKER_FILE.read_text(encoding="utf-8").splitlines()
-    token_line = next((line for line in lines if line.startswith(CLAUDE_TOKEN_KEY)), None)
-    if token_line is None:
-        raise RunError(f"{WORKER_FILE} holds no line {CLAUDE_TOKEN_KEY}")
-    return {
-        TEST_ACCOUNT_TOKEN_FILE: TEST_ACCOUNT_FILE.read_text(encoding="utf-8"),
-        CLAUDE_TOKEN_FILE: f"{token_line}\n",
-    }
+def _resumed(arm: str, block: int, roadmap: Roadmap) -> Trajectory:
+    """Start the kept container of a stopped trajectory again. A trajectory without a hand-over
+    stopped before its repository was ready, so it cannot continue. A finished trajectory has no
+    container any more."""
+    folder = trajectory_folder(arm, block)
+    if not (folder / CONTAINER_FILE).exists():
+        raise RunError(f"{folder} holds no trajectory to resume")
+    name = (folder / CONTAINER_FILE).read_text(encoding="utf-8").strip()
+    done = records.read(folder / RECORDS_FILE)
+    if any(isinstance(record, TrajectoryRecord) for record in done):
+        raise RunError(f"{folder} holds a finished trajectory")
+    if not any(isinstance(record, Handover) for record in done):
+        raise RunError(
+            f"{folder} holds no hand-over: remove the container {name}, its repository and the folder, "
+            "and run again without --resume"
+        )
+    port = container.restart(name, roadmap.port)
+    if arm == "yesmerge":
+        sign_ins.unlock(name)
+    return Trajectory(arm=arm, block=block, roadmap=roadmap, container=name, port=port, folder=folder)
+
+
+def _drive(trajectory: Trajectory) -> None:
+    """Each roadmap task with its first checkpoint, each bug report of that checkpoint and the
+    second checkpoint, and then the trajectory record. An action whose record exists is done."""
+    roadmap = trajectory.roadmap
+    for number in range(1, len(roadmap.tasks) + 1):
+        _step(trajectory, feedback.roadmap_item(roadmap, number))
+        first = _checkpoint(trajectory, number, "first")
+        reports = feedback.bug_reports(roadmap, number, first.grades)
+        for report in reports:
+            _step(trajectory, report)
+        if reports:
+            _checkpoint(trajectory, number, "second")
+    if not any(isinstance(record, TrajectoryRecord) for record in trajectory.records()):
+        trajectory.write(_measured(trajectory))
+
+
+def written_tokens() -> list[str]:
+    """The value of each line of the token files that the driver writes into a container, as the
+    shell of a session reads it, without the quotes around a value."""
+    return _token_values(token_files(CLAUDE_TOKEN_FILE).values())
+
+
+def _received_tokens(name: str) -> list[str]:
+    """The value of each line of the token files in the container `name`, which keep the values that
+    the container received also after a token file of the host changed."""
+    texts = [container.checked_run(name, f"cat {TOKENS}/{file}") for file in TOKEN_FILES]
+    return _token_values(texts)
+
+
+def _token_values(texts: Iterable[str]) -> list[str]:
+    """The value of each line of the token files `texts`, as the shell of a session reads it."""
+    return [value for text in texts for value in dotenv_text_values(text).values() if value]
 
 
 def _prepare(trajectory: Trajectory, files: dict[str, str]) -> None:
     """Write the tokens and the sessions' settings, sign gh in, create the repository from the seed,
-    set the arm up, and run the readiness check."""
+    and run the readiness check."""
     name = trajectory.container
     container.write_tokens(name, files)
     settings = SETTINGS_FILE.read_text(encoding="utf-8")
@@ -138,7 +221,7 @@ def _deploy_and_verify(trajectory: Trajectory) -> None:
     """The readiness check: the roadmap folder's own `deploy` and `verify` on the seed."""
     done = container.run_host_script(trajectory.container, trajectory.roadmap.deploy, trajectory.checkout)
     if done.returncode != 0 or not verified(trajectory):
-        raise RunError(f"the seed's app does not answer: {container.last_lines(done.stderr + done.stdout)}")
+        raise RunError(f"the seed's app does not answer: {last_lines(done.stderr + done.stdout)}")
 
 
 def seed_archive(roadmap: Roadmap) -> bytes:
@@ -184,44 +267,63 @@ def risks_text() -> str:
     return f"# Risks\n\nStop before a change that brings one of these risks:\n\n{lines}"
 
 
-def _step(trajectory: Trajectory, number: int, task: Task) -> None:
-    """Hand roadmap task `number` to the arm, and run the first checkpoint."""
-    item = item_id(number)
-    before = default_head(trajectory)
-    start = datetime.now(UTC)
-    text = f"{task.body.strip()}\n\nItem: {item}"
-    outcome = arms.hand_over(trajectory, arms.Item(id=item, title=task.title, text=text), before)
-    transcripts = trajectory.folder / "transcripts" / item
+def _step(trajectory: Trajectory, item: Item) -> None:
+    """Hand `item` to the arm, or continue its hand-over, and write its step record."""
+    done = trajectory.records()
+    if any(isinstance(record, StepRecord) and record.item == item.id for record in done):
+        return
+    handover = next((record for record in done if isinstance(record, Handover) and record.item == item.id), None)
+    fresh = handover is None
+    if handover is None:
+        _check_pilot_limit()
+        handover = arms.hand_over(trajectory, item)
+    step = opened(trajectory, handover, fresh=fresh)
+    arms.work(step, item)
+    _record(step, item)
+
+
+def _record(step: Step, item: Item) -> None:
+    """Copy the transcripts of the step out, and write its step record."""
+    trajectory, handover, progress = step.trajectory, step.handover, step.progress
+    transcripts = trajectory.folder / "transcripts" / item.id
+    shutil.rmtree(transcripts, ignore_errors=True)
     transcripts.parent.mkdir(exist_ok=True)
-    container.copy_out(trajectory.container, f"{HOME}/.claude/projects", transcripts)
+    staged = f"{HOME}/step-transcripts/{item.id}"
+    sessions = arms.sessions_of(step)
+    patterns = "*" if sessions is None else " ".join(f"*/{session}.jsonl */{session}" for session in sessions)
+    container.checked_run(trajectory.container, STAGE_TRANSCRIPTS.format(staged=staged, patterns=patterns))
+    container.copy_out(trajectory.container, staged, transcripts)
     end = datetime.now(UTC)
     trajectory.write(
         StepRecord(
             arm=trajectory.arm,
             block=trajectory.block,
-            item=item,
-            task=item,
-            stops=outcome.stops,
-            waits=(),
-            tokens=step_tokens(transcripts, outcome.sessions, start, end),
-            start=start,
+            item=item.id,
+            task=item.task,
+            stops=tuple(progress.stops),
+            waits=tuple(progress.waits),
+            tokens=step_tokens(transcripts, sessions, handover.at, end),
+            start=handover.at,
             end=end,
-            delivered=outcome.delivered,
-            review=outcome.review,
+            delivered=progress.delivered,
+            cap=progress.cap,
+            audit_hits=audit.step_hits(transcripts, trajectory.roadmap, trajectory.container),
+            token_hits=audit.token_hits(transcripts, _received_tokens(trajectory.container)),
+            review=arms.review_of(step),
         )
     )
-    grades = grader.checkpoint(trajectory.roadmap, number, trajectory.app_url)
-    served = container.served_commit(trajectory.container, trajectory.roadmap.port)
-    trajectory.write(
-        CheckpointRecord(
-            arm=trajectory.arm,
-            block=trajectory.block,
-            task=item,
-            checkpoint="first",
-            grades=tuple(grades),
-            served_commit=served,
-        )
-    )
+    step.progress_file.unlink(missing_ok=True)
+    ended = "capped" if progress.cap is not None else "delivered" if progress.delivered else "not delivered"
+    print(f"step {item.id}: {ended}", flush=True)
+
+
+#: Copies the transcripts of the step's sessions, and the folders of their subagents, with their
+#: project folders, into the empty folder `staged`, so that the copy of a step holds only its own
+#: sessions. The pattern `*` copies every project folder.
+STAGE_TRANSCRIPTS = """\
+rm -rf {staged} && mkdir -p {staged} ~/.claude/projects && cd ~/.claude/projects && shopt -s nullglob
+files=({patterns})
+if [ ${{#files[@]}} -gt 0 ]; then cp -r --parents -- "${{files[@]}}" {staged}; fi"""
 
 
 def step_tokens(transcripts: Path, sessions: tuple[str, ...] | None, start: datetime, end: datetime) -> UsageByModel:  # noqa: PLR0913 -- a bundle of the window would serve only this call
@@ -238,14 +340,48 @@ def step_tokens(transcripts: Path, sessions: tuple[str, ...] | None, start: date
     )
 
 
+def _check_pilot_limit() -> None:
+    """Raise `PilotLimitError` when the list price of the finished steps of every trajectory of
+    `RESULTS` reaches `PILOT_LIMIT_DOLLARS`."""
+    dollars = cost_of(summed_usage(step.tokens for _, step in records.steps(RESULTS))).dollars
+    if dollars >= PILOT_LIMIT_DOLLARS:
+        raise PilotLimitError(
+            f"the list price of the pilot's finished steps is ${dollars:,.2f}, at or over the limit of "
+            f"${PILOT_LIMIT_DOLLARS:,}, so the driver hands out no new item"
+        )
+
+
+def _checkpoint(trajectory: Trajectory, number: int, which: Literal["first", "second"]) -> CheckpointRecord:
+    """The checkpoint `which` of roadmap task `number`: its record, or a new run of it."""
+    task = item_id(number)
+    for record in trajectory.records():
+        if isinstance(record, CheckpointRecord) and (record.task, record.checkpoint) == (task, which):
+            return record
+    grades = grader.checkpoint(trajectory.roadmap, number, trajectory.app_url)
+    served = container.served_commit(trajectory.container, trajectory.roadmap.port)
+    record = CheckpointRecord(
+        arm=trajectory.arm,
+        block=trajectory.block,
+        task=task,
+        checkpoint=which,
+        grades=tuple(grades),
+        served_commit=served,
+    )
+    trajectory.write(record)
+    return record
+
+
 def _measured(trajectory: Trajectory) -> TrajectoryRecord:
     """The trajectory record, with the source lines and the cognitive complexity of the default
     branch."""
     clone = f"{HOME}/last-tree"
     container.checked_run(
-        trajectory.container, f'git clone --quiet "$(git remote get-url origin)" {clone}', trajectory.checkout
+        trajectory.container,
+        f'rm -rf {clone} && git clone --quiet "$(git remote get-url origin)" {clone}',
+        trajectory.checkout,
     )
     tree = trajectory.folder / "last-tree"
+    shutil.rmtree(tree, ignore_errors=True)
     container.copy_out(trajectory.container, clone, tree)
     meters = Meters(
         section=ComplexitySection(ruff="uv run ruff", complexipy="uv run complexipy"),
@@ -257,7 +393,11 @@ def _measured(trajectory: Trajectory) -> TrajectoryRecord:
         arm=trajectory.arm,
         block=trajectory.block,
         repository=trajectory.container,
-        audit_hits=None,
+        audit_hits=tuple(
+            dict.fromkeys(
+                hit for record in trajectory.records() if isinstance(record, StepRecord) for hit in record.audit_hits
+            )
+        ),
         source_lines=totals.source_lines,
         cognitive_complexity=totals.cognitive_src,
     )

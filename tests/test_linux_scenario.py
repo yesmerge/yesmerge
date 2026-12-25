@@ -4,16 +4,15 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
+import container_tools
 import linux_scenario
 import pytest
-from linux_scenario import ScenarioError, Step
+from linux_scenario import Step
 
 CLAUDE_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN=claude-secret"
 GITHUB_TOKEN = "GH_TOKEN=github-secret"
 #: A Docker program for the tests. It logs each call with its input, then answers with the output and
-#: the exit status of the first answer whose text its arguments hold, or with nothing and 0. An answer
-#: with a list of outputs gives its nth output to the nth call that holds its text, and its last
-#: output to each later call.
+#: the exit status of the first answer whose text its arguments hold, or with nothing and 0.
 FAKE_DOCKER = """\
 import json, os, sys
 config = json.load(open(os.environ["FAKE_DOCKER"], encoding="utf-8"))
@@ -23,9 +22,6 @@ with open(config["log"], "a", encoding="utf-8") as log:
     log.write(json.dumps({"arguments": arguments, "stdin": stdin}) + "\\n")
 for text, output, status in config["answers"]:
     if text in arguments:
-        if isinstance(output, list):
-            calls = [json.loads(line)["arguments"] for line in open(config["log"], encoding="utf-8")]
-            output = output[min(sum(text in call for call in calls), len(output)) - 1]
         print(output)
         sys.exit(status)
 """
@@ -38,18 +34,27 @@ def token_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     folder.mkdir()
     (folder / "test-account.env").write_text(f"{GITHUB_TOKEN}\n", encoding="utf-8")
     (folder / "worker.env").write_text(f"GH_TOKEN=agents-secret\n{CLAUDE_TOKEN}\n", encoding="utf-8")
-    monkeypatch.setattr(linux_scenario, "TEST_ACCOUNT_FILE", folder / "test-account.env")
-    monkeypatch.setattr(linux_scenario, "WORKER_FILE", folder / "worker.env")
+    monkeypatch.setattr(container_tools, "TEST_ACCOUNT_FILE", folder / "test-account.env")
+    monkeypatch.setattr(container_tools, "WORKER_FILE", folder / "worker.env")
     return folder
+
+
+def use_fake_docker(program_text: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point `container_tools` at a fake Docker program of `program_text`, and return the file of its
+    answers, which a test writes."""
+    program = tmp_path / "docker.py"
+    program.write_text(program_text, encoding="utf-8")
+    monkeypatch.setattr(container_tools, "DOCKER", (sys.executable, str(program)))
+    answers = tmp_path / "answers.json"
+    monkeypatch.setenv("FAKE_DOCKER", str(answers))
+    return answers
 
 
 @pytest.fixture
 def fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point the script at the fake Docker program and at a new git repository, and return the file of
     the answers, which a test writes."""
-    program = tmp_path / "docker.py"
-    program.write_text(FAKE_DOCKER, encoding="utf-8")
-    monkeypatch.setattr(linux_scenario, "DOCKER", (sys.executable, str(program)))
+    answers = use_fake_docker(FAKE_DOCKER, tmp_path, monkeypatch)
     repository = tmp_path / "repository"
     repository.mkdir()
     for command in (["init", "--quiet"], ["commit", "--quiet", "--allow-empty", "--message", "first"]):
@@ -57,8 +62,6 @@ def fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             ["git", "-c", "user.name=test", "-c", "user.email=test@example.com", *command], cwd=repository, check=True
         )
     monkeypatch.setattr(linux_scenario, "REPOSITORY", repository)
-    answers = tmp_path / "answers.json"
-    monkeypatch.setenv("FAKE_DOCKER", str(answers))
     return answers
 
 
@@ -72,41 +75,6 @@ def write_answers(answers: Path, *replies: tuple[str, str, int]) -> Path:
 
 def logged_calls(log: Path) -> list[dict[str, str]]:
     return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
-
-
-class CredentialCase(NamedTuple):
-    """A token file to remove, a text to write into `worker.env`, and the failure that the script prints."""
-
-    missing: str | None
-    worker_text: str | None
-    failure: str
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        CredentialCase("test-account.env", None, "test-account.env is missing"),
-        CredentialCase("worker.env", None, "worker.env is missing"),
-        CredentialCase(None, "GH_TOKEN=agents-secret\n", "holds no line CLAUDE_CODE_OAUTH_TOKEN="),
-    ],
-)
-def test_token_files_fails_on_a_missing_file_or_line(token_folder: Path, case: CredentialCase) -> None:
-    if case.missing is not None:
-        (token_folder / case.missing).unlink()
-    if case.worker_text is not None:
-        (token_folder / "worker.env").write_text(case.worker_text, encoding="utf-8")
-
-    with pytest.raises(ScenarioError, match=case.failure) as raised:
-        linux_scenario.token_files()
-
-    assert str(raised.value).startswith("fail credentials: ")
-
-
-def test_token_files_gives_the_container_only_the_claude_token_line(token_folder: Path) -> None:
-    assert linux_scenario.token_files() == {
-        "test-account.env": f"{GITHUB_TOKEN}\n",
-        "worker.env": f"{CLAUDE_TOKEN}\n",
-    }
 
 
 def test_scenario_steps_run_the_test_day_in_order_on_the_sample() -> None:
@@ -310,7 +278,7 @@ def test_main_stops_at_the_first_failure(
 def test_main_fails_on_a_missing_docker_program(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(linux_scenario, "DOCKER", (str(tmp_path / "no-docker"),))
+    monkeypatch.setattr(container_tools, "DOCKER", (str(tmp_path / "no-docker"),))
 
     assert linux_scenario.main([]) == 1
 
@@ -333,3 +301,48 @@ def test_main_fails_on_a_checkout_without_a_commit(
 
     assert capsys.readouterr().out.splitlines()[-2:] == ["fail bundle: git bundle exit 128", "failed: 1"]
     assert logged_calls(log)[-1]["arguments"].startswith("rm --force yesmerge-scenario-")
+
+
+@pytest.mark.usefixtures("token_folder")
+def test_main_adds_a_failed_removal_to_the_failed_cases_of_the_steps(
+    fake_docker: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_answers(fake_docker, ("platform_check.py before", "fail a: no\nfail b: no", 1), ("rm --force", "gone", 1))
+
+    assert linux_scenario.main([]) == 1
+
+    failure, summary = capsys.readouterr().out.splitlines()[-2:]
+    assert failure.startswith("fail remove yesmerge-scenario-")
+    assert summary == "failed: 3"
+
+
+@pytest.mark.usefixtures("token_folder")
+def test_main_adds_a_removal_without_the_docker_program_to_the_failed_cases_of_the_steps(
+    fake_docker: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_answers(fake_docker, ("platform_check.py before", "fail a: no\nfail b: no", 1))
+    real_run_steps = linux_scenario.run_steps
+
+    def steps_then_no_docker(container: str, files: dict[str, str], with_b: bool) -> int:
+        """Run the real steps, then take the Docker program away before the removal of the container."""
+        failed = real_run_steps(container, files, with_b)
+        monkeypatch.setattr(container_tools, "DOCKER", (str(fake_docker.parent / "no-docker"),))
+        return failed
+
+    monkeypatch.setattr(linux_scenario, "run_steps", steps_then_no_docker)
+
+    assert linux_scenario.main([]) == 1
+
+    failure, summary = capsys.readouterr().out.splitlines()[-2:]
+    assert failure.startswith("fail remove yesmerge-scenario-")
+    assert summary == "failed: 3"
+
+
+def test_a_removal_without_the_docker_program_counts_as_one_failed_case(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(container_tools, "DOCKER", (str(tmp_path / "no-docker"),))
+
+    assert linux_scenario.removal_failures("c") == 1
+
+    assert capsys.readouterr().out.startswith("fail remove c: ")

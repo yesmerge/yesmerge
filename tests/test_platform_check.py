@@ -238,14 +238,6 @@ def test_a_command_that_cannot_start_fails_its_case(tmp_path: Path) -> None:
     assert case.reason.startswith(f"{tmp_path / 'missing'}: ")
 
 
-@pytest.mark.parametrize(
-    ("output", "quoted"),
-    [("", "no output"), ("a\n\nb\n", "a | b"), ("1\n2\n3\n4\n", "2 | 3 | 4")],
-)
-def test_the_last_lines_quote_up_to_three_lines_with_a_text(output: str, quoted: str) -> None:
-    assert platform_check.last_lines(output) == quoted
-
-
 def test_install_builds_and_installs_the_wheel_writes_the_home_repository_adds_the_checkout_then_sets_up_the_project(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
