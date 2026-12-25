@@ -2279,8 +2279,8 @@ a `throttled` launch note on each such issue.
   `not small`. The table `challenges` stores them as `keep` and `change`. A `not small` demotes a
   tier-auto PR with the trigger `list-item` on item 8 of the tier-human list, so that a yes on an
   issue that covers item 8 covers the PR.
-  At the signal `contradiction`, the command reads the other PR before any run, and refuses the PR
-  itself and a number under which the repository holds no PR. The material of the run adds
+  At the signal `contradiction`, the command reads the other PR before any run. It refuses the PR
+  itself, a number under which the repository holds no PR, and a PR that closed without a merge. The material of the run adds
   `pull_request.md`, the title and the body of the PR, and `other.md` and `other.patch`, the text, the
   state and the diff of the other PR. The challenger answers `keep this choice`, `take the other
   choice` or `ask the human`, and the table `challenges` stores them as `keep`, `change-rewrite` and

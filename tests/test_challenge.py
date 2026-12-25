@@ -464,22 +464,27 @@ def named_local_diff(commits: direction_events.PullRequestCommits) -> str:
 
 
 @pytest.mark.parametrize(
-    ("too_large", "diff", "compared"),
+    ("state", "too_large", "diff", "compared"),
     [
-        (False, "", []),
-        (True, "local diff base1..head1", [("main", "head1")]),
+        ("OPEN", False, "", []),
+        ("OPEN", True, "local diff base1..head1", [("main", "head1")]),
+        ("MERGED", True, "local diff merge1^1..merge1", []),
     ],
-    ids=["served", "refused"],
+    ids=["served", "refused", "refused-merged"],
 )
 def test_the_diff_comes_from_github_or_from_local_git_when_github_refuses_it(  # noqa: PLR0913 -- the columns of the parametrize table; one case object would hide each value of a row
     fake_github: FakeGithub,
     monkeypatch: pytest.MonkeyPatch,
+    state: PullRequestState,
     too_large: bool,
     diff: str,
     compared: list[tuple[str, str]],
 ) -> None:
+    """The base branch holds the head of a merged PR, so its merge base with the head is the head,
+    and the diff from the first parent of the merge commit holds the PR's change."""
     monkeypatch.setattr(direction_events.PullRequestCommits, "diff", named_local_diff)
-    fake_github.add(PR, BRANCH, "OPEN")
+    fake_github.add(PR, BRANCH, state)
+    fake_github.merge_shas[PR] = "merge1"
     fake_github.diff_too_large, fake_github.merge_base, fake_github.head_sha = too_large, "base1", "head1"
     case = dataclasses.replace(prompt_case(None, ProjectConfig()), timeout=CALL_TIMEOUT)
     assert (challenge.pull_request_diff(case, PR), fake_github.compared) == (diff, compared)
@@ -2244,6 +2249,8 @@ def test_a_failed_post_is_printed_and_returns_false(
 
 #: The pull request of another session that a contradiction of `PR` names.
 OTHER = 94
+#: A pull request of another session that closed without a merge.
+CLOSED_OTHER = 95
 #: The decision and the two choices of a sample contradiction.
 CONTRADICTION_REASON = "#94 makes every review round wait for the evidence; this PR lets round 2 start without it"
 #: Each answer of the challenger at the signal `contradiction`, with the answer that the table `challenges` stores.
@@ -2324,10 +2331,14 @@ def test_ask_the_human_at_contradiction_quotes_item_9_for_the_gate(
 
 @pytest.mark.parametrize(
     ("other", "refusal"),
-    [(PR, f"--other names PR #{PR} itself"), (OTHER, f"--other names #{OTHER}, which is no PR of acme/widget")],
-    ids=["the-pr-itself", "no-pr"],
+    [
+        (PR, f"--other names PR #{PR} itself"),
+        (OTHER, f"--other names #{OTHER}, which is no PR of acme/widget"),
+        (CLOSED_OTHER, f"--other names PR #{CLOSED_OTHER}, which closed without a merge"),
+    ],
+    ids=["the-pr-itself", "no-pr", "a-closed-pr"],
 )
-def test_a_contradiction_with_the_pr_itself_or_with_no_pr_is_refused_before_any_run(  # noqa: PLR0913 -- four fixtures and the two values of a case
+def test_a_contradiction_with_the_pr_itself_with_no_pr_or_with_a_closed_pr_is_refused_before_any_run(  # noqa: PLR0913 -- four fixtures and the two values of a case
     database: sqlite3.Connection,
     fake_github: FakeGithub,
     monkeypatch: pytest.MonkeyPatch,
@@ -2337,6 +2348,7 @@ def test_a_contradiction_with_the_pr_itself_or_with_no_pr_is_refused_before_any_
 ) -> None:
     work_item(database, fake_github)
     fake_github.gone_pull_requests.add(OTHER)
+    fake_github.add(CLOSED_OTHER, "backlog/80", "CLOSED")
     runs = FakeRuns()
     assert challenge_contradiction(monkeypatch, runs, other) == 1
     assert refusal in capsys.readouterr().err
@@ -2359,9 +2371,7 @@ def numbered_diff(repo: str, number: int, timeout: float) -> str:
     return f"the diff of #{number}\n"
 
 
-@pytest.mark.parametrize(
-    ("state", "line"), [("MERGED", "State: merged at "), ("OPEN", "State: open\n"), ("CLOSED", "State: closed")]
-)
+@pytest.mark.parametrize(("state", "line"), [("MERGED", "State: merged at "), ("OPEN", "State: open\n")])
 def test_the_material_of_a_contradiction_holds_both_pull_requests_on_a_backlog_branch(  # noqa: PLR0913 -- three fixtures and the two values of a case
     database: sqlite3.Connection,
     fake_github: FakeGithub,

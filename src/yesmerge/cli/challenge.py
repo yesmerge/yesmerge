@@ -284,17 +284,21 @@ def _case(records: PullRequestRecords, request: PullRequestChallenge, signal: Pu
 
 def _other_pull_request(records: PullRequestRecords, pr: int, other: int) -> PullRequest:
     """The pull request `other` of the records' repository, which a contradiction names beside `pr`.
-    The pull request `pr` itself, and a number under which the repository holds no pull request, such
-    as an issue, are refused. A failed read of GitHub raises."""
+    The pull request `pr` itself, a number under which the repository holds no pull request, such as
+    an issue, and a pull request that closed without a merge, whose choice no code holds, are refused.
+    A failed read of GitHub raises."""
     repo = records.project.repo
     if other == pr:
         raise YesMergeError(
             f"--other names PR #{pr} itself; name the PR of another session that makes the other choice"
         )
     try:
-        return github.pull_request(repo, other, records.timeout)
+        pull = github.pull_request(repo, other, records.timeout)
     except github.PullRequestGoneError as error:
         raise YesMergeError(f"--other names #{other}, which is no PR of {repo}") from error
+    if pull.state == "CLOSED":
+        raise YesMergeError(f"--other names PR #{other}, which closed without a merge; name an open or a merged PR")
+    return pull
 
 
 def _event(  # noqa: PLR0913
@@ -422,7 +426,9 @@ def _act(case: ChallengeCase, run: RunReport, answered: ReportAnswer) -> int:
 def _demote_on_answer(case: ChallengeCase, answer: Answer, answer_id: int) -> None:
     """Move a tier-auto pull request to tier human on the stored answer `answer_id`, with the trigger
     of `_demotion_trigger`, and print the yes that the gate's check `approval` then takes. An answer
-    of the signal `contradiction` that lets the pull request go on takes no yes of its own."""
+    of the signal `contradiction` other than `ask the human` takes no yes said after the answer. Such
+    an answer moves the tier only while `[tiers.human] contradictions` is at `human`, and the PR then
+    takes the yes of a tier-human PR."""
     _to_human(case, _demotion_trigger(case.signal, answer), answer_reason_words(case.signal, answer, answer_id))
     if case.signal == PROTECTED_CHANGE:
         print(SMALL_CHANGE_APPROVAL)
@@ -577,15 +583,19 @@ def write_material(case: ChallengeCase, checkout: Path) -> Path:
 
 def pull_request_diff(case: ChallengeCase, number: int) -> str:
     """The diff of pull request `number` of the case's repository from GitHub. When GitHub refuses a
-    diff this large, the diff from the primary checkout between the merge base with the base branch
-    and the head that GitHub gives."""
-    repo, timeout = case.project.repo, case.timeout
+    diff this large, the diff from the primary checkout: of an open pull request, between the merge
+    base with the base branch and the head that GitHub gives, and of a merged pull request, between
+    the first parent of its merge commit and the merge commit. The base branch holds the head of a
+    merged pull request, so the merge base with the base branch is that head itself."""
+    repo, timeout, checkout = case.project.repo, case.timeout, case.project.primary_checkout
     try:
         return github.diff(repo, number, timeout)
     except github.DiffTooLargeError:
         pull = github.pull_request(repo, number, timeout)
+        if pull.merge_sha is not None:
+            return PullRequestCommits(checkout, number, f"{pull.merge_sha}^1", pull.merge_sha, timeout).diff()
         base = github.compare(repo, pull.base_branch, pull.head_sha, timeout).merge_base
-        return PullRequestCommits(case.project.primary_checkout, number, base, pull.head_sha, timeout).diff()
+        return PullRequestCommits(checkout, number, base, pull.head_sha, timeout).diff()
 
 
 def write_contradiction(case: ChallengeCase, other: PullRequest, folder: Path) -> None:
@@ -606,11 +616,8 @@ def pull_request_text(pull: PullRequest) -> str:
 
 def other_text(other: PullRequest) -> str:
     """The other pull request of a contradiction as `other.md` holds it: the text of
-    `pull_request_text`, with its state and its merge time below the heading."""
-    if other.merged_at is not None:
-        state = f"merged at {other.merged_at:%Y-%m-%d %H:%M} UTC"
-    else:
-        state = "open" if other.state == "OPEN" else "closed without a merge"
+    `pull_request_text`, with its state, open or its merge time, below the heading."""
+    state = "open" if other.merged_at is None else f"merged at {other.merged_at:%Y-%m-%d %H:%M} UTC"
     heading, body = pull_request_text(other).split("\n\n", 1)
     return f"{heading}\n\nState: {state}\n\n{body}"
 
