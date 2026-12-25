@@ -63,6 +63,16 @@ BUILT_IN_ITEMS: tuple[ListItem, ...] = (
     ListItem(11, "binary_files", "a binary file", True, "human", "by default"),
 )
 _ITEM_OF_KEY = {item.key: item for item in BUILT_IN_ITEMS}
+#: The trigger `contradiction` of item 10 as a row, so that its switch reads as the switch of an item
+#: does. The row is no item of the list: no tier line quotes its words.
+CONTRADICTIONS = ListItem(
+    _ITEM_OF_KEY["demotions"].number,
+    "contradictions",
+    "a PR of another session that makes the opposite choice",
+    True,
+    "human",
+    _ITEM_OF_KEY["demotions"].issue_coverage,
+)
 
 
 def built_in_item(key: str) -> ListItem:
@@ -97,9 +107,11 @@ class EffectiveItem:
 
 @dataclass(frozen=True)
 class EffectiveList:
-    """The items of the tier-human list with their values for one project, ordered by number."""
+    """The items of the tier-human list with their values for one project, ordered by number, and
+    the value of the trigger `contradiction` of item 10."""
 
     items: tuple[EffectiveItem, ...]
+    contradictions: EffectiveItem
 
     def item(self, number: int) -> EffectiveItem | None:
         """The item of `number`. None when the list holds no such item."""
@@ -132,7 +144,10 @@ def effective_list(machine: HumanTiers, project: TiersSection) -> EffectiveList:
         )
     own = [*_own_items(machine, "your file"), *_own_items(project.human, "yesmerge.toml")]
     built_in = [_built_in(row, machine, project.human) for row in BUILT_IN_ITEMS]
-    return EffectiveList(tuple(sorted([*built_in, *own], key=lambda item: item.number)))
+    return EffectiveList(
+        tuple(sorted([*built_in, *own], key=lambda item: item.number)),
+        _built_in(CONTRADICTIONS, machine, project.human),
+    )
 
 
 def _built_in(row: ListItem, machine: HumanTiers, project: HumanTiers) -> EffectiveItem:

@@ -11,7 +11,7 @@ from yesmerge.config import load_machine_config
 from yesmerge.config.files import load_toml_model, load_toml_model_without_unknown_keys
 from yesmerge.domain.approvals import APPROVABLE_ITEMS, DEFAULT_ITEMS, NAMED_ITEM_FLAGS
 from yesmerge.domain.direction import ANY_SIZE_ITEM
-from yesmerge.domain.human_list import BUILT_IN_ITEMS, EffectiveItem, built_in_item, effective_list
+from yesmerge.domain.human_list import BUILT_IN_ITEMS, CONTRADICTIONS, EffectiveItem, built_in_item, effective_list
 from yesmerge.models import YesMergeError
 from yesmerge.models.human_list import FIRST_OWN_NUMBER, HumanTiers
 from yesmerge.project import ProjectConfig, TiersSection
@@ -52,7 +52,7 @@ def test_built_in_item_raises_for_an_unknown_key() -> None:
 
 def test_a_switch_of_every_switched_item_and_no_other_is_a_key_of_tier_human() -> None:
     switched = {item.key for item in BUILT_IN_ITEMS if item.switch}
-    assert set(HumanTiers.model_fields) - {"own"} == switched
+    assert set(HumanTiers.model_fields) - {"own"} == switched | {CONTRADICTIONS.key}
     assert len(BUILT_IN_ITEMS) + 1 == FIRST_OWN_NUMBER
 
 
