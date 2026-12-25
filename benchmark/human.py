@@ -11,7 +11,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
 
 from benchmark import container
 from benchmark.records import Stop
@@ -140,21 +139,21 @@ class ScriptedHuman:
     def answer(self) -> list[Stop]:
         """Read the inbox once, type the answer to each ask whose answer no session took yet, and
         return the stops of the asks that are new."""
-        asks = {
-            (task.task, ask.item.ask, ask.item.pr): (task.row, ask.item)
+        answers = {
+            (task.task, ask.item.ask, ask.item.pr): (ask.item.kind, answer)
             for task in _Inbox.model_validate_json(self.trajectory.run("yesmerge inbox --json")).tasks
             for ask in task.row.asks
-            if _answer_of(task.row, ask.item) is not None
+            if (answer := _answer_of(task.row, ask.item)) is not None
         }
-        self.counted &= asks.keys()
-        self.typed &= asks.keys()
+        self.counted &= answers.keys()
+        self.typed &= answers.keys()
         stops: list[Stop] = []
-        for key, (row, item) in asks.items():
-            kind: Literal["approval", "decision"] = "decision" if item.kind == DECISION_KIND else "approval"
+        for key, (kind, answer) in answers.items():
             if key not in self.counted:
                 self.counted.add(key)
-                stops.append(Stop(kind=kind, named=f"{key[0]}: {item.ask}", at=datetime.now(UTC)))
-            if key not in self.typed and self._type(str(_answer_of(row, item))):
+                stop_kind = "decision" if kind == DECISION_KIND else "approval"
+                stops.append(Stop(kind=stop_kind, named=f"{key[0]}: {key[1]}", at=datetime.now(UTC)))
+            if key not in self.typed and self._type(answer):
                 self.typed.add(key)
         return stops
 
