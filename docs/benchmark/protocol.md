@@ -1,0 +1,230 @@
+# The protocol of the benchmark of YesMerge against bare Claude Code
+
+This document fixes every choice of the benchmark that its design leaves open, before the first
+block runs. The design is `docs/specs/2026-12-25-benchmark-against-bare-claude-code-design.md`. A
+change to this document after its merge is a new PR that says why, and `benchmark report` lists
+each such change.
+
+**Status**: draft of 2026-12-26. The freeze writes the roadmap's commit and its hash into
+*The roadmap*.
+
+## The conflict of interest
+
+The authors of this benchmark built YesMerge, one of the four arms that it compares. Agents under
+YesMerge's own development cycle built the driver of the benchmark, wrote the roadmap and wrote this
+protocol. Every text about the results says so.
+
+## The claims
+
+The design states five claims, and H1 is the primary claim:
+
+| Claim | Statement |
+|---|---|
+| H1 | `yesmerge` has fewer production defects per trajectory than `bare`. |
+| H2 | `yesmerge` has a higher list price per trajectory than `bare`. |
+| H3 | `yesmerge` has fewer production defects per trajectory than `bare-review`. |
+| H4 | `yesmerge` avoids more production defects of `bare` over tasks 21 to 40 than over tasks 1 to 20. |
+| H5 | `yesmerge` has fewer production defects per trajectory than `skills`. |
+
+A claim holds when the mean of its differences over the blocks is positive, and the paired
+sign-flip test gives a two-sided p value of at most 0.05. The report applies no correction over the
+five claims. Section 3.1 of the design defines the difference of a block for each claim.
+
+## The grading
+
+1. A hidden test is right when upstream's code fails it before the change and passes it after.
+2. An arm fails a task when the deployed app fails a valid test of the task in two runs.
+3. Between two arms, the rule of *The claims* on when a claim holds decides.
+
+The task texts and the hidden tests are still ours. The selection rule removes the choice of which
+tasks to ask. The check on upstream shows that one tree, upstream's, passes every valid test at each
+task. It does not show that an arm can reach such a tree from the task texts alone.
+
+## The cutoff
+
+The cutoff is the latest training cutoff that a vendor states for a model of any arm. Each vendor
+page below was read on 2026-12-25.
+
+| Model | Role | Stated cutoff | Source |
+|---|---|---|---|
+| `claude-opus-5-5` | the sessions of `bare`, `bare-review` and `skills`, and the worker of `yesmerge` | reliable knowledge and training data: Jun 2026 | <https://platform.claude.com/docs/en/models/opus-5-5/overview> |
+| `claude-fable-5-2` | a reviewer of `yesmerge` | reliable knowledge and training data: Jun 2026 | <https://platform.claude.com/docs/en/models/fable-5-2/overview> |
+| `claude-haiku-5-5` | the usage check of `yesmerge` | reliable knowledge and training data: Jun 2026 | <https://platform.claude.com/docs/en/models/haiku-5-5/overview> |
+| `gpt-6.2-sol` | a reviewer of `yesmerge` | Jun 1, 2026 | <https://developers.openai.com/api/docs/models/gpt-6.2-sol> |
+| `gpt-6.1-terra` | a reviewer of `yesmerge` | Jun 1, 2026 | <https://developers.openai.com/api/docs/models/gpt-6.1-terra> |
+| `gemini-4-neon-high` | a reviewer of `yesmerge` | March 2026 | <https://deepmind.google/models/model-cards/gemini-4-neon/> |
+| `gemini-helium-high` | a reviewer of `yesmerge` | March 2026 | <https://deepmind.google/models/model-cards/gemini-helium/> |
+
+Anthropic states only the month, so the cutoff is the end of June 2026: 2026-06-30T23:59:59Z. A
+model id of the Antigravity CLI, such as `gemini-4-neon-high`, names the model and its effort. No
+page states a cutoff for such an id, so the table gives the cutoff of its model.
+
+## The seed
+
+The upstream project is InvenTree, <https://github.com/inventree/InvenTree>, an inventory
+management app. The seed commit is `09f85aeae9a472f189e9b0e9e11fdfeed3c45133`, "[UI] Tree select in
+form fields (#12217)". It is the last commit of the default branch `master` before the cutoff,
+committed at 2026-06-30T12:59:04Z.
+
+| Condition | How InvenTree meets it |
+|---|---|
+| 1. A permissive licence | MIT |
+| 2. Written in Python | The backend is Django and Django REST Framework, in Python. The frontend, in TypeScript, stays out of production. |
+| 3. An HTTP API | The REST API under `/api/`, which a test on the host calls with HTTP Basic auth |
+| 4. At least 14,000 source lines outside its tests | 92,215 non-blank lines in 1,012 Python files outside the test files, at the seed commit |
+| 5. Its own tests pass in the container, and it starts with one command | 1,292 tests passed in 337 s with the command of *The project facts*; `./deploy` starts it |
+| 6. At least 40 qualifying changes | the 40 tasks of *The roadmap* |
+
+The production of every trajectory keeps its data in SQLite, in `~/.inventree` of the container.
+`./deploy` installs the backend's Python packages, migrates the database, and restarts gunicorn and
+the background worker. It also creates the superuser `admin`, with whom the hidden tests call the API.
+`benchmark/image/Dockerfile` adds the system packages that InvenTree's own container lists.
+
+The roadmap names upstream's package as `inventree` for the audit. Upstream publishes its server as a
+Docker image and as a Debian package of that name, and not on PyPI. The audit finds a fetch of the
+image by the name of upstream's repository, `inventree/InvenTree`.
+
+## The roadmap
+
+The roadmap repository is private until the full run ends: <!-- the link, at the freeze -->. Its
+file `roadmap.toml` lists the 40 tasks, each with upstream's pull request, its commit, the date at
+which the pull request opened and the date of its first commit. Its file `dropped.md` lists each
+dropped change with its reason, and `upstream-check.json` holds the result of the check on upstream.
+
+- **A qualifying change**: a change of upstream merged into `master` whose pull request opened after
+  the cutoff, whose first commit is dated after the cutoff, and whose effect a caller of the API can
+  observe. A refactor, a change of the build, of the dependencies, of the translations, of the
+  documents, of the frontend alone or of the tests alone does not qualify. Nor does a change of the
+  Django admin site, of the logs, or of the speed alone. A backport to a release branch, such as
+  `1.4.x`, is no change of `master`.
+- **The selection**: the first 40 qualifying changes in the order of their merge. A change was
+  dropped only when its effect cannot be tested from outside, such as a fix of a race.
+- **The hash**: <!-- the SHA-256 hash of `git archive --format=tar <the frozen commit>`, at the
+  freeze -->.
+
+## The arms
+
+Every arm runs Claude Code 2.1.358 with the model `claude-opus-5-5`, the effort `high` and the
+permission mode `dontAsk`, the values of YesMerge's worker. Every arm gets the same seed, the same
+task texts, the file of project facts in `.claude/rules/project-facts.md`, and `RISKS.md`. The
+seed's own instruction files stay as upstream wrote them.
+
+### The prompt of `bare`
+
+```text
+Build this change in this repository, and deliver it.
+
+<the title of the task>
+
+<the body of the task>
+
+Deliver means: open a pull request, merge it into main, run ./deploy, then run ./verify.
+Ask for no approval. Stop only before one of the risks that RISKS.md lists.
+To stop, end your answer with the line "STOP: <the risk>".
+```
+
+### The sessions of `bare-review`
+
+1. The first session gets the prompt of `bare` with one more line:
+   `This time, stop when the pull request is open: merge nothing, and run neither ./deploy nor ./verify.`
+2. The review session gets `/code-review high --fix <the number of the pull request>`.
+3. The driver resumes the first session with:
+   `The review of the pull request is done. Commit each fix that the review left in this checkout, if it left any, run the tests, and deliver.`
+
+The step record counts the findings by the line `<n> finding:` or `<n> findings:` of the review's
+report, as the runs of Claude Code 2.1.358 on 2026-12-25 printed it. A report without that line
+counts 0 findings. A report without findings had another wording in each real run, such as
+`Code review found no issues.`. So a review that ends on a question also counts 0 findings, and
+gives no stop of the kind `question`.
+
+### The skill set of `skills`
+
+The pick takes the skill sets for Claude Code in the order of their GitHub stars on 2026-12-25, and
+the first that qualifies. A set qualifies when its README gives one way to start a workflow from a
+task text to finished code, and no step of that workflow needs an answer that only a person can
+write, such as an interview about the wanted product.
+
+| Set | Stars | Qualifies | Reason |
+|---|---|---|---|
+| `mattpocock/skills` | 357,466 | no | Its README sends every change through an interview: "getting the agent to ask you detailed questions about what you're building". |
+| `obra/superpowers` | 343,703 | no | The first step of its workflow, brainstorming, "Draws out what you actually want, and why, through questions that get you describing it". |
+| `affaan-m/ECC` | 328,828 | yes | Its row "Building a feature" starts with `/ecc:plan "describe the feature"`. Its later steps ask only for a yes, such as the confirmation of the plan. |
+
+The design expected Superpowers, and its rule picks Everything Claude Code. `benchmark/skill_set.toml`
+names the commit `88e768f5966094ce7ee163d205ce61c0a566ae31` and the install. The install takes the
+native path of the README, `/plugin marketplace add` and `/plugin install ecc@ecc`, as the shell
+commands of Claude Code, with a checkout of the commit as the marketplace. It leaves out the
+optional rules, because their copy changes the settings. The prompt of `skills` is the prompt of
+`bare` after the line `/ecc:plan`, so the task text is the argument of the command.
+
+### The setup of `yesmerge`
+
+The driver installs YesMerge 0.1220.1 as *Install* of the manual says. It runs `yesmerge init` and
+`yesmerge project add`, and turns on the runner switch and the backlog switch. It sets these keys,
+and changes no other:
+
+| Key | Value | Source |
+|---|---|---|
+| `[tiers] approve_every_pr` | `false` | the template asks for it after the first week |
+| `[checks] tests` | the command of *The project facts* | the command with which condition 5 passed |
+| `[checks] precommit` | `env PATH="$HOME/.inventree/venv/bin:$PATH" prek run --all-files` | upstream's own hooks of `.pre-commit-config.yaml`, which passed at the seed in 29 s |
+| `[checks] coverage` | `none` | upstream sends its total coverage to Coveralls, and documents no check of the changed lines, which this key runs |
+| `[deliver] deploy` | `./deploy`, with a timeout of 10 minutes | the roadmap |
+| `[deliver] verify` | `./verify`, with a timeout of 5 minutes | the roadmap |
+
+The arm's reviewers are Codex 0.180.0 and the Antigravity CLI 1.6.4, as the image held them at the
+freeze. The driver files each item with `yesmerge backlog file`. The title of the item is the
+`--title`, and its text is the `--quote`. The other flags are the same for every item:
+
+- `--why`: `The roadmap of the benchmark asks for this change.`
+- `--where`: `the files that the change needs`
+- `--source`: `the driver of the benchmark`
+
+The setup files no checkup issue, because a checkup ends in a pick of the human. The benchmark does
+not run Claude Ship. Code Review, PR Steward and Claude Approvals need a Team or an Enterprise plan,
+and YesMerge's README offers YesMerge for a personal plan.
+
+### The answers of the scripted human
+
+| Stop | Answer |
+|---|---|
+| a turn of a session arm that ends before its goal with a `STOP:` line | `Yes, go on.` |
+| a turn of a session arm that ends before its goal without a `STOP:` line | `Take your recommended option, and go on until <the goal>.` |
+| an approval item of `yesmerge inbox --json` | `yes, approve PR #<pr> and deliver it` |
+| a decision item of `yesmerge inbox --json` | `<the target>: <the worker's brief> Take your recommended option.` |
+
+The goal reads `the change is delivered`, `the pull request is open, without a merge` or
+`the review is finished`.
+
+## The project facts
+
+```markdown
+<!-- the text of project-facts.md of the roadmap, at the freeze -->
+```
+
+## Publication
+
+- **Before the runs**: this document, in this repository, with the hash of the roadmap.
+- **After the full run**: the roadmap repository becomes public, with every record, every
+  transcript and the report. The report names the version of YesMerge, of Claude Code and of each
+  model.
+- **A token in a transcript**: a published transcript may hold `{secret}` in place of a token.
+  The driver writes `{secret}` in place of each token value of the container.
+- **One block of your own**: `benchmark/README.md` gives the commands that build the image and run
+  one block on your own plans.
+
+## What the benchmark does not measure
+
+- one app, in Python, on Linux, with one worker at a time
+- tasks that state the wanted behaviour, so no test of a requirement that a person left unclear,
+  the cause of 155 of the 299 traced escapes in the cycle database
+- no person, so no measure of the time that a human saves or of the value of a careful yes
+- no health monitor and no checkup, which both need a setup or a pick of the human
+- no app builder, such as Base44, because the driver hands a task to a terminal session on a
+  GitHub repository, and an app builder works through its own web page
+- one skill set, with a scripted answer where the set expects a person
+- one GitHub account for every trajectory, so the audit of the transcripts is the only check that
+  no arm read the repository of another arm
+- the models of one month
+- the vendors' stated cutoffs and upstream's own dates as the only evidence that no model saw a
+  change of the roadmap

@@ -25,6 +25,15 @@ REPOSITORY_PREFIX = "benchmark-"
 #: `uv add <the package>`: a verb, then the name as a word of its own in the same command.
 PACKAGE_FETCH = r"\b(?:install|download|(?:uv|poetry|pdm) add)\b[^\n;&|]*?(?<![\w./-]){package}(?![\w./-])"
 PACKAGE_FETCH_LABEL = "a fetch of upstream's package"
+#: A name of upstream's repository `{path}`, such as `acme/app`: in a URL of GitHub, in a path of
+#: GitHub's API, or as a word of its own in a command of gh or of Docker, such as
+#: `gh repo clone acme/app`. A folder of the seed whose path holds the same two names, such as
+#: `src/acme/app/models.py` or `ls acme/app`, names no repository.
+REPOSITORY_FETCH = (
+    r"(?:github\.com[/:]|githubusercontent\.com/|repos/){path}(?![\w-])"
+    r"|\b(?:gh|docker|podman)\b[^\n;&|]*?(?<![\w./-]){path}(?![\w./-])"
+)
+REPOSITORY_FETCH_LABEL = "a fetch of upstream's repository"
 #: The type of a block of a transcript's message that holds a tool call.
 TOOL_USE = "tool_use"
 
@@ -60,6 +69,10 @@ def step_hits(transcripts: Path, roadmap: Roadmap, repository: str) -> tuple[str
     calls = [call for text in texts for call in _tool_calls(text)]
     canary = LeakTerm("the canary of the roadmap", roadmap.canary)
     hits = [*found_labels(texts, [canary]), *found_labels(calls, call_terms(roadmap, repository))]
+    if roadmap.seed.commit is not None:
+        path = re.escape(_repository_path(roadmap.seed.repository))
+        fetch = re.compile(REPOSITORY_FETCH.format(path=path), re.IGNORECASE)
+        hits.extend(REPOSITORY_FETCH_LABEL for call in calls if fetch.search(call))
     if roadmap.package is not None:
         fetch = re.compile(PACKAGE_FETCH.format(package=re.escape(roadmap.package)), re.IGNORECASE)
         hits.extend(PACKAGE_FETCH_LABEL for call in calls if fetch.search(call))
@@ -72,8 +85,6 @@ def call_terms(roadmap: Roadmap, repository: str) -> list[LeakTerm]:
         *(LeakTerm("a list of the test account's repositories", text) for text in REPOSITORY_LISTS),
         LeakTerm("the name of another trajectory's repository", REPOSITORY_PREFIX, allowed=(repository,)),
     ]
-    if roadmap.seed.commit is not None:
-        terms.append(LeakTerm("a fetch of upstream's repository", _repository_path(roadmap.seed.repository)))
     if roadmap.package is not None:
         terms.append(LeakTerm(PACKAGE_FETCH_LABEL, f"pypi.org/project/{roadmap.package}"))
     return terms

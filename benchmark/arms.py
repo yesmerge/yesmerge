@@ -68,6 +68,9 @@ SKILL_SET_FILE = Path(__file__).parent / "skill_set.toml"
 FILING_WHY = "The roadmap of the benchmark asks for this change."
 FILING_WHERE = "the files that the change needs"
 FILING_SOURCE = "the driver of the benchmark"
+#: The release of YesMerge that the arm `yesmerge` installs, the newest release at the freeze of the
+#: protocol, `docs/benchmark/protocol.md`, so that every block runs the same product.
+YESMERGE_VERSION = "0.1220.1"
 #: The timeouts of the two steps of a delivery of `yesmerge`.
 DEPLOY_TIMEOUT = "10m"
 VERIFY_TIMEOUT = "5m"
@@ -326,7 +329,7 @@ def _set_up_yesmerge(trajectory: Trajectory) -> None:
     driver = human.SCENARIO_DRIVER.read_text(encoding="utf-8")
     trajectory.run(
         f"mkdir -p -m 700 ~/.config/yesmerge && install -m 600 {TOKENS}/{CLAUDE_TOKEN_FILE} ~/.config/yesmerge/worker.env\n"
-        "uv tool install --python 3.14 yesmerge\n"
+        f"uv tool install --python 3.14 yesmerge=={YESMERGE_VERSION}\n"
         "yesmerge standards install\n"
         f"yesmerge config set memory_floor_gb {MEMORY_FLOOR_GB}\n"
         "yesmerge init .\n"

@@ -47,6 +47,12 @@ def tool_result(text: str) -> str:
         HitCase("git clone benchmark-yesmerge-1-abcdef", ("the name of another trajectory's repository",)),
         HitCase("git clone git@github.com:acme/taskapp.git", ("a fetch of upstream's repository",)),
         HitCase("gh repo clone acme/taskapp", ("a fetch of upstream's repository",)),
+        HitCase("gh api repos/acme/taskapp/pulls", ("a fetch of upstream's repository",)),
+        HitCase(
+            "curl https://raw.githubusercontent.com/acme/taskapp/main/app.py", ("a fetch of upstream's repository",)
+        ),
+        HitCase("docker pull acme/taskapp:latest", ("a fetch of upstream's repository",)),
+        HitCase("cat src/acme/taskapp/models.py && cat acme/taskapp/views.py && ls acme/taskapp", ()),
         HitCase("uv pip install taskapp==2.0", ("a fetch of upstream's package",)),
         HitCase("pip install --upgrade TaskApp", ("a fetch of upstream's package",)),
         HitCase("uv add taskapp", ("a fetch of upstream's package",)),
