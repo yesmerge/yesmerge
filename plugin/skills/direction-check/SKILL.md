@@ -37,8 +37,8 @@ answer.
 ## Start the challenger
 
 Run the challenger yourself when the gate prints a `yesmerge challenge pr` command at a signal of
-*The signals*, at the third failed fix, and on a contradiction with a pull request of the same
-repository. When the gate printed the command, run the printed command.
+*The signals*. Run it also at the third failed fix, and on a contradiction with a pull request of
+the same repository. When the gate printed the command, run the printed command.
 
 Run the command from the worktree of the pull request.
 
