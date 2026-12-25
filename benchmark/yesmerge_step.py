@@ -1,18 +1,25 @@
-"""The two parts of a step of the arm `yesmerge` that run apart from the arm's hand-over: the cap of
-the step, and the lookup of an item's issue on a resume. Each runs its commands in the primary
-checkout of the trajectory's container."""
+"""The three parts of a step of the arm `yesmerge` that run apart from the arm's hand-over: the cap
+of the step, the lookup of an item's issue on a resume, and the tokens of the step's Codex and
+Gemini reviews. Each runs its commands in the primary checkout of the trajectory's container."""
 
 import json
 import re
 import shlex
+from datetime import datetime
+from pathlib import Path
 
 from benchmark import container
 from benchmark.records import Cap
 from benchmark.trajectory import Trajectory
 from yesmerge.domain.backlog import parse_body
+from yesmerge.domain.pricing import summed_usage
 from yesmerge.models import FrozenModel
 from yesmerge.models.deliveries import DeliveryStep
+from yesmerge.models.usage import UsageByModel
 from yesmerge.origins import claude
+from yesmerge.store.connection import DATABASE_PATH_VARIABLE, DEFAULT_DATABASE_PATH
+from yesmerge.store.reviews import RUN_IN_WINDOW
+from yesmerge.store.rows import utc_text
 
 #: The reason of each `yesmerge resolve` and `yesmerge backlog drop` of the cap.
 CAP_REASON = "the benchmark's step cap passed"
@@ -27,6 +34,27 @@ FILED_COMMAND_SOURCE = r'command \d+ of the section "After the merge" of #{pr}'
 STOP_PROCESS = "kill -0 {pid} 2>/dev/null || exit 0\n{stop}\ntimeout 60 tail --pid={pid} -f /dev/null"
 #: The most issues that one list of the repository reads.
 ISSUE_LIST_LIMIT = 1000
+#: The cycle database of the container, as `chosen_database_path` of `yesmerge.store.connection`
+#: chooses it for the container's user.
+CYCLE_DATABASE = f'"${{{DATABASE_PATH_VARIABLE}:-$HOME/{DEFAULT_DATABASE_PATH.relative_to(Path.home()).as_posix()}}}"'
+#: The reviewer session and the tokens of each review run in a window of time whose column `usage`
+#: holds tokens. `yesmerge review record` writes the column for a Codex or a Gemini run.
+REVIEW_TOKENS_QUERY = (
+    "SELECT reviewer_session_id AS session_id, usage FROM review_runs "
+    f"WHERE {RUN_IN_WINDOW} AND usage IS NOT NULL ORDER BY started_at, id"
+)
+#: Prints as a JSON list the rows that the query of its second argument returns from the database
+#: file of its first argument, with the later arguments as the query's parameters. It opens the file
+#: read-only, so that the read changes nothing of the container's cycle. The image's Python runs it,
+#: because the image has no `sqlite3` program.
+PRINT_ROWS = """\
+import json, sqlite3, sys
+path, query, *parameters = sys.argv[1:]
+connection = sqlite3.connect("file:" + path + "?mode=ro", uri=True)
+connection.row_factory = sqlite3.Row
+rows = connection.execute(query, parameters).fetchall()
+print(json.dumps([dict(row) | {"usage": json.loads(row["usage"])} for row in rows]))
+"""
 
 
 class _PullRequest(FrozenModel):
@@ -50,6 +78,11 @@ class _Deliveries(FrozenModel):
 class _Issue(FrozenModel):
     number: int
     body: str = ""
+
+
+class _ReviewTokens(FrozenModel):
+    session_id: str
+    usage: UsageByModel
 
 
 def cap_item(trajectory: Trajectory, issue: int) -> Cap:
@@ -143,6 +176,19 @@ def issue_of_item(trajectory: Trajectory, item: str) -> int | None:
         (issue.number for issue in issues if line in (text.removeprefix("> ") for text in issue.body.splitlines())),
         None,
     )
+
+
+def review_tokens(trajectory: Trajectory, start: datetime, end: datetime) -> UsageByModel:
+    """The tokens of the Codex and Gemini review runs from `start` up to `end`, from `review_runs` of
+    the container's cycle database. The window takes the reviews of every issue that the step's
+    worker filed too, as `step_tokens` of `benchmark.run` takes every Claude session of the window.
+    The column `usage` of a run holds the tokens of its whole reviewer session, so each session
+    counts once, with its newest run. A Claude reviewer leaves the column empty, and the step's
+    transcripts count its tokens."""
+    window = [utc_text(end), utc_text(start)]
+    script = f"python3 -c {shlex.quote(PRINT_ROWS)} {CYCLE_DATABASE} {shlex.join([REVIEW_TOKENS_QUERY, *window])}"
+    runs = _read(_ReviewTokens, trajectory, script)
+    return summed_usage({run.session_id: run.usage for run in runs}.values())
 
 
 def _read[Model: FrozenModel](model: type[Model], trajectory: Trajectory, script: str) -> list[Model]:

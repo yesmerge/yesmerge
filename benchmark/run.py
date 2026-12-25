@@ -33,7 +33,7 @@ import container_tools
 from container_tools import TEST_ACCOUNT_TOKEN_FILE, last_lines, token_files
 from pydantic import TypeAdapter
 
-from benchmark import arms, audit, container, feedback, grader, records, sign_ins
+from benchmark import arms, audit, container, feedback, grader, records, sign_ins, yesmerge_step
 from benchmark.container import HOME, TOKENS
 from benchmark.feedback import Item
 from benchmark.records import RECORDS_FILE, CheckpointRecord, Handover, StepRecord, TrajectoryRecord
@@ -329,7 +329,8 @@ def _step(trajectory: Trajectory, item: Item) -> None:
 
 
 def _record(step: Step, item: Item) -> None:
-    """Copy the transcripts of the step out, and write its step record."""
+    """Copy the transcripts of the step out, and write its step record. The tokens of a `yesmerge`
+    step add the tokens of its Codex and Gemini reviews."""
     trajectory, handover, progress = step.trajectory, step.handover, step.progress
     transcripts = trajectory.folder / "transcripts" / item.id
     shutil.rmtree(transcripts, ignore_errors=True)
@@ -342,6 +343,9 @@ def _record(step: Step, item: Item) -> None:
     container.copy_out(trajectory.container, staged, transcripts)
     audit.mask_tokens(transcripts, (*trajectory.tokens, *held))
     end = datetime.now(UTC)
+    tokens = step_tokens(transcripts, sessions, handover.at, end)
+    if trajectory.arm == "yesmerge":
+        tokens = summed_usage([tokens, yesmerge_step.review_tokens(trajectory, handover.at, end)])
     trajectory.write(
         StepRecord(
             arm=trajectory.arm,
@@ -350,7 +354,7 @@ def _record(step: Step, item: Item) -> None:
             task=item.task,
             stops=tuple(progress.stops),
             waits=tuple(progress.waits),
-            tokens=step_tokens(transcripts, sessions, handover.at, end),
+            tokens=tokens,
             start=handover.at,
             end=end,
             delivered=progress.delivered,

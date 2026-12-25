@@ -1,15 +1,26 @@
 import json
 import shlex
+import subprocess
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
 import pytest
 from benchmark_fakes import TOY_ROADMAP, point_at_fake_docker, write_answers
+from platform_marks import only_on_posix
 from test_benchmark_run import trajectory
 from test_linux_scenario import logged_calls
 
+from benchmark import container
 from benchmark.records import Cap
-from benchmark.yesmerge_step import CAP_REASON, cap_item, issue_of_item
+from benchmark.yesmerge_step import CAP_REASON, cap_item, issue_of_item, review_tokens
+from yesmerge.models.reviews import NewReviewRun, Vendor
+from yesmerge.models.usage import TokenCounts, UsageByModel
+from yesmerge.models.work import NewWorkItem
+from yesmerge.store.connection import open_database
+from yesmerge.store.projects import add_project
+from yesmerge.store.reviews import add_review_run
+from yesmerge.store.work import add_work_item
 
 REPOSITORY = "test-account/benchmark-yesmerge-1-abcdef"
 REASON = f"--reason {shlex.quote(CAP_REASON)}"
@@ -150,3 +161,77 @@ def test_a_resume_finds_the_issue_whose_body_holds_the_item(fake_docker: Path, i
     write_answers(fake_docker, ("gh issue list --state all", json.dumps(issues), 0))
 
     assert issue_of_item(trajectory(TOY_ROADMAP), item) == issue
+
+
+NOW = datetime(2027, 1, 4, 9, tzinfo=UTC)
+CODEX_MODEL = "gpt-6.1-sol"
+GEMINI_MODEL = "gemini-4-pro"
+MODELS: dict[Vendor, str] = {"codex": CODEX_MODEL, "gemini": GEMINI_MODEL, "claude": "claude-opus-5-5"}
+
+
+class Reviewed(NamedTuple):
+    """One review run to store: its round, its vendor, its reviewer session, its tokens, and its start
+    in hours after `NOW`. Each run takes one hour."""
+
+    number: int
+    vendor: Vendor
+    session: str
+    usage: UsageByModel | None
+    hours: int
+
+
+def review_run(item: int, reviewed: Reviewed) -> NewReviewRun:
+    started = NOW + timedelta(hours=reviewed.hours)
+    return NewReviewRun(
+        work_item_id=item,
+        head_sha="a" * 40,
+        review_number=reviewed.number,
+        vendor=reviewed.vendor,
+        model=MODELS[reviewed.vendor],
+        implementer_model="claude-opus-5-5",
+        role="scheduled",
+        status="ok",
+        independence="clean",
+        independence_note=None,
+        started_at=started,
+        duration_s=3600.0,
+        recorded_at=started + timedelta(hours=1),
+        reviewer_session_id=reviewed.session,
+        usage=reviewed.usage,
+    )
+
+
+def run_on_this_machine(_container: str, script: str, _folder: str = "", _stdin: str | None = None) -> str:
+    """Run `script` with bash on this machine, whose cycle database the test's `YESMERGE_DB` names."""
+    return subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True).stdout
+
+
+@only_on_posix
+def test_the_review_tokens_of_a_step_count_each_codex_and_gemini_session_of_its_window_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = {CODEX_MODEL: TokenCounts(input=10, output=20, cache_read=30)}
+    newest = {CODEX_MODEL: TokenCounts(input=15, output=25, cache_write=5, cache_read=35)}
+    gemini = {GEMINI_MODEL: TokenCounts(input=7, output=8, cache_read=9)}
+    with open_database() as connection:
+        project, _ = add_project(connection, REPOSITORY, tmp_path)
+        items = [
+            add_work_item(connection, NewWorkItem(project_id=project.id, branch=branch, intake=None, at=NOW))
+            for branch in ("backlog/7", "backlog/8")
+        ]
+        own, filed = (item.id for item in items if item is not None)
+        stored = [
+            (filed, Reviewed(1, "codex", "codex-before", first, -2)),
+            (own, Reviewed(1, "codex", "codex-1", first, 0)),
+            (own, Reviewed(1, "claude", "claude-1", None, 0)),
+            (own, Reviewed(2, "codex", "codex-1", newest, 1)),
+            (filed, Reviewed(1, "gemini", "gemini-1", gemini, 2)),
+            (filed, Reviewed(2, "gemini", "gemini-after", gemini, 4)),
+        ]
+        for item, reviewed in stored:
+            add_review_run(connection, review_run(item, reviewed), [])
+    monkeypatch.setattr(container, "checked_run", run_on_this_machine)
+
+    tokens = review_tokens(trajectory(TOY_ROADMAP), NOW, NOW + timedelta(hours=4))
+
+    assert tokens == newest | gemini

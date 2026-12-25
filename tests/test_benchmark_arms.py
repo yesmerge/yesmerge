@@ -12,7 +12,7 @@ from typing import NamedTuple
 
 import pytest
 import scenario_driver
-from benchmark_fakes import SESSIONS, TOY_ROADMAP, result_line, write_answers
+from benchmark_fakes import SESSIONS, TOY_ROADMAP, USAGE, result_line, write_answers
 from container_tools import ContainerError
 from platform_marks import only_on_posix
 from test_linux_scenario import logged_calls
@@ -25,7 +25,9 @@ from benchmark.roadmap import Checks, load
 from benchmark.sign_ins import SignInError
 from benchmark.trajectory import RunError, Trajectory
 from yesmerge.cli import inbox as inbox_command
+from yesmerge.models.usage import TokenCounts
 from yesmerge.project import strict_project_config
+from yesmerge.store.rows import utc_text
 
 GREEN = '{"probes": [{"name": "health", "passed": true, "detail": "ok"}]}'
 SKILL_SET = """\
@@ -699,3 +701,22 @@ def test_the_tokens_of_a_step_count_its_sessions_or_every_session_of_its_time(
     tokens = run.step_tokens(tmp_path, sessions, start, end)
 
     assert tokens["claude-opus-5-5"].output == output
+
+
+def test_the_step_record_of_a_yesmerge_item_adds_the_tokens_of_its_codex_and_gemini_reviews(
+    fake_docker: Path, tmp_path: Path
+) -> None:
+    reviews = [{"session_id": "codex-1", "usage": {"gpt-6.1-sol": {"input": 5, "output": 6, "cache_read": 7}}}]
+    log = write_answers(fake_docker, ("python3 -c", json.dumps(reviews), 0))
+    trajectory = a_trajectory("yesmerge", tmp_path / "folder")
+    handover = Handover(arm="yesmerge", block=0, item="T01", issue=5, at=NOW)
+    # The worker's session, whose transcript the fake Docker then copies out with the step's transcripts.
+    trajectory.run(f"claude --resume {SESSIONS[0]}")
+
+    run._record(a_step(trajectory, handover, steps.Progress(saved_at=NOW, delivered=True)), ITEM)  # pyright: ignore[reportPrivateUsage]
+
+    (record,) = [record for record in trajectory.records() if isinstance(record, StepRecord)]
+    assert record.tokens["gpt-6.1-sol"] == TokenCounts(input=5, output=6, cache_read=7)
+    assert record.tokens["claude-opus-5-5"].output == 2 * USAGE["output_tokens"]
+    (read,) = [call["arguments"] for call in logged_calls(log) if "python3 -c" in call["arguments"]]
+    assert utc_text(NOW) in read
