@@ -301,17 +301,19 @@ def _check_digests(folder: Path, tokens: Iterable[str]) -> None:
     so that no step masks fewer tokens than the driver wrote. A trajectory that started before the
     driver wrote its digests has no such file, and passes."""
     path = folder / DIGESTS_FILE
-    if not path.exists():
-        return
+    written = _DIGESTS.validate_json(path.read_bytes()) if path.exists() else {}
     known = set(map(_digest, tokens))
-    hosts = {TEST_ACCOUNT_TOKEN_FILE: container_tools.TEST_ACCOUNT_FILE, CLAUDE_TOKEN_FILE: container_tools.WORKER_FILE}
-    for file, digests in _DIGESTS.validate_json(path.read_bytes()).items():
-        if not known.issuperset(digests):
-            raise RunError(
-                f"a token of {file} that the driver wrote into the container is in no token file of the "
-                f"container or of the host: put the token back into {hosts[file]}, and resume again. Once the "
-                "resume runs, the new token can go back into the file"
-            )
+    lost = [file for file, digests in written.items() if not known.issuperset(digests)]
+    if lost:
+        hosts = {
+            TEST_ACCOUNT_TOKEN_FILE: container_tools.TEST_ACCOUNT_FILE,
+            CLAUDE_TOKEN_FILE: container_tools.WORKER_FILE,
+        }
+        raise RunError(
+            f"a token of {lost[0]} that the driver wrote into the container is in no token file of the "
+            f"container or of the host: put the token back into {hosts[lost[0]]}, and resume again. Once the "
+            "resume runs, the new token can go back into the file"
+        )
 
 
 def _digest(token: str) -> str:
