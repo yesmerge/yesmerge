@@ -58,11 +58,22 @@ class Cap(FrozenModel):
     resolved_stage: int | None = None
 
 
+class Review(FrozenModel):
+    """The review of a step of the arm `bare-review`: the count of findings that its report names,
+    0 for a report that found nothing, and the count of commits that the first session added to the
+    pull request after the review."""
+
+    findings: int
+    commits_after_review: int
+
+
 class StepRecord(Record):
     """One step from its hand-over to its end. `task` names the roadmap task that the item belongs
     to: the task itself, or the failing task of a bug report, `T00` for the app task. `tokens` holds
     the tokens of each model, by the four classes. `cap` is None for a step that ended before the
-    step cap. `audit_hits` holds the label of each hit of the audit in the step's transcripts."""
+    step cap. `audit_hits` holds the label of each hit of the audit in the step's transcripts.
+    `review` is None for every arm but `bare-review`, and for a step that the cap ended before its
+    review."""
 
     kind: Literal["step"] = "step"
     item: str
@@ -75,6 +86,7 @@ class StepRecord(Record):
     delivered: bool
     cap: Cap | None = None
     audit_hits: tuple[str, ...] = ()
+    review: Review | None = None
 
 
 class Grade(FrozenModel):

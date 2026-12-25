@@ -4,7 +4,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 import pytest
-from test_benchmark_run import TOY_ROADMAP, point_at_fake_docker, trajectory, write_answers
+from benchmark_fakes import TOY_ROADMAP, point_at_fake_docker, write_answers
+from test_benchmark_run import trajectory
 from test_linux_scenario import logged_calls
 
 from benchmark.records import Cap
@@ -142,7 +143,10 @@ def test_the_cap_of_a_yesmerge_item_ends_its_delivery_or_drops_its_issue(fake_do
 
 @pytest.mark.parametrize(("item", "issue"), [("T01", 3), ("T01-B01", 4), ("T02", None)])
 def test_a_resume_finds_the_issue_whose_body_holds_the_item(fake_docker: Path, item: str, issue: int | None) -> None:
-    issues = [{"number": 3, "body": "The text.\n\nItem: T01"}, {"number": 4, "body": "A fault.\n\nItem: T01-B01"}]
+    issues = [
+        {"number": 3, "body": "## The human's words\n\n> The text.\n>\n> Item: T01"},
+        {"number": 4, "body": "A fault.\n\nItem: T01-B01"},
+    ]
     write_answers(fake_docker, ("gh issue list --state all", json.dumps(issues), 0))
 
     assert issue_of_item(trajectory(TOY_ROADMAP), item) == issue

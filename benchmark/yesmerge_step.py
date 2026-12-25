@@ -8,7 +8,7 @@ import shlex
 
 from benchmark import container
 from benchmark.records import Cap
-from benchmark.run import Trajectory
+from benchmark.trajectory import Trajectory
 from yesmerge.domain.backlog import parse_body
 from yesmerge.models import FrozenModel
 from yesmerge.models.deliveries import DeliveryStep
@@ -134,11 +134,15 @@ def _drop(trajectory: Trajectory, issue: int) -> None:
 
 def issue_of_item(trajectory: Trajectory, item: str) -> int | None:
     """The issue of the repository whose body holds the line of the item `item`, or None. The
-    network can fail after GitHub created the issue and before the driver wrote its hand-over."""
+    network can fail after GitHub created the issue and before the driver wrote its hand-over. The
+    line can stand in the quote of the human's words, which starts each line with `> `."""
     listed = f"gh issue list --state all --json number,body --limit {ISSUE_LIST_LIMIT}"
     line = f"Item: {item}"
     issues = _read(_Issue, trajectory, listed)
-    return next((issue.number for issue in issues if line in issue.body.splitlines()), None)
+    return next(
+        (issue.number for issue in issues if line in (text.removeprefix("> ") for text in issue.body.splitlines())),
+        None,
+    )
 
 
 def _read[Model: FrozenModel](model: type[Model], trajectory: Trajectory, script: str) -> list[Model]:

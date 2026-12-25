@@ -56,11 +56,18 @@ def token_files(claude_file: str) -> dict[str, str]:
 
 
 def docker(name: str, *arguments: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
-    """Run one Docker command, and keep its output. Raise `ContainerError` with the line of `name` when
-    Docker cannot start."""
+    """Run one Docker command, and keep its output. The input and the output are UTF-8, the encoding of
+    the Linux container, on every host. Raise `ContainerError` with the line of `name` when Docker
+    cannot start."""
     try:
         return subprocess.run(
-            [*DOCKER, *arguments], input=stdin, capture_output=True, text=True, errors="replace", check=False
+            [*DOCKER, *arguments],
+            input=stdin,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
         )
     except OSError as error:
         raise ContainerError(f"fail {name}: {error}") from error

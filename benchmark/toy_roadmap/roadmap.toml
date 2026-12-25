@@ -5,6 +5,12 @@ port = 8000
 [seed]
 repository = "seed"
 
+# The commands of `[checks]` of the arm `yesmerge`. The seed has no lint and no coverage command.
+[checks]
+precommit = "none"
+tests = "python3 -m unittest"
+coverage = "none"
+
 [[tasks]]
 title = "Show the version of the app"
 body = """

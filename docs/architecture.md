@@ -125,11 +125,14 @@ standard, a skill or a prompt gives to `--label`.
 - `benchmark/`: the driver of the benchmark against bare Claude Code, outside the wheel. Its
   command `uv run python -m benchmark run` runs one arm over a roadmap folder in a new container of
   `benchmark/image/Dockerfile`, which starts from the image of `scripts/linux_scenario/Dockerfile`.
-  It hands each task to the arm, answers each `STOP:` line, grades each task with the roadmap's
-  hidden tests against the deployed app from the host, hands out a bug report for each failing
-  task, and writes one JSON record per hand-over, step, checkpoint and trajectory. It ends a step
-  at the 4-hour step cap, audits each step's transcripts, and `--resume` continues a stopped
-  trajectory from its records. `uv run python -m benchmark audit --secrets` searches every
+  It hands each task to one of the arms `bare`, `bare-review`, `skills` and `yesmerge`, answers each
+  stop of the arm at once, grades each task with the roadmap's hidden tests against the deployed app
+  from the host, hands out a bug report for each failing task, and writes one JSON record per
+  hand-over, step, checkpoint and trajectory. It ends a step at the 4-hour step cap, audits each
+  step's transcripts, and `--resume` continues a stopped trajectory from its records. The scripted
+  human of the arm `yesmerge` reads `yesmerge inbox --json`, and types each answer with `--answer`
+  of `scripts/scenario_driver.py`. `uv run python -m benchmark sign-in` keeps the sign-ins of Codex
+  and the Antigravity CLI for the containers of that arm. `uv run python -m benchmark audit --secrets` searches every
   transcript for the tokens of the driver. Its command `uv run python -m benchmark report` computes
   the measures of each trajectory from those records, the paired analysis of the claims over the
   blocks, and the figure of the cost by task. `benchmark/toy_roadmap/` is a public roadmap of two

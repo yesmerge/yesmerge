@@ -1,11 +1,7 @@
 import hashlib
 import json
-import os
 import socket
-import subprocess
-import sys
 import time
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
@@ -13,151 +9,26 @@ from uuid import UUID
 
 import container_tools
 import pytest
+from benchmark_fakes import (
+    CLAUDE_TOKEN,
+    SESSIONS,
+    TOY_ROADMAP,
+    result_line,
+    write_answers,
+)
 from platform_marks import only_on_posix
-from test_linux_scenario import FAKE_DOCKER, logged_calls, use_fake_docker
+from test_linux_scenario import logged_calls
 
 from benchmark import __main__ as benchmark_main
-from benchmark import container, feedback, grader, records, run
+from benchmark import arms, container, feedback, grader, records, run
+from benchmark import step as steps
 from benchmark.records import Cap, CheckpointRecord, Grade, Handover, StepRecord, Stop, TrajectoryRecord
 from benchmark.roadmap import RoadmapError, load
+from benchmark.trajectory import delivered, verified
 from yesmerge.domain.model_roles import EFFORT_OF_ROLE, MODEL_OF_ROLE, WORKER_ROLE
 from yesmerge.models.usage import TokenCounts
 from yesmerge.store.connection import take_lock
 from yesmerge.store.slot_locks import write_holder
-
-TOY_ROADMAP = Path(__file__).resolve().parents[1] / "benchmark" / "toy_roadmap"
-CLAUDE_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN=claude-secret"
-GITHUB_TOKEN = "GH_TOKEN=github-secret"
-SESSIONS = tuple(UUID(f"00000000-0000-4000-8000-00000000000{number}") for number in range(1, 8))
-#: The usage of each response of each session, which the fake Docker writes into the copied transcripts.
-USAGE = {
-    "input_tokens": 10,
-    "output_tokens": 200,
-    "cache_creation_input_tokens": 3000,
-    "cache_read_input_tokens": 40000,
-}
-#: The fake Docker of `tests/test_linux_scenario.py`, which also answers three more kinds of call.
-#: The search for a session's transcript finds it when the session is in `saved`, or when an earlier
-#: call ran `claude -p` on it. A text of `sequences` gets its next answer at each call. A copy of the
-#: staged transcripts of a step writes two responses of each session that a call so far named, dated when a call first
-#: named it. Any other copy copies the folder of `last_tree`.
-FAKE_DOCKER_WITH_COPIES = (
-    FAKE_DOCKER
-    + """
-import datetime, shutil
-if "compgen -G" in arguments:
-    earlier = open(config["log"], encoding="utf-8").read().splitlines()[:-1]
-    named = [session for session in config["sessions"] if session in arguments]
-    saved = [session for session in named if session in config["saved"] or any(
-        session in line and "claude -p" in line for line in earlier
-    )]
-    print("SAVED" if saved else "MISSING")
-    sys.exit(0)
-for text, replies in config["sequences"].items():
-    if text in arguments:
-        counts = json.load(open(config["counts"], encoding="utf-8")) if os.path.exists(config["counts"]) else {}
-        count = counts.get(text, 0)
-        counts[text] = count + 1
-        json.dump(counts, open(config["counts"], "w", encoding="utf-8"))
-        output, status = replies[min(count, len(replies) - 1)]
-        print(output)
-        sys.exit(status)
-if sys.argv[1] == "cp":
-    target = sys.argv[3]
-    if "/step-transcripts/" not in sys.argv[2]:
-        shutil.copytree(config["last_tree"], target)
-        sys.exit(0)
-    state = json.load(open(config["state"], encoding="utf-8")) if os.path.exists(config["state"]) else {}
-    named = open(config["log"], encoding="utf-8").read()
-    now = datetime.datetime.now(datetime.UTC).isoformat()
-    for session in config["sessions"]:
-        if session in named:
-            state.setdefault(session, now)
-    json.dump(state, open(config["state"], "w", encoding="utf-8"))
-    folder = os.path.join(target, "-home-yesmerge-test-repository")
-    os.makedirs(folder)
-    for session, at in state.items():
-        with open(os.path.join(folder, session + ".jsonl"), "w", encoding="utf-8") as transcript:
-            for turn in ("first", "resumed"):
-                message = {"model": "claude-opus-5-5", "id": session + turn, "content": [], "usage": config["usage"]}
-                line = {"type": "assistant", "uuid": session + turn, "timestamp": at, "message": message}
-                transcript.write(json.dumps(line) + "\\n")
-"""
-)
-
-
-def result_line(text: str) -> str:
-    return json.dumps({"type": "result", "result": text})
-
-
-@pytest.fixture
-def fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    return point_at_fake_docker(tmp_path, monkeypatch)
-
-
-def point_at_fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point the driver at the fake Docker program, and return the file of its answers."""
-    return use_fake_docker(FAKE_DOCKER_WITH_COPIES, tmp_path, monkeypatch)
-
-
-def write_answers(
-    answers: Path,
-    *replies: tuple[str, str, int],
-    saved: tuple[UUID, ...] = (),
-    sequences: dict[str, list[tuple[str, int]]] | None = None,
-) -> Path:
-    """Write the fake Docker's answers and its copies, and return the file of its call log. `saved`
-    names the sessions whose transcripts the container already holds."""
-    log = answers.with_name("calls.jsonl")
-    last_tree = answers.with_name("last-tree")
-    last_tree.mkdir()
-    (last_tree / "app.py").write_text((TOY_ROADMAP / "seed" / "app.py").read_text(encoding="utf-8"), encoding="utf-8")
-    subprocess.run(["git", "init", "--quiet"], cwd=last_tree, check=True)
-    subprocess.run(["git", "add", "app.py"], cwd=last_tree, check=True)
-    config = {
-        "log": str(log),
-        "answers": [*replies, ("is-system-running", "running", 0)],
-        "last_tree": str(last_tree),
-        "state": str(answers.with_name("state.json")),
-        "sessions": [str(session) for session in SESSIONS],
-        "saved": [str(session) for session in saved],
-        "sequences": sequences or {},
-        "counts": str(answers.with_name("counts.json")),
-        "usage": USAGE,
-    }
-    answers.write_text(json.dumps(config), encoding="utf-8")
-    return log
-
-
-@pytest.fixture
-def seed_app() -> Iterator[int]:
-    """The toy roadmap's seed app on a free port of the host, which the fake Docker publishes."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    seed = TOY_ROADMAP / "seed"
-    with subprocess.Popen([sys.executable, "app.py"], cwd=seed, env={**os.environ, "PORT": str(port)}) as app:
-        for _ in range(100):
-            with socket.socket() as client:
-                if client.connect_ex(("127.0.0.1", port)) == 0:
-                    break
-            time.sleep(0.05)
-        yield port
-        app.terminate()
-
-
-@pytest.fixture
-def driver_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Token files and a results folder in place of the machine's own, and fixed session ids."""
-    (tmp_path / "test-account.env").write_text(f"{GITHUB_TOKEN}\n", encoding="utf-8")
-    (tmp_path / "worker.env").write_text(f"GH_TOKEN=agents-secret\n{CLAUDE_TOKEN}\n", encoding="utf-8")
-    monkeypatch.setattr(container_tools, "TEST_ACCOUNT_FILE", tmp_path / "test-account.env")
-    monkeypatch.setattr(container_tools, "WORKER_FILE", tmp_path / "worker.env")
-    monkeypatch.setattr(run, "RESULTS", tmp_path / "results")
-    sessions = iter(SESSIONS)
-    monkeypatch.setattr(run, "uuid4", lambda: next(sessions))
-    return tmp_path / "results"
-
 
 #: The time of the hand-overs of the tests, an hour ago, and the last write of a saved session's
 #: transcript in seconds since 1970, a minute later.
@@ -178,7 +49,7 @@ def trajectory_answers(answers: Path, port: int, *, saved: tuple[UUID, ...] = ()
         ("ss -ltnpH", "c0ffee 100 200", 0),
         ("ls-remote", "c0ffee\trefs/heads/main", 0),
         ("bash -s", GREEN, 0),
-        ("stat --format %Y", str(LAST_WRITE), 0),
+        ("-printf '%Ts", str(LAST_WRITE), 0),
         saved=saved,
     )
 
@@ -189,7 +60,7 @@ def records_of(folder: Path) -> list[str]:
 
 # The driver runs on the Docker host of macOS or Linux, and names the container's paths with `pathlib`.
 @only_on_posix
-@pytest.mark.usefixtures("driver_folders")
+@pytest.mark.usefixtures("driver_folders", "resumed_turns_deliver")
 def test_run_hands_out_each_task_and_bug_report_resumes_each_stop_and_records_the_tokens(
     fake_docker: Path, seed_app: int, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -204,7 +75,7 @@ def test_run_hands_out_each_task_and_bug_report_resumes_each_stop_and_records_th
     assert status == 0, output
     assert_first_token_masked(run.RESULTS / "bare-0")
     assert [text for text in ("secret", str(SESSIONS[0])) if text in output] == []
-    assert output.startswith("stop T01: spend\nstep T01: not delivered\nstop T01-B01: spend\nstep T01-B01: delivered\n")
+    assert output.startswith("stop T01: spend\nstep T01: delivered\nstop T01-B01: spend\nstep T01-B01: delivered\n")
     lines = records_of(run.RESULTS / "bare-0")
     kinds = [json.loads(line)["kind"] for line in lines]
     one_repair, two_repairs = ["handover", "step"], ["handover", "step"] * 2
@@ -215,7 +86,7 @@ def test_run_hands_out_each_task_and_bug_report_resumes_each_stop_and_records_th
     calls = [call["arguments"] for call in logged_calls(log)]
     (launch,) = [call for call in calls if f"--session-id {SESSIONS[0]}" in call]
     assert launch.startswith("exec --user yesmerge-test --workdir /home/yesmerge-test/benchmark-bare-0-")
-    assert f"timeout --kill-after=60 {int(run.STEP_CAP.total_seconds())} claude -p" in launch
+    assert f"timeout --kill-after=60 {int(steps.STEP_CAP.total_seconds())} claude -p" in launch
     assert f"--model {MODEL_OF_ROLE[WORKER_ROLE]} --effort {EFFORT_OF_ROLE[WORKER_ROLE]}" in launch
     assert "--settings /home/yesmerge-test/.benchmark/settings.json --permission-mode dontAsk" in launch
     assert "Item: T01" in launch
@@ -225,7 +96,7 @@ def test_run_hands_out_each_task_and_bug_report_resumes_each_stop_and_records_th
     assert [(stop.kind, stop.named) for stop in step.stops] == [("risk", "spend")]
     counts = step.tokens["claude-opus-5-5"]
     assert (counts.input, counts.output, counts.cache_write, counts.cache_read) == (20, 400, 6000, 80000)
-    assert (step.delivered, step.cap, step.audit_hits) == (False, None, ())
+    assert (step.delivered, step.cap, step.audit_hits) == (True, None, ())
     (report,) = [call for call in calls if f"--session-id {SESSIONS[1]}" in call]
     assert 'A fault in "Show the version of the app"' in report
     assert "GET /version does not answer 200" in report
@@ -269,7 +140,7 @@ def handover(item: str, session: UUID) -> str:
 
 
 @only_on_posix
-@pytest.mark.usefixtures("driver_folders")
+@pytest.mark.usefixtures("driver_folders", "resumed_turns_deliver")
 def test_resume_continues_the_session_of_a_hand_over_without_its_step(
     fake_docker: Path, seed_app: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -292,7 +163,7 @@ def test_resume_continues_the_session_of_a_hand_over_without_its_step(
         handover("T01-B01", SESSIONS[1]),
     )
     later_sessions = iter(SESSIONS[2:])
-    monkeypatch.setattr(run, "uuid4", lambda: next(later_sessions))
+    monkeypatch.setattr(arms, "uuid4", lambda: next(later_sessions))
     log = trajectory_answers(fake_docker, seed_app, saved=(SESSIONS[1],))
     # The host's token stands in for a token that the resumed session printed.
     container_tools.TEST_ACCOUNT_FILE.write_text(f"GH_TOKEN={SESSIONS[1]}\n", encoding="utf-8")
@@ -434,11 +305,19 @@ def test_the_pilot_limit_hands_out_no_item_and_keeps_the_container(
     assert not [call for call in logged_calls(log) if call["arguments"].startswith("rm --force")]
 
 
-def session_run(folder: Path, at: datetime | None = None) -> run._SessionRun:  # pyright: ignore[reportPrivateUsage]
+def session_run(folder: Path, at: datetime | None = None) -> steps.SessionTurns:
     """The session of step T01 over the toy roadmap, whose trajectory keeps its files in `folder`."""
     started = Handover(arm="bare", block=0, item="T01", session_id=str(SESSIONS[0]), at=at or datetime.now(UTC))
-    steps = run.Trajectory(arm="bare", block=0, roadmap=load(TOY_ROADMAP), container="c", port=1, folder=folder)
-    return run._session_run(steps, started, fresh=True)  # pyright: ignore[reportPrivateUsage]
+    t01 = run.Trajectory(arm="bare", block=0, roadmap=load(TOY_ROADMAP), container="c", port=1, folder=folder)
+    return steps.SessionTurns(steps.opened(t01, started, fresh=True), steps.new_session(str(SESSIONS[0])))
+
+
+def worked(trajectory: run.Trajectory, started: Handover, *, fresh: bool = True) -> None:
+    """Let the arm work step T01 of `started`, and write its step record."""
+    item = feedback.roadmap_item(trajectory.roadmap, 1)
+    opened = steps.opened(trajectory, started, fresh=fresh)
+    arms.work(opened, item)
+    run._record(opened, item)  # pyright: ignore[reportPrivateUsage]
 
 
 RATE_LIMITED = json.dumps({"type": "assistant", "error": "rate_limit", "message": {}})
@@ -454,7 +333,7 @@ def test_a_turn_refused_for_the_usage_limit_runs_again_and_records_the_wait(
     write_answers(fake_docker, sequences={"claude -p": [(RATE_LIMITED, 1), (result_line("Done."), 0)]})
     turns = session_run(fake_docker.parent)
     returns: list[datetime] = []
-    session = run._session  # pyright: ignore[reportPrivateUsage]
+    session = steps.session_turn
 
     def timed_session(*arguments: object) -> object:
         done = session(*arguments)  # pyright: ignore[reportArgumentType]
@@ -468,17 +347,17 @@ def test_a_turn_refused_for_the_usage_limit_runs_again_and_records_the_wait(
         pauses.append(seconds)
         sleep(PAUSE.total_seconds())
 
-    monkeypatch.setattr(run, "_session", timed_session)
-    monkeypatch.setattr(run.time, "sleep", short_pause)
+    monkeypatch.setattr(steps, "session_turn", timed_session)
+    monkeypatch.setattr(steps.time, "sleep", short_pause)
     printed = turns.turn("the prompt")
 
     assert printed is not None
     assert "Done." in printed
-    (wait,) = turns.progress.waits
+    (wait,) = turns.step.progress.waits
     assert returns[0] <= wait.start
     assert wait.end - wait.start >= PAUSE
     assert wait.end <= returns[1]
-    assert pauses == [run.RATE_LIMIT_PAUSE_SECONDS]
+    assert pauses == [steps.RATE_LIMIT_PAUSE_SECONDS]
 
 
 @pytest.mark.parametrize("status", [124, 137])
@@ -486,14 +365,14 @@ def test_a_turn_ends_at_the_step_cap(fake_docker: Path, monkeypatch: pytest.Monk
     write_answers(fake_docker, ("claude -p", "", status))
     turns = session_run(fake_docker.parent)
     remaining = iter([10.0, 0.0])
-    monkeypatch.setattr(turns, "remaining_seconds", lambda: next(remaining))
+    monkeypatch.setattr(turns.step, "remaining_seconds", lambda: next(remaining))
 
     assert turns.turn("the prompt") is None
 
 
 def test_a_turn_past_the_cap_starts_no_session(fake_docker: Path) -> None:
     log = write_answers(fake_docker, ("claude -p", "", 0))
-    turns = session_run(fake_docker.parent, NOW - run.STEP_CAP)
+    turns = session_run(fake_docker.parent, NOW - steps.STEP_CAP)
 
     assert turns.turn("the prompt") is None
 
@@ -520,16 +399,15 @@ def test_a_step_at_the_cap_closes_each_open_pull_request(fake_docker: Path, tmp_
     folder = tmp_path / "trajectory"
     folder.mkdir()
     capped = run.Trajectory(arm="bare", block=0, roadmap=load(TOY_ROADMAP), container="c", port=1, folder=folder)
-    item = feedback.roadmap_item(capped.roadmap, 1)
-    past_cap = NOW - run.STEP_CAP
+    past_cap = NOW - steps.STEP_CAP
     started = Handover(arm="bare", block=0, item="T01", session_id=str(SESSIONS[0]), head="c0ffee", at=past_cap)
 
-    run._session_step(item, run._session_run(capped, started, fresh=True))  # pyright: ignore[reportPrivateUsage]
+    worked(capped, started)
 
     (record,) = records.read(folder / "records.jsonl")
     assert isinstance(record, StepRecord)
     assert (record.delivered, record.cap) == (False, Cap())
-    assert any(run.CLOSE_OPEN_PULL_REQUESTS in call["arguments"] for call in logged_calls(log))
+    assert any(arms.CLOSE_OPEN_PULL_REQUESTS in call["arguments"] for call in logged_calls(log))
 
 
 class MaskedStepCase(NamedTuple):
@@ -563,9 +441,9 @@ def test_a_step_masks_each_written_and_each_held_token_value_in_its_transcripts(
     trajectory = run.Trajectory(
         arm="bare", block=0, roadmap=load(TOY_ROADMAP), container="c", port=1, folder=folder, tokens=case.written
     )
-    started = Handover(arm="bare", block=0, item="T01", session_id=str(SESSIONS[0]), at=NOW - run.STEP_CAP)
+    started = Handover(arm="bare", block=0, item="T01", session_id=str(SESSIONS[0]), at=NOW - steps.STEP_CAP)
 
-    run._session_step(feedback.roadmap_item(trajectory.roadmap, 1), run._session_run(trajectory, started, fresh=True))  # pyright: ignore[reportPrivateUsage]
+    worked(trajectory, started)
 
     transcript = folder / "transcripts" / "T01" / "-home-yesmerge-test-repository" / f"{SESSIONS[0]}.jsonl"
     text = transcript.read_text(encoding="utf-8")
@@ -678,7 +556,7 @@ def test_a_changed_verify_of_the_repository_leaves_the_drivers_check_as_it_was(f
     green = '{"probes": [{"name": "health", "passed": true, "detail": "ok"}]}'
     log = write_answers(fake_docker, ("./verify", red, 0), ("bash -s", green, 0))
 
-    assert run.verified(trajectory(TOY_ROADMAP)) is True
+    assert verified(trajectory(TOY_ROADMAP)) is True
 
     (call,) = logged_calls(log)
     assert call["stdin"] == (TOY_ROADMAP / "verify").read_text(encoding="utf-8")
@@ -716,9 +594,9 @@ def test_a_step_is_delivered_with_a_new_commit_that_production_serves_and_a_gree
         ("bash -s", case.verify, 0),
     )
 
-    delivered = run._delivered(trajectory(TOY_ROADMAP), case.before, needs_commit=case.needs_commit)  # pyright: ignore[reportPrivateUsage]
+    is_delivered = delivered(trajectory(TOY_ROADMAP), case.before, needs_commit=case.needs_commit)
 
-    assert delivered is case.delivered
+    assert is_delivered is case.delivered
 
 
 @pytest.mark.parametrize(
@@ -763,7 +641,7 @@ class ResumeCase(NamedTuple):
 
 LAST_SIGN = NOW + timedelta(minutes=5)
 RESUME_CASES = [
-    ResumeCase({"turns_ended": True, "capped": True}, saved=True, wait_start=LAST_SIGN, turns=False, capped=True),
+    ResumeCase({"turns_ended": True, "cap": {}}, saved=True, wait_start=LAST_SIGN, turns=False, capped=True),
     ResumeCase({"turns_ended": True}, saved=True, wait_start=LAST_SIGN, turns=False, capped=False),
     ResumeCase(
         {"saved_at": NOW.isoformat()},
@@ -781,6 +659,7 @@ RESUME_CASES = [
     RESUME_CASES,
     ids=["capped", "turns ended", "in its turns", "without a progress file or a transcript"],
 )
+@pytest.mark.usefixtures("resumed_turns_deliver")
 def test_a_resumed_step_keeps_its_progress_and_counts_the_downtime_as_a_wait(
     fake_docker: Path, case: ResumeCase
 ) -> None:
@@ -795,8 +674,7 @@ def test_a_resumed_step_keeps_its_progress_and_counts_the_downtime_as_a_wait(
         progress = {"stops": [stop.model_dump(mode="json")], "saved_at": LAST_SIGN.isoformat(), **case.progress}
         (folder / "steps" / "T01.json").write_text(json.dumps(progress), encoding="utf-8")
 
-    turns = run._session_run(resumed_step, started, fresh=False)  # pyright: ignore[reportPrivateUsage]
-    run._session_step(feedback.roadmap_item(resumed_step.roadmap, 1), turns)  # pyright: ignore[reportPrivateUsage]
+    worked(resumed_step, started, fresh=False)
 
     (record,) = records.read(folder / "records.jsonl")
     assert isinstance(record, StepRecord)
@@ -805,5 +683,5 @@ def test_a_resumed_step_keeps_its_progress_and_counts_the_downtime_as_a_wait(
     assert (record.cap is not None) is case.capped
     calls = [call["arguments"] for call in logged_calls(log)]
     assert bool([call for call in calls if "claude -p" in call]) is case.turns
-    assert any(run.CLOSE_OPEN_PULL_REQUESTS in call for call in calls) is case.capped
+    assert any(arms.CLOSE_OPEN_PULL_REQUESTS in call for call in calls) is case.capped
     assert not (folder / "steps" / "T01.json").exists()

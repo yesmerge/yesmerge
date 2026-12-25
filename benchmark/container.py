@@ -6,6 +6,7 @@ with the failed call."""
 import subprocess
 from pathlib import Path
 
+import container_tools
 from container_tools import ContainerError, checked_docker, docker, last_lines, wait_for_boot
 
 #: The image that `benchmark/image/Dockerfile` builds.
@@ -15,8 +16,13 @@ USER = "yesmerge-test"
 HOME = f"/home/{USER}"
 #: The folder in the container that holds the token files, readable only by `USER`.
 TOKENS = f"{HOME}/.benchmark"
-#: The lines that each shell of `USER` runs first: the PATH of the installed programs.
-PREAMBLE = 'export PATH="$HOME/.local/bin:$PATH"\nset -euo pipefail\n'
+#: The lines that each shell of `USER` runs first: the user's systemd, whose bus also carries the
+#: keyring of the Antigravity CLI, and the PATH of the installed programs.
+PREAMBLE = (
+    'export XDG_RUNTIME_DIR="/run/user/$(id -u)"\n'
+    'export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"\n'
+    'export PATH="$HOME/.local/bin:$PATH"\nset -euo pipefail\n'
+)
 #: Prints the head of the checkout from which the process on a port runs, the time of the head's last
 #: move and the start of the process, both in seconds since 1970, or `unknown` without such a process.
 _SERVED = """\
@@ -72,6 +78,16 @@ def checked_run(container: str, script: str, folder: str = HOME, stdin: str | No
         first = script.strip().splitlines()[0]
         raise ContainerError(f"fail {first}: exit {done.returncode}: {last_lines(done.stderr + done.stdout)}")
     return done.stdout
+
+
+def interactive(container: str, script: str) -> int:
+    """Run the shell lines `script` as `USER` in `container` on the terminal of this process, so that
+    the human answers its questions, and return its exit status."""
+    arguments = ["exec", "--interactive", "--tty", "--user", USER, "--workdir", HOME, container, "bash", "-c"]
+    try:
+        return subprocess.run([*container_tools.DOCKER, *arguments, PREAMBLE + script], check=False).returncode
+    except OSError as error:
+        raise ContainerError(f"fail exec: {error}") from error
 
 
 def write_tokens(container: str, files: dict[str, str]) -> None:
