@@ -32,7 +32,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
-from platform_check import last_lines
+import container_tools
+from container_tools import ContainerError, checked_docker, last_lines, token_files, wait_for_boot
 
 from yesmerge.cli.watchdog import HEARTBEAT_FILE_NAME
 from yesmerge.domain.runner import PASS_INTERVAL, PASS_LAUNCH_BUDGET, PASS_TAIL
@@ -44,13 +45,8 @@ REPOSITORY = Path(__file__).resolve().parents[1]
 IMAGE_FOLDER = REPOSITORY / "scripts" / "linux_scenario"
 #: The image that the Dockerfile builds. Docker keeps it between runs.
 IMAGE = "yesmerge-linux-scenario"
-#: The program of Docker. A test names another program.
-DOCKER: tuple[str, ...] = ("docker",)
-#: The token of the test account, as `GH_TOKEN=<the token>`.
-TEST_ACCOUNT_FILE = Path.home() / ".config" / "yesmerge" / "test-account.env"
-#: The Mac's own token file, whose Claude token line the container gets, and no other line.
-WORKER_FILE = Path.home() / ".config" / "yesmerge" / "worker.env"
-CLAUDE_TOKEN_KEY = "CLAUDE_CODE_OAUTH_TOKEN="
+#: The name of the file with the Claude token line in the folder `INBOX` of the container.
+CLAUDE_TOKEN_FILE = "worker.env"
 #: The new user of the container, whose home folder holds the clone and the sample.
 USER = "yesmerge-test"
 #: The folder in the container that holds the two token files and the bundle, readable only by `USER`.
@@ -93,13 +89,6 @@ SCENARIO_B = "~/yesmerge/tests/setup_scenarios/b-typescript.toml"
 ENDED_RUN_HOURS = 24
 #: The most repositories of the test account that the deletion step reads.
 REPOSITORY_LIST_LIMIT = 1000
-#: How long the container's systemd may take to boot.
-BOOT_SECONDS = 120
-#: Waits until systemd opens its socket, which `systemctl` needs, and then until the boot ends. Right
-#: after `docker run`, the socket can still be missing, and `systemctl` then fails at once.
-BOOT_WAIT = "until [ -S /run/systemd/private ]; do sleep 1; done; systemctl is-system-running --wait"
-#: The states of a booted systemd that let the scenario's units run.
-BOOTED_STATES = ("running", "degraded")
 #: The free memory in GB that a launch of a worker needs in the container.
 MEMORY_FLOOR_GB = 1.0
 #: The lines that each step's shell runs first: the user's systemd and the PATH of the installed programs.
@@ -156,7 +145,8 @@ class Step(NamedTuple):
 
 
 class ScenarioError(Exception):
-    """A failure before the steps, such as a missing token file. Its text is the failure line."""
+    """A failure before the steps outside Docker, such as a failed bundle of `HEAD`. Its text is the
+    failure line. A failure of Docker or of a token file raises `ContainerError`."""
 
 
 def scenario_steps(sample: str, project: str | None) -> list[Step]:
@@ -194,12 +184,12 @@ def scenario_a_steps(sample: str, prerequisites: Sequence[str]) -> list[Step]:
         Step(
             "sample",
             [
-                f"mkdir -p -m 700 ~/.config/yesmerge && install -m 600 {INBOX}/worker.env ~/.config/yesmerge/",
+                f"mkdir -p -m 700 ~/.config/yesmerge && install -m 600 {INBOX}/{CLAUDE_TOKEN_FILE} ~/.config/yesmerge/",
                 "cd ~/yesmerge && uv build --out-dir ~/wheel && uv tool install --python 3.14 ~/wheel/*.whl",
                 # The Docker VM of the Mac has less free memory than the default floor of a launch, so
                 # the container lowers the floor as the manual's section *The memory of a launch* says.
                 f"yesmerge config set memory_floor_gb {MEMORY_FLOOR_GB}",
-                f"sed -n 's/^GH_TOKEN=//p' {INBOX}/test-account.env | gh auth login --with-token",
+                f"sed -n 's/^GH_TOKEN=//p' {INBOX}/{container_tools.TEST_ACCOUNT_TOKEN_FILE} | gh auth login --with-token",
                 "gh auth setup-git",
                 f"yesmerge sample create ~/{sample} --language go",
                 f"cd ~/{sample} && gh repo create {sample} --private --source . --push",
@@ -235,47 +225,14 @@ def deletion_lines(repositories: Sequence[str]) -> list[str]:
     ]
 
 
-def token_files() -> dict[str, str]:
-    """The two token files that the container gets, by their names: the test account's file whole, and
-    the Claude token line of `WORKER_FILE`. A missing file or line raises `ScenarioError`."""
-    for path in (TEST_ACCOUNT_FILE, WORKER_FILE):
-        if not path.is_file():
-            raise ScenarioError(f"fail credentials: {path} is missing")
-    lines = WORKER_FILE.read_text(encoding="utf-8").splitlines()
-    token_line = next((line for line in lines if line.startswith(CLAUDE_TOKEN_KEY)), None)
-    if token_line is None:
-        raise ScenarioError(f"fail credentials: {WORKER_FILE} holds no line {CLAUDE_TOKEN_KEY}")
-    return {"test-account.env": TEST_ACCOUNT_FILE.read_text(encoding="utf-8"), "worker.env": f"{token_line}\n"}
-
-
 def random_letters() -> str:
     return "".join(random.choices(string.ascii_lowercase, k=RANDOM_LETTERS))
-
-
-def docker(*arguments: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
-    """Run one Docker command, and keep its output."""
-    return subprocess.run(
-        [*DOCKER, *arguments], input=stdin, capture_output=True, text=True, errors="replace", check=False
-    )
-
-
-def checked_docker(name: str, *arguments: str, stdin: str | None = None) -> None:
-    """Run one Docker command, and raise `ScenarioError` with the line of `name` when it fails."""
-    try:
-        done = docker(*arguments, stdin=stdin)
-    except OSError as error:
-        raise ScenarioError(f"fail {name}: {error}") from error
-    if done.returncode != 0:
-        raise ScenarioError(f"fail {name}: exit {done.returncode}: {last_lines(done.stderr + done.stdout)}")
 
 
 def prepare(container: str, files: dict[str, str]) -> None:
     """Wait for the systemd of the started `container`, and copy in the bundle of `HEAD` with its tags and
     each token file."""
-    # `--wait` prints `degraded` and exits 1 when a unit failed, which leaves the scenario's units able to run.
-    boot = docker("exec", container, "timeout", str(BOOT_SECONDS), "bash", "-c", BOOT_WAIT)
-    if boot.stdout.strip() not in BOOTED_STATES:
-        raise ScenarioError(f"fail boot: exit {boot.returncode}: {last_lines(boot.stderr + boot.stdout)}")
+    wait_for_boot(container)
     with tempfile.TemporaryDirectory() as folder:
         bundle = Path(folder) / "head.bundle"
         done = subprocess.run(["git", "bundle", "create", str(bundle), "HEAD", "--tags"], cwd=REPOSITORY, check=False)
@@ -292,7 +249,19 @@ def run_step(container: str, step: Step) -> int:
     number of failed cases: each printed line that starts with `fail `, or 1 for a step that failed
     without one."""
     script = "\n".join([*PREAMBLE, *step.lines])
-    command = [*DOCKER, "exec", "--user", USER, "--workdir", f"/home/{USER}", container, "bash", "-c", script]
+    # Read `DOCKER` through its module at each call, so that a test's replacement of the program takes effect.
+    command = [
+        *container_tools.DOCKER,
+        "exec",
+        "--user",
+        USER,
+        "--workdir",
+        f"/home/{USER}",
+        container,
+        "bash",
+        "-c",
+        script,
+    ]
     with subprocess.Popen(
         command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
     ) as process:
@@ -322,18 +291,22 @@ def run_scenario(files: dict[str, str], with_b: bool) -> int:
     try:
         checked_docker("container", "start", container)
         failed = run_steps(container, files, with_b)
-    except ScenarioError as error:
+    except (ScenarioError, ContainerError) as error:
         print(error, flush=True)
         failed = 1
     finally:
-        removal = docker("rm", "--force", container)
-    if removal.returncode == 0:
-        return failed
-    print(
-        f"fail remove {container}: exit {removal.returncode}: {last_lines(removal.stderr)}",
-        flush=True,
-    )
-    return failed + 1
+        removal_failed = removal_failures(container)
+    return failed + removal_failed
+
+
+def removal_failures(container: str) -> int:
+    """Remove `container`, and return 1 with its printed failure line when the removal fails, or 0."""
+    try:
+        checked_docker(f"remove {container}", "rm", "--force", container)
+    except ContainerError as error:
+        print(error, flush=True)
+        return 1
+    return 0
 
 
 def run_steps(container: str, files: dict[str, str], with_b: bool) -> int:
@@ -388,8 +361,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
     )
     options = parser.parse_args(arguments)
     try:
-        failed = run_scenario(token_files(), with_scenario_b(options.since))
-    except ScenarioError as error:
+        failed = run_scenario(token_files(CLAUDE_TOKEN_FILE), with_scenario_b(options.since))
+    except (ScenarioError, ContainerError) as error:
         print(error, flush=True)
         failed = 1
     print("passed" if failed == 0 else f"failed: {failed}", flush=True)

@@ -9,9 +9,10 @@ from pathlib import Path
 from typing import NamedTuple
 from uuid import UUID
 
+import container_tools
 import pytest
 from platform_marks import only_on_posix
-from test_linux_scenario import FAKE_DOCKER, logged_calls
+from test_linux_scenario import FAKE_DOCKER, logged_calls, use_fake_docker
 
 from benchmark import __main__ as benchmark_main
 from benchmark import container, grader, run
@@ -68,12 +69,7 @@ def result_line(text: str) -> str:
 @pytest.fixture
 def fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point the driver at the fake Docker program, and return the file of its answers."""
-    program = tmp_path / "docker.py"
-    program.write_text(FAKE_DOCKER_WITH_COPIES, encoding="utf-8")
-    monkeypatch.setattr(container, "DOCKER", (sys.executable, str(program)))
-    answers = tmp_path / "answers.json"
-    monkeypatch.setenv("FAKE_DOCKER", str(answers))
-    return answers
+    return use_fake_docker(FAKE_DOCKER_WITH_COPIES, tmp_path, monkeypatch)
 
 
 def write_answers(answers: Path, *replies: tuple[str, str, int]) -> Path:
@@ -118,8 +114,8 @@ def driver_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Token files and a results folder in place of the machine's own, and fixed session ids."""
     (tmp_path / "test-account.env").write_text(f"{GITHUB_TOKEN}\n", encoding="utf-8")
     (tmp_path / "worker.env").write_text(f"GH_TOKEN=agents-secret\n{CLAUDE_TOKEN}\n", encoding="utf-8")
-    monkeypatch.setattr(run, "TEST_ACCOUNT_FILE", tmp_path / "test-account.env")
-    monkeypatch.setattr(run, "WORKER_FILE", tmp_path / "worker.env")
+    monkeypatch.setattr(container_tools, "TEST_ACCOUNT_FILE", tmp_path / "test-account.env")
+    monkeypatch.setattr(container_tools, "WORKER_FILE", tmp_path / "worker.env")
     monkeypatch.setattr(run, "RESULTS", tmp_path / "results")
     sessions = iter(SESSIONS)
     monkeypatch.setattr(run, "uuid4", lambda: next(sessions))
@@ -298,32 +294,6 @@ def test_a_step_is_delivered_with_a_new_commit_that_production_serves_and_a_gree
     )
 
     assert run._delivered(trajectory(TOY_ROADMAP), case.before) is case.delivered  # pyright: ignore[reportPrivateUsage]
-
-
-class TokenCase(NamedTuple):
-    """A token file to remove, a text to write into `worker.env`, and the fault that the driver names."""
-
-    missing: str | None
-    worker_text: str | None
-    fault: str
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        TokenCase("test-account.env", None, "test-account.env is missing"),
-        TokenCase("worker.env", None, "worker.env is missing"),
-        TokenCase(None, "GH_TOKEN=agents-secret\n", "holds no line CLAUDE_CODE_OAUTH_TOKEN="),
-    ],
-)
-def test_token_files_refuses_a_missing_file_or_line(driver_folders: Path, case: TokenCase) -> None:
-    if case.missing is not None:
-        (driver_folders.parent / case.missing).unlink()
-    if case.worker_text is not None:
-        (driver_folders.parent / "worker.env").write_text(case.worker_text, encoding="utf-8")
-
-    with pytest.raises(run.RunError, match=case.fault):
-        run.token_files()
 
 
 @pytest.mark.parametrize(

@@ -13,8 +13,9 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from container_tools import ContainerError
+
 from benchmark import report
-from benchmark.container import ContainerError
 from benchmark.measures import ReportError
 from benchmark.roadmap import RoadmapError, load
 from benchmark.run import ARMS, REPOSITORY, RunError, run_trajectory
