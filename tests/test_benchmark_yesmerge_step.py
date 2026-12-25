@@ -1,0 +1,74 @@
+import json
+import shlex
+from pathlib import Path
+from typing import NamedTuple
+
+import pytest
+from test_benchmark_run import TOY_ROADMAP, point_at_fake_docker, trajectory, write_answers
+from test_linux_scenario import logged_calls
+
+from benchmark.records import Cap
+from benchmark.yesmerge_step import CAP_REASON, cap_item, issue_of_item
+
+REPOSITORY = "test-account/benchmark-yesmerge-1-abcdef"
+REASON = f"--reason {shlex.quote(CAP_REASON)}"
+
+
+@pytest.fixture
+def fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    return point_at_fake_docker(tmp_path, monkeypatch)
+
+
+class CapCase(NamedTuple):
+    """The pull requests of the item's branch and the deliveries that the container prints, the
+    commands that the cap runs, and the record of the cap."""
+
+    pulls: list[dict[str, object]]
+    deliveries: list[dict[str, object]]
+    commands: list[str]
+    cap: Cap
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        CapCase([], [], ["yesmerge backlog drop 7"], Cap()),
+        CapCase([{"number": 9, "state": "OPEN"}], [], ["gh pr close 9", "yesmerge backlog drop 7"], Cap()),
+        CapCase(
+            [{"number": 9, "state": "MERGED"}],
+            [{"pr": 9, "stage": 2, "closed_at": None}, {"pr": 5, "stage": 4, "closed_at": "2027-01-04T09:00:00+00:00"}],
+            ["yesmerge resolve 9", "yesmerge backlog drop 12", "gh issue close 7"],
+            Cap(resolved_stage=2),
+        ),
+    ],
+    ids=["before its pull request", "with an open pull request", "after its merge"],
+)
+def test_the_cap_of_a_yesmerge_item_ends_its_delivery_or_drops_its_issue(fake_docker: Path, case: CapCase) -> None:
+    log = write_answers(
+        fake_docker,
+        ("gh repo view", REPOSITORY, 0),
+        ("gh pr list --head backlog/7", json.dumps(case.pulls), 0),
+        ("yesmerge deliveries --json", json.dumps({"deliveries": case.deliveries}), 0),
+        sequences={"--label human-action": [("[]", 0), ('[{"number": 12}]', 0)]},
+    )
+
+    cap = cap_item(trajectory(TOY_ROADMAP), 7)
+
+    assert cap == case.cap
+    scripts = [call["arguments"].rsplit("\n", 1)[-1] for call in logged_calls(log)]
+    acts = [
+        script.removesuffix(f" {REASON}")
+        for script in scripts
+        if script.startswith(("yesmerge", "gh pr close", "gh issue close"))
+    ]
+    switch = f"yesmerge project set {REPOSITORY} --runner"
+    assert acts == [f"{switch} off", "yesmerge deliveries --json", *case.commands, f"{switch} on"]
+    assert "pkill --full '[b]acklog/7([^0-9]|$)' || true" in scripts
+
+
+@pytest.mark.parametrize(("item", "issue"), [("T01", 3), ("T01-B01", 4), ("T02", None)])
+def test_a_resume_finds_the_issue_whose_body_holds_the_item(fake_docker: Path, item: str, issue: int | None) -> None:
+    issues = [{"number": 3, "body": "The text.\n\nItem: T01"}, {"number": 4, "body": "A fault.\n\nItem: T01-B01"}]
+    write_answers(fake_docker, ("gh issue list --state all", json.dumps(issues), 0))
+
+    assert issue_of_item(trajectory(TOY_ROADMAP), item) == issue

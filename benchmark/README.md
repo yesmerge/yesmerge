@@ -25,10 +25,34 @@ uv run python -m benchmark run --arm bare --block 1 --roadmap benchmark/toy_road
 ```
 
 The command builds the image of `scripts/linux_scenario/Dockerfile` and the image of
-`benchmark/image/Dockerfile`, then runs every task of the roadmap. It writes the records into
+`benchmark/image/Dockerfile`, then runs every task of the roadmap. After each task, it hands out
+one bug report for each task that fails, and grades again after the repairs. A step ends as not
+delivered after 4 hours of active time. The command writes the records into
 `~/benchmark-results/bare-<the block>/records.jsonl`, the transcripts of each step beside them, and
 removes the container at the end. `example_records.jsonl` holds one record of each kind, and
 `records.py` describes each field.
+
+The command hands out no new item once the steps of every trajectory in `~/benchmark-results` cost
+$2,850 of list price or more. It then prints a line that starts with `stopped:`.
+
+When Docker, the network or a sign-in fails, the command prints the failed call, and keeps the
+container. Continue the trajectory at its first unfinished action:
+
+```bash
+uv run python -m benchmark run --arm bare --block 1 --roadmap benchmark/toy_roadmap --resume
+```
+
+A second run on the same trajectory exits with the process that holds it.
+
+## Before the publication
+
+Search every transcript for each token that the driver wrote into a container:
+
+```bash
+uv run python -m benchmark audit --secrets ~/benchmark-results
+```
+
+The command prints each transcript that holds a token, and exits 1 while one does.
 
 ## A roadmap folder
 

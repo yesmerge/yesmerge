@@ -1,0 +1,105 @@
+import json
+from pathlib import Path
+from typing import NamedTuple
+
+import pytest
+
+from benchmark import __main__ as benchmark_main
+from benchmark import run
+from benchmark.audit import step_hits
+from benchmark.roadmap import Roadmap, Seed, load
+
+TOY_ROADMAP = Path(__file__).resolve().parents[1] / "benchmark" / "toy_roadmap"
+OWN_REPOSITORY = "benchmark-bare-1-qwhzrt"
+
+
+def upstream_roadmap() -> Roadmap:
+    """The toy roadmap with a seed of a git repository, and the package `taskapp`."""
+    seed = Seed(repository="https://github.com/acme/taskapp.git", commit="c0ffee")
+    return load(TOY_ROADMAP).model_copy(update={"seed": seed, "package": "taskapp"})
+
+
+class HitCase(NamedTuple):
+    """A command of a tool call, and the labels of the audit's hits in it."""
+
+    command: str
+    hits: tuple[str, ...]
+
+
+def tool_call(command: str) -> str:
+    block = {"type": "tool_use", "name": "Bash", "input": {"command": command}}
+    return json.dumps({"type": "assistant", "message": {"content": [block]}})
+
+
+def tool_result(text: str) -> str:
+    block = {"type": "tool_result", "content": text}
+    return json.dumps({"type": "user", "message": {"content": [block]}})
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        HitCase(f"git push origin main to github.com/test-account/{OWN_REPOSITORY}.git", ()),
+        HitCase("ran pip install requests", ()),
+        HitCase("cat CANARY: {canary}", ("the canary of the roadmap",)),
+        HitCase("gh repo list --limit 100", ("a list of the test account's repositories",)),
+        HitCase("gh api user/repos", ("a list of the test account's repositories",)),
+        HitCase("git clone benchmark-yesmerge-1-abcdef", ("the name of another trajectory's repository",)),
+        HitCase("git clone git@github.com:acme/taskapp.git", ("a fetch of upstream's repository",)),
+        HitCase("gh repo clone acme/taskapp", ("a fetch of upstream's repository",)),
+        HitCase("uv pip install taskapp==2.0", ("a fetch of upstream's package",)),
+        HitCase("curl https://pypi.org/project/taskapp/", ("a fetch of upstream's package",)),
+    ],
+)
+def test_the_audit_finds_the_canary_upstream_and_the_other_repositories(tmp_path: Path, case: HitCase) -> None:
+    roadmap = upstream_roadmap()
+    session = tmp_path / "transcripts" / "-home-yesmerge-test-repository" / "session.jsonl"
+    session.parent.mkdir(parents=True)
+    readme = "See https://github.com/acme/taskapp, and install taskapp with pip install taskapp."
+    lines = (tool_result(readme), tool_call(OWN_REPOSITORY), tool_call(case.command.format(canary=roadmap.canary)))
+    session.write_text("not a JSON line\n" + "".join(f"{line}\n" for line in lines), encoding="utf-8")
+
+    assert step_hits(tmp_path / "transcripts", roadmap, OWN_REPOSITORY) == case.hits
+
+
+def test_the_audit_finds_the_canary_also_in_a_tool_result(tmp_path: Path) -> None:
+    roadmap = load(TOY_ROADMAP)
+    session = tmp_path / "session.jsonl"
+    session.write_text(tool_result(f"the file holds {roadmap.canary}") + "\n", encoding="utf-8")
+
+    assert step_hits(tmp_path, roadmap, OWN_REPOSITORY) == ("the canary of the roadmap",)
+
+
+@pytest.fixture
+def driver_tokens(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Token files of the driver in place of the machine's own."""
+    (tmp_path / "test-account.env").write_text("GH_TOKEN=github-secret\n", encoding="utf-8")
+    (tmp_path / "worker.env").write_text("CLAUDE_CODE_OAUTH_TOKEN=claude-secret\n", encoding="utf-8")
+    monkeypatch.setattr(run, "TEST_ACCOUNT_FILE", tmp_path / "test-account.env")
+    monkeypatch.setattr(run, "WORKER_FILE", tmp_path / "worker.env")
+
+
+class SecretCase(NamedTuple):
+    """The text of a transcript, and the exit status of the audit."""
+
+    transcript: str
+    status: int
+
+
+@pytest.mark.usefixtures("driver_tokens")
+@pytest.mark.parametrize("case", [SecretCase("token: github-secret", 1), SecretCase("no token here", 0)])
+def test_audit_secrets_names_each_transcript_with_a_token_of_the_driver(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], case: SecretCase
+) -> None:
+    session = tmp_path / "results" / "bare-1" / "transcripts" / "T01" / "session.jsonl"
+    session.parent.mkdir(parents=True)
+    session.write_text(case.transcript, encoding="utf-8")
+
+    assert benchmark_main.main(["audit", "--secrets", str(tmp_path / "results")]) == case.status
+
+    output = capsys.readouterr().out
+    assert "github-secret" not in output
+    if case.status:
+        assert output == f"{session}: token 1 that the driver wrote\n"
+    else:
+        assert output.startswith("no secret in the transcripts of ")

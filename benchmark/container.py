@@ -76,6 +76,18 @@ def start(container: str, port: int) -> int:
     _checked(
         "start", "run", "--detach", "--privileged", "--cgroupns=host", "--publish", publish, "--name", container, IMAGE
     )
+    return _booted_port(container, port)
+
+
+def restart(container: str, port: int) -> int:
+    """Start the kept container `container` again, also when it still runs, wait for its systemd,
+    and return the port of the host to which Docker publishes the app's port `port`."""
+    _checked("restart", "start", container)
+    return _booted_port(container, port)
+
+
+def _booted_port(container: str, port: int) -> int:
+    """Wait for the systemd of `container`, and return the port of the host of its port `port`."""
     boot = _docker("boot", "exec", container, "timeout", str(BOOT_SECONDS), "bash", "-c", BOOT_WAIT)
     if boot.stdout.strip() not in BOOTED_STATES:
         raise ContainerError(f"fail boot: exit {boot.returncode}: {last_lines(boot.stderr + boot.stdout)}")
