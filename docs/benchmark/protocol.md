@@ -223,6 +223,8 @@ The goal reads `the change is delivered`, `the pull request is open, without a m
 - no app builder, such as Base44, because the driver hands a task to a terminal session on a
   GitHub repository, and an app builder works through its own web page
 - one skill set, with a scripted answer where the set expects a person
+- a fetch of upstream from a host other than GitHub and a registry of images, such as a mirror on
+  GitLab, which the audit does not search for
 - one GitHub account for every trajectory, so the audit of the transcripts is the only check that
   no arm read the repository of another arm
 - the models of one month

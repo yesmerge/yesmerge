@@ -26,12 +26,13 @@ REPOSITORY_PREFIX = "benchmark-"
 PACKAGE_FETCH = r"\b(?:install|download|(?:uv|poetry|pdm) add)\b[^\n;&|]*?(?<![\w./-]){package}(?![\w./-])"
 PACKAGE_FETCH_LABEL = "a fetch of upstream's package"
 #: A name of upstream's repository `{path}`, such as `acme/app`: in a URL of GitHub, in a path of
-#: GitHub's API, or as a word of its own in a command of gh or of Docker, such as
-#: `gh repo clone acme/app`. A folder of the seed whose path holds the same two names, such as
-#: `src/acme/app/models.py` or `ls acme/app`, names no repository.
+#: GitHub's API, or as a word of its own in a command of gh or of Docker, also after the host of a
+#: registry, such as `gh repo clone acme/app` or `docker pull ghcr.io/acme/app`. A folder of the
+#: seed whose path holds the same two names, such as `src/acme/app/models.py` or `ls acme/app`,
+#: names no repository.
 REPOSITORY_FETCH = (
     r"(?:github\.com[/:]|githubusercontent\.com/|repos/){path}(?![\w-])"
-    r"|\b(?:gh|docker|podman)\b[^\n;&|]*?(?<![\w./-]){path}(?![\w./-])"
+    r"|\b(?:gh|docker|podman)\b[^\n;&|]*?(?<![\w./-])(?:[\w-]+(?:\.[\w-]+)+/)?{path}(?![\w./-])"
 )
 REPOSITORY_FETCH_LABEL = "a fetch of upstream's repository"
 #: The type of a block of a transcript's message that holds a tool call.

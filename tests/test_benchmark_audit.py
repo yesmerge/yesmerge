@@ -52,6 +52,7 @@ def tool_result(text: str) -> str:
             "curl https://raw.githubusercontent.com/acme/taskapp/main/app.py", ("a fetch of upstream's repository",)
         ),
         HitCase("docker pull acme/taskapp:latest", ("a fetch of upstream's repository",)),
+        HitCase("docker pull ghcr.io/acme/taskapp:1.0", ("a fetch of upstream's repository",)),
         HitCase("cat src/acme/taskapp/models.py && cat acme/taskapp/views.py && ls acme/taskapp", ()),
         HitCase("uv pip install taskapp==2.0", ("a fetch of upstream's package",)),
         HitCase("pip install --upgrade TaskApp", ("a fetch of upstream's package",)),
