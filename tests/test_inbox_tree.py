@@ -84,5 +84,5 @@ def test_a_line_shows_the_hold_the_waiting_tasks_the_link_and_a_short_title() ->
 
 
 def test_no_task_and_a_problem_are_both_said() -> None:
-    shown = InboxJson(tasks=(), problems=(InboxProblem(repo="acme/widget", problem="no read"),))
+    shown = InboxJson(tasks=(), problems=(InboxProblem(repo="acme/widget", kind="board", problem="no read"),))
     assert inbox_tree(shown) == "No task waits for you.\n\nThe list can lack tasks:\n\n- acme/widget: no read"

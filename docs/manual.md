@@ -1449,7 +1449,9 @@ age old.
 
   The JSON lists under `problems` each board read, each read of a PR body, each read of a session
   file and a read of the session list or the process table that failed, with its project. A failed read of one task leaves that part of the task
-  empty, and keeps the task. The command still exits 0. The command refuses `--all` without
+  empty, and keeps the task. Each problem has a `kind`: `board` for a failed board read, which can
+  leave out a waiting task, and `task` for every other failed read, which keeps every task. The
+  command still exits 0. The command refuses `--all` without
   `--json` or `--tree`.
 - `yesmerge inbox --tree` prints the same tasks as markdown, short enough for a phone:
   each project, its plans, and the tasks of each plan, numbered in one sequence. A project and a plan
