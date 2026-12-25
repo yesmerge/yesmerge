@@ -15,8 +15,7 @@ on:
 permissions: {}
 
 # Each job has a time limit, so that a hung step fails its job in minutes, not after GitHub's default of
-# 6 hours. In the two newest releases, the longest job took 22 seconds. A job that hits its limit
-# can run again: PyPI and the branch `plugin-directory` take a second run of the same release.
+# 6 hours. In the two newest releases, the longest job took 22 seconds.
 jobs:
   section:
     if: github.repository == 'yesmerge/yesmerge'

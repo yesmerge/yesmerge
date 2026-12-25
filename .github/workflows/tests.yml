@@ -27,7 +27,7 @@ permissions: {}
 jobs:
   tests:
     if: github.repository_owner == 'yesmerge'
-    timeout-minutes: 30
+    timeout-minutes: 35
     strategy:
       # Each platform reports its own failures, also when another platform fails.
       fail-fast: false

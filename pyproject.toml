@@ -136,9 +136,9 @@ pythonpath = [".", "scripts", "tests"]
 strict_markers = true
 addopts = "-q -p clean_environment -m 'not contract'"
 markers = ["contract: runs an origin module against this machine's live system; run with `-m contract`"]
-# A test that runs longer than 300 seconds prints the stack of each thread, which names the test and the
-# line where it waits, and the test runs on. So the log of a CI job that hits its time limit names the hung
-# test. In the CI runs of 2026-12-25, the slowest test took 75 seconds.
+# When a test runs longer than 300 seconds, pytest prints the stack of each thread. The stack shows the line
+# where the test or its fixture waits, so the log of a CI job that hits its time limit shows the hang. The
+# test then runs on. In the CI runs of 2026-12-25, the slowest test took 75 seconds.
 faulthandler_timeout = 300
 # sqlite3 warns when it falls back to its default adapter of a time, whose text sorts before the
 # store's text. The warning names the caller's module, not sqlite3, so the filter matches its text.
