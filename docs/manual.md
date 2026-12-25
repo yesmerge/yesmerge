@@ -869,11 +869,14 @@ binary_files = "auto"
 
 - Items 8, 9 and 10 have no switch, and stay at `human`. `[guard] protected_paths` and
   `[review] coding_standards` set the files of item 8, "the process documents".
-- One trigger of item 10 has a switch, `contradictions`. An agent demotes a PR on the trigger
-  `contradiction` when a PR of another session makes the opposite choice on a decision of the PR. At
-  `contradictions = "auto"`, `yesmerge tier demote --trigger contradiction` keeps the tier. The
-  command posts the contradiction on the PR, and the agent writes it under **Decisions I made** in
-  the PR body. `yesmerge doctor --project .` prints the value of the switch, and the triggers of
+- One trigger of item 10 has a switch, `contradictions`. When a PR of another session makes the
+  opposite choice on a decision of the PR, the agent runs
+  `yesmerge challenge pr --signal contradiction`. The answers `keep this choice` and
+  `take the other choice` demote a tier-auto PR on the trigger `contradiction`. At
+  `contradictions = "auto"`, these two answers keep the tier. The command then posts the
+  contradiction on the PR, and the agent writes it under **Decisions I made** in the PR body. The
+  answer `ask the human` moves the PR to tier human at both values. `yesmerge doctor --project .`
+  prints the value of the switch, and the triggers of
   item 10 that have no switch.
 - `yesmerge doctor --project .` prints a warning while item 6 or item 7 is at `auto`, because no PR
   then waits for you on a destructive operation or on a secret.
@@ -2385,10 +2388,11 @@ project whose repository holds the current folder, and finds the work item of th
 - `yesmerge tier show [<pr>] --json` prints the intake, the tier, the path of every tier the work
   item held, and the newest cause and reason. Without a PR it prints the same for every open work
   item.
-- `yesmerge tier demote <pr> --trigger list-item|contradiction --reason <text>` moves the tier
-  from auto to human. While `[tiers.human] contradictions` is at `auto`, the trigger `contradiction`
-  keeps the tier, and the command posts the reason on the PR. `yesmerge challenge pr` moves the tier
-  itself, with the triggers `escalation`, `failed-fixes`, `forecast-overrun` and `challenge`.
+- `yesmerge tier demote <pr> --trigger list-item --reason <text>` moves the tier from auto to
+  human. The trigger `contradiction` refuses, and prints the
+  `yesmerge challenge pr --signal contradiction` command that settles the contradiction. `yesmerge challenge pr` moves the tier
+  itself, with the triggers `escalation`, `failed-fixes`, `forecast-overrun`, `challenge`,
+  `contradiction` and `list-item`.
 - `yesmerge tier promote <pr> --ground <ground> --reason <text>` moves the tier from human to
   auto. It passes a demotion with the trigger `list-item`, except a demotion for a design spec that
   stops for the human at stage B. It refuses past any other demotion and past a tier that the
