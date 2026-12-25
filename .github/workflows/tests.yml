@@ -20,9 +20,14 @@ concurrency:
 
 permissions: {}
 
+# Each job has a time limit of at least three times its longest run, so that a hung test fails its job in
+# minutes, not after GitHub's default of 6 hours. In the 20 newest passed runs of 2026-12-25, the longest job
+# `tests` took 10.8 minutes, the longest job `platform-check` 2.4 minutes, and the job `results` 6 seconds.
+# The time that a job waits in the queue for a machine does not count against the limit.
 jobs:
   tests:
     if: github.repository_owner == 'yesmerge'
+    timeout-minutes: 35
     strategy:
       # Each platform reports its own failures, also when another platform fails.
       fail-fast: false
@@ -83,6 +88,7 @@ jobs:
   # happen. The job therefore leaves out the phases jobs and after-restart, which the test days run.
   platform-check:
     if: github.repository_owner == 'yesmerge'
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -167,6 +173,7 @@ jobs:
     if: always() && github.event_name == 'push' && github.repository_owner == 'yesmerge'
     needs: [tests, platform-check]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       # The script reads the jobs of the run.
