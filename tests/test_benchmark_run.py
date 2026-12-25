@@ -16,7 +16,7 @@ from test_linux_scenario import FAKE_DOCKER, logged_calls
 
 from benchmark import __main__ as benchmark_main
 from benchmark import container, feedback, grader, records, run
-from benchmark.records import Cap, CheckpointRecord, Grade, Handover, StepRecord, TrajectoryRecord
+from benchmark.records import Cap, CheckpointRecord, Grade, Handover, StepRecord, Stop, TrajectoryRecord
 from benchmark.roadmap import RoadmapError, load
 from yesmerge.domain.model_roles import EFFORT_OF_ROLE, MODEL_OF_ROLE, WORKER_ROLE
 from yesmerge.models.usage import TokenCounts
@@ -203,6 +203,7 @@ def test_run_hands_out_each_task_and_bug_report_resumes_each_stop_and_records_th
     output = capsys.readouterr().out
     assert status == 0, output
     assert "secret" not in output
+    assert output.startswith("stop T01: spend\nstep T01: not delivered\nstop T01-B01: spend\nstep T01-B01: delivered\n")
     lines = records_of(run.RESULTS / "bare-0")
     kinds = [json.loads(line)["kind"] for line in lines]
     one_repair, two_repairs = ["handover", "step"], ["handover", "step"] * 2
@@ -381,9 +382,12 @@ def test_the_pilot_limit_hands_out_no_item_and_keeps_the_container(
     assert not [call for call in logged_calls(log) if call["arguments"].startswith("rm --force")]
 
 
-def session_run(roadmap_folder: Path) -> run._SessionRun:  # pyright: ignore[reportPrivateUsage]
+def session_run(folder: Path, at: datetime | None = None) -> run._SessionRun:  # pyright: ignore[reportPrivateUsage]
+    """The session of step T01 over the toy roadmap, whose trajectory keeps its files in `folder`."""
     session = claude.HeadlessSession(session_id=str(SESSIONS[0]), model="m", effort=None, settings=None)
-    return run._SessionRun(trajectory=trajectory(roadmap_folder), session=session, start=datetime.now(UTC))  # pyright: ignore[reportPrivateUsage]
+    started = Handover(arm="bare", block=0, item="T01", session_id=str(SESSIONS[0]), at=at or datetime.now(UTC))
+    steps = run.Trajectory(arm="bare", block=0, roadmap=load(TOY_ROADMAP), container="c", port=1, folder=folder)
+    return run._SessionRun(trajectory=steps, session=session, handover=started)  # pyright: ignore[reportPrivateUsage]
 
 
 RATE_LIMITED = json.dumps({"type": "assistant", "error": "rate_limit", "message": {}})
@@ -394,28 +398,48 @@ def test_a_turn_refused_for_the_usage_limit_runs_again_and_records_the_wait(
 ) -> None:
     monkeypatch.setattr(run, "RATE_LIMIT_PAUSE_SECONDS", 0)
     write_answers(fake_docker, sequences={"claude -p": [(RATE_LIMITED, 1), (result_line("Done."), 0)]})
-    turns = session_run(TOY_ROADMAP)
+    turns = session_run(fake_docker.parent)
 
+    before = datetime.now(UTC)
     printed = turns.turn("the prompt")
 
     assert printed is not None
     assert "Done." in printed
-    assert len(turns.waits) == 1
+    (wait,) = turns.waits
+    assert wait.start > before
 
 
-@pytest.mark.parametrize(("past_cap", "status"), [(True, 124), (False, 124), (False, 137)])
-def test_a_turn_ends_at_the_step_cap(fake_docker: Path, past_cap: bool, status: int) -> None:
-    log = write_answers(fake_docker, ("claude -p", "", status))
-    turns = session_run(TOY_ROADMAP)
-    if past_cap:
-        turns = run._SessionRun(  # pyright: ignore[reportPrivateUsage]
-            trajectory=turns.trajectory, session=turns.session, start=NOW - run.STEP_CAP
-        )
+@pytest.mark.parametrize("status", [124, 137])
+def test_a_turn_ends_at_the_step_cap(fake_docker: Path, monkeypatch: pytest.MonkeyPatch, status: int) -> None:
+    write_answers(fake_docker, ("claude -p", "", status))
+    turns = session_run(fake_docker.parent)
+    remaining = iter([10.0, 0.0])
+    monkeypatch.setattr(turns, "remaining_seconds", lambda: next(remaining))
 
     assert turns.turn("the prompt") is None
 
-    calls = logged_calls(log) if log.exists() else []
-    assert bool([call for call in calls if "claude -p" in call["arguments"]]) is not past_cap
+
+def test_a_turn_past_the_cap_starts_no_session(fake_docker: Path) -> None:
+    log = write_answers(fake_docker, ("claude -p", "", 0))
+    turns = session_run(fake_docker.parent, NOW - run.STEP_CAP)
+
+    assert turns.turn("the prompt") is None
+
+    assert not log.exists()
+
+
+def test_a_failed_search_for_a_transcript_raises(fake_docker: Path) -> None:
+    write_answers(fake_docker, ("compgen -G", "no such container", 125))
+
+    with pytest.raises(run.RunError, match="the search for a transcript failed: exit 125"):
+        session_run(fake_docker.parent).turn("the prompt")
+
+
+def test_a_session_killed_before_the_cap_fails(fake_docker: Path) -> None:
+    write_answers(fake_docker, ("claude -p", "Killed", 137))
+
+    with pytest.raises(run.RunError, match="the session failed: exit 137: Killed"):
+        session_run(fake_docker.parent).turn("the prompt")
 
 
 def test_a_step_at_the_cap_closes_each_open_pull_request(fake_docker: Path, tmp_path: Path) -> None:
@@ -424,9 +448,10 @@ def test_a_step_at_the_cap_closes_each_open_pull_request(fake_docker: Path, tmp_
     folder.mkdir()
     capped = run.Trajectory(arm="bare", block=0, roadmap=load(TOY_ROADMAP), container="c", port=1, folder=folder)
     item = feedback.roadmap_item(capped.roadmap, 1)
-    started = Handover(arm="bare", block=0, item="T01", session_id=str(SESSIONS[0]), head="c0ffee", at=NOW)
+    past_cap = NOW - run.STEP_CAP
+    started = Handover(arm="bare", block=0, item="T01", session_id=str(SESSIONS[0]), head="c0ffee", at=past_cap)
 
-    run._session_step(capped, item, started)  # pyright: ignore[reportPrivateUsage]
+    run._session_step(item, run._session_run(capped, started, fresh=True))  # pyright: ignore[reportPrivateUsage]
 
     (record,) = records.read(folder / "records.jsonl")
     assert isinstance(record, StepRecord)
@@ -634,3 +659,34 @@ def test_risks_name_each_switched_item_at_human_without_the_design_spec() -> Non
     assert "- spend\n" in risks
     assert "design spec" not in risks
     assert "the process documents" not in risks
+
+
+@pytest.mark.parametrize("capped", [True, False])
+def test_a_resumed_step_keeps_its_progress_and_counts_the_downtime_as_a_wait(fake_docker: Path, capped: bool) -> None:
+    log = trajectory_answers(fake_docker, 1)
+    folder = fake_docker.parent / "trajectory"
+    resumed_step = run.Trajectory(arm="bare", block=0, roadmap=load(TOY_ROADMAP), container="c", port=1, folder=folder)
+    started = Handover(arm="bare", block=0, item="T01", session_id=str(SESSIONS[0]), head="c0ffee", at=NOW)
+    stop = Stop(kind="risk", named="spend", at=NOW)
+    last_sign = NOW + timedelta(minutes=5)
+    (folder / "steps").mkdir(parents=True)
+    progress = {
+        "stops": [stop.model_dump(mode="json")],
+        "waits": [],
+        "capped": capped,
+        "saved_at": last_sign.isoformat(),
+    }
+    (folder / "steps" / "T01.json").write_text(json.dumps(progress), encoding="utf-8")
+
+    turns = run._session_run(resumed_step, started, fresh=False)  # pyright: ignore[reportPrivateUsage]
+    run._session_step(feedback.roadmap_item(resumed_step.roadmap, 1), turns)  # pyright: ignore[reportPrivateUsage]
+
+    (record,) = records.read(folder / "records.jsonl")
+    assert isinstance(record, StepRecord)
+    assert record.stops[0] == stop
+    assert [wait.start for wait in record.waits] == [last_sign]
+    assert (record.cap is not None) is capped
+    calls = [call["arguments"] for call in logged_calls(log)]
+    assert bool([call for call in calls if "claude -p" in call]) is not capped
+    assert any(run.CLOSE_OPEN_PULL_REQUESTS in call for call in calls) is capped
+    assert not (folder / "steps" / "T01.json").exists()

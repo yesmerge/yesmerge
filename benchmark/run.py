@@ -52,6 +52,7 @@ from benchmark.records import (
 )
 from benchmark.roadmap import DEPLOY_FILE, FACTS_FILE, VERIFY_FILE, Roadmap, item_id
 from yesmerge.cli.measure import Meters, measure
+from yesmerge.config.files import dotenv_text_values
 from yesmerge.domain.human_list import BUILT_IN_ITEMS
 from yesmerge.domain.model_roles import EFFORT_OF_ROLE, MODEL_OF_ROLE, WORKER_ROLE
 from yesmerge.domain.pricing import cost_of, summed_usage
@@ -134,6 +135,8 @@ PILOT_LIMIT_DOLLARS = 2850
 #: The files of a trajectory's folder that name its container, and that hold the lock of its run.
 CONTAINER_FILE = "container.txt"
 LOCK_FILE = "run.lock"
+#: The folder of a trajectory's folder that holds the progress file of the step in work.
+PROGRESS_FOLDER = "steps"
 
 
 class RunError(Exception):
@@ -276,9 +279,9 @@ def token_files() -> dict[str, str]:
 
 
 def written_tokens() -> list[str]:
-    """The value of each line of the token files that the driver writes into a container."""
-    lines = (line for text in token_files().values() for line in text.splitlines())
-    return [value for line in lines if (value := line.partition("=")[2].strip())]
+    """The value of each line of the token files that the driver writes into a container, as the
+    shell of a session reads it, without the quotes around a value."""
+    return [value for text in token_files().values() for value in dotenv_text_values(text).values() if value]
 
 
 def _prepare(trajectory: Trajectory, files: dict[str, str]) -> None:
@@ -370,6 +373,7 @@ def _step(trajectory: Trajectory, item: Item) -> None:
     if any(isinstance(record, StepRecord) and record.item == item.id for record in done):
         return
     handover = next((record for record in done if isinstance(record, Handover) and record.item == item.id), None)
+    fresh = handover is None
     if handover is None:
         _check_pilot_limit()
         handover = Handover(
@@ -381,35 +385,65 @@ def _step(trajectory: Trajectory, item: Item) -> None:
             at=datetime.now(UTC),
         )
         trajectory.write(handover)
-    _session_step(trajectory, item, handover)
+    _session_step(item, _session_run(trajectory, handover, fresh=fresh))
 
 
-def _session_step(trajectory: Trajectory, item: Item, handover: Handover) -> None:
-    """Run the session of `handover` until its last turn ends without a `STOP:` line or the step cap
-    passes, and write the step record. A session that the driver did not finish gets
-    `CONTINUE_ANSWER`. At the cap, the driver closes each open pull request of the repository."""
-    session_id = handover.session_id
-    if session_id is None:
-        raise RunError(f"the hand-over of {item.id} names no session")
+class _Progress(FrozenModel):
+    """The state of a step in work, which a resume reads, because the step record comes only at the
+    step's end: its stops and waits, whether it passed the step cap, and when the driver last wrote
+    the state."""
+
+    stops: tuple[Stop, ...] = ()
+    waits: tuple[Wait, ...] = ()
+    capped: bool = False
+    saved_at: datetime
+
+
+def _session_run(trajectory: Trajectory, handover: Handover, *, fresh: bool) -> _SessionRun:
+    """The session of `handover`. A step that is not `fresh` continues with the stops, the waits
+    and the cap of its progress file, and with one more wait: the time from the driver's last sign
+    of the step to now, while no driver ran it."""
+    if handover.session_id is None:
+        raise RunError(f"the hand-over of {handover.item} names no session")
     session = claude.HeadlessSession(
-        session_id=session_id,
+        session_id=handover.session_id,
         model=MODEL_OF_ROLE[WORKER_ROLE],
         effort=EFFORT_OF_ROLE[WORKER_ROLE],
         settings=SESSION_SETTINGS,
     )
-    turns, stops = _SessionRun(trajectory=trajectory, session=session, start=handover.at), list[Stop]()
-    container.run(trajectory.container, f"pkill --full '[ ]{session_id}' || true")
-    answer = prompt(item)
-    if _saved(trajectory, session_id):
-        turns.waits.append(_downtime(trajectory, session_id))
-        answer = CONTINUE_ANSWER
-    while (printed := turns.turn(answer)) is not None and (risk := stop_line(printed)) is not None:
-        stops.append(Stop(kind="risk", named=risk, at=datetime.now(UTC)))
-        answer = STOP_ANSWER
-    capped = printed is None
-    if capped:
+    turns = _SessionRun(trajectory=trajectory, session=session, handover=handover)
+    if fresh:
+        return turns
+    path = turns.progress_file
+    progress = _Progress.model_validate_json(path.read_text(encoding="utf-8")) if path.exists() else None
+    last = handover.at if progress is None else max(progress.saved_at, handover.at)
+    if progress is not None:
+        turns.stops, turns.waits, turns.capped = list(progress.stops), list(progress.waits), progress.capped
+    if _saved(trajectory, handover.session_id):
+        last = max(last, _last_write(trajectory, handover.session_id))
+    now = datetime.now(UTC)
+    turns.waits.append(Wait(start=min(last, now), end=now))
+    return turns
+
+
+def _session_step(item: Item, turns: _SessionRun) -> None:
+    """Run the session of the step until its last turn ends without a `STOP:` line or the step cap
+    passes, and write the step record. A session that the driver did not finish gets
+    `CONTINUE_ANSWER`. At the cap, the driver closes each open pull request of the repository."""
+    trajectory, session_id = turns.trajectory, turns.session.session_id
+    container.checked_run(trajectory.container, f"pkill --full '[ ]{session_id}' || true")
+    if not turns.capped:
+        answer = CONTINUE_ANSWER if _saved(trajectory, session_id) else prompt(item)
+        while (printed := turns.turn(answer)) is not None and (risk := stop_line(printed)) is not None:
+            turns.stops.append(Stop(kind="risk", named=risk, at=datetime.now(UTC)))
+            print(f"stop {item.id}: {risk}", flush=True)
+            answer = STOP_ANSWER
+        turns.capped = printed is None
+        turns.save()
+    if turns.capped:
         container.checked_run(trajectory.container, CLOSE_OPEN_PULL_REQUESTS, trajectory.checkout)
-    delivered = not capped and _delivered(trajectory, handover.head, needs_commit=item.needs_commit)
+    handover = turns.handover
+    delivered = not turns.capped and _delivered(trajectory, handover.head, needs_commit=item.needs_commit)
     transcripts = trajectory.folder / "transcripts" / item.id
     shutil.rmtree(transcripts, ignore_errors=True)
     transcripts.parent.mkdir(exist_ok=True)
@@ -422,16 +456,18 @@ def _session_step(trajectory: Trajectory, item: Item, handover: Handover) -> Non
             block=trajectory.block,
             item=item.id,
             task=item.task,
-            stops=tuple(stops),
+            stops=tuple(turns.stops),
             waits=tuple(turns.waits),
             tokens=usage_by_model(session_id, FIRST_TIME, LAST_TIME, projects_root=transcripts),
             start=handover.at,
             end=datetime.now(UTC),
             delivered=delivered,
-            cap=Cap() if capped else None,
+            cap=Cap() if turns.capped else None,
             audit_hits=audit.step_hits(transcripts, trajectory.roadmap, trajectory.container),
         )
     )
+    turns.progress_file.unlink(missing_ok=True)
+    print(f"step {item.id}: {'capped' if turns.capped else 'delivered' if delivered else 'not delivered'}", flush=True)
 
 
 #: Copies the transcript of one session, and the folder of its subagents, with their project folders, into
@@ -442,15 +478,12 @@ files=(*/{session}.jsonl */{session})
 if [ ${{#files[@]}} -gt 0 ]; then cp -r --parents -- "${{files[@]}}" {staged}; fi"""
 
 
-def _downtime(trajectory: Trajectory, session_id: str) -> Wait:
-    """The wait of a step that the driver continues: from the last write of the session's
-    transcript to now, while no driver ran the step. A clock of the container that runs ahead
-    gives no wait."""
+def _last_write(trajectory: Trajectory, session_id: str) -> datetime:
+    """The time of the last write of the session's transcript in the container."""
     printed = container.checked_run(
         trajectory.container, f"stat --format %Y {HOME}/.claude/projects/*/{session_id}.jsonl | sort -n | tail -n 1"
     )
-    now = datetime.now(UTC)
-    return Wait(start=min(datetime.fromtimestamp(int(printed.strip()), UTC), now), end=now)
+    return datetime.fromtimestamp(int(printed.strip()), UTC)
 
 
 #: Closes each open pull request of the repository, at the step cap.
@@ -461,33 +494,54 @@ CLOSE_OPEN_PULL_REQUESTS = (
 
 @dataclass
 class _SessionRun:
-    """The turns of the session of one step, and the waits of the step. The active time of the step
-    is the time since its hand-over without its waits."""
+    """The turns of the session of one step, and the stops, the waits and the cap of the step. The
+    active time of the step is the time since its hand-over without its waits. `save` writes the
+    state into the progress file of the step, at each turn, wait and cap."""
 
     trajectory: Trajectory
     session: claude.HeadlessSession
-    start: datetime
+    handover: Handover
+    stops: list[Stop] = field(default_factory=list[Stop])
     waits: list[Wait] = field(default_factory=list[Wait])
+    capped: bool = False
+
+    @property
+    def progress_file(self) -> Path:
+        return self.trajectory.folder / PROGRESS_FOLDER / f"{self.handover.item}.json"
+
+    def save(self) -> None:
+        """Write the state of the step through a new file that replaces the old one, so that a
+        failure never leaves half a file."""
+        progress = _Progress(
+            stops=tuple(self.stops), waits=tuple(self.waits), capped=self.capped, saved_at=datetime.now(UTC)
+        )
+        self.progress_file.parent.mkdir(exist_ok=True)
+        draft = self.progress_file.with_suffix(".draft")
+        draft.write_text(progress.model_dump_json(), encoding="utf-8")
+        draft.replace(self.progress_file)
 
     def remaining_seconds(self) -> float:
         waited = sum((wait.end - wait.start for wait in self.waits), timedelta())
-        return (STEP_CAP - (datetime.now(UTC) - self.start - waited)).total_seconds()
+        return (STEP_CAP - (datetime.now(UTC) - self.handover.at - waited)).total_seconds()
 
     def turn(self, answer: str) -> str | None:
         """Run one turn of the session on `answer`, and return what it printed, or None when the
         step cap passed. A turn that Claude refused for the usage limit runs again after
         `RATE_LIMIT_PAUSE_SECONDS`, and the pause counts as a wait."""
         while (remaining := self.remaining_seconds()) > 0:
+            self.save()
             command = claude.headless_command(self.session, answer)
             if _saved(self.trajectory, self.session.session_id):
                 command = resumed(command)
             started_at = datetime.now(UTC)
             done = _session(self.trajectory, command, math.ceil(remaining))
-            if done.returncode in TIMEOUT_STATUSES:
+            if done.returncode in TIMEOUT_STATUSES and self.remaining_seconds() <= 0:
                 return None
             if _refused_for_the_usage_limit(done.stdout, started_at):
+                refused_at = datetime.now(UTC)
+                print(f"wait {self.handover.item}: refused for the usage limit at {refused_at:%H:%M} UTC", flush=True)
                 time.sleep(RATE_LIMIT_PAUSE_SECONDS)
-                self.waits.append(Wait(start=started_at, end=datetime.now(UTC)))
+                self.waits.append(Wait(start=refused_at, end=datetime.now(UTC)))
                 continue
             if done.returncode != 0:
                 raise RunError(
@@ -503,8 +557,13 @@ def _refused_for_the_usage_limit(printed: str, at: datetime) -> bool:
 
 
 def _saved(trajectory: Trajectory, session_id: str) -> bool:
-    """Whether the container holds the transcript of the session `session_id`."""
+    """Whether the container holds the transcript of the session `session_id`. `compgen` exits 1
+    when no file matches, and any other failure, such as one of Docker, raises `RunError`."""
     found = container.run(trajectory.container, f'compgen -G "{HOME}/.claude/projects/*/{session_id}.jsonl"')
+    if found.returncode not in (0, 1):
+        raise RunError(
+            f"the search for a transcript failed: exit {found.returncode}: {container.last_lines(found.stderr)}"
+        )
     return found.returncode == 0
 
 

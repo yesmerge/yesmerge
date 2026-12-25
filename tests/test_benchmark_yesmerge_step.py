@@ -36,12 +36,21 @@ class CapCase(NamedTuple):
         CapCase([{"number": 9, "state": "OPEN"}], [], ["gh pr close 9", "yesmerge backlog drop 7"], Cap()),
         CapCase(
             [{"number": 9, "state": "MERGED"}],
-            [{"pr": 9, "stage": 2, "closed_at": None}, {"pr": 5, "stage": 4, "closed_at": "2027-01-04T09:00:00+00:00"}],
+            [
+                {"pr": 9, "stage": 2, "closed_at": None, "owner_pid": 812, "owner_alive": True},
+                {"pr": 5, "stage": 4, "closed_at": "2027-01-04T09:00:00+00:00"},
+            ],
             ["yesmerge resolve 9", "yesmerge backlog drop 12", "gh issue close 7"],
             Cap(resolved_stage=2),
         ),
+        CapCase(
+            [{"number": 9, "state": "OPEN"}],
+            [{"pr": 9, "stage": 0, "closed_at": None}],
+            ["yesmerge resolve 9", "yesmerge backlog drop 12", "gh pr close 9", "yesmerge backlog drop 7"],
+            Cap(resolved_stage=0),
+        ),
     ],
-    ids=["before its pull request", "with an open pull request", "after its merge"],
+    ids=["before its pull request", "with an open pull request", "after its merge", "in a delivery before its merge"],
 )
 def test_the_cap_of_a_yesmerge_item_ends_its_delivery_or_drops_its_issue(fake_docker: Path, case: CapCase) -> None:
     log = write_answers(
@@ -64,6 +73,8 @@ def test_the_cap_of_a_yesmerge_item_ends_its_delivery_or_drops_its_issue(fake_do
     switch = f"yesmerge project set {REPOSITORY} --runner"
     assert acts == [f"{switch} off", "yesmerge deliveries --json", *case.commands, f"{switch} on"]
     assert "pkill --full '[b]acklog/7([^0-9]|$)' || true" in scripts
+    stopped = [call["arguments"] for call in logged_calls(log) if "kill 812 || true" in call["arguments"]]
+    assert bool(stopped) is (case.cap.resolved_stage == 2)
 
 
 @pytest.mark.parametrize(("item", "issue"), [("T01", 3), ("T01-B01", 4), ("T02", None)])

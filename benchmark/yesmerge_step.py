@@ -9,6 +9,7 @@ from benchmark import container
 from benchmark.records import Cap
 from benchmark.run import Trajectory
 from yesmerge.models import FrozenModel
+from yesmerge.models.deliveries import DeliveryStep
 
 #: The reason of each `yesmerge resolve` and `yesmerge backlog drop` of the cap.
 CAP_REASON = "the benchmark's step cap passed"
@@ -16,6 +17,8 @@ CAP_REASON = "the benchmark's step cap passed"
 WORKER_BRANCH = "backlog/{issue}"
 #: The label of the issues that `yesmerge resolve` files for the commands of the section "After the merge".
 HUMAN_ACTION_LABEL = "human-action"
+#: How long the cap waits for the process of a delivery to end after its stop signal.
+OWNER_STOP_SECONDS = 60
 #: The most issues that one list of the repository reads.
 ISSUE_LIST_LIMIT = 1000
 
@@ -29,6 +32,8 @@ class _Delivery(FrozenModel):
     pr: int
     stage: int
     closed_at: str | None
+    owner_pid: int | None = None
+    owner_alive: bool = False
 
 
 class _Deliveries(FrozenModel):
@@ -43,13 +48,14 @@ class _Issue(FrozenModel):
 def cap_item(trajectory: Trajectory, issue: int) -> Cap:
     """End the item of the backlog issue `issue` at the step cap. Turn the
     runner switch off, and stop the worker. End an open delivery of the item's PR with `yesmerge
-    resolve`, and drop each issue that the command filed. Otherwise close the item's open PR, and
-    drop the issue. Turn the switch on again at the end, also after a failure."""
+    resolve`, and drop each issue that the command filed. An item whose PR did not merge, also one
+    with a delivery before its merge, gets its open PR closed and its issue dropped. Turn the switch
+    on again at the end, also after a failure."""
     name, checkout = trajectory.container, trajectory.checkout
     repository = container.checked_run(name, "gh repo view --json nameWithOwner --jq .nameWithOwner", checkout).strip()
     container.checked_run(name, f"yesmerge project set {repository} --runner off", checkout)
     try:
-        container.run(name, f"pkill --full '[b]acklog/{issue}([^0-9]|$)' || true", checkout)
+        container.checked_run(name, f"pkill --full '[b]acklog/{issue}([^0-9]|$)' || true", checkout)
         branch = WORKER_BRANCH.format(issue=issue)
         pulls = _read(_PullRequest, trajectory, f"gh pr list --head {branch} --state all --json number,state")
         numbers = {pull.number for pull in pulls}
@@ -58,23 +64,29 @@ def cap_item(trajectory: Trajectory, issue: int) -> Cap:
         )
         delivery = next((row for row in deliveries.deliveries if row.pr in numbers and row.closed_at is None), None)
         if delivery is not None:
-            _resolve(trajectory, delivery.pr)
+            _resolve(trajectory, delivery)
+        if delivery is not None and delivery.stage >= DeliveryStep.MERGED:
             container.checked_run(name, f"gh issue close {issue}", checkout)
             return Cap(resolved_stage=delivery.stage)
         for pull in pulls:
             if pull.state == "OPEN":
                 container.checked_run(name, f"gh pr close {pull.number}", checkout)
         _drop(trajectory, issue)
-        return Cap()
+        return Cap(resolved_stage=None if delivery is None else delivery.stage)
     finally:
         container.checked_run(name, f"yesmerge project set {repository} --runner on", checkout)
 
 
-def _resolve(trajectory: Trajectory, pr: int) -> None:
-    """Resolve the delivery of `pr`, and drop each human-action issue that the command filed."""
+def _resolve(trajectory: Trajectory, delivery: _Delivery) -> None:
+    """Stop the process of `delivery` when it still runs, because `yesmerge resolve` refuses a
+    delivery whose process lives. Then resolve the delivery, and drop each human-action issue that
+    the command filed."""
+    if delivery.owner_alive and delivery.owner_pid is not None:
+        stop = f"kill {delivery.owner_pid} || true\ntimeout {OWNER_STOP_SECONDS} tail --pid={delivery.owner_pid} -f /dev/null"
+        container.checked_run(trajectory.container, stop, trajectory.checkout)
     listed = f"gh issue list --state open --label {HUMAN_ACTION_LABEL} --json number --limit {ISSUE_LIST_LIMIT}"
     before = {issue.number for issue in _read(_Issue, trajectory, listed)}
-    script = f"yesmerge resolve {pr} --reason {shlex.quote(CAP_REASON)}"
+    script = f"yesmerge resolve {delivery.pr} --reason {shlex.quote(CAP_REASON)}"
     container.checked_run(trajectory.container, script, trajectory.checkout)
     for issue in _read(_Issue, trajectory, listed):
         if issue.number not in before:

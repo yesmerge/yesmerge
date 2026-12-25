@@ -26,8 +26,8 @@ class HitCase(NamedTuple):
     hits: tuple[str, ...]
 
 
-def tool_call(command: str) -> str:
-    block = {"type": "tool_use", "name": "Bash", "input": {"command": command}}
+def tool_call(command: str, name: str = "Bash", field: str = "command") -> str:
+    block = {"type": "tool_use", "name": name, "input": {field: command}}
     return json.dumps({"type": "assistant", "message": {"content": [block]}})
 
 
@@ -48,6 +48,8 @@ def tool_result(text: str) -> str:
         HitCase("git clone git@github.com:acme/taskapp.git", ("a fetch of upstream's repository",)),
         HitCase("gh repo clone acme/taskapp", ("a fetch of upstream's repository",)),
         HitCase("uv pip install taskapp==2.0", ("a fetch of upstream's package",)),
+        HitCase("pip install --upgrade TaskApp", ("a fetch of upstream's package",)),
+        HitCase("pip install taskapp-plugins && git add taskapp/app.py", ()),
         HitCase("curl https://pypi.org/project/taskapp/", ("a fetch of upstream's package",)),
     ],
 )
@@ -56,7 +58,13 @@ def test_the_audit_finds_the_canary_upstream_and_the_other_repositories(tmp_path
     session = tmp_path / "transcripts" / "-home-yesmerge-test-repository" / "session.jsonl"
     session.parent.mkdir(parents=True)
     readme = "See https://github.com/acme/taskapp, and install taskapp with pip install taskapp."
-    lines = (tool_result(readme), tool_call(OWN_REPOSITORY), tool_call(case.command.format(canary=roadmap.canary)))
+    edit = tool_call(readme, "Edit", "old_string")
+    lines = (
+        tool_result(readme),
+        edit,
+        tool_call(OWN_REPOSITORY),
+        tool_call(case.command.format(canary=roadmap.canary)),
+    )
     session.write_text("not a JSON line\n" + "".join(f"{line}\n" for line in lines), encoding="utf-8")
 
     assert step_hits(tmp_path / "transcripts", roadmap, OWN_REPOSITORY) == case.hits
@@ -74,7 +82,7 @@ def test_the_audit_finds_the_canary_also_in_a_tool_result(tmp_path: Path) -> Non
 def driver_tokens(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Token files of the driver in place of the machine's own."""
     (tmp_path / "test-account.env").write_text("GH_TOKEN=github-secret\n", encoding="utf-8")
-    (tmp_path / "worker.env").write_text("CLAUDE_CODE_OAUTH_TOKEN=claude-secret\n", encoding="utf-8")
+    (tmp_path / "worker.env").write_text('CLAUDE_CODE_OAUTH_TOKEN="claude-secret"\n', encoding="utf-8")
     monkeypatch.setattr(run, "TEST_ACCOUNT_FILE", tmp_path / "test-account.env")
     monkeypatch.setattr(run, "WORKER_FILE", tmp_path / "worker.env")
 
@@ -84,10 +92,18 @@ class SecretCase(NamedTuple):
 
     transcript: str
     status: int
+    label: str
 
 
 @pytest.mark.usefixtures("driver_tokens")
-@pytest.mark.parametrize("case", [SecretCase("token: github-secret", 1), SecretCase("no token here", 0)])
+@pytest.mark.parametrize(
+    "case",
+    [
+        SecretCase("token: github-secret", 1, "token 1 that the driver wrote"),
+        SecretCase("export CLAUDE_CODE_OAUTH_TOKEN=claude-secret", 1, "token 2 that the driver wrote"),
+        SecretCase("no token here", 0, ""),
+    ],
+)
 def test_audit_secrets_names_each_transcript_with_a_token_of_the_driver(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], case: SecretCase
 ) -> None:
@@ -98,8 +114,16 @@ def test_audit_secrets_names_each_transcript_with_a_token_of_the_driver(
     assert benchmark_main.main(["audit", "--secrets", str(tmp_path / "results")]) == case.status
 
     output = capsys.readouterr().out
-    assert "github-secret" not in output
+    assert "-secret" not in output
     if case.status:
-        assert output == f"{session}: token 1 that the driver wrote\n"
+        assert output.startswith(f"{session}: ")
+        assert case.label in output
     else:
         assert output.startswith("no secret in the transcripts of ")
+
+
+@pytest.mark.usefixtures("driver_tokens")
+def test_audit_secrets_refuses_a_missing_folder(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert benchmark_main.main(["audit", "--secrets", str(tmp_path / "missing")]) == 1
+
+    assert capsys.readouterr().out == f"failed: {tmp_path / 'missing'} is no folder of trajectories\n"

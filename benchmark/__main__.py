@@ -33,9 +33,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
     search.add_argument("--secrets", action="store_true", required=True, help="search for the tokens of the driver")
     search.add_argument("results", type=Path, nargs="?", default=run.RESULTS, help="the folder of the trajectories")
     options = parser.parse_args(arguments)
-    if options.command == "audit":
-        return _audit(options.results)
     try:
+        if options.command == "audit":
+            return _audit(options.results)
         folder = run.run_trajectory(options.arm, options.block, load(options.roadmap), resume=options.resume)
     except run.PilotLimitError as error:
         print(f"stopped: {error}", flush=True)
@@ -49,6 +49,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
 
 def _audit(results: Path) -> int:
     """Print each transcript of `results` that holds a secret, and return 1 while one does."""
+    if not results.is_dir():
+        raise run.RunError(f"{results} is no folder of trajectories")
     hits = secret_hits(results, run.written_tokens())
     for line in hits:
         print(line, flush=True)

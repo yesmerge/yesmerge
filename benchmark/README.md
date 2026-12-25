@@ -42,7 +42,9 @@ container. Continue the trajectory at its first unfinished action:
 uv run python -m benchmark run --arm bare --block 1 --roadmap benchmark/toy_roadmap --resume
 ```
 
-A second run on the same trajectory exits with the process that holds it.
+The file `steps/<the item>.json` of the folder keeps the stops and the waits of the step in work,
+so that a resume keeps them. The time from the driver's last write of that file to the resume
+counts as a wait. A second run on the same trajectory exits with the process that holds it.
 
 ## Before the publication
 
