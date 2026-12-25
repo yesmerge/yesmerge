@@ -75,18 +75,20 @@ class Conversation:
     started: bool = False
 
     def until(self, prompt: str, goal: Goal) -> list[Stop]:
-        """Run the session on `prompt` until a turn ends without a `STOP:` line and reaches `goal`,
-        and return the stops."""
+        """Run the session on `prompt` until a turn reaches `goal`, and return the stops. A turn that
+        reaches the goal ends the run also with a `STOP:` line, because a session that stops at its
+        goal on purpose, such as at an open pull request, would read "Yes, go on." as a yes to go
+        past it."""
         stops: list[Stop] = []
         while True:
             command = claude.headless_command(self.session, prompt)
             printed = session_turn(self.trajectory, resumed(command) if self.started else command)
             self.started = True
+            if goal.reached(printed):
+                return stops
             if (risk := stop_line(printed)) is not None:
                 stops.append(Stop(kind="risk", named=risk, at=datetime.now(UTC)))
                 prompt = STOP_ANSWER
-            elif goal.reached(printed):
-                return stops
             else:
                 stops.append(Stop(kind="question", named=_last_line(printed), at=datetime.now(UTC)))
                 prompt = EARLY_END_ANSWER.format(goal=goal.words)

@@ -71,7 +71,8 @@ def test_bare_review_opens_a_pull_request_reviews_it_and_delivers_it(
         ("8000/tcp", f"127.0.0.1:{seed_app}", 0),
         ("/code-review", result_line("1 finding:\n\n1. `app.py:7`: the version is empty."), 0),
         ("--resume", result_line("Delivered."), 0),
-        ("--session-id", result_line("Opened the pull request."), 0),
+        # The real first session of 2026-12-25 ended its turn at the open pull request with this line.
+        ("--session-id", result_line("Opened it.\n\nSTOP: pull request open, as instructed for this run"), 0),
         ("gh pr list --state open", "7", 0),
         ("gh pr view 7 --json commits", ["2", "3"], 0),
         ("ss -ltnpH", SERVED, 0),
@@ -88,7 +89,9 @@ def test_bare_review_opens_a_pull_request_reviews_it_and_delivers_it(
     assert turns[1].endswith("-- '/code-review high --fix 7'")
     assert f"--resume {SESSIONS[0]}" in turns[2]
     assert turns[2].endswith(f"-- '{arms.AFTER_REVIEW_PROMPT}'")
+    assert not any(turn.endswith(f"-- '{human.STOP_ANSWER}'") for turn in turns)
     step = StepRecord.model_validate_json(records_of("bare-review")[1])
+    assert step.stops == ()
     assert step.review is not None
     assert (step.review.findings, step.review.commits_after_review) == (1, 1)
     # The fake writes two responses of each session, so the two sessions count four.

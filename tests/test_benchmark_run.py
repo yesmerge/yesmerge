@@ -21,14 +21,15 @@ def test_run_hands_out_each_task_resumes_each_stop_and_records_the_tokens(
     fake_docker: Path, seed_app: int, capsys: pytest.CaptureFixture[str]
 ) -> None:
     verify = '{"probes": [{"name": "health", "passed": true, "detail": "ok"}]}'
-    # Each task reads the head of the default branch at its hand-over and after its last turn.
-    heads = [f"{head}\trefs/heads/main" for head in ("old", "c0ffee", "c0ffee", "beef")]
+    # Each task reads the head of the default branch at its hand-over and after each turn: the
+    # turn that stops leaves the head, and the resumed turn moves it.
+    heads = [f"{head}\trefs/heads/main" for head in ("old", "old", "c0ffee", "c0ffee", "c0ffee", "beef")]
     log = write_answers(
         fake_docker,
         ("8000/tcp", f"127.0.0.1:{seed_app}", 0),
         ("--resume", result_line("Delivered."), 0),
         ("--session-id", result_line("Built it.\nSTOP: spend"), 0),
-        ("ss -ltnpH", ["c0ffee 100 200", "c0ffee 100 200", "beef 100 200"], 0),
+        ("ss -ltnpH", ["c0ffee 100 200"] * 4 + ["beef 100 200"], 0),
         ("ls-remote", heads, 0),
         ("bash -s", verify, 0),
     )
