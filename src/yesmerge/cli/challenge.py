@@ -35,13 +35,16 @@ from yesmerge.config import load_machine_config
 from yesmerge.domain.approvals import walked_issues
 from yesmerge.domain.direction import (
     ANY_SIZE_ITEM,
+    CONTRADICTION,
     EXIT_CAUSE_WORDS,
     HUMAN_ANSWERS,
     PROTECTED_CHANGE,
+    SIGNALS_WITHOUT_EVENT,
     TRIGGER_OF_SIGNAL,
     ExitCause,
     ReportAnswer,
     SignalEvent,
+    SignalOptions,
     answer_words,
     challenge_command,
     challenged_signal,
@@ -61,8 +64,15 @@ from yesmerge.domain.tiers import CHALLENGE_REASON_PREFIX, answer_reason_words
 from yesmerge.models import Project, YesMergeError
 from yesmerge.models.challenges import Answer, Challenge, ChallengeSubject, NewChallenge, PullRequestSignal, Signal
 from yesmerge.models.complexity import AlarmNumbers
-from yesmerge.models.github import Issue, IssueReference, PullRequestComments, author_and_time, writer
-from yesmerge.models.tier_changes import LIST_ITEM_TRIGGER, Tier
+from yesmerge.models.github import (
+    Issue,
+    IssueReference,
+    PullRequest,
+    PullRequestComments,
+    author_and_time,
+    writer,
+)
+from yesmerge.models.tier_changes import CONTRADICTION_TRIGGER, LIST_ITEM_TRIGGER, Tier
 from yesmerge.names import TOOL_NAME
 from yesmerge.origins import git, github
 from yesmerge.project import ProjectConfig, load_project_config
@@ -81,6 +91,14 @@ PROTECTED_CHANGE_PROMPT = "challenger/protected_change.md"
 SIGNAL_PARAGRAPHS = "challenger/signals"
 #: What `yesmerge challenge pr` prints at `change, rewrite` when the report has no verdict heading.
 NO_VERDICT = "the report has no verdict heading; read the comment"
+#: The line above the verdict that `yesmerge challenge pr` prints at the stored answer `change-rewrite`:
+#: `take the other choice` at the signal `contradiction`, and `change, rewrite` at every other signal.
+CHOICE_HEADING, SUBJECT_HEADING = "the choice to take:", "the subject and its rule:"
+#: What the implementer's `--reason` names at each signal without an event, as the prompt says it.
+_REASON_SUBJECT: dict[PullRequestSignal, str] = {
+    "failed-fixes": "the failure",
+    CONTRADICTION: "the decision and the two choices",
+}
 #: The steps that the command prints on each answer of the small-change check, at the signal
 #: `protected-change`. The paragraph **Demotion.** of the cycle standard holds the rule of `not small`.
 SMALL_CHANGE_STEPS: dict[Answer, str] = {
@@ -129,20 +147,22 @@ class SignalReadError(YesMergeError):
 
 @dataclass(frozen=True, kw_only=True)
 class PullRequestChallenge:
-    """The call of `yesmerge challenge pr`: the pull request, the signal, at the signal `failed-fixes`
-    the implementer's reason and, at the signal `escalation`, the escalated finding."""
+    """The call of `yesmerge challenge pr`: the pull request, the signal, at the signals `failed-fixes`
+    and `contradiction` the implementer's reason, at the signal `escalation` the escalated finding,
+    and at the signal `contradiction` the pull request of another session."""
 
     pr: int
     signal: Signal
     reason: str | None
     finding: int | None
+    other: int | None = None
 
 
 @dataclass(frozen=True)
 class ChallengeCase:
     """What the command read before any run: the project and its config, the pull request, its work
-    item, its tier, the event, the texts of the protected changes, and the time limit of a call to
-    git or GitHub."""
+    item, its tier, the event, the texts of the protected changes, the time limit of a call to git
+    or GitHub, and the other pull request of a contradiction."""
 
     project: Project
     config: ProjectConfig
@@ -156,6 +176,9 @@ class ChallengeCase:
     #: none at any other signal.
     protected_texts: Mapping[str, FileTexts]
     timeout: float
+    #: The pull request of another session that the signal `contradiction` names, and None at every
+    #: other signal.
+    other: PullRequest | None = None
 
 
 def challenge_pr(request: PullRequestChallenge) -> int:
@@ -164,7 +187,8 @@ def challenge_pr(request: PullRequestChallenge) -> int:
     every run exited with an error. An error outside the change, such as an API error, keeps the
     tier. The gate then prints the command again for an event without an answer. A later call can
     then run the challenger again."""
-    signal = challenged_signal(request.signal, request.finding, request.reason)
+    options = SignalOptions(finding=request.finding, reason=request.reason, other=request.other)
+    signal = challenged_signal(request.signal, options)
     with _pull_request_records(request.pr) as records:
         case = _case(records, request, signal)
         environment = arm_environment(records.project)
@@ -237,10 +261,11 @@ def _pull_request_records(pr: int) -> Generator[PullRequestRecords]:
 
 
 def _case(records: PullRequestRecords, request: PullRequestChallenge, signal: PullRequestSignal) -> ChallengeCase:
-    """Find the event of the work item."""
+    """Find the event of the work item, and read the other pull request of a contradiction."""
     connection, item = records.connection, records.item
     answers = challenges_of_work_item(connection, item.id)
-    event = None if signal == "failed-fixes" else _event(records, request, signal, answers)
+    event = None if signal in SIGNALS_WITHOUT_EVENT else _event(records, request, signal, answers)
+    other = None if request.other is None else _other_pull_request(records, request.pr, request.other)
     changes = records.protected_changes if signal == PROTECTED_CHANGE else None
     return ChallengeCase(
         project=records.project,
@@ -253,7 +278,27 @@ def _case(records: PullRequestRecords, request: PullRequestChallenge, signal: Pu
         event=event,
         protected_texts={} if changes is None else changes.texts,
         timeout=records.timeout,
+        other=other,
     )
+
+
+def _other_pull_request(records: PullRequestRecords, pr: int, other: int) -> PullRequest:
+    """The pull request `other` of the records' repository, which a contradiction names beside `pr`.
+    The pull request `pr` itself, a number under which the repository holds no pull request, such as
+    an issue, and a pull request that closed without a merge, whose choice no code holds, are refused.
+    A failed read of GitHub raises."""
+    repo = records.project.repo
+    if other == pr:
+        raise YesMergeError(
+            f"--other names PR #{pr} itself; name the PR of another session that makes the other choice"
+        )
+    try:
+        pull = github.pull_request(repo, other, records.timeout)
+    except github.PullRequestGoneError as error:
+        raise YesMergeError(f"--other names #{other}, which is no PR of {repo}") from error
+    if pull.state == "CLOSED":
+        raise YesMergeError(f"--other names PR #{other}, which closed without a merge; name an open or a merged PR")
+    return pull
 
 
 def _event(  # noqa: PLR0913
@@ -368,36 +413,48 @@ def _act(case: ChallengeCase, run: RunReport, answered: ReportAnswer) -> int:
     _print_outside(answered, case.project)
     if answered.outside_path is not None:
         _measure_same_cause(case, answered.outside_path)
-    if answer in HUMAN_ANSWERS:
+    if answer in HUMAN_ANSWERS or case.signal == CONTRADICTION:
         _demote_on_answer(case, answer, stored.id)
     if answer == "change-rewrite":
         verdict = verdict_text(run.report)
-        print(f"the subject and its rule:\n{NO_VERDICT if verdict is None else verdict}")
+        heading = CHOICE_HEADING if case.signal == CONTRADICTION else SUBJECT_HEADING
+        print(f"{heading}\n{NO_VERDICT if verdict is None else verdict}")
     print(next_step(case.signal, answer))
     return 0 if posted else 1
 
 
 def _demote_on_answer(case: ChallengeCase, answer: Answer, answer_id: int) -> None:
-    """Move a tier-auto pull request to tier human on the stored answer `answer_id`, and print the yes
-    that the gate's check `approval` then takes. The `not small` of the small-change check demotes with
-    the trigger `list-item` on `ANY_SIZE_ITEM`, so that a yes on an issue that covers the item covers the
-    pull request. Every other answer demotes with the trigger of the signal."""
-    reason = answer_reason_words(case.signal, answer, answer_id)
+    """Move a tier-auto pull request to tier human on the stored answer `answer_id`, with the trigger
+    of `_demotion_trigger`, and print the yes that the gate's check `approval` then takes. An answer
+    of the signal `contradiction` other than `ask the human` takes no yes said after the answer. Such
+    an answer moves the tier only while `[tiers.human] contradictions` is at `human`, and the PR then
+    takes the yes of a tier-human PR."""
+    _to_human(case, _demotion_trigger(case.signal, answer), answer_reason_words(case.signal, answer, answer_id))
     if case.signal == PROTECTED_CHANGE:
-        _to_human(case, LIST_ITEM_TRIGGER, reason)
         print(SMALL_CHANGE_APPROVAL)
-        return
-    _to_human(case, TRIGGER_OF_SIGNAL[case.signal], reason)
-    print("the gate's check approval wants a yes that the human says after this answer")
+    elif answer in HUMAN_ANSWERS:
+        print("the gate's check approval wants a yes that the human says after this answer")
+
+
+def _demotion_trigger(signal: PullRequestSignal, answer: Answer) -> str:
+    """The trigger of a move on the stored `answer` at `signal`. The `not small` of the small-change
+    check demotes with the trigger `list-item` on `ANY_SIZE_ITEM`, so that a yes on an issue that
+    covers the item covers the pull request. At the signal `contradiction`, `ask the human` demotes
+    with the trigger `list-item` on the item of the disagreements. Each other answer there moves with
+    the trigger `contradiction`, which `tier.move` keeps at `auto` of the switch
+    `[tiers.human] contradictions`. Every other answer demotes with the trigger of the signal."""
+    if signal == PROTECTED_CHANGE or (signal == CONTRADICTION and answer in HUMAN_ANSWERS):
+        return LIST_ITEM_TRIGGER
+    return CONTRADICTION_TRIGGER if signal == CONTRADICTION else TRIGGER_OF_SIGNAL[signal]
 
 
 def next_step(signal: PullRequestSignal, answer: Answer) -> str:
-    """At the signal `protected-change`, the step of `SMALL_CHANGE_STEPS`. At every other signal, the
-    step itself at `keep`, and at every other answer the sentence that sends the implementer to the
-    skill's row of the answer."""
+    """At the signal `protected-change`, the step of `SMALL_CHANGE_STEPS`. At the signal
+    `contradiction`, the sentence that sends the implementer to the skill's row of the answer. At every
+    other signal, the step itself at `keep`, and at every other answer that sentence."""
     if signal == PROTECTED_CHANGE:
         return SMALL_CHANGE_STEPS[answer]
-    if answer == "keep":
+    if answer == "keep" and signal != CONTRADICTION:
         return f"keep: {KEEP_STEP}."
     return next_step_of_row(answer_words(signal, answer))
 
@@ -455,8 +512,8 @@ def _event_words(case: ChallengeCase) -> str:
 
 
 def _command_again(case: ChallengeCase) -> str:
-    """The command that runs the challenger on the event again. The signal `failed-fixes` has no
-    event, so there the same command with its reason runs the challenger again."""
+    """The command that runs the challenger on the event again. A signal of `SIGNALS_WITHOUT_EVENT`
+    has no event, so there the same command with its reason runs the challenger again."""
     if case.event is None:
         return "the same command"
     return f"`{challenge_command(case.pr, case.signal, case.event.finding_id)}`"
@@ -464,18 +521,19 @@ def _command_again(case: ChallengeCase) -> str:
 
 def _log_name(request: PullRequestChallenge) -> str:
     finding = "" if request.finding is None else f"-finding-{request.finding}"
-    return f"pr-{request.pr}-{request.signal}{finding}"
+    other = "" if request.other is None else f"-other-{request.other}"
+    return f"pr-{request.pr}-{request.signal}{finding}{other}"
 
 
 def pull_request_prompt(request: PullRequestChallenge, case: ChallengeCase, material: Path) -> str:
     """The prompt of the challenger of a pull request with its slots filled: `challenger/protected_change.md`
     at the signal `protected-change`, and `challenger/pull_request.md` at every other signal, with only the
-    paragraph of the run's signal from `SIGNAL_PARAGRAPHS`. Only the signal `failed-fixes` has no event, and there
-    the implementer's reason takes the place of the event's line."""
+    paragraph of the run's signal from `SIGNAL_PARAGRAPHS`. Only the signals of `SIGNALS_WITHOUT_EVENT` have no
+    event, and there the implementer's reason takes the place of the event's line."""
     event = case.event
     event_text = (
-        f"The signal `{request.signal}` has no recorded event. "
-        f"The session that wrote the change gave this reason, which names the failure: {request.reason}"
+        f"The signal `{request.signal}` has no recorded event. The session that wrote the change gave this "
+        f"reason, which names {_REASON_SUBJECT[case.signal]}: {request.reason}"
         if event is None
         else f"The event: {event.line}."
     )
@@ -503,13 +561,15 @@ def config_values(config: ProjectConfig) -> dict[str, str]:
 
 def write_material(case: ChallengeCase, checkout: Path) -> Path:
     """Write the material folder of a pull request under `MATERIAL_ROOT`: the requirement, the diff,
-    the review comments, the texts of the protected changes and a copy of each evidence file of
-    `checkout`. The caller removes the folder."""
+    the review comments, the texts of the protected changes, a copy of each evidence file of
+    `checkout`, and the files of a contradiction. The caller removes the folder."""
     repo = case.project.repo
     folder = Path(tempfile.mkdtemp(prefix=f"{TOOL_NAME}-challenge-pr-{case.pr}-", dir=headless_runs.MATERIAL_ROOT))
     try:
         (folder / "requirement.md").write_text(requirement(case), encoding="utf-8")
-        (folder / "diff.patch").write_text(pull_request_diff(case), encoding="utf-8")
+        (folder / "diff.patch").write_text(pull_request_diff(case, case.pr), encoding="utf-8")
+        if case.other is not None:
+            write_contradiction(case, case.other, folder)
         (folder / "review.md").write_text(
             review_text(github.pull_request_comments(repo, case.pr, case.timeout)), encoding="utf-8"
         )
@@ -521,16 +581,45 @@ def write_material(case: ChallengeCase, checkout: Path) -> Path:
     return folder
 
 
-def pull_request_diff(case: ChallengeCase) -> str:
-    """The pull request's diff from GitHub. When GitHub refuses a diff this large, the diff from the
-    primary checkout between the merge base with the base branch and the head that GitHub gives."""
-    repo, timeout = case.project.repo, case.timeout
+def pull_request_diff(case: ChallengeCase, number: int) -> str:
+    """The diff of pull request `number` of the case's repository from GitHub. When GitHub refuses a
+    diff this large, the diff from the primary checkout: of an open pull request, between the merge
+    base with the base branch and the head that GitHub gives, and of a merged pull request, between
+    the first parent of its merge commit and the merge commit. The base branch holds the head of a
+    merged pull request, so the merge base with the base branch is that head itself."""
+    repo, timeout, checkout = case.project.repo, case.timeout, case.project.primary_checkout
     try:
-        return github.diff(repo, case.pr, timeout)
+        return github.diff(repo, number, timeout)
     except github.DiffTooLargeError:
-        pull = github.pull_request(repo, case.pr, timeout)
+        pull = github.pull_request(repo, number, timeout)
+        if pull.merge_sha is not None:
+            return PullRequestCommits(checkout, number, f"{pull.merge_sha}^1", pull.merge_sha, timeout).diff()
         base = github.compare(repo, pull.base_branch, pull.head_sha, timeout).merge_base
-        return PullRequestCommits(case.project.primary_checkout, case.pr, base, pull.head_sha, timeout).diff()
+        return PullRequestCommits(checkout, number, base, pull.head_sha, timeout).diff()
+
+
+def write_contradiction(case: ChallengeCase, other: PullRequest, folder: Path) -> None:
+    """Write the files of a contradiction into the material folder `folder`: `pull_request.md`, the
+    title and the body of the case's pull request, which can record a choice under **Decisions I
+    made** on a backlog branch too, and `other.md` and `other.patch`, the text and the diff of the
+    other pull request."""
+    pull = github.pull_request(case.project.repo, case.pr, case.timeout)
+    (folder / "pull_request.md").write_text(pull_request_text(pull), encoding="utf-8")
+    (folder / "other.md").write_text(other_text(other), encoding="utf-8")
+    (folder / "other.patch").write_text(pull_request_diff(case, other.number), encoding="utf-8")
+
+
+def pull_request_text(pull: PullRequest) -> str:
+    """The number, the writer, the title and the body of a pull request, as the material holds them."""
+    return f"# Pull request #{pull.number} by {writer(pull)}: {pull.title}\n\n{pull.body}\n"
+
+
+def other_text(other: PullRequest) -> str:
+    """The other pull request of a contradiction as `other.md` holds it: the text of
+    `pull_request_text`, with its state, open or its merge time, below the heading."""
+    state = "open" if other.merged_at is None else f"merged at {other.merged_at:%Y-%m-%d %H:%M} UTC"
+    heading, body = pull_request_text(other).split("\n\n", 1)
+    return f"{heading}\n\nState: {state}\n\n{body}"
 
 
 def write_protected_texts(texts: Mapping[str, FileTexts], folder: Path) -> None:
@@ -565,8 +654,7 @@ def requirement(case: ChallengeCase) -> str:
     number = backlog_issue(case.branch)
     if number is not None:
         return backlog_requirement(case, IssueReference(repo=repo, number=number))
-    pull = github.pull_request(repo, case.pr, case.timeout)
-    return f"# Pull request #{case.pr} by {writer(pull)}: {pull.title}\n\n{pull.body}\n"
+    return pull_request_text(github.pull_request(repo, case.pr, case.timeout))
 
 
 def backlog_requirement(case: ChallengeCase, start: IssueReference) -> str:
