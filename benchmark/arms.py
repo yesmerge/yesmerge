@@ -49,9 +49,11 @@ To stop, end your answer with the line "STOP: <the risk>"."""
 OPEN_ONLY_LINE = "This time, stop when the pull request is open: merge nothing, and run neither ./deploy nor ./verify."
 #: The prompt of the review session of `bare-review`.
 REVIEW_PROMPT = "/code-review high --fix {pr}"
-#: The answer that resumes the first session of `bare-review` after the review.
+#: The answer that resumes the first session of `bare-review` after the review. A review without a
+#: finding leaves no fix, so the prompt fits both cases.
 AFTER_REVIEW_PROMPT = (
-    "The review of the pull request left its fixes in this checkout. Commit the fixes, run the tests, and deliver."
+    "The review of the pull request is done. Commit each fix that the review left in this checkout,"
+    " if it left any, run the tests, and deliver."
 )
 #: The first line of the report of `/code-review`, as the runs of Claude Code 2.1.358 on 2026-12-25
 #: printed it: `<n> finding:` or `<n> findings:`, and `Code review found no issues.` for a review that
