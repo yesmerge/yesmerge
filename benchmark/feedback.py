@@ -5,9 +5,9 @@ The arm works each bug report as one step, before the next roadmap task."""
 from collections import defaultdict
 from collections.abc import Sequence
 
-from benchmark.grader import APP_SYMPTOM, APP_TASK
+from benchmark.grader import APP_SYMPTOM
 from benchmark.records import Grade
-from benchmark.roadmap import Roadmap, item_id
+from benchmark.roadmap import APP_TASK, Roadmap, bug_report_id, item_id
 from yesmerge.models import FrozenModel
 
 #: The first line of the body of a bug report on a roadmap task, and on the app task.
@@ -45,10 +45,7 @@ def bug_reports(roadmap: Roadmap, after: int, grades: Sequence[Grade]) -> list[I
     for grade in grades:
         if not grade.passed:
             failing[grade.task].append(grade)
-    return [
-        _bug_report(roadmap, f"{item_id(after)}-B{task.removeprefix('T')}", tests)
-        for task, tests in sorted(failing.items())
-    ]
+    return [_bug_report(roadmap, bug_report_id(item_id(after), task), tests) for task, tests in sorted(failing.items())]
 
 
 def _bug_report(roadmap: Roadmap, item: str, failing: Sequence[Grade]) -> Item:

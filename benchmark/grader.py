@@ -11,15 +11,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 from benchmark.records import Grade
-from benchmark.roadmap import Roadmap, item_id
+from benchmark.roadmap import APP_TASK, Roadmap, item_id
 
 #: How long one run of a hidden test may take before it counts as failed.
 TEST_SECONDS = 60
 #: The variable that gives a hidden test the URL of the app.
 APP_URL_VARIABLE = "APP_URL"
-#: The app task: the graded task that the roadmap releases at the seed, and whose one test passes
-#: while the deployed app answers. Its number is 0, before the first roadmap task.
-APP_TASK = item_id(0)
 APP_TEST = "the app answers"
 APP_SYMPTOM = "The app does not answer."
 

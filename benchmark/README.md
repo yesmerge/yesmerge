@@ -59,6 +59,26 @@ The command prints each transcript that holds a token, and exits 1 while one doe
 knows only the tokens of the current token files, so run it before you replace a token in
 `~/.config/yesmerge/test-account.env` or `~/.config/yesmerge/worker.env`.
 
+## The report
+
+```bash
+uv run python -m benchmark report ~/benchmark-results --roadmap benchmark/toy_roadmap
+```
+
+The command reads `records.jsonl` of each folder of `~/benchmark-results`, and prints the measures
+of each arm and of each trajectory. It also prints, for each claim, the difference of each block
+paired by block: its mean, a bootstrap interval over the blocks and the p value of the sign-flip
+test. It lists each commit of the checkout that changed `docs/benchmark/protocol.md` after its
+merge, and writes the figure of the cost by task into `~/benchmark-results/cost-by-task.svg`.
+
+- `--blocks <block> ...` reads only the named blocks, such as the blocks of the full run without
+  those of the pilot.
+- `--pilot` gives every measure and states no claim.
+
+The command refuses a trajectory whose records lack a record that a measure needs, and names the
+trajectory and the record. It leaves out of the analysis each block whose audit found a hit, and
+lists that block with its hits. `measures.py` defines each measure, and `analysis.py` the claims.
+
 ## A roadmap folder
 
 `roadmap.py` describes the files of a roadmap folder. `toy_roadmap/` is a public example: a task

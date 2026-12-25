@@ -79,7 +79,8 @@ class StepRecord(Record):
 
 class Grade(FrozenModel):
     """The grade of one hidden test at a checkpoint: its task, its file, whether it passed, and how
-    many runs it took. A test fails only when both of its runs failed."""
+    many runs it took. A test fails only when both of its runs failed. Every checkpoint holds one
+    grade of the app task, whose `task` is `benchmark.roadmap.APP_TASK`."""
 
     task: str
     test: str
@@ -110,17 +111,19 @@ class TrajectoryRecord(Record):
 
 
 AnyRecord = Handover | StepRecord | CheckpointRecord | TrajectoryRecord
-_RECORD = TypeAdapter[AnyRecord](Annotated[AnyRecord, Field(discriminator="kind")])
-
-
-def read(records: Path) -> list[AnyRecord]:
-    """The records of the file `records`, oldest first, or none when the file does not exist."""
-    if not records.exists():
-        return []
-    return [_RECORD.validate_json(line) for line in records.read_text(encoding="utf-8").splitlines()]
+_RECORD: TypeAdapter[AnyRecord] = TypeAdapter(Annotated[AnyRecord, Field(discriminator="kind")])
 
 
 def append(records: Path, record: AnyRecord) -> None:
     """Append `record` as one JSON line to the file `records`."""
     with records.open("a", encoding="utf-8") as file:
         file.write(record.model_dump_json() + "\n")
+
+
+def read(records: Path) -> list[AnyRecord]:
+    """The records of the file `records`, in the order of their lines, or none when the file does
+    not exist, as in the folder of a trajectory that has not started."""
+    if not records.exists():
+        return []
+    lines = records.read_text(encoding="utf-8").splitlines()
+    return [_RECORD.validate_json(line) for line in lines if line.strip()]

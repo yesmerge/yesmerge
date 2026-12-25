@@ -2,10 +2,10 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
+import container_tools
 import pytest
 
 from benchmark import __main__ as benchmark_main
-from benchmark import run
 from benchmark.audit import step_hits
 from benchmark.roadmap import Roadmap, Seed, load
 
@@ -85,8 +85,8 @@ def driver_tokens(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Token files of the driver in place of the machine's own."""
     (tmp_path / "test-account.env").write_text("GH_TOKEN=github-secret\n", encoding="utf-8")
     (tmp_path / "worker.env").write_text('CLAUDE_CODE_OAUTH_TOKEN="claude-secret"\n', encoding="utf-8")
-    monkeypatch.setattr(run, "TEST_ACCOUNT_FILE", tmp_path / "test-account.env")
-    monkeypatch.setattr(run, "WORKER_FILE", tmp_path / "worker.env")
+    monkeypatch.setattr(container_tools, "TEST_ACCOUNT_FILE", tmp_path / "test-account.env")
+    monkeypatch.setattr(container_tools, "WORKER_FILE", tmp_path / "worker.env")
 
 
 class SecretCase(NamedTuple):
