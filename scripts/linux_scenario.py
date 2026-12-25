@@ -33,7 +33,14 @@ from pathlib import Path
 from typing import NamedTuple
 
 import container_tools
-from container_tools import ContainerError, checked_docker, docker, last_lines, token_files, wait_for_boot
+from container_tools import (
+    TEST_ACCOUNT_TOKEN_FILE,
+    ContainerError,
+    checked_docker,
+    last_lines,
+    token_files,
+    wait_for_boot,
+)
 
 from yesmerge.cli.watchdog import HEARTBEAT_FILE_NAME
 from yesmerge.domain.runner import PASS_INTERVAL, PASS_LAUNCH_BUDGET, PASS_TAIL
@@ -189,7 +196,7 @@ def scenario_a_steps(sample: str, prerequisites: Sequence[str]) -> list[Step]:
                 # The Docker VM of the Mac has less free memory than the default floor of a launch, so
                 # the container lowers the floor as the manual's section *The memory of a launch* says.
                 f"yesmerge config set memory_floor_gb {MEMORY_FLOOR_GB}",
-                f"sed -n 's/^GH_TOKEN=//p' {INBOX}/test-account.env | gh auth login --with-token",
+                f"sed -n 's/^GH_TOKEN=//p' {INBOX}/{TEST_ACCOUNT_TOKEN_FILE} | gh auth login --with-token",
                 "gh auth setup-git",
                 f"yesmerge sample create ~/{sample} --language go",
                 f"cd ~/{sample} && gh repo create {sample} --private --source . --push",
@@ -249,6 +256,7 @@ def run_step(container: str, step: Step) -> int:
     number of failed cases: each printed line that starts with `fail `, or 1 for a step that failed
     without one."""
     script = "\n".join([*PREAMBLE, *step.lines])
+    # Read `DOCKER` through its module at each call, so that a test's replacement of the program takes effect.
     command = [
         *container_tools.DOCKER,
         "exec",
@@ -294,14 +302,18 @@ def run_scenario(files: dict[str, str], with_b: bool) -> int:
         print(error, flush=True)
         failed = 1
     finally:
-        removal = docker(f"remove {container}", "rm", "--force", container)
-    if removal.returncode == 0:
-        return failed
-    print(
-        f"fail remove {container}: exit {removal.returncode}: {last_lines(removal.stderr)}",
-        flush=True,
-    )
-    return failed + 1
+        removal_failed = removal_failures(container)
+    return failed + removal_failed
+
+
+def removal_failures(container: str) -> int:
+    """Remove `container`, and return 1 with its printed failure line when the removal fails, or 0."""
+    try:
+        checked_docker(f"remove {container}", "rm", "--force", container)
+    except ContainerError as error:
+        print(error, flush=True)
+        return 1
+    return 0
 
 
 def run_steps(container: str, files: dict[str, str], with_b: bool) -> int:

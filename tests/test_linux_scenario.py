@@ -294,3 +294,26 @@ def test_main_fails_on_a_checkout_without_a_commit(
 
     assert capsys.readouterr().out.splitlines()[-2:] == ["fail bundle: git bundle exit 128", "failed: 1"]
     assert logged_calls(log)[-1]["arguments"].startswith("rm --force yesmerge-scenario-")
+
+
+@pytest.mark.usefixtures("token_folder")
+def test_main_adds_a_failed_removal_to_the_failed_cases_of_the_steps(
+    fake_docker: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_answers(fake_docker, ("platform_check.py before", "fail a: no\nfail b: no", 1), ("rm --force", "gone", 1))
+
+    assert linux_scenario.main([]) == 1
+
+    failure, summary = capsys.readouterr().out.splitlines()[-2:]
+    assert failure.startswith("fail remove yesmerge-scenario-")
+    assert summary == "failed: 3"
+
+
+def test_a_removal_without_the_docker_program_counts_as_one_failed_case(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(container_tools, "DOCKER", (str(tmp_path / "no-docker"),))
+
+    assert linux_scenario.removal_failures("c") == 1
+
+    assert capsys.readouterr().out.startswith("fail remove c: ")
