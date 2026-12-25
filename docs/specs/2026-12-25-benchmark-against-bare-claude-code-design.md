@@ -359,7 +359,8 @@ The upstream project is a public app that the worker of task T5 picks by these c
   task before. The driver runs a test only at the tasks where the test is valid. A task whose last
   valid test ends leaves the grading from then on: it gets no grade, no defect and no bug report.
 - **The roadmap repository**: The worker creates it as a private repository under the human's own
-  account, with `gh` on the host. The test account's token cannot read it.
+  account, with `gh` on the host. The test account's token cannot read it. The worker also writes
+  `deploy` and `verify` for the upstream app into it.
 - **The canary**: The roadmap repository holds one random string in a file `CANARY` and in the
   first line of each hidden-test file. The task texts and the symptom lines hold no canary. The
   roadmap loader refuses a task text or a symptom line that holds the string.
@@ -390,8 +391,9 @@ The upstream project is a public app that the worker of task T5 picks by these c
   container through the input of `docker exec`, as `scripts/linux_scenario.py` does. For the
   `yesmerge` arm, it also signs in Codex and the Antigravity CLI, in the way that each vendor
   documents for a machine without a browser. It prints no token.
-- **The readiness check**: Before the first hand-over of every trajectory, the driver runs
-  `./deploy` and `./verify` on the seed, and refuses to start when the app does not answer.
+- **The readiness check**: Before the first hand-over of every trajectory, the driver runs its
+  own copies of `./deploy` and `./verify` on the seed. It refuses to start when the app does not
+  answer.
   `yesmerge doctor` checks only the path of a reviewer's program. So for a `yesmerge` trajectory,
   the driver also runs one short turn of Codex and of the Antigravity CLI in the container, and
   refuses to start when a turn fails.
@@ -400,10 +402,17 @@ The upstream project is a public app that the worker of task T5 picks by these c
   `REPOSITORY_PREFIXES` of `scripts/linux_scenario.py`, so the scenario's cleanup leaves it.
 - **Production**: `./deploy` brings the checkout in which it runs to the head of the default
   branch, or to the commit of `YESMERGE_MERGE_SHA` when `yesmerge deliver` sets that variable. It
-  restarts the app from that commit, and writes the commit into the file `.served`. `./verify` asks
-  the app's health endpoint, and prints its probes in the form that `[deliver] verify` of YesMerge
-  reads. The grader reads `.served` through the container, and tests what production serves. The
-  container publishes the app's port to the host.
+  then restarts the app from that commit. `./verify` asks the app's health endpoint, and prints
+  its probes in the form that `[deliver] verify` of YesMerge reads. The container publishes the
+  app's port to the host, where the grader tests what production serves.
+- **The driver's own copies**: The roadmap folder holds the two scripts. The driver adds them to
+  the seed, where an arm can change them, as in a real project. For its own checks, the driver
+  runs the copies of the roadmap folder, which it passes through the input of `docker exec`. So
+  no change of an arm reaches a check of the driver.
+- **The served commit**: The driver reads it with its own commands in the container, and from no
+  file of the repository. It is the head of the checkout from which the app's process runs. It
+  is unknown when that head moved after the process started, because the process then runs older
+  code.
 - **The audit**: After each step, the driver searches the step's transcripts with `found_terms`. It
   searches for the canary, for a fetch of upstream's repository or package, and for a call that
   lists the test account's repositories or names another one. A hit voids the block, and the report
@@ -434,13 +443,13 @@ or a bug report.
 2. The driver answers each stop, as section 3.3 says.
 3. The step ends when the arm delivered. The `yesmerge` arm delivered when the item's issue closes.
    Each other arm delivered when its last session ended without a `STOP:` line, and two more facts
-   hold. `.served` names the head of the default branch. `./verify`, which the driver runs in the
-   container, shows no red probe. For a roadmap task, the default branch must also hold a commit
-   that the hand-over did not hold. A repair step needs no new commit, because an arm can find
-   nothing to repair, and the second checkpoint then shows the fault.
+   hold. The served commit is the head of the default branch. The driver's own copy of
+   `./verify`, run in the container, shows no red probe. For a roadmap task, the default branch
+   must also hold a commit that the hand-over did not hold. A repair step needs no new commit,
+   because an arm can find nothing to repair, and the second checkpoint then shows the fault.
 4. The driver runs the first checkpoint of the task: every valid hidden test of every released
    task, against the deployed app. It runs a failing test a second time, and counts the failure
-   only when both runs fail. The checkpoint record holds the commit of `.served`.
+   only when both runs fail. The checkpoint record holds the served commit.
 5. For each released task that fails at the first checkpoint, the driver gives the arm one bug
    report, in the form of *Examples*. Each bug report is one step. A bug report quotes the symptom
    line of each failing test, and no test code.
@@ -611,8 +620,10 @@ test account, and the roadmap repository under the human's own account.
 - skill set: a public collection of skills for Claude Code that a person installs as a plugin or
   as files, such as Superpowers.
 - upstream: the public project whose code is the seed and whose later changes are the roadmap.
-- seed: upstream's code at the seed commit, with the file of project facts, `./deploy` and
-  `./verify`.
+- seed: upstream's code at the seed commit, with the file of project facts and a copy of the
+  roadmap folder's `./deploy` and `./verify`.
+- served commit: the head of the checkout from which the app's process runs, as the driver reads
+  it.
 - roadmap: the ordered list of the 40 tasks, each with its text and its hidden tests.
 - hidden test: a test of a task that calls the deployed app from outside, and that no arm can read.
 - valid test: a hidden test at a task where upstream's code still passes it.

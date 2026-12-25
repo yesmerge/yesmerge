@@ -58,18 +58,21 @@ tasks:
    YesMerge leaves it out. Add the folder to the paths of ruff and of the type check in
    `pyproject.toml`.
 2. Add `benchmark/roadmap.py` with the model of a roadmap folder. The model holds the seed's
-   repository and commit, and the ordered tasks. A task holds its title, its body, the file count
-   of upstream's change and its hidden test files. A hidden test holds its symptom line and the
-   last task at which it is valid. The function that loads a folder refuses a task without a
-   hidden test, and a task text or a symptom line that holds the canary.
+   repository and commit, the scripts `deploy` and `verify`, and the ordered tasks. A task holds
+   its title, its body, the file count of upstream's change and its hidden test files. A hidden
+   test holds its symptom line and the last task at which it is valid. The function that loads a
+   folder refuses a task without a hidden test, and a task text or a symptom line that holds the
+   canary.
 3. Add the toy roadmap `benchmark/toy_roadmap/`. Its seed is a Python app of about 100 lines that
-   serves an HTTP API with a health endpoint, with `./deploy` and `./verify`. It has two tasks with
-   one hidden test each. The toy roadmap is public, and serves only the driver's own tests and a
-   first try of a reader.
-4. Add `benchmark/container.py` with five functions:
+   serves an HTTP API with a health endpoint. The folder holds `deploy` and `verify`. It has two
+   tasks with one hidden test each. The toy roadmap is public, and serves only the driver's own
+   tests and a first try of a reader.
+4. Add `benchmark/container.py` with seven functions:
    - one starts the container of a trajectory;
    - one runs a command in the container as the new user;
    - one writes the tokens through the input of `docker exec`;
+   - one runs a script of the host through the input of `docker exec`;
+   - one reads the served commit, as *The served commit* of section 3.5 says;
    - one copies a folder out;
    - one removes the container.
 
@@ -78,11 +81,12 @@ tasks:
    `scripts/linux_scenario/Dockerfile`.
 5. Add `benchmark/grader.py` with the function of a checkpoint. The function takes the count of
    released tasks. It runs each hidden test from its own task through its last valid task against
-   the deployed app, and runs a failing test a second time. It returns the result of each test, and
-   the commit of `.served`.
+   the deployed app, and runs a failing test a second time. It returns the result of each test.
 6. Add `benchmark/run.py` with the step loop for the arm `bare`:
-   - Create the trajectory's private repository from the seed, and add the file of project facts and
-     `RISKS.md`.
+   - Create the trajectory's private repository from the seed. Add the file of project facts,
+     `RISKS.md` and a copy of the roadmap folder's two scripts.
+   - Run the readiness check with the scripts of the roadmap folder, not with the repository's
+     copies.
    - For each task, append the `handover` record. Build the command of the headless session with
      `headless_command`, with the prompt of *Examples* of the head, and wait for its end.
    - Resume a session that ends with a `STOP:` line: build the command again with `--resume` in
@@ -90,7 +94,7 @@ tasks:
    - Copy the transcripts out, and read the tokens of the step with the reader of
      `src/yesmerge/origins/transcripts.py`.
    - Append the step record to `records.jsonl`, run the first checkpoint, and append the checkpoint
-     record.
+     record with the served commit.
    - After the last task, measure the default branch, and append the trajectory record.
 7. Add `benchmark/__main__.py` with the command `run` and its flags `--arm`, `--block` and
    `--roadmap`.
@@ -100,7 +104,9 @@ tasks:
      launch, a resumed turn and the token counts of the records;
    - one test of the first and the last task of a hidden test's valid range;
    - one parametrized test of the refusals of the roadmap loader;
-   - one test of the second run of a failing hidden test.
+   - one test of the second run of a failing hidden test;
+   - one test that a changed `./verify` of the repository leaves the driver's check as it was;
+   - one test of a served commit that is unknown.
 9. Add `benchmark/README.md` with the two commands of the head, and add the folder to
    *The building blocks* of `docs/architecture.md`.
 10. Run `uv run pytest tests/test_benchmark_run.py tests/test_architecture.py`. Then run
