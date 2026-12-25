@@ -22,8 +22,6 @@ FIGURE_FILE = "cost-by-task.svg"
 #: A roadmap task of this many changed files or more counts as a large change.
 LARGE_CHANGE_FILES = 3
 ARM_ORDER = ("bare", "bare-review", "skills", "yesmerge")
-#: The widths of the columns of the arm, of the model and of a token count.
-ARM_WIDTH, MODEL_WIDTH, TOKEN_WIDTH = 12, 24, 15
 
 
 def read_measures(results: Path, roadmap: Roadmap, blocks: Sequence[int]) -> list[Measures]:
@@ -75,15 +73,33 @@ def _arm_rank(arm: str) -> int:
     return ARM_ORDER.index(arm) if arm in ARM_ORDER else len(ARM_ORDER)
 
 
-def _arm_table(by_arm: dict[str, list[Measures]]) -> str:
-    lines = [f"{'arm':<{ARM_WIDTH}} trajectories  production defects  list price  active hours  stops  first-pass rate"]
-    for arm, trajectories in by_arm.items():
-        lines.append(
-            f"{arm:<{ARM_WIDTH}} {len(trajectories):>12}  {_mean(trajectories, lambda one: sum(one.defects)):>18.1f}"
-            f"  {_mean(trajectories, lambda one: one.list_price):>10.2f}  {_mean(trajectories, lambda one: one.active_hours):>12.1f}"
-            f"  {_mean(trajectories, lambda one: len(one.stops)):>5.1f}  {_mean(trajectories, _first_pass_rate):>15.0%}"
+def _table(header: Sequence[str], rows: Sequence[Sequence[str]], names: int = 1) -> str:
+    """A text table: the first `names` columns aligned left, every other column aligned right."""
+    widths = [max(len(cell) for cell in column) for column in zip(header, *rows, strict=True)]
+    return "\n".join(
+        "  ".join(
+            cell.ljust(width) if index < names else cell.rjust(width)
+            for index, (cell, width) in enumerate(zip(line, widths, strict=True))
         )
-    return "\n".join(lines)
+        for line in (header, *rows)
+    )
+
+
+def _arm_table(by_arm: dict[str, list[Measures]]) -> str:
+    header = ("arm", "trajectories", "production defects", "list price", "active hours", "stops", "first-pass rate")
+    rows = [
+        (
+            arm,
+            str(len(trajectories)),
+            f"{_mean(trajectories, lambda one: sum(one.defects)):.1f}",
+            f"{_mean(trajectories, lambda one: one.list_price):.2f}",
+            f"{_mean(trajectories, lambda one: one.active_hours):.1f}",
+            f"{_mean(trajectories, lambda one: len(one.stops)):.1f}",
+            f"{_mean(trajectories, _first_pass_rate):.0%}",
+        )
+        for arm, trajectories in by_arm.items()
+    ]
+    return _table(header, rows)
 
 
 def _mean(trajectories: Sequence[Measures], measure: Callable[[Measures], float]) -> float:
@@ -131,44 +147,63 @@ def _interval(interval: tuple[float, float] | None) -> str:
 
 
 def _trajectory_table(chosen: Sequence[Measures]) -> str:
-    lines = [
-        f"{'arm':<{ARM_WIDTH}} block  defects  list price  bug reports  defect steps  active hours  stops"
-        "  source lines  cognitive complexity"
-    ]
-    lines.extend(
-        f"{one.arm:<{ARM_WIDTH}} {one.block:>5}  {sum(one.defects):>7}  {one.list_price:>10.2f}  {one.bug_reports:>11}"
-        f"  {one.defect_steps:>12}  {one.active_hours:>12.1f}  {len(one.stops):>5}  {one.source_lines or '-':>12}"
-        f"  {one.cognitive_complexity:>20}"
-        for one in chosen
+    header = (
+        "arm",
+        "block",
+        "defects",
+        "list price",
+        "bug reports",
+        "defect steps",
+        "active hours",
+        "stops",
+        "source lines",
+        "cognitive complexity",
     )
-    return "\n".join(lines)
+    rows = [
+        (
+            one.arm,
+            str(one.block),
+            str(sum(one.defects)),
+            f"{one.list_price:.2f}",
+            str(one.bug_reports),
+            str(one.defect_steps),
+            f"{one.active_hours:.1f}",
+            str(len(one.stops)),
+            str(one.source_lines or "-"),
+            str(one.cognitive_complexity),
+        )
+        for one in chosen
+    ]
+    return _table(header, rows)
 
 
 def _tokens(by_arm: dict[str, list[Measures]]) -> str:
-    lines = [
-        f"{'arm':<{ARM_WIDTH}} {'model':<{MODEL_WIDTH}} {'input':>{TOKEN_WIDTH}} {'output':>{TOKEN_WIDTH}}"
-        f" {'cache write':>{TOKEN_WIDTH}} {'cache read':>{TOKEN_WIDTH}}   tokens of every trajectory"
+    """The tokens of every trajectory of each arm, by model and class."""
+    header = ("arm", "model", "input", "output", "cache write", "cache read")
+    rows = [
+        (arm, model, *(f"{count:,}" for count in (counts.input, counts.output, counts.cache_write, counts.cache_read)))
+        for arm, trajectories in by_arm.items()
+        for model, counts in sorted(summed_usage(one.tokens for one in trajectories).items())
     ]
-    for arm, trajectories in by_arm.items():
-        for model, counts in sorted(summed_usage(one.tokens for one in trajectories).items()):
-            classes = (counts.input, counts.output, counts.cache_write, counts.cache_read)
-            lines.append(
-                f"{arm:<{ARM_WIDTH}} {model:<{MODEL_WIDTH}} "
-                + " ".join(f"{count:>{TOKEN_WIDTH},}" for count in classes)
-            )
-    return "\n".join(lines)
+    return _table(header, rows, names=2)
 
 
 def _first_pass_by_size(by_arm: dict[str, list[Measures]], roadmap: Roadmap) -> str:
     large = [task.changed_files >= LARGE_CHANGE_FILES for task in roadmap.tasks]
-    lines = [f"{'arm':<{ARM_WIDTH}} first-pass rate, 1 or 2 files  3 or more files"]
-    for arm, trajectories in by_arm.items():
-        rates = [
-            _share([one.first_pass[index] for one in trajectories for index, big in enumerate(large) if big is size])
-            for size in (False, True)
-        ]
-        lines.append(f"{arm:<{ARM_WIDTH}} {rates[0]:>29}  {rates[1]:>15}")
-    return "\n".join(lines)
+    header = ("arm", "first-pass rate, 1 or 2 files", "3 or more files")
+    rows = [
+        (
+            arm,
+            *(
+                _share(
+                    [one.first_pass[index] for one in trajectories for index, big in enumerate(large) if big is size]
+                )
+                for size in (False, True)
+            ),
+        )
+        for arm, trajectories in by_arm.items()
+    ]
+    return _table(header, rows)
 
 
 def _share(passes: Sequence[bool]) -> str:

@@ -138,7 +138,7 @@ def test_the_report_of_six_blocks_finds_that_yesmerge_avoids_defects(
     assert code == 0
     assert "It states no claim about a difference between arms." in printed
     assert "H1" not in printed
-    assert "bare             3" in printed
+    assert printed.splitlines()[1].split()[:2] == ["bare", "3"]
 
 
 def test_a_void_block_leaves_the_analysis_and_the_report_lists_its_hit(

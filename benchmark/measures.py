@@ -55,6 +55,7 @@ class Measures:
     defect_steps: int
     active_hours: float
     stops: tuple[tuple[str, Stop], ...]
+    #: The list price of each roadmap task with the repair steps that the driver filed after it.
     cost_by_task: tuple[float, ...]
     source_lines: int | None
     cognitive_complexity: int
@@ -148,19 +149,23 @@ def measures(records: TrajectoryRecords, roadmap: Roadmap) -> Measures:
 
 
 def _check_complete(records: TrajectoryRecords, tasks: Sequence[str], first: dict[str, States]) -> None:
+    missing = next((need for task in tasks for met, need in _needs(records, task, first) if not met), None)
+    if missing is not None:
+        raise ReportError(f"{records.folder}: {missing}")
+
+
+def _needs(records: TrajectoryRecords, task: str, first: dict[str, States]) -> list[tuple[bool, str]]:
+    """Each record that roadmap task `task` needs, in the order of the run: whether the records hold
+    it, and the refusal when they do not."""
     items = {step.item for step in records.steps}
     seconds = {checkpoint.task for checkpoint in records.checkpoints if checkpoint.checkpoint == "second"}
-    for task in tasks:
-        if task not in items:
-            raise ReportError(f"{records.folder}: no step record of {task}")
-        if task not in first:
-            raise ReportError(f"{records.folder}: no first checkpoint of {task}")
-        reports = [bug_report_id(task, failing) for failing, passing in first[task].items() if not passing]
-        for report in reports:
-            if report not in items:
-                raise ReportError(f"{records.folder}: no step record of the bug report {report}")
-        if reports and task not in seconds:
-            raise ReportError(f"{records.folder}: no second checkpoint of {task}, which has a bug report")
+    reports = [bug_report_id(task, failing) for failing, passing in first.get(task, {}).items() if not passing]
+    return [
+        (task in items, f"no step record of {task}"),
+        (task in first, f"no first checkpoint of {task}"),
+        *((report in items, f"no step record of the bug report {report}") for report in reports),
+        (not reports or task in seconds, f"no second checkpoint of {task}, which has a bug report"),
+    ]
 
 
 def _price(steps: Sequence[StepRecord], folder: Path) -> float:
