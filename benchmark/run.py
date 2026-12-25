@@ -27,13 +27,13 @@ import tempfile
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from benchmark import audit, container, feedback, grader, records
 from benchmark.container import HOME, TOKENS
@@ -388,13 +388,13 @@ def _step(trajectory: Trajectory, item: Item) -> None:
     _session_step(item, _session_run(trajectory, handover, fresh=fresh))
 
 
-class _Progress(FrozenModel):
+class _Progress(BaseModel):
     """The state of a step in work, which a resume reads, because the step record comes only at the
     step's end: its stops and waits, whether its turns ended, whether it passed the step cap, and
     when the driver last wrote the state."""
 
-    stops: tuple[Stop, ...] = ()
-    waits: tuple[Wait, ...] = ()
+    stops: list[Stop] = Field(default_factory=list[Stop])
+    waits: list[Wait] = Field(default_factory=list[Wait])
     turns_ended: bool = False
     capped: bool = False
     saved_at: datetime
@@ -412,19 +412,18 @@ def _session_run(trajectory: Trajectory, handover: Handover, *, fresh: bool) -> 
         effort=EFFORT_OF_ROLE[WORKER_ROLE],
         settings=SESSION_SETTINGS,
     )
-    turns = _SessionRun(trajectory=trajectory, session=session, handover=handover)
+    turns = _SessionRun(
+        trajectory=trajectory, session=session, handover=handover, progress=_Progress(saved_at=handover.at)
+    )
     if fresh:
         return turns
-    path = turns.progress_file
-    progress = _Progress.model_validate_json(path.read_text(encoding="utf-8")) if path.exists() else None
-    last = handover.at if progress is None else max(progress.saved_at, handover.at)
-    if progress is not None:
-        turns.stops, turns.waits = list(progress.stops), list(progress.waits)
-        turns.turns_ended, turns.capped = progress.turns_ended, progress.capped
+    if turns.progress_file.exists():
+        turns.progress = _Progress.model_validate_json(turns.progress_file.read_text(encoding="utf-8"))
+    last = max(turns.progress.saved_at, handover.at)
     if _saved(trajectory, handover.session_id):
         last = max(last, _last_write(trajectory, handover.session_id))
     now = datetime.now(UTC)
-    turns.waits.append(Wait(start=min(last, now), end=now))
+    turns.progress.waits.append(Wait(start=min(last, now), end=now))
     return turns
 
 
@@ -434,18 +433,19 @@ def _session_step(item: Item, turns: _SessionRun) -> None:
     `CONTINUE_ANSWER`. At the cap, the driver closes each open pull request of the repository."""
     trajectory, session_id = turns.trajectory, turns.session.session_id
     container.checked_run(trajectory.container, f"pkill --full '[ ]{session_id}' || true")
-    if not turns.turns_ended:
+    progress = turns.progress
+    if not progress.turns_ended:
         answer = CONTINUE_ANSWER if _saved(trajectory, session_id) else prompt(item)
         while (printed := turns.turn(answer)) is not None and (risk := stop_line(printed)) is not None:
-            turns.stops.append(Stop(kind="risk", named=risk, at=datetime.now(UTC)))
+            progress.stops.append(Stop(kind="risk", named=risk, at=datetime.now(UTC)))
             print(f"stop {item.id}: {risk}", flush=True)
             answer = STOP_ANSWER
-        turns.turns_ended, turns.capped = True, printed is None
+        progress.turns_ended, progress.capped = True, printed is None
         turns.save()
-    if turns.capped:
+    if progress.capped:
         container.checked_run(trajectory.container, CLOSE_OPEN_PULL_REQUESTS, trajectory.checkout)
     handover = turns.handover
-    delivered = not turns.capped and _delivered(trajectory, handover.head, needs_commit=item.needs_commit)
+    delivered = not progress.capped and _delivered(trajectory, handover.head, needs_commit=item.needs_commit)
     transcripts = trajectory.folder / "transcripts" / item.id
     shutil.rmtree(transcripts, ignore_errors=True)
     transcripts.parent.mkdir(exist_ok=True)
@@ -458,18 +458,20 @@ def _session_step(item: Item, turns: _SessionRun) -> None:
             block=trajectory.block,
             item=item.id,
             task=item.task,
-            stops=tuple(turns.stops),
-            waits=tuple(turns.waits),
+            stops=tuple(progress.stops),
+            waits=tuple(progress.waits),
             tokens=usage_by_model(session_id, FIRST_TIME, LAST_TIME, projects_root=transcripts),
             start=handover.at,
             end=datetime.now(UTC),
             delivered=delivered,
-            cap=Cap() if turns.capped else None,
+            cap=Cap() if progress.capped else None,
             audit_hits=audit.step_hits(transcripts, trajectory.roadmap, trajectory.container),
         )
     )
     turns.progress_file.unlink(missing_ok=True)
-    print(f"step {item.id}: {'capped' if turns.capped else 'delivered' if delivered else 'not delivered'}", flush=True)
+    print(
+        f"step {item.id}: {'capped' if progress.capped else 'delivered' if delivered else 'not delivered'}", flush=True
+    )
 
 
 #: Copies the transcript of one session, and the folder of its subagents, with their project folders, into
@@ -496,17 +498,14 @@ CLOSE_OPEN_PULL_REQUESTS = (
 
 @dataclass
 class _SessionRun:
-    """The turns of the session of one step, and the stops, the waits and the cap of the step. The
-    active time of the step is the time since its hand-over without its waits. `save` writes the
-    state into the progress file of the step, at each turn, wait and cap."""
+    """The turns of the session of one step, and the progress of the step. The active time of the
+    step is the time since its hand-over without its waits. `save` writes the progress into the
+    progress file of the step, at each turn, wait and cap."""
 
     trajectory: Trajectory
     session: claude.HeadlessSession
     handover: Handover
-    stops: list[Stop] = field(default_factory=list[Stop])
-    waits: list[Wait] = field(default_factory=list[Wait])
-    turns_ended: bool = False
-    capped: bool = False
+    progress: _Progress
 
     @property
     def progress_file(self) -> Path:
@@ -515,20 +514,14 @@ class _SessionRun:
     def save(self) -> None:
         """Write the state of the step through a new file that replaces the old one, so that a
         failure never leaves half a file."""
-        progress = _Progress(
-            stops=tuple(self.stops),
-            waits=tuple(self.waits),
-            turns_ended=self.turns_ended,
-            capped=self.capped,
-            saved_at=datetime.now(UTC),
-        )
+        self.progress.saved_at = datetime.now(UTC)
         self.progress_file.parent.mkdir(exist_ok=True)
         draft = self.progress_file.with_suffix(".draft")
-        draft.write_text(progress.model_dump_json(), encoding="utf-8")
+        draft.write_text(self.progress.model_dump_json(), encoding="utf-8")
         draft.replace(self.progress_file)
 
     def remaining_seconds(self) -> float:
-        waited = sum((wait.end - wait.start for wait in self.waits), timedelta())
+        waited = sum((wait.end - wait.start for wait in self.progress.waits), timedelta())
         return (STEP_CAP - (datetime.now(UTC) - self.handover.at - waited)).total_seconds()
 
     def turn(self, answer: str) -> str | None:
@@ -548,7 +541,7 @@ class _SessionRun:
                 refused_at = datetime.now(UTC)
                 print(f"wait {self.handover.item}: refused for the usage limit at {refused_at:%H:%M} UTC", flush=True)
                 time.sleep(RATE_LIMIT_PAUSE_SECONDS)
-                self.waits.append(Wait(start=refused_at, end=datetime.now(UTC)))
+                self.progress.waits.append(Wait(start=refused_at, end=datetime.now(UTC)))
                 continue
             if done.returncode != 0:
                 raise RunError(

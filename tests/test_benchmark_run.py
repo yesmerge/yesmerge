@@ -20,7 +20,6 @@ from benchmark.records import Cap, CheckpointRecord, Grade, Handover, StepRecord
 from benchmark.roadmap import RoadmapError, load
 from yesmerge.domain.model_roles import EFFORT_OF_ROLE, MODEL_OF_ROLE, WORKER_ROLE
 from yesmerge.models.usage import TokenCounts
-from yesmerge.origins import claude
 from yesmerge.store.connection import take_lock
 from yesmerge.store.slot_locks import write_holder
 
@@ -384,10 +383,9 @@ def test_the_pilot_limit_hands_out_no_item_and_keeps_the_container(
 
 def session_run(folder: Path, at: datetime | None = None) -> run._SessionRun:  # pyright: ignore[reportPrivateUsage]
     """The session of step T01 over the toy roadmap, whose trajectory keeps its files in `folder`."""
-    session = claude.HeadlessSession(session_id=str(SESSIONS[0]), model="m", effort=None, settings=None)
     started = Handover(arm="bare", block=0, item="T01", session_id=str(SESSIONS[0]), at=at or datetime.now(UTC))
     steps = run.Trajectory(arm="bare", block=0, roadmap=load(TOY_ROADMAP), container="c", port=1, folder=folder)
-    return run._SessionRun(trajectory=steps, session=session, handover=started)  # pyright: ignore[reportPrivateUsage]
+    return run._session_run(steps, started, fresh=True)  # pyright: ignore[reportPrivateUsage]
 
 
 RATE_LIMITED = json.dumps({"type": "assistant", "error": "rate_limit", "message": {}})
@@ -405,7 +403,7 @@ def test_a_turn_refused_for_the_usage_limit_runs_again_and_records_the_wait(
 
     assert printed is not None
     assert "Done." in printed
-    (wait,) = turns.waits
+    (wait,) = turns.progress.waits
     assert wait.start > before
 
 
