@@ -363,6 +363,19 @@ def test_a_discard_reverts_each_change_removes_each_untracked_file_and_keeps_the
     assert (repository / "build" / "generated.py").exists()
 
 
+def test_a_discard_keeps_a_file_that_only_the_discarded_ignore_rule_ignores_and_raises(
+    python_repository: tuple[Path, str],
+) -> None:
+    """The worker's edit of `.gitignore` ignores `scratch/`, which the rule of `HEAD` does not."""
+    repository, _ = python_repository
+    (repository / ".gitignore").write_text("build/\nscratch/\n", encoding="utf-8")
+    (repository / "scratch").mkdir()
+    (repository / "scratch" / "kept.txt").write_text("kept\n", encoding="utf-8")
+    with pytest.raises(YesMergeError, match="still has changed or untracked files after the discard"):
+        origin_git.discard_changes(repository, CALL_TIMEOUT)
+    assert (repository / "scratch" / "kept.txt").exists()
+
+
 def test_the_python_files_and_the_changed_ones_count_untracked_files_and_skip_ignored_ones_and_dated_records(
     python_repository: tuple[Path, str],
 ) -> None:

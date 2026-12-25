@@ -299,12 +299,13 @@ def is_clean(folder: Path, timeout: float) -> bool:
 def discard_changes(folder: Path, timeout: float) -> list[str]:
     """Discard each change and each untracked file that git does not ignore in the worktree that
     holds `folder`, so that `is_clean` holds after it. Returns the paths that the discard reverted
-    or removed. Ignored files stay, such as a `.venv` folder."""
+    or removed. Ignored files stay, such as a `.venv` folder. The clean runs before the reset, by the
+    ignore rules that the status read, because the reset can take an ignore rule away."""
     status = ["git", "-C", str(folder), "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"]
     discarded = [entry[_STATUS_CODE_WIDTH:] for entry in run_unstripped(status, timeout).split("\0") if entry]
-    _git(folder, ["reset", "--hard", "--quiet"], timeout)
     # A second --force also removes an untracked folder that holds a repository of its own.
     _git(folder, ["clean", "-d", "--force", "--force", "--quiet"], timeout)
+    _git(folder, ["reset", "--hard", "--quiet"], timeout)
     if not is_clean(folder, timeout):
         raise YesMergeError(f"{folder} still has changed or untracked files after the discard")
     return discarded
