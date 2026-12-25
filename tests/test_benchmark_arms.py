@@ -650,11 +650,23 @@ def test_the_scenario_driver_runs_one_part_alone(
     assert ran == [called]
 
 
+#: The seconds that the help of the scenario driver may take, so that a failed write ends the test.
+HELP_SECONDS = 60
+
+
 def test_the_scenario_driver_runs_from_its_input_as_the_container_runs_it(tmp_path: Path) -> None:
+    # The driver holds "❯", which the code page of Windows cannot encode, so the input is UTF-8, as
+    # in the container.
     script = human.SCENARIO_DRIVER.read_text(encoding="utf-8")
 
     done = subprocess.run(
-        [sys.executable, "-I", "-", str(tmp_path), "--help"], input=script, capture_output=True, text=True, check=False
+        [sys.executable, "-I", "-", str(tmp_path), "--help"],
+        input=script,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=HELP_SECONDS,
+        check=False,
     )
 
     assert done.returncode == 0, done.stderr
