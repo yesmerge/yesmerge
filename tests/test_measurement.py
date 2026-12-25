@@ -49,7 +49,7 @@ def test_the_numbers_split_source_from_tests_and_the_module_row_counts_in_its_fi
 
 
 def test_the_size_counts_parse_each_source_file_and_each_source_file_holds_its_own() -> None:
-    source = b"class K:\n    def m(self, a, /, b, *c, d, **e):\n        pass\n\nasync def f():\n    pass"
+    source = b'class K:\n    def m(self, a, /, b, *c, d, **e):\n        """Pass."""\n\nasync def f():\n    pass  # done'
     measured = parse_measurement(
         outputs([ruff_finding("tests/test_a.py", 1)], [], {"app/a.py": source, "app/b.py": b"x = 1\n"}), TEST_PATHS
     )
@@ -61,8 +61,8 @@ def test_the_size_counts_parse_each_source_file_and_each_source_file_holds_its_o
         6,
     )
     assert measured.per_file == {
-        "app/a.py": FileTotals(lines=6, functions=2, classes=1, parameters=6),
-        "app/b.py": FileTotals(lines=1, functions=0, classes=0, parameters=0),
+        "app/a.py": FileTotals(lines=6, code_lines=4, functions=2, classes=1, parameters=6),
+        "app/b.py": FileTotals(lines=1, code_lines=1, functions=0, classes=0, parameters=0),
         "tests/test_a.py": FileTotals(cyclomatic=1),
     }
 
@@ -96,9 +96,10 @@ def test_the_tools_may_run_in_another_folder_than_the_measured_tree() -> None:
         parse_measurement(relative_to_the_folder, TEST_PATHS)
 
 
-def test_a_source_file_that_does_not_parse_is_refused() -> None:
+@pytest.mark.parametrize("source", [b"def (:\n", b"# coding: hex\nx = 1\n"], ids=["syntax", "encoding"])
+def test_a_source_file_that_does_not_parse_is_refused(source: bytes) -> None:
     with pytest.raises(YesMergeError, match="app/a.py does not parse"):
-        parse_measurement(outputs([], [], {"app/a.py": b"def (:\n"}), TEST_PATHS)
+        parse_measurement(outputs([], [], {"app/a.py": source}), TEST_PATHS)
 
 
 @pytest.mark.parametrize(

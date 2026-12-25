@@ -1,2 +1,2 @@
-The pull request outgrew the forecast of its backlog issue. Its added source lines minus its removed source lines reached <forecast_overrun_multiple> times the count that the line `**Forecast:** <count> net source lines` of the issue gives.
+The pull request outgrew the forecast of its backlog issue. Its added code lines minus its removed code lines reached <forecast_overrun_multiple> times the count that the line `**Forecast:** <count> code lines` of the issue gives. A code line is a line of a Python source file that holds code, outside a comment and a docstring. An issue filed before 2026-12-25 writes the line as `**Forecast:** <count> net source lines`, which counted every line, also a docstring, a comment and a blank line.
 - Answer `keep` or `change`.

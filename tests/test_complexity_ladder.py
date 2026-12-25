@@ -148,20 +148,31 @@ def test_the_size_smell_fires_when_a_tier_human_head_crosses_it(
     )
 
 
+def with_code_lines(checkpoint: ComplexityCheckpoint, head_code_lines: int | None) -> ComplexityCheckpoint:
+    """The row with 100 code lines in its source file at the merge base and `head_code_lines` at the head."""
+    change = checkpoint.per_file["src/app.py"]
+    with_code = FileChange(
+        base=change.base.model_copy(update={"code_lines": 100}),
+        head=change.head.model_copy(update={"code_lines": head_code_lines}),
+    )
+    return checkpoint.model_copy(update={"per_file": {**checkpoint.per_file, "src/app.py": with_code}})
+
+
 @pytest.mark.parametrize(
-    ("forecast", "head_lines", "expected"),
+    ("forecast", "head_code_lines", "expected"),
     [
-        (100, 190, "forecast 100 source lines, built +90 (0.90x)"),
-        (100, 250, "⚠ forecast 100 source lines, built +150 (1.50x) — at or above 1.5x"),
-        (200, 399, "forecast 200 source lines, built +299 (<1.50x)"),
-        (0, 100, "forecast 0 source lines, built +0"),
-        (0, 101, "⚠ forecast 0 source lines, built +1 — any growth past a forecast of 0"),
-        (100, None, "forecast 100 source lines, built unavailable"),
+        (100, 190, "forecast 100 code lines, built +90 (0.90x)"),
+        (100, 250, "⚠ forecast 100 code lines, built +150 (1.50x) — at or above 1.5x"),
+        (200, 399, "forecast 200 code lines, built +299 (<1.50x)"),
+        (0, 100, "forecast 0 code lines, built +0"),
+        (0, 101, "⚠ forecast 0 code lines, built +1 — any growth past a forecast of 0"),
+        (100, None, "forecast 100 code lines, built unavailable"),
     ],
     ids=["under", "at-the-multiple", "just-under-the-multiple", "zero", "past-zero", "unrecorded"],
 )
-def test_the_forecast_note(forecast: int, head_lines: int | None, expected: str) -> None:
-    found = ladder(row("feature", 20, lines=head_lines))
+def test_the_forecast_note_counts_the_code_lines(forecast: int, head_code_lines: int | None, expected: str) -> None:
+    """The source file keeps its 100 lines in all, so only the code lines can move the note."""
+    found = ladder(with_code_lines(row("feature", 20, lines=100), head_code_lines))
     assert forecast_note(found, forecast, 1.5) == expected
 
 

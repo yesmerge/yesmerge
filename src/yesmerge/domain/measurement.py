@@ -2,6 +2,7 @@
 their output, the size counts of a source file, and the split of source files from test files."""
 
 import ast
+import importlib.util
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
@@ -9,6 +10,7 @@ from pathlib import Path, PurePosixPath
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, TypeAdapter, ValidationError
 
+from yesmerge.domain.code_change import code_line_count
 from yesmerge.models import FrozenModel, YesMergeError
 from yesmerge.models.complexity import MISSING_FILE, FileChange, FileTotals, Measurement, Totals
 
@@ -158,6 +160,7 @@ def _file_totals(cognitive: int, cyclomatic: int, counts: Counter[str] | None) -
         cognitive=cognitive,
         cyclomatic=cyclomatic,
         lines=counts["lines"],
+        code_lines=counts["code_lines"],
         functions=counts["functions"],
         classes=counts["classes"],
         parameters=counts["parameters"],
@@ -165,13 +168,16 @@ def _file_totals(cognitive: int, cyclomatic: int, counts: Counter[str] | None) -
 
 
 def _source_counts(path: str, source: bytes) -> Counter[str]:
-    """The lines, functions, classes and parameters of one source file. `ast` reads the bytes, so it
-    applies the encoding rules Python itself applies to a source file."""
+    """The lines, the code lines, functions, classes and parameters of one source file. `ast` reads
+    the bytes, and `decode_source` decodes them for the count of code lines, so both apply the
+    encoding rules Python itself applies to a source file."""
     try:
         tree = ast.parse(source)
-    except SyntaxError as error:
+        code_lines = code_line_count(importlib.util.decode_source(source))
+    except (SyntaxError, ValueError, LookupError) as error:
         raise YesMergeError(f"{path} does not parse: {error}") from error
-    counts = Counter[str](lines=source.count(b"\n") + (1 if source and not source.endswith(b"\n") else 0))
+    lines = source.count(b"\n") + (1 if source and not source.endswith(b"\n") else 0)
+    counts = Counter[str](lines=lines, code_lines=code_lines)
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef):
             counts["classes"] += 1

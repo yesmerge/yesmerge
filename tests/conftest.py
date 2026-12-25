@@ -785,7 +785,7 @@ def checkpoint_row(  # noqa: PLR0913
     work_item_id: int, identifier: int, kind: CheckpointKind, *, cognitive: int = 0, lines: int = 100
 ) -> NewCheckpoint:
     """A checkpoint row of the work item whose one source file holds `cognitive` and `lines` at the head
-    and 0 and 100 at the merge base, at a head that `identifier` numbers."""
+    and 0 and 100 at the merge base, at a head that `identifier` numbers. Each line is a code line."""
     return NewCheckpoint(
         work_item_id=work_item_id,
         kind=kind,
@@ -802,7 +802,8 @@ def checkpoint_row(  # noqa: PLR0913
         source_parameters=0,
         per_file={
             "src/app.py": FileChange(
-                base=FileTotals(cognitive=0, lines=100), head=FileTotals(cognitive=cognitive, lines=lines)
+                base=FileTotals(cognitive=0, lines=100, code_lines=100),
+                head=FileTotals(cognitive=cognitive, lines=lines, code_lines=lines),
             )
         },
     )
