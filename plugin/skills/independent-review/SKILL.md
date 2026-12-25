@@ -20,7 +20,7 @@ You are the implementer, the agent that wrote the change. The two companion file
    `vendor-outage.md` and follow that file before the next step.
 3. Read the section *`score`* of `RUBRIC.md`. Then triage every finding of the round, as *Triage*
    says.
-4. Look for a smell, as *The smell of a complicated change* says.
+4. Record each smell, as *The smell of a complicated change* says.
 5. Record each reviewer run of the round, as *Recording the round* says. When `yesmerge review record`
    prints an answer of the challenger, write each decision brief of the answer as
    *The brief at a stop of stage E* says. Invoke the `direction-check` skill, and act on the answer
@@ -189,9 +189,8 @@ An accepted finding is escalated when one of these holds:
 - `yesmerge complexity fix` prints `escalate the finding` for its fix.
 - The fix would change the PR's tier, or would add an item to the tier-human list of the cycle
   standard.
-- The finding is of round 3, scores 7 or higher, and touches a fix of round 2.
 - The finding names the requirement or the design as its fix, such as a rule of the design spec
-  to change.
+  to change. The finding is on a file other than a design spec or a plan.
 
 Take these steps for an escalated finding:
 
@@ -202,12 +201,12 @@ Take these steps for an escalated finding:
    until the challenger or the human decides on the finding.
    - **Escalated by the measure**: Keep the fix in its commit when `escalate the finding` of
      `yesmerge complexity fix` is the only reason of the escalation. Name the commit in the reply.
-   - **Fix at the cause**: For a finding whose Fix names the requirement or the design, apply no
-     fix, and run no `yesmerge complexity fix`. Name in the reply the part to change, in place of
-     the line of `yesmerge complexity fix`.
-3. Record the finding with the `fix_disposition` `escalated` when you record the round.
-   `yesmerge review record` then runs the challenger on the finding and prints the challenger's
-   answer.
+   - **Fix at the cause**: For a finding with the `escalation_reason` `cause`, apply no fix, and run
+     no `yesmerge complexity fix`. Name in the reply the part to change, in place of the line of
+     `yesmerge complexity fix`.
+3. Record the finding with the `fix_disposition` `escalated` and its `escalation_reason` when you
+   record the round. `yesmerge review record` then runs the challenger once on each defect, and
+   prints the challenger's answer. The answer holds for each finding of the defect.
 
 ## The smell of a complicated change
 
@@ -218,11 +217,12 @@ breadth and concentration in round 1, and for a repeat in each later round.
 |---|---|---|
 | **Breadth** | two or more groups whose fixes share no code and could merge as separate PRs | the PR is several PRs |
 | **Concentration** | three or more distinct defects on one subject, each with a fix of its own | that subject is too complicated |
-| **Repeat** | a finding that scores 4 or higher, touches a fix of an earlier round, and needs a fix outside the test files, such as outside `tests/` | the earlier fix treated one case, and the cause of the defects lies in the requirement, the design or the code around the fix |
+| **Repeat** | a finding that scores 7 or higher, touches a fix of an earlier round, and needs a fix outside the test files, such as outside `tests/` | the earlier fix treated one case, and the cause of the defects lies in the requirement, the design or the code around the fix |
 
-- **One smell**: Name at most one smell in a round.
-- **Escalate**: Escalate the finding that shows the smell most clearly. Name the smell in a new
-  reply with the decision **escalated** on its thread, and take the steps of *Escalated findings*.
+- **Record**: Write each smell that holds in the list `smells` of each finding that shows it. Breadth
+  and concentration tag each finding of their groups.
+- **Triage**: Triage and escalate a finding that shows a smell as every other finding. After round
+  2, `yesmerge review record` raises the signal `second-review` on each recorded smell.
 
 ## Recording the round
 
@@ -237,8 +237,8 @@ yesmerge review record --launch <the launch file of the reviewer run> --triage <
 - **Triage file**: Write the triage file as the example of `yesmerge review record --help` shows.
 - **Model**: Write in `implementer_model` the model id that the system prompt of your session
   names.
-- **Fields of a finding**: Write `score`, `gate_failed` and `fix_disposition` of each finding as
-  `RUBRIC.md` says.
+- **Fields of a finding**: Write `score`, `gate_failed`, `fix_disposition` and `escalation_reason`
+  of each finding as `RUBRIC.md` says.
 - **Comment URL**: Take the `comment_url` of each finding from `comment_urls` of the launch file.
 - **Dedup key**: Give each finding the `dedup_key` `<pr>-<artifact>-<nn>`. `<artifact>` is `code`,
   `spec` or `plan`, the kind of file that the finding is on. `<nn>` numbers the keys of the PR from
@@ -246,6 +246,8 @@ yesmerge review record --launch <the launch file of the reviewer run> --triage <
 - **One defect**: Give two findings of two runs on one defect one `dedup_key` and one
   `gate_failed`, such as a Claude finding and a Codex finding. Give each finding of one run its own
   `dedup_key`.
+- **One defect in one run**: Give each later finding of one run on one defect the field
+  `same_defect_as`, with the `dedup_key` of the first finding of the defect.
 - **Independence**: Write `independence` `contaminated` when the log of the reviewer run or a
   finding shows that the reviewer read a finding of another reviewer. Leave the field out
   otherwise.
@@ -280,7 +282,7 @@ answered, give these five options, from the least work to the most:
 4. fix the design document
 5. authorize another round
 
-When you named a smell, put its lead option first:
+When you recorded a smell, put its lead option first:
 
 | The smell | Lead option |
 |---|---|

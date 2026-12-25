@@ -24,6 +24,12 @@ Tag = Literal["must-fix", "nit"]
 Severity = Literal[Tag, "untagged"]
 GateFailed = Literal["none", "1", "2", "3"]
 FixDisposition = Literal["none", "as-proposed", "adapted", "replaced", "escalated"]
+#: A smell of a complicated change that a finding shows, a row of *The smell of a complicated change* of
+#: the `independent-review` skill.
+Smell = Literal["breadth", "concentration", "repeat"]
+#: Why the implementer escalated a finding: the fix changes the tier, `yesmerge complexity fix` printed
+#: `escalate the finding`, or the finding's Fix names the requirement or the design.
+EscalationReason = Literal["tier", "measure", "cause"]
 
 #: The role of a run of the reuse reviewer, the third run of round 1 beside the two reviewer runs.
 REUSE_ROLE: RunRole = "reuse"
@@ -89,7 +95,10 @@ class ReviewRun(NewReviewRun):
 class NewReviewFinding(FrozenModel):
     """A finding to write, without its run. `path` and `line` name the file and the line of the
     finding, and `principle` names the Principle that the reviewer wrote. Each of the three is None
-    when the reviewer named none, and for a finding recorded before YesMerge stored them."""
+    when the reviewer named none, and for a finding recorded before YesMerge stored them. `smells` is
+    empty, and `same_defect_as` and `escalation_reason` are None, when the triage named none, and for a
+    finding recorded before migration `0047`. `same_defect_as` holds the dedup key of the first finding of the
+    finding's defect."""
 
     artifact: Artifact
     dedup_key: str
@@ -102,6 +111,9 @@ class NewReviewFinding(FrozenModel):
     score: int = Field(ge=MIN_SCORE, le=MAX_SCORE)
     fix_disposition: FixDisposition
     note: str | None
+    smells: list[Smell] = []
+    same_defect_as: str | None = None
+    escalation_reason: EscalationReason | None = None
 
 
 class ReviewFinding(NewReviewFinding):
@@ -163,6 +175,25 @@ class RecordedFinding(NewReviewFinding):
             )
         return self
 
+    @model_validator(mode="after")
+    def _triage_fields_fit_the_disposition(self) -> RecordedFinding:
+        if (self.fix_disposition == "escalated") != (self.escalation_reason is not None):
+            raise ValueError(
+                f"{self.dedup_key}: fix_disposition {self.fix_disposition} with escalation_reason "
+                f"{self.escalation_reason}; an escalated finding needs an escalation_reason, and only it takes one"
+            )
+        if self.smells and self.gate_failed != "none":
+            raise ValueError(f"{self.dedup_key}: smells {self.smells} on a finding that failed gate {self.gate_failed}")
+        if len(set(self.smells)) != len(self.smells):
+            raise ValueError(f"{self.dedup_key}: smells {self.smells} names a smell twice")
+        if "repeat" in self.smells and self.score < SERIOUS_SCORE:
+            raise ValueError(
+                f"{self.dedup_key}: smell repeat needs a score of {SERIOUS_SCORE} or more, not {self.score}"
+            )
+        if self.same_defect_as == self.dedup_key:
+            raise ValueError(f"{self.dedup_key}: same_defect_as names the finding's own dedup_key")
+        return self
+
 
 class ReviewRecord(FrozenModel):
     """The JSON of one review run and its findings. A run that failed carries no findings. Each
@@ -184,6 +215,10 @@ class ReviewRecord(FrozenModel):
             match = _DEDUP_KEY.fullmatch(finding.dedup_key)
             if match is None or (int(match["pr"]), match["artifact"]) != (self.run.pr, finding.artifact):
                 raise ValueError(f"dedup_key {finding.dedup_key} must read {self.run.pr}-{finding.artifact}-<nn>")
+            if finding.same_defect_as is not None and not _is_a_key_of_the_pr(finding.same_defect_as, self.run.pr):
+                raise ValueError(
+                    f"same_defect_as {finding.same_defect_as} of {finding.dedup_key} must read {self.run.pr}-<artifact>-<nn>"
+                )
             first = first_of_key.setdefault(finding.dedup_key, finding)
             if first is not finding:
                 raise ValueError(
@@ -274,6 +309,12 @@ class ReviewSummary(FrozenModel):
     rounds: int
     findings: int
     serious: int
+
+
+def _is_a_key_of_the_pr(key: str, pr: int) -> bool:
+    """Whether `key` reads `<pr>-<artifact>-<nn>` with the number `pr`."""
+    match = _DEDUP_KEY.fullmatch(key)
+    return match is not None and int(match["pr"]) == pr
 
 
 def run_end_words(run: ReviewRunFacts) -> str:
