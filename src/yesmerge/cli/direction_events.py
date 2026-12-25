@@ -222,12 +222,12 @@ def unanswered_events(records: PullRequestRecords, signals: Sequence[PullRequest
 
 def reads_diff_comments(connection: Connection, item: WorkItem) -> bool:
     """Whether the signal `second-review` reads the review comments on the diff of the item's PR: the
-    item has a PR, and round 2 of its newest cycle of stage E has a serious accepted finding."""
+    item has a PR, and its newest cycle of stage E holds a finding that `second_review_findings` gives."""
     return item.pr_number is not None and bool(_second_review(connection, item)[1])
 
 
 def _second_review(connection: Connection, item: WorkItem) -> tuple[Sequence[ReviewRun], list[ReviewFinding]]:
-    """The review runs of the item's newest cycle of stage E, and the findings of that cycle's round 2 that
+    """The review runs of the item's newest cycle of stage E, and the findings of that cycle that
     `second_review_findings` gives."""
     cycle = newest_cycle(review_runs_of(connection, item.id))
     return cycle, second_review_findings(cycle, stage_e_findings_of_work_item(connection, item.id))
@@ -235,8 +235,7 @@ def _second_review(connection: Connection, item: WorkItem) -> tuple[Sequence[Rev
 
 def _second_review_events(records: PullRequestRecords) -> list[SignalEvent]:
     """The event of the signal `second-review` of the newest cycle of stage E, which reads the findings of that
-    cycle's round 2 alone. Without a serious accepted finding of that round the read reaches neither git nor
-    GitHub."""
+    cycle that `second_review_findings` gives. Without such a finding the read reaches neither git nor GitHub."""
     cycle, findings = _second_review(records.connection, records.item)
     pr = records.item.pr_number
     if not findings or pr is None:

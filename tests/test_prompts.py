@@ -153,7 +153,8 @@ def sample_challenger_prompt(signal: PullRequestSignal, line: str | None) -> str
 
 #: The event line of a sample event of the signal `second-review`, with one finding on a fix of round 1.
 SECOND_REVIEW_LINE = second_review_line(
-    [FindingPlace(finding=finding(12, "as-proposed"), head_sha="<head>", path="src/yesmerge/cli/review.py", line=40)]
+    [FindingPlace(finding=finding(12, "as-proposed"), head_sha="<head>", path="src/yesmerge/cli/review.py", line=40)],
+    [],
 )
 
 

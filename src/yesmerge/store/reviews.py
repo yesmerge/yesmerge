@@ -44,6 +44,9 @@ _TRIAGE_FIELDS = (
     "score",
     "fix_disposition",
     "note",
+    "smell",
+    "same_defect_as",
+    "escalation_reason",
 )
 #: The fields of a run that a second record of the run must repeat. A second record neither
 #: compares nor writes the effort and the skip reason, so it refuses no run that YesMerge recorded

@@ -418,11 +418,30 @@ def test_the_escalated_findings_of_one_dedup_key_make_one_event() -> None:
     )
     assert [(event.key, event.score) for event in events] == [("finding:6", 9), ("finding:3", 8)]
     assert events[0].line.startswith(
-        "finding 6, 7-code-02, scores 9 and is escalated; the other findings of the defect: 2, 4, 7; its comment is "
+        "finding 6, 7-code-02, scores 9 and is escalated; the other findings of the defect: "
+        "2 at https://github.com/acme/widget/pull/7#discussion_r2, 4 at https://github.com/acme/widget/pull/7#discussion_r4, "
+        "7 at https://github.com/acme/widget/pull/7#discussion_r7; its comment is "
     )
-    assert escalation_events([finding(2, "escalated", 7), finding(4, "escalated").model_copy(update=same_defect)])[
-        0
-    ].line.startswith("finding 2, 7-code-02, scores 7 and is escalated; the other findings of the defect: 4")
+    without_comment = finding(4, "escalated").model_copy(update=same_defect | {"comment_url": None})
+    assert escalation_events([finding(2, "escalated", 7), without_comment])[0].line.startswith(
+        "finding 2, 7-code-02, scores 7 and is escalated; the other findings of the defect: 4; its comment is "
+    )
+
+
+def test_the_escalated_findings_of_one_run_on_one_defect_make_one_event_through_same_defect_as() -> None:
+    """Three findings of one run on one defect start one challenger, whose answer serves all three."""
+    later = {"same_defect_as": "7-code-02"}
+    events = escalation_events(
+        [
+            finding(2, "escalated"),
+            finding(3, "escalated").model_copy(update=later),
+            finding(4, "escalated", 9).model_copy(update=later),
+            finding(5, "escalated"),
+        ]
+    )
+    assert [event.key for event in events] == ["finding:4", "finding:5"]
+    assert "the other findings of the defect: 2 at " in events[0].line
+    assert is_answered(events[0], [answer_row("escalation", "finding:4", "keep-fix")]) is True
 
 
 #: The source totals at the merge base of every row of `checkpoint`.
@@ -564,6 +583,17 @@ def test_second_review_reads_the_serious_accepted_findings_of_a_finished_round_2
     assert (first_round_head(runs), first_round_head(runs[1:])) == ("r1", None)
 
 
+def test_second_review_reads_each_finding_of_the_cycle_that_carries_a_smell_once_round_2_finished() -> None:
+    """A smell of round 1 raises the signal after round 2, whatever its score, and also on an escalated finding."""
+    runs = [run(1, 1, "r1"), run(2, 2, "r2")]
+    breadth = finding(1, "as-proposed", score=5).model_copy(update={"run_id": 1, "smell": "breadth"})
+    repeat = finding(2, "escalated").model_copy(update={"run_id": 2, "smell": "repeat"})
+    plain = finding(3, "as-proposed", score=5).model_copy(update={"run_id": 1})
+    assert second_review_findings(runs, [breadth, repeat, plain]) == [breadth, repeat]
+    assert second_review_findings(runs[:1], [breadth]) == []
+    assert second_review_findings([*runs[:1], run(2, 2, "r2", "error")], [breadth]) == []
+
+
 def test_the_newest_cycle_starts_at_the_newest_finished_round_1_and_holds_no_round_2_of_an_earlier_cycle() -> None:
     runs = [run(1, 1, "a1"), run(2, 2, "a2"), run(3, 1, "b1"), run(4, 1, "c1", "error"), run(5, 2, "b2")]
     earlier = finding(1, "as-proposed").model_copy(update={"run_id": 2})
@@ -648,6 +678,25 @@ def test_the_event_of_second_review_is_round_2_with_the_findings_that_land() -> 
         "finding 1, on `src/a.py:10`, with the score 7 of 10; finding 2, on `src/a.py:42`, with the score 8 of 10"
     )
     assert second_review_events(places[2:], {"r2": changed_lines(DIFF)}, "r1") == []
+
+
+def test_a_finding_with_a_smell_raises_second_review_off_every_fix_of_round_1() -> None:
+    concentration = finding(4, "adapted", score=5).model_copy(update={"smell": "concentration"})
+    places = [
+        FindingPlace(finding=finding(1, "as-proposed", score=7), head_sha="r2", path="src/a.py", line=10),
+        FindingPlace(finding=concentration, head_sha="r1", path=None, line=None),
+    ]
+    (event,) = second_review_events(places, {"r1": {}, "r2": changed_lines(DIFF)}, "r1")
+    assert event.key == "round:2:r1"
+    assert event.line == (
+        "review round 2 found a finding on a line that a fix of round 1 changed: "
+        "finding 1, on `src/a.py:10`, with the score 7 of 10. "
+        "The triage of stage E recorded a smell on a finding: finding 4, the smell concentration, with the score 5 of 10"
+    )
+    (alone,) = second_review_events(places[1:], {"r1": {}}, "r1")
+    assert alone.line == (
+        "The triage of stage E recorded a smell on a finding: finding 4, the smell concentration, with the score 5 of 10"
+    )
 
 
 def answer_row(signal: PullRequestSignal, event_key: str | None, answer: Answer = "keep") -> Challenge:

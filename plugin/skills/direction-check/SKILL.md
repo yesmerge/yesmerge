@@ -27,7 +27,7 @@ answer.
 | `escalation` | you record a finding of stage E as `escalated` |
 | `forecast` | the added source lines of the pull request minus its removed source lines reach `[tiers] forecast_overrun_multiple` times the forecast. The forecast is the count on the `**Forecast:**` line of its backlog issue. |
 | `failed-fixes` | you reach the third failed fix of one failure |
-| `second-review` | round 2 of stage E holds a finding with the reply **fixed** and a score of 7 or more, on a line that a fix of round 1 changed. `RUBRIC.md` of the `independent-review` skill gives the score. |
+| `second-review` | round 2 of stage E holds a finding with the reply **fixed** and a score of 7 or more, on a line that a fix of round 1 changed. `RUBRIC.md` of the `independent-review` skill gives the score. The signal fires also after round 2 when you recorded a smell on a finding of stage E. |
 | `complexity` | at tier auto, after the simplification pass of stage C, the pull request raises the cognitive complexity of its source files by more than `[tiers] auto_max_cognitive_delta` |
 | `review-fixes` | the review-fix alarm still fires after the simplification pass of stage E |
 

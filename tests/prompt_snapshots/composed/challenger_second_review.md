@@ -43,7 +43,7 @@ Ask the questions that fit this case, and ask your own.
 
 ## The answers of your signal
 
-In review round 2, a reviewer named a line that a fix of round 1 changed, and the implementer accepted the finding. Such a finding can show that a fix of round 1 brought a new defect. A review round is one review of one head of the pull request, its last commit at that time, by the reviewers.
+In review round 2, a reviewer named a line that a fix of round 1 changed, and the implementer accepted the finding. Such a finding can show that a fix of round 1 brought a new defect. The event can also name findings on which the implementer recorded a smell of a complicated change: breadth, concentration or a repeat. A smell can show that the cause of the findings lies in the requirement, the design or the code around the fixes. A review round is one review of one head of the pull request, its last commit at that time, by the reviewers.
 - Read every comment of `review.md`, and group the findings of the rounds by subject. A subject is what a group of findings is about, such as a component, a requirement or a design decision.
 - Answer `keep` when the fixes of round 2 remove the cause of its findings.
 - Answer `change, rewrite` when one rewrite of the subject of these findings removes their cause. Name the subject in the verdict. Name also the one rule that must hold for the subject in every case, such as "the command refuses a report that has no answer line". Base the rewrite that you propose on that rule. This answer stops nothing: the implementer rewrites the subject and runs one more review round.
