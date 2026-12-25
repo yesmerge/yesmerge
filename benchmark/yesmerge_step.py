@@ -3,11 +3,13 @@ the step, and the lookup of an item's issue on a resume. Each runs its commands 
 checkout of the trajectory's container."""
 
 import json
+import re
 import shlex
 
 from benchmark import container
 from benchmark.records import Cap
 from benchmark.run import Trajectory
+from yesmerge.domain.backlog import parse_body
 from yesmerge.models import FrozenModel
 from yesmerge.models.deliveries import DeliveryStep
 from yesmerge.origins import claude
@@ -18,6 +20,8 @@ CAP_REASON = "the benchmark's step cap passed"
 WORKER_BRANCH = "backlog/{issue}"
 #: The label of the issues that `yesmerge resolve` files for the commands of the section "After the merge".
 HUMAN_ACTION_LABEL = "human-action"
+#: The Source line of an issue that `yesmerge resolve` files for a command of the PR `{pr}`.
+FILED_COMMAND_SOURCE = r'command \d+ of the section "After the merge" of #{pr}'
 #: Runs `{stop}` while the process `{pid}` of the container runs, then waits until the process ends,
 #: and fails when it still runs after 60 seconds.
 STOP_PROCESS = "kill -0 {pid} 2>/dev/null || exit 0\n{stop}\ntimeout 60 tail --pid={pid} -f /dev/null"
@@ -34,6 +38,7 @@ class _Delivery(FrozenModel):
     pr: int
     stage: int
     closed_at: str | None
+    note: str | None = None
     owner_pid: int | None = None
     owner_alive: bool = False
 
@@ -49,10 +54,10 @@ class _Issue(FrozenModel):
 
 def cap_item(trajectory: Trajectory, issue: int) -> Cap:
     """End the item of the backlog issue `issue` at the step cap. Turn the
-    runner switch off, and stop the worker. End an open delivery of the item's PR with `yesmerge
-    resolve`, and drop each issue that the command filed. An item whose PR did not merge, also one
-    with a delivery before its merge, gets its open PR closed and its issue dropped. Turn the switch
-    on again at the end, also after a failure."""
+    runner switch off, and stop the worker. End the delivery of the item's PR that `_capped_delivery`
+    picks, as `_end` does. An item whose PR did not merge, also one with a delivery before its merge,
+    gets its open PR closed and its issue dropped. Turn the switch on again at the end, also after a
+    failure."""
     name, checkout = trajectory.container, trajectory.checkout
     repository = container.checked_run(name, "gh repo view --json nameWithOwner --jq .nameWithOwner", checkout).strip()
     container.checked_run(name, f"yesmerge project set {repository} --runner off", checkout)
@@ -61,12 +66,9 @@ def cap_item(trajectory: Trajectory, issue: int) -> Cap:
         _stop_worker(trajectory, branch)
         pulls = _read(_PullRequest, trajectory, f"gh pr list --head {branch} --state all --json number,state")
         numbers = {pull.number for pull in pulls}
-        deliveries = _Deliveries.model_validate_json(
-            container.checked_run(name, "yesmerge deliveries --json", checkout)
-        )
-        delivery = next((row for row in deliveries.deliveries if row.pr in numbers and row.closed_at is None), None)
+        delivery = _capped_delivery(trajectory, numbers)
         if delivery is not None:
-            _resolve(trajectory, delivery)
+            _end(trajectory, delivery)
         if delivery is not None and delivery.stage >= DeliveryStep.MERGED:
             container.checked_run(name, f"gh issue close {issue}", checkout)
             return Cap(resolved_stage=delivery.stage)
@@ -77,6 +79,18 @@ def cap_item(trajectory: Trajectory, issue: int) -> Cap:
         return Cap(resolved_stage=None if delivery is None else delivery.stage)
     finally:
         container.checked_run(name, f"yesmerge project set {repository} --runner on", checkout)
+
+
+def _capped_delivery(trajectory: Trajectory, numbers: set[int]) -> _Delivery | None:
+    """The delivery of the PRs `numbers` that the cap ends: the open delivery, else the newest
+    delivery when its note is the cap's reason, or None. The newest delivery with the cap's reason is
+    the delivery that an earlier run of the cap resolved before a later command failed."""
+    printed = container.checked_run(trajectory.container, "yesmerge deliveries --json", trajectory.checkout)
+    rows = [row for row in _Deliveries.model_validate_json(printed).deliveries if row.pr in numbers]
+    delivery = next((row for row in rows if row.closed_at is None), None)
+    if delivery is None and rows and rows[-1].note == CAP_REASON:
+        return rows[-1]
+    return delivery
 
 
 def _stop_worker(trajectory: Trajectory, branch: str) -> None:
@@ -90,20 +104,27 @@ def _stop_worker(trajectory: Trajectory, branch: str) -> None:
             container.checked_run(trajectory.container, stop, trajectory.checkout)
 
 
+def _end(trajectory: Trajectory, delivery: _Delivery) -> None:
+    """Resolve `delivery` while it is open, as `_resolve` does. Then drop each open human-action issue
+    whose Source line names a command of the delivery's PR, the issues that `yesmerge resolve`
+    filed. A resume drops the issues that an earlier run filed and left open."""
+    if delivery.closed_at is None:
+        _resolve(trajectory, delivery)
+    listed = f"gh issue list --state open --label {HUMAN_ACTION_LABEL} --json number,body --limit {ISSUE_LIST_LIMIT}"
+    filed = re.compile(FILED_COMMAND_SOURCE.format(pr=delivery.pr))
+    for issue in _read(_Issue, trajectory, listed):
+        if filed.fullmatch(parse_body(issue.body).source or ""):
+            _drop(trajectory, issue.number)
+
+
 def _resolve(trajectory: Trajectory, delivery: _Delivery) -> None:
     """Stop the process of `delivery` when it still runs, because `yesmerge resolve` refuses a
-    delivery whose process lives. Then resolve the delivery, and drop each human-action issue that
-    the command filed."""
+    delivery whose process lives. Then resolve the delivery."""
     if delivery.owner_alive and delivery.owner_pid is not None:
         stop = STOP_PROCESS.format(pid=delivery.owner_pid, stop=f"kill {delivery.owner_pid}")
         container.checked_run(trajectory.container, stop, trajectory.checkout)
-    listed = f"gh issue list --state open --label {HUMAN_ACTION_LABEL} --json number --limit {ISSUE_LIST_LIMIT}"
-    before = {issue.number for issue in _read(_Issue, trajectory, listed)}
     script = f"yesmerge resolve {delivery.pr} --reason {shlex.quote(CAP_REASON)}"
     container.checked_run(trajectory.container, script, trajectory.checkout)
-    for issue in _read(_Issue, trajectory, listed):
-        if issue.number not in before:
-            _drop(trajectory, issue.number)
 
 
 def _drop(trajectory: Trajectory, issue: int) -> None:
