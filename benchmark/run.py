@@ -5,7 +5,8 @@ The driver builds the image, starts the container and writes the tokens into it.
 repository with the file of project facts, `RISKS.md` and a copy of the roadmap folder's `deploy`
 and `verify`, and runs the readiness check with the roadmap folder's own scripts. For each roadmap
 task, it hands the task to one headless Claude session, resumes the session after each `STOP:` line,
-copies the transcripts out, audits them, and runs the first checkpoint. It then hands out the bug
+copies the transcripts out, masks the token values in them, audits them, and runs the first
+checkpoint. It then hands out the bug
 report of each failing task as one more step, and runs the second checkpoint. After the last task,
 it measures the default branch. It writes every record into `records.jsonl` of the trajectory's
 folder, and removes the container at the end.
@@ -154,7 +155,8 @@ class _VerifyOutput(FrozenModel):
 @dataclass(frozen=True)
 class Trajectory:
     """One trajectory: its arm, its block, its roadmap, its container, which also names its
-    repository, the host's port of the app, and its folder on the host."""
+    repository, the host's port of the app, and its folder on the host. `tokens` holds the token
+    values that the driver wrote into the container, as far as this run knows them."""
 
     arm: str
     block: int
@@ -162,6 +164,7 @@ class Trajectory:
     container: str
     port: int
     folder: Path
+    tokens: tuple[str, ...] = ()
 
     @property
     def checkout(self) -> str:
@@ -219,7 +222,15 @@ def _started(arm: str, block: int, roadmap: Roadmap) -> Trajectory:
     name = f"benchmark-{arm}-{block}-{''.join(random.choices(string.ascii_lowercase, k=RANDOM_LETTERS))}"
     (folder / CONTAINER_FILE).write_text(name, encoding="utf-8")
     port = container.start(name, roadmap.port)
-    trajectory = Trajectory(arm=arm, block=block, roadmap=roadmap, container=name, port=port, folder=folder)
+    trajectory = Trajectory(
+        arm=arm,
+        block=block,
+        roadmap=roadmap,
+        container=name,
+        port=port,
+        folder=folder,
+        tokens=tuple(_token_values(files.values())),
+    )
     _prepare(trajectory, files)
     return trajectory
 
@@ -227,7 +238,8 @@ def _started(arm: str, block: int, roadmap: Roadmap) -> Trajectory:
 def _resumed(arm: str, block: int, roadmap: Roadmap) -> Trajectory:
     """Start the kept container of a stopped trajectory again. A trajectory without a hand-over
     stopped before its repository was ready, so it cannot continue. A finished trajectory has no
-    container any more."""
+    container any more. The arm can change the token files of the container, and the human the
+    token files of the host, so the written tokens are the values of both."""
     folder = trajectory_folder(arm, block)
     if not (folder / CONTAINER_FILE).exists():
         raise RunError(f"{folder} holds no trajectory to resume")
@@ -241,7 +253,8 @@ def _resumed(arm: str, block: int, roadmap: Roadmap) -> Trajectory:
             "and run again without --resume"
         )
     port = container.restart(name, roadmap.port)
-    return Trajectory(arm=arm, block=block, roadmap=roadmap, container=name, port=port, folder=folder)
+    tokens = (*_received_tokens(name), *written_tokens())
+    return Trajectory(arm=arm, block=block, roadmap=roadmap, container=name, port=port, folder=folder, tokens=tokens)
 
 
 def _drive(trajectory: Trajectory) -> None:
@@ -446,6 +459,7 @@ def _session_step(item: Item, turns: _SessionRun) -> None:
     staged = f"{HOME}/step-transcripts/{item.id}"
     container.checked_run(trajectory.container, STAGE_TRANSCRIPTS.format(staged=staged, session=session_id))
     container.copy_out(trajectory.container, staged, transcripts)
+    audit.mask_tokens(transcripts, (*trajectory.tokens, *_received_tokens(trajectory.container)))
     trajectory.write(
         StepRecord(
             arm=trajectory.arm,
@@ -460,7 +474,6 @@ def _session_step(item: Item, turns: _SessionRun) -> None:
             delivered=delivered,
             cap=Cap() if progress.capped else None,
             audit_hits=audit.step_hits(transcripts, trajectory.roadmap, trajectory.container),
-            token_hits=audit.token_hits(transcripts, _received_tokens(trajectory.container)),
         )
     )
     turns.progress_file.unlink(missing_ok=True)
