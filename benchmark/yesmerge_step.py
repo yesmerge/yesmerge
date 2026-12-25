@@ -166,7 +166,7 @@ def review_tokens(trajectory: Trajectory, start: datetime, end: datetime) -> Usa
     `yesmerge sql` reads from `review_runs` of the container's cycle database. The window takes the
     reviews of every issue that the step's worker filed too, as `step_tokens` of `benchmark.run`
     takes every Claude session of the window. The time of its record puts each run into one step
-    only. The column `usage` of a run holds the tokens of its whole reviewer session, so each session
+    only, and `_record` of `benchmark.run` starts each window at the end of the one before. The column `usage` of a run holds the tokens of its whole reviewer session, so each session
     counts once, with its newest run. A Claude reviewer leaves the column empty, and the step's
     transcripts count its tokens."""
     query = REVIEW_TOKENS_QUERY.format(start=utc_text(start), end=utc_text(end))
