@@ -80,12 +80,15 @@ def cap_item(trajectory: Trajectory, issue: int) -> Cap:
 
 def _stop_worker(trajectory: Trajectory, branch: str) -> None:
     """Stop each background session of the branch's worker with `claude stop`, and wait until its
-    process ends. The runner starts the worker with `claude --bg --name <the branch>`."""
+    process ends. The runner starts the worker with `claude --bg --name <the branch>`. A row of the
+    session list can keep the pid of a process that ended, and such a session needs no stop."""
     printed = container.checked_run(trajectory.container, shlex.join(claude.SESSION_LIST), trajectory.checkout)
     for session in claude.parse_session_list(printed):
         if session.name == branch and session.pid is not None and session.short_id is not None:
-            stop = f"claude stop {session.short_id}\n{WAIT_FOR_EXIT.format(pid=session.pid)}"
-            container.checked_run(trajectory.container, stop, trajectory.checkout)
+            stop = f"kill -0 {session.pid} 2>/dev/null || exit 0\nclaude stop {session.short_id}\n"
+            container.checked_run(
+                trajectory.container, stop + WAIT_FOR_EXIT.format(pid=session.pid), trajectory.checkout
+            )
 
 
 def _resolve(trajectory: Trajectory, delivery: _Delivery) -> None:
