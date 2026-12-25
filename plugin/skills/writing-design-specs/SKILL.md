@@ -95,7 +95,7 @@ in these sections and this order, each under a heading of its name.
 | **Proposal** | the goal in one opening sentence, then at most seven bullets of what changes. Put first the bullets of what the human sees, does, pays for or approves, such as a new paid service. |
 | **Architecture** | one diagram of the components and how data moves between them, or one sentence that names the components |
 | **New parts** | one line per part that the table *Parts* marks as added: its name, its job, the existing part closest to the job, and why that part cannot do the job. One line per existing part that the design reuses in place of a new part that the agreed direction names: its name, and the new part that it replaces. |
-| **Size** | one line with the number of tasks, the sum of the net code lines of the tasks, and each new table or service, taken from *Size forecast* of the agent part |
+| **Size** | one line with the number of tasks, their net code lines in all, and each new table or service, taken from *Size forecast* of the agent part |
 | **Mockup** | what the human sees after the change, only for a change to a GUI, such as a page of the dashboard |
 | **Examples** | what the human types, reads or sets, such as a command and its output, a config block or a message to the human, each in a code block. Write *Examples* only when the spec PR meets a condition of *The stop for the human*. |
 | **Questions** | each question of the agreed direction, and each other open question that only the human can answer. Give each question your recommendation and your confidence in one word of this list: unlikely, likely, very likely, almost certain |
@@ -142,7 +142,7 @@ sections and this order.
 | 1. **Requirements** | one table with the columns *Id* and *Requirement*, one behaviour per row |
 | 2. **Parts** | one table of the parts that the design reuses, replaces, removes or adds, with one row per part: the part, what the design does with the part, and why |
 | 3. **Design** | the components and how data moves between them, and each decision with its reason and its trade-off |
-| 4. **Size forecast** | the net code lines of each task of the plan, such as −150 for a task that removes code, and each module, table and service that the design adds, such as a new `.py` file or a new server |
+| 4. **Size forecast** | the net code lines of each task of the plan, such as −150 for a task that removes code. The section also names each module, table and service that the design adds, such as a new `.py` file or a new server. |
 | 5. **Terms** | one line per term, in the form `<term>: <definition>` |
 
 - **Requirement id**: Give each requirement an id that starts with `S`, such as `S1`.
