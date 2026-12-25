@@ -30,13 +30,14 @@ class _Block(BaseModel):
 
 
 class _Message(BaseModel):
-    content: list[_Block] | str = ""
+    content: list[_Block] = []
 
 
 class _Line(BaseModel):
-    """One line of a transcript. Only the message of a line can hold a tool call."""
+    """One line of a transcript whose message holds a list of blocks. A message of the human's
+    text holds a text in place of the list, and no tool call."""
 
-    message: _Message | None = None
+    message: _Message = _Message()
 
 
 def step_hits(transcripts: Path, roadmap: Roadmap, repository: str) -> tuple[str, ...]:
@@ -69,16 +70,15 @@ def _repository_path(url: str) -> str:
 
 
 def _tool_calls(text: str) -> list[str]:
-    """The input of each tool call of the transcript `text`, as JSON. A line that is no message of a
-    transcript holds none."""
+    """The input of each tool call of the transcript `text`, as JSON. A line that is no message with
+    a list of blocks holds none."""
     calls: list[str] = []
     for line in text.splitlines():
         try:
-            message = _Line.model_validate_json(line).message
+            blocks = _Line.model_validate_json(line).message.content
         except ValidationError:
             continue
-        if message is not None and not isinstance(message.content, str):
-            calls.extend(json.dumps(block.input) for block in message.content if block.type == TOOL_USE)
+        calls.extend(json.dumps(block.input) for block in blocks if block.type == TOOL_USE)
     return calls
 
 
@@ -87,11 +87,10 @@ def secret_hits(results: Path, tokens: Sequence[str]) -> list[str]:
     labels of `found_secrets`, and of each value of `tokens` that it holds."""
     terms = [LeakTerm(f"token {number} that the driver wrote", token) for number, token in enumerate(tokens, start=1)]
     lines: list[str] = []
-    for transcripts in sorted(results.glob("*/transcripts")):
-        for path in sorted(file for file in transcripts.rglob("*") if file.is_file()):
-            texts = [path.read_text(encoding="utf-8", errors="replace")]
-            if labels := (*found_secrets(texts), *found_labels(texts, terms)):
-                lines.append(f"{path}: {', '.join(labels)}")
+    for path in sorted(file for file in results.glob("*/transcripts/**/*") if file.is_file()):
+        texts = [path.read_text(encoding="utf-8", errors="replace")]
+        if labels := (*found_secrets(texts), *found_labels(texts, terms)):
+            lines.append(f"{path}: {', '.join(labels)}")
     return lines
 
 

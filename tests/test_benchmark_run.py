@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 from uuid import UUID
@@ -38,7 +38,7 @@ USAGE = {
 #: The fake Docker of `tests/test_linux_scenario.py`, which also answers three more kinds of call.
 #: The search for a session's transcript finds it when the session is in `saved`, or when an earlier
 #: call ran `claude -p` on it. A text of `sequences` gets its next answer at each call. A copy of the
-#: transcripts writes two responses of each session that a call so far named, dated when a call first
+#: staged transcripts of a step writes two responses of each session that a call so far named, dated when a call first
 #: named it. Any other copy copies the folder of `last_tree`.
 FAKE_DOCKER_WITH_COPIES = (
     FAKE_DOCKER
@@ -62,7 +62,7 @@ for text, replies in config["sequences"].items():
         sys.exit(status)
 if sys.argv[1] == "cp":
     target = sys.argv[3]
-    if not sys.argv[2].endswith("/.claude/projects"):
+    if "/step-transcripts/" not in sys.argv[2]:
         shutil.copytree(config["last_tree"], target)
         sys.exit(0)
     state = json.load(open(config["state"], encoding="utf-8")) if os.path.exists(config["state"]) else {}
@@ -162,6 +162,10 @@ def driver_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path / "results"
 
 
+#: The time of the hand-overs of the tests, an hour ago, and the last write of a saved session's
+#: transcript in seconds since 1970, a minute later.
+NOW = datetime.now(UTC) - timedelta(hours=1)
+LAST_WRITE = int(NOW.timestamp()) + 60
 GREEN = '{"probes": [{"name": "health", "passed": true, "detail": "ok"}]}'
 RED = '{"probes": [{"name": "health", "passed": false, "detail": "no"}]}'
 
@@ -177,6 +181,7 @@ def trajectory_answers(answers: Path, port: int, *, saved: tuple[UUID, ...] = ()
         ("ss -ltnpH", "c0ffee 100 200", 0),
         ("ls-remote", "c0ffee\trefs/heads/main", 0),
         ("bash -s", GREEN, 0),
+        ("stat --format %Y", str(LAST_WRITE), 0),
         saved=saved,
     )
 
@@ -251,9 +256,6 @@ def handover(item: str, session: UUID) -> str:
     return Handover(arm="bare", block=0, item=item, session_id=str(session), head="c0ffee", at=NOW).model_dump_json()
 
 
-NOW = datetime.now(UTC)
-
-
 @only_on_posix
 @pytest.mark.usefixtures("driver_folders")
 def test_resume_continues_the_session_of_a_hand_over_without_its_step(
@@ -291,6 +293,8 @@ def test_resume_continues_the_session_of_a_hand_over_without_its_step(
     assert continued.endswith("-- 'Go on until the change is delivered.'")
     lines = records_of(folder)
     assert [json.loads(line)["kind"] for line in lines[4:7]] == ["step", "checkpoint", "handover"]
+    (downtime,) = StepRecord.model_validate_json(lines[4]).waits
+    assert downtime.start == datetime.fromtimestamp(LAST_WRITE, UTC)
     assert json.loads(lines[5])["checkpoint"] == "second"
     assert Handover.model_validate_json(lines[6]).item == "T02"
     assert calls[-1] == "rm --force benchmark-bare-0-abcdef"

@@ -399,18 +399,23 @@ def _session_step(trajectory: Trajectory, item: Item, handover: Handover) -> Non
     )
     turns, stops = _SessionRun(trajectory=trajectory, session=session, start=handover.at), list[Stop]()
     container.run(trajectory.container, f"pkill --full '[ ]{session_id}' || true")
-    answer = CONTINUE_ANSWER if _saved(trajectory, session_id) else prompt(item)
+    answer = prompt(item)
+    if _saved(trajectory, session_id):
+        turns.waits.append(_downtime(trajectory, session_id))
+        answer = CONTINUE_ANSWER
     while (printed := turns.turn(answer)) is not None and (risk := stop_line(printed)) is not None:
         stops.append(Stop(kind="risk", named=risk, at=datetime.now(UTC)))
         answer = STOP_ANSWER
-    cap = None if printed is not None else Cap()
-    if cap is not None:
+    capped = printed is None
+    if capped:
         container.checked_run(trajectory.container, CLOSE_OPEN_PULL_REQUESTS, trajectory.checkout)
-    delivered = cap is None and _delivered(trajectory, handover.head, needs_commit=item.needs_commit)
+    delivered = not capped and _delivered(trajectory, handover.head, needs_commit=item.needs_commit)
     transcripts = trajectory.folder / "transcripts" / item.id
     shutil.rmtree(transcripts, ignore_errors=True)
     transcripts.parent.mkdir(exist_ok=True)
-    container.copy_out(trajectory.container, f"{HOME}/.claude/projects", transcripts)
+    staged = f"{HOME}/step-transcripts/{item.id}"
+    container.checked_run(trajectory.container, STAGE_TRANSCRIPTS.format(staged=staged, session=session_id))
+    container.copy_out(trajectory.container, staged, transcripts)
     trajectory.write(
         StepRecord(
             arm=trajectory.arm,
@@ -423,10 +428,29 @@ def _session_step(trajectory: Trajectory, item: Item, handover: Handover) -> Non
             start=handover.at,
             end=datetime.now(UTC),
             delivered=delivered,
-            cap=cap,
+            cap=Cap() if capped else None,
             audit_hits=audit.step_hits(transcripts, trajectory.roadmap, trajectory.container),
         )
     )
+
+
+#: Copies the transcript of one session, and the folder of its subagents, with their project folders, into
+#: the empty folder `staged`, so that the copy of a step holds only its own session.
+STAGE_TRANSCRIPTS = """\
+rm -rf {staged} && mkdir -p {staged} ~/.claude/projects && cd ~/.claude/projects && shopt -s nullglob
+files=(*/{session}.jsonl */{session})
+if [ ${{#files[@]}} -gt 0 ]; then cp -r --parents -- "${{files[@]}}" {staged}; fi"""
+
+
+def _downtime(trajectory: Trajectory, session_id: str) -> Wait:
+    """The wait of a step that the driver continues: from the last write of the session's
+    transcript to now, while no driver ran the step. A clock of the container that runs ahead
+    gives no wait."""
+    printed = container.checked_run(
+        trajectory.container, f"stat --format %Y {HOME}/.claude/projects/*/{session_id}.jsonl | sort -n | tail -n 1"
+    )
+    now = datetime.now(UTC)
+    return Wait(start=min(datetime.fromtimestamp(int(printed.strip()), UTC), now), end=now)
 
 
 #: Closes each open pull request of the repository, at the step cap.
@@ -461,8 +485,7 @@ class _SessionRun:
             done = _session(self.trajectory, command, math.ceil(remaining))
             if done.returncode in TIMEOUT_STATUSES:
                 return None
-            row = limits_of_printed(done.stdout, started_at)
-            if isinstance(row, FailedRow) and row.kind == "rate_limited":
+            if _refused_for_the_usage_limit(done.stdout, started_at):
                 time.sleep(RATE_LIMIT_PAUSE_SECONDS)
                 self.waits.append(Wait(start=started_at, end=datetime.now(UTC)))
                 continue
@@ -472,6 +495,11 @@ class _SessionRun:
                 )
             return done.stdout
         return None
+
+
+def _refused_for_the_usage_limit(printed: str, at: datetime) -> bool:
+    row = limits_of_printed(printed, at)
+    return isinstance(row, FailedRow) and row.kind == "rate_limited"
 
 
 def _saved(trajectory: Trajectory, session_id: str) -> bool:
