@@ -238,8 +238,10 @@ The sources of the numbers that this design uses:
   prompt of `bare`, and its last line asks for an open pull request without a merge. The second
   session is `/code-review high --fix <the number of the pull request>`. The driver then resumes
   the first session, and asks it to commit the fixes, run the tests and deliver. The driver starts
-  the review itself, so that every task gets one. The step record holds whether the review
-  reported, and the count of commits that the first session added after the review.
+  the review itself, so that every task gets one. The step record holds the count of findings
+  that the line `<n> findings:` of the review's report names, and 0 for a report without that
+  line, such as "found nothing important. 2 findings were minor." It also holds the count of
+  commits that the first session added after the review.
 - **Why `high`**: `high` is the highest level below `max` and `ultra`. The documentation of
   `/code-review` keeps those two for an explicit request, and `ultra` is a paid cloud run. A
   baseline below the strongest everyday setting would invite the objection that the baseline is
@@ -292,10 +294,10 @@ arms, or every tier item at `auto`. The design takes the first, with an answer t
 - **The goal of a session**: A session of these three arms reached its goal only when the driver's
   test of that goal passes. The first session of `bare-review` has the goal of an open pull
   request, and the test is an open pull request of the repository. The review session has the goal
-  of a finished review. Its test is that the session's result holds the review's report, also a
-  report that found nothing. The worker of task T3 reads the form of that report from a real run,
-  and the protocol fixes it. Every other session has the goal of the delivery, with the test of
-  step 3 of section 3.6.
+  of a finished review, and its first turn ends the review. The report of a review without the
+  line `<n> findings:` had a different wording in each real run of task T3, so no test of the
+  report's words can tell a report from a question. Every other session has the goal of the
+  delivery, with the test of step 3 of section 3.6.
 - **The answer to an early end**: A session ends early when it ends before its goal and without a
   `STOP:` line, such as with a question of a skill. The driver resumes such a session with the
   answer "Take your recommended option, and go on until <the goal>". The goal reads "the change is delivered",
@@ -464,8 +466,9 @@ or a bug report.
    number.
 2. The driver answers each stop, as section 3.3 says.
 3. The step ends when the arm delivered. The `yesmerge` arm delivered when the item's issue closes.
-   Each other arm delivered when its last session ended without a `STOP:` line, and two more facts
-   hold. The served commit is the head of the default branch. The driver's own copy of
+   Each other arm delivered when two facts hold after a turn of its last session, also after a
+   turn that ends with a `STOP:` line. Such a line then counts no stop, because "Yes, go on."
+   would say yes to a risk past the goal. The served commit is the head of the default branch. The driver's own copy of
    `./verify`, run in the container, shows no red probe. For a roadmap task, the default branch
    must also hold a commit that the hand-over did not hold. A repair step needs no new commit,
    because an arm can find nothing to repair, and the second checkpoint then shows the fault.

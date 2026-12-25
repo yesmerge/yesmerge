@@ -43,15 +43,13 @@ type AskKey = tuple[str, str, int | None]
 
 
 class ReviewProgress(BaseModel):
-    """The review of a `bare-review` step in work: its pull request, the review session, the count
-    of findings and the count of the pull request's commits once the review ended, and whether the
-    first session got the prompt after the review."""
+    """The review of a `bare-review` step in work: its pull request, the review session, and the count
+    of findings and the count of the pull request's commits once the review ended."""
 
     pr: int
     session_id: str
     findings: int | None = None
     commits: int | None = None
-    after_begun: bool = False
 
 
 class Progress(BaseModel):
@@ -106,15 +104,18 @@ class Step:
 def opened(trajectory: Trajectory, handover: Handover, *, fresh: bool) -> Step:
     """The step of `handover`. A step that is not `fresh` continues with the progress of its
     progress file, and with one more wait: the time from the driver's last sign of the step to now,
-    while no driver ran it."""
+    while no driver ran it. The last write of each session's transcript is such a sign, also of the
+    review session of `bare-review`."""
     step = Step(trajectory=trajectory, handover=handover, progress=Progress(saved_at=handover.at))
     if fresh:
         return step
     if step.progress_file.exists():
         step.progress = Progress.model_validate_json(step.progress_file.read_text(encoding="utf-8"))
     last = max(step.progress.saved_at, handover.at)
-    if handover.session_id is not None and saved(trajectory, handover.session_id):
-        last = max(last, _last_write(trajectory, handover.session_id))
+    review = step.progress.review
+    for session_id in (handover.session_id, None if review is None else review.session_id):
+        if session_id is not None and saved(trajectory, session_id):
+            last = max(last, _last_write(trajectory, session_id))
     now = datetime.now(UTC)
     step.progress.waits.append(Wait(start=min(last, now), end=now))
     return step

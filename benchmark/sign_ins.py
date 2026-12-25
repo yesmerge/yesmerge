@@ -47,14 +47,15 @@ class SignInError(Exception):
 
 
 def sign_in(name: str) -> None:
-    """Start the container `name`, let the human sign Codex and the Antigravity CLI in, keep the
-    sign-ins in `SIGN_INS_FILE`, and check them. The container goes away at the end."""
+    """Start the container `name`, let the human sign Codex and the Antigravity CLI in, check them,
+    and keep the sign-ins in `SIGN_INS_FILE`, with each token that a turn of the check replaced.
+    The container goes away at the end."""
     container.start(name, UNUSED_PORT)
     try:
         if container.interactive(name, f"{UNLOCK}\n{SIGN_IN}") != 0:
             raise SignInError("a sign-in failed: run `benchmark sign-in` again")
-        save(name)
         check_ready(name, container.HOME)
+        save(name)
     finally:
         container.remove(name)
 

@@ -94,8 +94,6 @@ def run_trajectory(arm: str, block: int, roadmap: Roadmap, *, resume: bool) -> P
     with _locked(folder):
         trajectory = _resumed(arm, block, roadmap) if resume else _started(arm, block, roadmap)
         _drive(trajectory)
-        if arm == "yesmerge":
-            sign_ins.save(trajectory.container)
         container.remove(trajectory.container)
     return folder
 
@@ -163,7 +161,9 @@ def _resumed(arm: str, block: int, roadmap: Roadmap) -> Trajectory:
 
 def _drive(trajectory: Trajectory) -> None:
     """Each roadmap task with its first checkpoint, each bug report of that checkpoint and the
-    second checkpoint, and then the trajectory record. An action whose record exists is done."""
+    second checkpoint, and then the trajectory record. An action whose record exists is done. A
+    `yesmerge` trajectory keeps its sign-ins before its record, because a resume refuses a
+    trajectory with a record."""
     roadmap = trajectory.roadmap
     for number in range(1, len(roadmap.tasks) + 1):
         _step(trajectory, feedback.roadmap_item(roadmap, number))
@@ -174,6 +174,8 @@ def _drive(trajectory: Trajectory) -> None:
         if reports:
             _checkpoint(trajectory, number, "second")
     if not any(isinstance(record, TrajectoryRecord) for record in trajectory.records()):
+        if trajectory.arm == "yesmerge":
+            sign_ins.save(trajectory.container)
         trajectory.write(_measured(trajectory))
 
 

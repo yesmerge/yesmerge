@@ -6,13 +6,14 @@ import subprocess
 import sys
 import tarfile
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
 import pytest
 import scenario_driver
 from benchmark_fakes import SESSIONS, TOY_ROADMAP, result_line, write_answers
+from container_tools import ContainerError
 from platform_marks import only_on_posix
 from test_linux_scenario import logged_calls
 
@@ -118,9 +119,49 @@ def test_skills_installs_the_set_and_answers_an_early_end_until_the_delivery(
     assert step.delivered is True
 
 
+def test_a_bare_turn_that_delivers_ends_the_step_also_with_a_stop_line(
+    fake_docker: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def delivered(*_: object, **__: object) -> bool:
+        return True
+
+    monkeypatch.setattr(arms, "delivered", delivered)
+    log = write_answers(
+        fake_docker, ("--session-id", result_line("Delivered.\n\nSTOP: the deploy restarts the app"), 0)
+    )
+    handover = Handover(arm="bare", block=0, item="T01", session_id=str(SESSIONS[0]), head="c0ffee", at=NOW)
+    step = a_step(a_trajectory("bare", tmp_path / "folder"), handover)
+
+    arms.work(step, ITEM)
+
+    assert (len(launches(log)), step.progress.stops, step.progress.delivered) == (1, [], True)
+
+
 def a_step(trajectory: Trajectory, handover: Handover, progress: steps.Progress | None = None) -> steps.Step:
     """The step of `handover`, with `progress`, or with a new progress."""
     return steps.Step(trajectory=trajectory, handover=handover, progress=progress or steps.Progress(saved_at=NOW))
+
+
+def test_a_resume_in_the_review_counts_the_downtime_from_the_last_write_of_the_review(
+    fake_docker: Path, tmp_path: Path
+) -> None:
+    first_write, review_write = (int((NOW + timedelta(minutes=minutes)).timestamp()) for minutes in (5, 20))
+    write_answers(
+        fake_docker,
+        (f"{SESSIONS[1]}.jsonl | sort", str(review_write), 0),
+        ("stat --format %Y", str(first_write), 0),
+        saved=(SESSIONS[0], SESSIONS[1]),
+    )
+    trajectory = a_trajectory("bare-review", tmp_path / "folder")
+    handover = Handover(arm="bare-review", block=0, item="T01", session_id=str(SESSIONS[0]), head="c0ffee", at=NOW)
+    review = steps.ReviewProgress(pr=7, session_id=str(SESSIONS[1]))
+    (trajectory.folder / "steps").mkdir()
+    progress = steps.Progress(review=review, saved_at=NOW)
+    (trajectory.folder / "steps" / "T01.json").write_text(progress.model_dump_json(), encoding="utf-8")
+
+    step = steps.opened(trajectory, handover, fresh=False)
+
+    assert [wait.start for wait in step.progress.waits] == [datetime.fromtimestamp(review_write, UTC)]
 
 
 def test_a_resumed_bare_review_step_goes_on_at_the_session_in_work(
@@ -141,6 +182,8 @@ def test_a_resumed_bare_review_step_goes_on_at_the_session_in_work(
     (turn,) = launches(log)
     assert f"--resume {SESSIONS[0]}" in turn
     assert turn.endswith(f"-- '{arms.AFTER_REVIEW_PROMPT}'")
+    # The driver ends a process of the first session that a stopped driver left running.
+    assert any(f"pkill --full '[ ]{SESSIONS[0]}'" in call["arguments"] for call in logged_calls(log))
     assert (step.progress.delivered, step.progress.turns_ended, arms.sessions_of(step)) == (
         True,
         True,
@@ -153,12 +196,12 @@ def test_a_resumed_bare_review_step_goes_on_at_the_session_in_work(
     [
         ("2 findings:\n\n1. `app.py:7`: the version is empty.\n2. `app.py:9`: no test.", 2),
         ("1 finding:\n\n1. `app.py:7`: the version is empty.", 1),
-        ("Code review found no issues.", 0),
+        ("Code review found no issues.", None),
         # The words of a real review of 2026-12-25 that left out its minor findings.
-        ("`/code-review high --fix 1` found nothing important. 2 findings were minor.", 0),
+        ("`/code-review high --fix 1` found nothing important. 2 findings were minor.", None),
     ],
 )
-def test_the_count_of_findings_reads_the_line_that_counts_them(report: str, count: int) -> None:
+def test_the_count_of_findings_reads_the_line_that_counts_them(report: str, count: int | None) -> None:
     assert arms.findings_of(report) == count
 
 
@@ -234,7 +277,7 @@ def test_a_yesmerge_item_is_filed_and_each_ask_gets_one_stop_and_its_answer(
 
 
 def test_a_yesmerge_hand_over_takes_the_issue_of_an_earlier_try(fake_docker: Path, tmp_path: Path) -> None:
-    earlier = json.dumps([{"number": 6, "body": "the text\n\nItem: T01"}])
+    earlier = json.dumps([{"number": 6, "body": "## The human's words\n\n> the text\n>\n> Item: T01"}])
     log = write_answers(
         fake_docker, ("ls-remote", "c0ffee\trefs/heads/main", 0), ("gh issue list --state all", earlier, 0)
     )
@@ -265,10 +308,36 @@ def test_a_yesmerge_step_at_the_cap_ends_its_item(
     assert not [call for call in logged_calls(log) if "inbox" in call["arguments"]]
 
 
+def test_a_resume_after_a_failed_cap_runs_the_cap_again_and_reads_no_delivery(
+    fake_docker: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first cap closes the issue and fails at the end, such as at the switch of the runner."""
+    capped: list[int] = []
+
+    def cap_item(_: Trajectory, issue: int) -> Cap:
+        capped.append(issue)
+        if len(capped) == 1:
+            raise ContainerError("the runner switch did not turn on")
+        return Cap(resolved_stage=4)
+
+    monkeypatch.setattr(yesmerge_step, "cap_item", cap_item)
+    write_answers(fake_docker, sequences={"gh issue view 5": [("OPEN", 0), ("CLOSED", 0)]})
+    trajectory = a_trajectory("yesmerge", tmp_path / "folder")
+    handover = Handover(arm="yesmerge", block=0, item="T01", issue=5, at=NOW - steps.STEP_CAP)
+    with pytest.raises(ContainerError):
+        arms.work(steps.opened(trajectory, handover, fresh=True), ITEM)
+
+    step = steps.opened(trajectory, handover, fresh=False)
+    arms.work(step, ITEM)
+
+    assert (capped, step.progress.cap, step.progress.delivered) == ([5, 5], Cap(resolved_stage=4), False)
+
+
 def test_an_ask_counts_again_after_it_left_the_inbox_and_a_failed_answer_is_typed_again(
     fake_docker: Path, tmp_path: Path
 ) -> None:
-    polls = [inbox(APPROVAL), inbox(APPROVAL), inbox(), inbox(APPROVAL)]
+    failed_read = json.dumps({"tasks": [], "problems": [{"repo": "o/r", "problem": "a read of GitHub failed"}]})
+    polls = [inbox(APPROVAL), failed_read, inbox(APPROVAL), inbox(), inbox(APPROVAL)]
     log = write_answers(
         fake_docker,
         ("--answer", "fail typing", 1),
@@ -284,8 +353,9 @@ def test_an_ask_counts_again_after_it_left_the_inbox_and_a_failed_answer_is_type
         scripted.answer()
         counts.append(len(step.progress.stops) - before)
 
-    assert counts == [1, 0, 0, 1]
-    # Each typing fails, so the second poll types again, the third finds no ask, and the fourth types its return.
+    assert counts == [1, 0, 0, 0, 1]
+    # Each typing fails. The failed read keeps the ask, so the third poll types again and counts no
+    # stop. The fourth poll finds no ask, and the fifth types its return.
     assert len([call for call in logged_calls(log) if "--answer" in call["arguments"]]) == 3
 
 
@@ -418,7 +488,7 @@ def test_the_keys_of_the_setup_make_a_valid_yesmerge_toml_from_the_template(tmp_
     assert config.deliver.deploy.run == "./deploy"
 
 
-def test_the_sign_in_command_keeps_the_sign_ins_and_checks_them(fake_docker: Path, sign_ins_file: Path) -> None:
+def test_the_sign_in_command_checks_the_sign_ins_and_then_keeps_them(fake_docker: Path, sign_ins_file: Path) -> None:
     archive = base64.b64encode(sign_ins_archive()).decode()
     log = write_answers(fake_docker, ("8000/tcp", "127.0.0.1:1234", 0), ("tar -c", archive, 0))
 
@@ -429,7 +499,10 @@ def test_the_sign_in_command_keeps_the_sign_ins_and_checks_them(fake_docker: Pat
     assert sign_ins.SIGN_IN in signed_in
     assert sign_ins_file.read_bytes() == sign_ins_archive()
     assert oct(sign_ins_file.stat().st_mode & 0o777) == oct(sign_ins.SIGN_INS_MODE)
-    assert [turn for turn in sign_ins.READY_TURNS if any(turn in call for call in calls)] == list(sign_ins.READY_TURNS)
+    ready = [index for index, call in enumerate(calls) if any(turn in call for turn in sign_ins.READY_TURNS)]
+    (kept,) = [index for index, call in enumerate(calls) if "tar -c" in call]
+    # The save comes after the turns, so that the archive keeps each token that a turn replaced.
+    assert len(ready) == len(sign_ins.READY_TURNS) and max(ready) < kept
     assert calls[-1].startswith("rm --force benchmark-sign-in-")
 
 

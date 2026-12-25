@@ -231,16 +231,22 @@ def _reviewed(first: Conversation, goal: Goal, prompt: str) -> bool:
         reviewer = Conversation(SessionTurns(step, new_session(review.session_id)))
         if not reviewer.until(REVIEW_PROMPT.format(pr=review.pr), Goal(REVIEWED_WORDS, reported)):
             return False
-        review.findings, review.commits = findings_of(reports[-1]), _commit_count(trajectory, review.pr)
+        counted = findings_of(reports[-1])
+        if counted is None:
+            # The pilot of task T6 reads such a report by hand.
+            print(f"review {step.handover.item}: the report of {review.session_id} counts no findings", flush=True)
+        review.findings, review.commits = counted or 0, _commit_count(trajectory, review.pr)
         step.save()
-    begun, review.after_begun = review.after_begun, True
-    return first.until(AFTER_REVIEW_PROMPT, goal, begun=begun)
+    # A resume sends the prompt again, because a driver that stopped before the turn leaves no trace
+    # of the prompt, and the prompt asks for nothing that a second time harms.
+    return first.until(AFTER_REVIEW_PROMPT, goal, begun=False)
 
 
-def findings_of(report: str) -> int:
-    """The count of findings of a `/code-review` report, and 0 for a report without `FINDINGS_LINE`."""
+def findings_of(report: str) -> int | None:
+    """The count of findings of a `/code-review` report, or None for a report without `FINDINGS_LINE`,
+    which the step record counts as 0."""
     found = FINDINGS_LINE.search(report)
-    return 0 if found is None else int(found.group(1))
+    return None if found is None else int(found.group(1))
 
 
 def _open_pull_request(trajectory: Trajectory) -> int | None:
@@ -264,19 +270,27 @@ def _filed(trajectory: Trajectory, item: Item) -> int:
 
 def _issue_closed_or_capped(step: Step) -> None:
     """Answer each stop of the inbox once per poll until the item's issue closes, or end the item at
-    the step cap."""
+    the step cap. The progress marks the cap before `cap_item` runs, because `cap_item` closes the
+    issue: a resume after a failed cap runs `cap_item` again, and reads no delivery."""
     trajectory, issue = step.trajectory, step.handover.issue
     if issue is None:
         raise RunError(f"the hand-over of {step.handover.item} names no issue")
     answers = ScriptedHuman(step)
-    while trajectory.run(f"gh issue view {issue} --json state --jq .state").strip() != "CLOSED":
+    while (
+        step.progress.cap is None
+        and trajectory.run(f"gh issue view {issue} --json state --jq .state").strip() != "CLOSED"
+    ):
         if step.remaining_seconds() <= 0:
-            step.progress.cap = yesmerge_step.cap_item(trajectory, issue)
-            return
-        answers.answer()
-        step.save()
-        sleep(human.POLL_SECONDS)
-    step.progress.delivered = True
+            step.progress.cap = Cap()
+            step.save()
+        else:
+            answers.answer()
+            step.save()
+            sleep(human.POLL_SECONDS)
+    if step.progress.cap is None:
+        step.progress.delivered = True
+    else:
+        step.progress.cap = yesmerge_step.cap_item(trajectory, issue)
 
 
 def _set_up_yesmerge(trajectory: Trajectory) -> None:

@@ -56,15 +56,18 @@ class Conversation:
     def until(self, prompt: str, goal: Goal, *, begun: bool = True) -> bool:
         """Run the session on `prompt` until a turn reaches `goal`, count each stop in the step's
         progress, and return whether the goal came before the step cap. A turn that reaches the goal
-        ends the run also with a `STOP:` line, because a session that stops at its goal on purpose,
-        such as at an open pull request, would read "Yes, go on." as a yes to go past it. When
+        ends the run also with a `STOP:` line, and the line counts no stop. A session that stops at
+        its goal, such as at an open pull request or after its delivery, would read "Yes, go on." as
+        a yes to a risk past the goal. When
         `begun` and the container holds the session's transcript, an earlier driver already sent
-        `prompt`, so the session gets `CONTINUE_ANSWER` in its place."""
+        `prompt`, so the session gets `CONTINUE_ANSWER` in its place. A process of the session that
+        a stopped driver left running ends first."""
         step = self.turns.step
         answer = prompt
-        if begun and self.turns.saved():
+        if self.turns.saved():
             self.turns.end_a_stale_process()
-            answer = CONTINUE_ANSWER.format(goal=goal.words)
+            if begun:
+                answer = CONTINUE_ANSWER.format(goal=goal.words)
         while (printed := self.turns.turn(answer)) is not None:
             if goal.reached(printed):
                 return True
@@ -103,8 +106,14 @@ class _Task(FrozenModel):
     row: _Row
 
 
+class _Problem(FrozenModel):
+    repo: str
+    problem: str
+
+
 class _Inbox(FrozenModel):
     tasks: tuple[_Task, ...]
+    problems: tuple[_Problem, ...] = ()
 
 
 @dataclass
@@ -117,12 +126,17 @@ class ScriptedHuman:
 
     def answer(self) -> None:
         """Read the inbox once, count a stop for each ask that is new, and type the answer to each
-        ask whose answer no session took yet."""
+        ask whose answer no session took yet. A read of the inbox that failed can leave out a waiting
+        ask, so such a poll counts no stop and leaves each ask as it was."""
         progress = self.step.progress
-        printed = self.step.trajectory.run("yesmerge inbox --json")
+        inbox = _Inbox.model_validate_json(self.step.trajectory.run("yesmerge inbox --json"))
+        if inbox.problems:
+            failed = "; ".join(f"{problem.repo}: {problem.problem}" for problem in inbox.problems)
+            print(f"inbox {self.step.handover.item}: a read failed: {failed}", flush=True)
+            return
         answers: dict[AskKey, tuple[str, str]] = {
             (task.task, ask.item.ask, ask.item.pr): (ask.item.kind, answer)
-            for task in _Inbox.model_validate_json(printed).tasks
+            for task in inbox.tasks
             for ask in task.row.asks
             if (answer := _answer_of(task.row, ask.item)) is not None
         }
