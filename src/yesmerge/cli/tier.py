@@ -14,7 +14,7 @@ from yesmerge.cli.approvals import is_held_now
 from yesmerge.cli.complexity_comments import refresh_complexity_summary
 from yesmerge.cli.direction_events import PullRequestRecords, protected_changes_at_head
 from yesmerge.cli.note import project_database
-from yesmerge.cli.work_items import work_item_of_pr
+from yesmerge.cli.work_items import project_human_list, work_item_of_pr
 from yesmerge.config import load_machine_config
 from yesmerge.domain.markdown import markdown_quote
 from yesmerge.domain.protected_paths import ProtectedChanges
@@ -28,9 +28,10 @@ from yesmerge.domain.tiers import (
     tier_state,
     tier_states,
 )
-from yesmerge.models import YesMergeError
+from yesmerge.models import Project, YesMergeError
 from yesmerge.models.approvals import HumanWords
 from yesmerge.models.tier_changes import (
+    CONTRADICTION_TRIGGER,
     SCOPE_REDUCED_GROUND,
     NewTierChange,
     Tier,
@@ -40,6 +41,7 @@ from yesmerge.models.tier_changes import (
 )
 from yesmerge.models.work import WorkItem
 from yesmerge.origins import github
+from yesmerge.project import load_project_config
 from yesmerge.store.challenges import challenge_of_id
 from yesmerge.store.connection import Connection
 from yesmerge.store.tier_changes import add_tier_change, tier_changes_of, tier_changes_of_open_work_items
@@ -47,6 +49,17 @@ from yesmerge.store.tier_changes import add_tier_change, tier_changes_of, tier_c
 #: The cause of the human's `yesmerge tier set`.
 SET_CAUSE = "set by the human"
 _STATES = TypeAdapter(list[TierState])
+#: The PR comment of a contradiction that moves no tier: its title, and the note after the reason.
+KEPT_TITLE = f"**Tier kept**, trigger `{CONTRADICTION_TRIGGER}`"
+KEPT_NOTE = (
+    "Recorded by `yesmerge tier demote`. `[tiers.human] contradictions` is at `auto`, so a contradiction "
+    "with a PR of another session moves no tier."
+)
+#: What the command prints for the agent after such a contradiction.
+KEPT_STEP = (
+    "`[tiers.human] contradictions` is at `auto`. Write the contradiction and your choice under "
+    "**Decisions I made** in the PR body."
+)
 
 
 @dataclass(frozen=True)
@@ -77,7 +90,9 @@ def show(pr: int | None) -> int:
 def move(request: TierMove) -> int:
     """Write the move and commit it, then make the PR's tier label show the new tier and post the
     comment that says why. A failed write on GitHub leaves the database as it is and is printed. A
-    demotion then refreshes the PR's complexity summary, which names the tier."""
+    demotion then refreshes the PR's complexity summary, which names the tier. A demotion on a
+    contradiction that the command does not refuse moves nothing while the project's switch of
+    contradictions is at `auto`."""
     timeout = load_machine_config().call_timeout_seconds
     with project_database() as (connection, project):
         item = work_item_of_pr(connection, project, request.pr, timeout)
@@ -91,10 +106,18 @@ def move(request: TierMove) -> int:
             refusal = move_refusal(request.kind, [row.tier for row in rows], request.target)
         if refusal is not None:
             raise YesMergeError(f"PR #{request.pr}: {refusal}")
-        change = NewTierChange(
-            work_item_id=item.id, tier=request.target, cause=request.cause, reason=request.reason, at=datetime.now(UTC)
-        )
-        add_tier_change(connection, change)
+        kept = _is_a_contradiction_at_auto(request, project)
+        if not kept:
+            change = NewTierChange(
+                work_item_id=item.id,
+                tier=request.target,
+                cause=request.cause,
+                reason=request.reason,
+                at=datetime.now(UTC),
+            )
+            add_tier_change(connection, change)
+    if kept:
+        return _keep_the_tier(request, project.repo, timeout)
     print(f"PR #{request.pr}: {tier_label(before)} -> {tier_label(request.target)}, {request.cause}")
     try:
         labels = github.pull_request(project.repo, request.pr, timeout).labels
@@ -104,6 +127,23 @@ def move(request: TierMove) -> int:
         print(f"the tier moved, and a GitHub write failed: {error}", file=sys.stderr)
     if request.kind == "demote":
         _refresh_complexity_summary(request.pr)
+    return 0
+
+
+def _is_a_contradiction_at_auto(request: TierMove, project: Project) -> bool:
+    """Whether the move is a demotion on a contradiction in a project whose switch
+    `[tiers.human] contradictions` is at `auto`."""
+    if request.kind != "demote" or request.cause != CONTRADICTION_TRIGGER:
+        return False
+    human_list = project_human_list(load_project_config(project.primary_checkout))
+    return human_list.contradictions.value == "auto"
+
+
+def _keep_the_tier(request: TierMove, repo: str, timeout: float) -> int:
+    """Post the contradiction on the PR, and print that the PR keeps its tier and what the agent does
+    with the contradiction. The command writes no tier row, because no tier moved."""
+    github.add_comment(repo, request.pr, f"{KEPT_TITLE}\n\n{request.reason}\n\n{KEPT_NOTE}", timeout)
+    print(f"PR #{request.pr} keeps its tier: {KEPT_STEP}")
     return 0
 
 

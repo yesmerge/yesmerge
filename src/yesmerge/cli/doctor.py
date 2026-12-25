@@ -18,7 +18,7 @@ import json
 import os
 import shlex
 from pathlib import Path
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, get_args
 
 from yesmerge import config, tool_version
 from yesmerge.claude_config import CLAUDE_CONFIG_VARIABLE, session_global_config, session_user_settings
@@ -51,6 +51,7 @@ from yesmerge.domain.vendors import VENDORS
 from yesmerge.models import Project, YesMergeError
 from yesmerge.models.github import HumanAccount
 from yesmerge.models.notices import NTFY_TOPIC_VARIABLE, SLACK_CHANNEL_VARIABLES
+from yesmerge.models.tier_changes import CONTRADICTION_TRIGGER, ChallengeDemotionTrigger
 from yesmerge.notices import missing_notice_variables, notice_files
 from yesmerge.origins import git, github, systemd
 from yesmerge.origins.github_app import AppKey
@@ -656,19 +657,32 @@ def _checkout_trust(checkout: Path, environment_file: Path | None) -> tuple[bool
 
 
 def tier_human_lines(effective: EffectiveList) -> list[str]:
-    """One line per item of the effective list, then one warning per item of `WARNED_AUTO_ITEMS` at
-    `auto`."""
+    """One line per item of the effective list, then the lines of the triggers of item 10, then one
+    warning per item of `WARNED_AUTO_ITEMS` at `auto`."""
     lines = ["tier-human list, from the built-in table, your file and yesmerge.toml:"]
     lines += [
         f'item {item.number} "{item.words}": {_item_state(item)}; {_COVERAGE_WORDS[item.issue_coverage]}'
         for item in effective.items
     ]
+    lines += demotion_trigger_lines(effective)
     lines += [
         f'warning: item {item.number} "{item.words}" is at auto; no PR waits for the human on it'
         for item in effective.items
         if item.number in WARNED_AUTO_ITEMS and item.value == "auto"
     ]
     return lines
+
+
+def demotion_trigger_lines(effective: EffectiveList) -> list[str]:
+    """The two lines of the triggers of item 10: the trigger `contradiction` with the value of its
+    switch, and the triggers of `yesmerge challenge pr`, which have no switch."""
+    contradictions = effective.contradictions
+    number = contradictions.number
+    return [
+        f"item {number} trigger {CONTRADICTION_TRIGGER}: {_item_state(contradictions)}; "
+        "[tiers.human] contradictions sets it",
+        f"item {number} triggers without a switch: {', '.join(get_args(ChallengeDemotionTrigger))}",
+    ]
 
 
 def process_document_lines(project_config: ProjectConfig) -> list[str]:

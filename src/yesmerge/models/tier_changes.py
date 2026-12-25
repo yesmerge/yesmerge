@@ -21,6 +21,8 @@ AgentDemotionTrigger = Literal["list-item", "contradiction"]
 ChallengeDemotionTrigger = Literal["escalation", "forecast-overrun", "failed-fixes", "challenge"]
 #: The trigger of a demotion for an item of the human list found during the work.
 LIST_ITEM_TRIGGER: AgentDemotionTrigger = "list-item"
+#: The trigger of a demotion for a PR of another session that makes the opposite choice.
+CONTRADICTION_TRIGGER: AgentDemotionTrigger = "contradiction"
 #: The promotion grounds of the development-cycle standard, the cause of a `yesmerge tier promote`.
 PromotionGround = Literal["misread-list", "scope-reduced"]
 #: The ground of a promotion of a PR that no longer touches the listed item.

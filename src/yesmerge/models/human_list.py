@@ -68,8 +68,9 @@ class OwnItem(ConfigTable):
 
 
 class HumanTiers(ConfigTable):
-    """`[tiers.human]`: one switch per built-in item that has one, by the item's key, and the own
-    items. An unset switch leaves the value to the next file, or to the item's default."""
+    """`[tiers.human]`: one switch per built-in item that has one, by the item's key, the switch of
+    the trigger `contradiction` of item 10, and the own items. An unset switch leaves the value to the
+    next file, or to its default."""
 
     ui_changes: ItemValue | None = None
     llm_prompts: ItemValue | None = None
@@ -79,11 +80,13 @@ class HumanTiers(ConfigTable):
     destructive_operations: ItemValue | None = None
     secrets: ItemValue | None = None
     binary_files: ItemValue | None = None
+    #: At `auto`, `yesmerge tier demote --trigger contradiction` keeps the tier of the PR.
+    contradictions: ItemValue | None = None
     #: The own items by their number, such as `[tiers.human.own.12]`.
     own: dict[Annotated[int, BeforeValidator(_plain_number), Field(ge=FIRST_OWN_NUMBER)], OwnItem] = {}
 
     def switch(self, key: str) -> ItemValue | None:
-        """The value that this file sets for the built-in item `key`. None when the file leaves it
-        unset. A key without a switch raises `AttributeError`."""
+        """The value that this file sets for the switch `key`, such as the key of a built-in item.
+        None when the file leaves it unset. A key without a switch raises `AttributeError`."""
         value: ItemValue | None = getattr(self, key)
         return value

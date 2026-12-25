@@ -1155,7 +1155,11 @@ def add_tier_actions(tier_parser: argparse.ArgumentParser) -> None:
     show_parser.add_argument("pr", type=_positive, nargs="?", help="the PR number; without it, every open work item")
     add_json_output(show_parser)
     set_run(show_parser, lambda arguments: tier.show(arguments.pr))
-    demote_parser = actions.add_parser("demote", help="move a PR from tier auto to tier human, on a trigger")
+    demote_parser = actions.add_parser(
+        "demote",
+        help="move a PR from tier auto to tier human, on a trigger; the trigger contradiction keeps the tier while "
+        "[tiers.human] contradictions is at auto",
+    )
     demote_parser.set_defaults(to="human")
     demote_parser.add_argument(
         "--trigger", dest="cause", choices=get_args(AgentDemotionTrigger), required=True, help="the trigger that fired"
