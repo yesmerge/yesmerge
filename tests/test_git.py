@@ -334,6 +334,7 @@ def test_a_discard_reverts_each_change_removes_each_untracked_file_and_keeps_the
 ) -> None:
     repository, commit = python_repository
     (repository / "app" / "edited.py").write_text("edited = 2\n", encoding="utf-8")
+    git(repository, "rm", "--cached", "--quiet", "app/edited.py")
     git(repository, "rm", "--quiet", "app/gone.py")
     git(repository, "mv", "app/moved.py", "app/renamed.py")
     (repository / "app" / "kept.py").write_text("kept = 2\n", encoding="utf-8")
@@ -343,7 +344,6 @@ def test_a_discard_reverts_each_change_removes_each_untracked_file_and_keeps_the
     git(repository, "add", "app/staged.py")
     (repository / "notes").mkdir()
     (repository / "notes" / "draft.md").write_text("draft\n", encoding="utf-8")
-    git(repository / "notes", "init", "--quiet", "clone")
     (repository / "build").mkdir()
     (repository / "build" / "generated.py").write_text("generated = 1\n", encoding="utf-8")
     assert sorted(origin_git.discard_changes(repository, CALL_TIMEOUT)) == [
@@ -353,7 +353,6 @@ def test_a_discard_reverts_each_change_removes_each_untracked_file_and_keeps_the
         "app/moved.py",
         "app/renamed.py",
         "app/staged.py",
-        "notes/clone/",
         "notes/draft.md",
     ]
     assert origin_git.is_clean(repository, CALL_TIMEOUT)
@@ -361,6 +360,21 @@ def test_a_discard_reverts_each_change_removes_each_untracked_file_and_keeps_the
     assert (repository / "app" / "edited.py").read_text(encoding="utf-8") == "edited = 1\n"
     assert not (repository / "notes").exists()
     assert (repository / "build" / "generated.py").exists()
+
+
+def test_a_discard_keeps_a_nested_repository_with_its_commit_and_raises(python_repository: tuple[Path, str]) -> None:
+    """A worker cloned a repository into the worktree and committed in it."""
+    repository, _ = python_repository
+    (repository / "app" / "gone.py").unlink()
+    nested = repository / "clone"
+    git(repository, "init", "--quiet", str(nested))
+    (nested / "work.txt").write_text("work\n", encoding="utf-8")
+    git(nested, "add", "work.txt")
+    git(nested, "-c", "user.name=worker", "-c", "user.email=worker@example.com", "commit", "--quiet", "-m", "work")
+    with pytest.raises(YesMergeError, match="still has changed or untracked files after the discard"):
+        origin_git.discard_changes(repository, CALL_TIMEOUT)
+    assert git(nested, "log", "--format=%s") == "work"
+    assert (repository / "app" / "gone.py").exists()
 
 
 def test_a_discard_keeps_a_file_that_only_the_discarded_ignore_rule_ignores_and_raises(
