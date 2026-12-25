@@ -362,19 +362,41 @@ def test_a_discard_reverts_each_change_removes_each_untracked_file_and_keeps_the
     assert (repository / "build" / "generated.py").exists()
 
 
-def test_a_discard_keeps_a_nested_repository_with_its_commit_and_raises(python_repository: tuple[Path, str]) -> None:
+def _a_new_folder(repository: Path) -> Path:
+    return repository / "clone"
+
+
+def _the_path_of_a_deleted_tracked_file(repository: Path) -> Path:
+    (repository / "app" / "moved.py").unlink()
+    return repository / "app" / "moved.py"
+
+
+def _a_folder_whose_ignore_rule_the_worker_removed(repository: Path) -> Path:
+    """`HEAD` ignores `build/`, and the worker's edit of `.gitignore` removes that rule."""
+    (repository / ".gitignore").write_text("", encoding="utf-8")
+    return repository / "build"
+
+
+@pytest.mark.parametrize(
+    "place",
+    [_a_new_folder, _the_path_of_a_deleted_tracked_file, _a_folder_whose_ignore_rule_the_worker_removed],
+    ids=["new-folder", "deleted-tracked-file", "removed-ignore-rule"],
+)
+def test_a_discard_keeps_a_nested_repository_with_its_commit_and_every_edit(
+    python_repository: tuple[Path, str], place: Callable[[Path], Path]
+) -> None:
     """A worker cloned a repository into the worktree and committed in it."""
     repository, _ = python_repository
-    (repository / "app" / "gone.py").unlink()
-    nested = repository / "clone"
+    (repository / "app" / "edited.py").write_text("edited = 2\n", encoding="utf-8")
+    nested = place(repository)
     git(repository, "init", "--quiet", str(nested))
     (nested / "work.txt").write_text("work\n", encoding="utf-8")
     git(nested, "add", "work.txt")
     git(nested, "-c", "user.name=worker", "-c", "user.email=worker@example.com", "commit", "--quiet", "-m", "work")
-    with pytest.raises(YesMergeError, match="still has changed or untracked files after the discard"):
+    with pytest.raises(YesMergeError, match="holds the nested repository .*, so the discard keeps every edit"):
         origin_git.discard_changes(repository, CALL_TIMEOUT)
     assert git(nested, "log", "--format=%s") == "work"
-    assert (repository / "app" / "gone.py").exists()
+    assert (repository / "app" / "edited.py").read_text(encoding="utf-8") == "edited = 2\n"
 
 
 def test_a_discard_keeps_a_file_that_only_the_discarded_ignore_rule_ignores_and_raises(

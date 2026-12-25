@@ -299,14 +299,19 @@ def is_clean(folder: Path, timeout: float) -> bool:
 def discard_changes(folder: Path, timeout: float) -> list[str]:
     """Discard each change and each untracked file that git does not ignore in the worktree that
     holds `folder`, so that `is_clean` holds after it. Returns the paths that the discard reverted
-    or removed. Ignored files stay, such as a `.venv` folder, and so does a nested repository, which
-    fails the discard. The clean runs before the reset, by the
-    ignore rules that the status read, because the reset can take an ignore rule away."""
+    or removed. Ignored files stay, such as a `.venv` folder. A worktree that holds an untracked
+    repository of its own fails the discard before the discard changes anything, so the repository
+    keeps its commits. The clean runs before the reset, by the ignore rules that the status read,
+    because the reset can take an ignore rule away."""
     status = ["git", "-C", str(folder), "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"]
     entries = run_unstripped(status, timeout).split("\0")
     # A path that `git rm --cached` left untracked has two entries, so dict.fromkeys names it once.
     discarded = list(dict.fromkeys(entry[_STATUS_CODE_WIDTH:] for entry in entries if entry))
-    # One --force keeps an untracked folder that holds a repository of its own, and its commits.
+    # Git lists a nested repository as an untracked folder, or as a type change of a tracked path.
+    if repositories := [path for path in discarded if (folder / path / _GIT_ENTRY).exists()]:
+        raise YesMergeError(
+            f"{folder} holds the nested repository {', '.join(repositories)}, so the discard keeps every edit"
+        )
     _git(folder, ["clean", "-d", "--force", "--quiet"], timeout)
     _git(folder, ["reset", "--hard", "--quiet"], timeout)
     if not is_clean(folder, timeout):
