@@ -82,8 +82,8 @@ What the agent says on Windows after your "upgrade":
 
 ```text
 YesMerge installs 0.1227.1 at your next Windows sign-in. It first stops its own jobs, and a session
-that you open in that minute sees refused or failed calls until the install ends. Until the sign-in nothing
-changes. To install now, say "upgrade now": open sessions then see refused calls for about a minute.
+that you open in that minute sees waiting or failed calls until the install ends. Until the sign-in nothing
+changes. To install now, say "upgrade now": the calls of open sessions then wait for about a minute.
 ```
 
 ## Agent part
@@ -105,7 +105,7 @@ changes. To install now, say "upgrade now": open sessions then see refused calls
 | S11 | `yesmerge upgrade --later` writes a snooze of 7 days, and `yesmerge upgrade --later <days>` a snooze of that whole number of days, at least 1. |
 | S12 | `yesmerge upgrade <version>` records the yes. On macOS and Linux it installs the version at once, as section 3.5 says, and prints the outcome with the link of the release notes. On native Windows it registers the one-time sign-in task of section 3.6 and prints when the install runs. `--now` on Windows starts the task at once. |
 | S13 | Before the agent runs `yesmerge upgrade <version>`, it tells the human what happens next, with the text of section 3.4 for the platform. |
-| S14 | While the install marker stands, the hook launcher refuses each guard call with the line "YesMerge is updating; retry in a minute", and each other hook exits 0. |
+| S14 | While the install marker stands, the hook launcher holds each guard call until the marker is gone or older than its life, for at most that life, and then runs the guard. Each other hook exits 0. Issue #453 replaced the refusal "YesMerge is updating; retry in a minute" with this wait. |
 | S15 | The first interactive session after the Windows upgrade shows its outcome once: the old and the new version and the link of the release notes, or the failure and its fix. |
 | S16 | Only one install of the program runs on a machine at a time: an upgrade, a deploy of `scripts/release.py` or an install of `yesmerge service`. No upgrade installs a version older than the installed one, except the rollback of a failed install. |
 | S17 | When the program is missing and no install marker stands, the hook launcher's line names `uv tool install --python 3.14 yesmerge==<the plugin's version>`. |
@@ -260,9 +260,9 @@ the docs do not say whether the Claude app shows `systemMessage`.
 | Case | The agent's text |
 |---|---|
 | offer | tell the human the new version, the installed version and the link of the release notes; ask "upgrade", "later" for 7 days, or "later <days>", such as "later 30"; on "later" run `yesmerge upgrade --later`, and on "later <days>" run `yesmerge upgrade --later <days>`; on "upgrade" give the platform's explanation below, then run `yesmerge upgrade <version>` |
-| Windows reminder | the upgrade to X waits for the next Windows sign-in; "upgrade now" runs `yesmerge upgrade <version> --now`, and open sessions then see refused calls for about a minute |
+| Windows reminder | the upgrade to X waits for the next Windows sign-in; "upgrade now" runs `yesmerge upgrade <version> --now`, and the calls of open sessions then wait for about a minute |
 | directory offer | as the offer, without "later" and "later <days>"; say that a command of the plugin can fail until the upgrade; when the guard refuses `yesmerge upgrade <version>`, ask the human to run it in a terminal |
-| explanation, macOS and Linux | YesMerge installs the version now, in about a minute; a session that runs a command meanwhile sees a refused call; the new plugin loads at the next session or after `/reload-plugins` |
+| explanation, macOS and Linux | YesMerge installs the version now, in about a minute; a command of a session meanwhile waits until the install ends; the new plugin loads at the next session or after `/reload-plugins` |
 | explanation, Windows | the text of the head's second example |
 | pin | the plugin named X and the program is Y; YesMerge moves the plugin to Y in the background; the next session or `/reload-plugins` loads it |
 | outcome | the upgrade from Y to X passed, with the link of the release notes; or it failed, with the error and the steps of *Install a release* of the manual |
@@ -370,10 +370,10 @@ the uninstall.
 Before the launcher looks for the program, it tests whether the file `installing` exists in the
 folder of the database and changed within the last 10 minutes, with `find -mmin -10`. The folder is
 the folder of `YESMERGE_DB` when the variable is set, and otherwise the default folder of the
-database. While the marker stands, a guard call prints the line of S14 on standard error and exits 2.
-Every other hook exits 0. An agent's `yesmerge` Bash command passes the guard first, so the guard
-refuses it too. The deploy of `scripts/release.py` writes the same marker, so a session on the
-maintainer's machine sees the line of S14 during a deploy too.
+database. While the marker stands, a guard call reads the marker again each second, and runs the
+guard when the marker is gone or older than 10 minutes, or 10 minutes after the call. Every other hook exits 0. An agent's
+`yesmerge` Bash command passes the guard first, so it waits too. The deploy of `scripts/release.py`
+writes the same marker, so a session on the maintainer's machine waits during a deploy too.
 
 #### 3.8 What each case does
 
@@ -409,7 +409,7 @@ The phase `upgrade` of `scripts/platform_check.py` tests the code of the checkou
    detached pin for at most 300 seconds, and check that the marketplace names `v0.0.1` again and
    that the project's plugin names `0.0.1`.
 5. Run `yesmerge upgrade 0.0.2`. On native Windows, add `--now`. While the task holds the marker,
-   run the plugin's guard on an allowed call, and check that it exits 2 with the line of S14. Then
+   run the plugin's guard on an allowed call, and check that it exits 0 after the marker is gone. Then
    wait for the outcome in the state file for at most 900 seconds.
 6. Check that `yesmerge version` prints `0.0.2`, that the marketplace's source names `v0.0.2`, and
    that the project's plugin names `0.0.2`.

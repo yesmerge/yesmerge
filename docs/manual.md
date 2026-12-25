@@ -202,7 +202,7 @@ upgrade. A session asks at most once a day. Answer one of these:
 
 - "upgrade": the agent says what happens next, and runs `yesmerge upgrade <the version>`. On macOS
   and Linux the upgrade installs the release from PyPI at once, in about a minute, and then moves the
-  plugin to it, as the pin below says. A session that runs a command meanwhile sees a refused call.
+  plugin to it, as the pin below says. A command of a session meanwhile waits until the install ends.
   The new plugin loads at the next session or after `/reload-plugins`. On native Windows the upgrade
   waits for your next Windows sign-in, as the paragraph below says.
 - "later": the agent runs `yesmerge upgrade --later`, and no session asks again for 7 days.
@@ -216,9 +216,10 @@ plugin can fail until the upgrade.
 `yesmerge upgrade <the version>` installs nothing when the program is that release or a newer one. It
 keeps each add-on of the tool. While it installs, it holds the lock of `yesmerge service install`,
 pauses the scheduled jobs and holds the install marker `installing` beside the database. While the
-marker stands, the plugin's guard refuses each call with the line "YesMerge is updating; retry in a
-minute", and every other hook of the plugin does nothing. A marker older than 10 minutes counts no
-more. When `yesmerge standards install` or a probe of the new release fails, the upgrade installs
+marker stands, the plugin's guard holds each call until the install ends, and then judges the call.
+Every other hook of the plugin does nothing while the marker stands. A marker older than 10 minutes
+counts no more: the guard then judges the call, and logs the marker once at ERROR in the hook log,
+for the runner's health step. When `yesmerge standards install` or a probe of the new release fails, the upgrade installs
 the release before again. Each upgrade appends its outcome to the hook log.
 
 On native Windows, a running process of YesMerge holds the files of the tool, so
@@ -226,10 +227,10 @@ On native Windows, a running process of YesMerge holds the files of the tool, so
 one-time task `\YesMerge\upgrade` of the Task Scheduler. At your next Windows sign-in, the task runs
 the new release from uv's cache. It stops the jobs of YesMerge, waits until no process of the tool
 runs for 5 seconds in a row, installs the release, and starts the jobs again. A session that you open
-in that minute sees refused or failed calls until the install ends. Until the sign-in, the first
+in that minute sees waiting or failed calls until the install ends. Until the sign-in, the first
 session of each day reminds you that the upgrade waits, and no session offers another release. Say
-"upgrade now" to install at once: the agent runs `yesmerge upgrade <the version> --now`, and open
-sessions see refused calls for about a minute. The next session that you open after the install tells
+"upgrade now" to install at once: the agent runs `yesmerge upgrade <the version> --now`, and the calls
+of open sessions wait for about a minute. The next session that you open after the install tells
 you its outcome once. When a process of the tool still runs 300 seconds before the install, the task
 installs nothing and runs again at the next sign-in. When the uv call fails after it removed part of
 the tool, the task waits again for the processes of the tool, removes the tool and installs the

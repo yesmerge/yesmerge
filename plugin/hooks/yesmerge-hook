@@ -14,9 +14,14 @@
 # chose the guard, so a guard that cannot run refuses. For every other hook, it exits 1, which
 # Claude Code shows and ignores.
 #
-# While an install of the program runs, the launcher runs no program: a guard call prints
-# "YesMerge is updating; retry in a minute" on standard error and exits 2, and every other hook exits 0.
-# An install runs while the file `installing` beside the database changed within the last 10 minutes.
+# While an install of the program runs, the launcher runs no program, and every hook but `guard` exits 0.
+# A guard call reads the install marker again each second, and runs the guard once the install has
+# ended. An install runs while the file `installing` beside the database changed within the last
+# MARKER_LIFE_MINUTES. An install writes the marker again at some steps, so the wait also ends
+# MARKER_LIFE_MINUTES after the call. The guard's `timeout` in `hooks.json` holds the wait and the
+# guard's run. Its `onFailure: "block"` makes Claude Code refuse a call whose hook timed out, failed to
+# start or exited with a status other than 0 and 2, which Claude Code would otherwise run. The guard
+# logs a marker that outlived its life, as `yesmerge.hooks.stale_marker` says.
 # The database lies in the folder of `YESMERGE_DB` when the variable is set, and in
 # `~/.local/state/yesmerge` otherwise. Both the upgrade of `yesmerge upgrade` and the deploy of
 # `scripts/release.py` write that file. uv rewrites the files of the program during the install.
@@ -44,14 +49,25 @@ has_project_file() {
     return 1
 }
 
+# The age at which the install marker counts no more, `INSTALL_MARKER_SECONDS` of `yesmerge.entry`.
+MARKER_LIFE_MINUTES=10
+
 database=${YESMERGE_DB:-${HOME-}/.local/state/yesmerge/yesmerge.db}
 # On Windows, YESMERGE_DB holds backslashes, which Git Bash does not convert.
-if [ -n "$(find "${database%[/\\]*}/installing" -mmin -10 2> /dev/null)" ]; then
-    if [ "${1-}" = "guard" ]; then
-        echo "YesMerge is updating; retry in a minute" >&2
-        exit 2
+marker="${database%[/\\]*}/installing"
+
+install_runs() {
+    [ -n "$(find "$marker" -mmin "-$MARKER_LIFE_MINUTES" 2> /dev/null)" ]
+}
+
+if install_runs; then
+    if [ "${1-}" != "guard" ]; then
+        exit 0
     fi
-    exit 0
+    deadline=$(($(date +%s) + MARKER_LIFE_MINUTES * 60))
+    while install_runs && [ "$(date +%s)" -lt "$deadline" ]; do
+        sleep 1
+    done
 fi
 
 program=$(command -v yesmerge 2> /dev/null) || program="${HOME-}/.local/bin/yesmerge"

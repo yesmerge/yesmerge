@@ -4,7 +4,6 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime
 from pathlib import Path
 
 import platform_check
@@ -16,25 +15,27 @@ from yesmerge.origins.claude import Marketplace, PluginRow
 from yesmerge.store.upgrade_state import SignInOutcome, UpgradeState
 
 HOME_REPOSITORY = "http://127.0.0.1:8765/market.git"
-#: A hook program that writes the launcher's line while the install marker stands, and exits 2.
-UPDATING_HOOK = "import sys\nprint('YesMerge is updating; retry in a minute', file=sys.stderr)\nsys.exit(2)\n"
-
-#: The file that the fake guard touches at each run, in the folder of the test.
+#: The file that the fake guard touches at the start of each run, in the folder of the test.
 GUARDED = "guarded"
-#: The file that a read of the install marker touches after the fake guard ran, in the folder of the test.
-RECHECKED = "rechecked"
-#: The longest wait of a fake upgrade for the run of the guard.
+#: The longest wait of a fake upgrade for the start of the guard, and of the fake guard for the end of
+#: the install.
 GUARD_WAIT_SECONDS = 60
 
 
-def guard_wait(tmp_path: Path) -> str:
-    """The lines of a fake upgrade that wait until the phase read the install marker after the fake
-    guard ran, so that the marker stands through the guard's run and its recheck."""
+def waited_for(path: Path, *, exists: bool) -> str:
+    """The lines of a fake program that wait until `path` exists, or until it is gone, for up to
+    `GUARD_WAIT_SECONDS`."""
     return (
         f"deadline = time.monotonic() + {GUARD_WAIT_SECONDS}\n"
-        f"while not pathlib.Path({str(tmp_path / RECHECKED)!r}).exists() and time.monotonic() < deadline:\n"
+        f"while pathlib.Path({str(path)!r}).exists() is not {exists} and time.monotonic() < deadline:\n"
         "    time.sleep(0.05)\n"
     )
+
+
+def guard_wait(tmp_path: Path) -> str:
+    """The lines of a fake upgrade that wait until the fake guard started, so that the install ends
+    during the guard's run."""
+    return waited_for(tmp_path / GUARDED, exists=True)
 
 
 class FakeClaude:
@@ -466,22 +467,14 @@ def python_program(tmp_path: Path, name: str, text: str) -> Path:
 
 
 @pytest.fixture
-def updating_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[HookEntry]:
-    """The plugin's guard as it answers while the install marker stands. Each run touches `GUARDED` of
-    `tmp_path`, and each later read of the marker touches `RECHECKED`, for which a fake upgrade waits
-    before it deletes the marker."""
-    read_marker = platform_check.installing
-
-    def installing(at: datetime) -> bool:
-        standing = read_marker(at)
-        if (tmp_path / GUARDED).exists():
-            (tmp_path / RECHECKED).touch()
-        return standing
-
-    monkeypatch.setattr(platform_check, "installing", installing)
+def updating_guard(tmp_path: Path, database_folder: Path) -> list[HookEntry]:
+    """The plugin's guard as it answers while the install marker stands: each run touches `GUARDED` of
+    `tmp_path`, waits until the install removed the marker, and allows the call."""
     hook = tmp_path / "guard.py"
     hook.write_text(
-        f"import pathlib\npathlib.Path({str(tmp_path / GUARDED)!r}).touch()\n{UPDATING_HOOK}", encoding="utf-8"
+        f"import pathlib, time\npathlib.Path({str(tmp_path / GUARDED)!r}).touch()\n"
+        f"{waited_for(database_folder / 'installing', exists=False)}",
+        encoding="utf-8",
     )
     return [HookEntry("PreToolUse", "Bash", {"command": sys.executable, "args": [str(hook)]}, None)]
 
@@ -729,16 +722,31 @@ def test_main_runs_the_phase_upgrade_on_the_project(
     assert capsys.readouterr().out == "pass upgrade: ok\n"
 
 
-def test_a_marker_that_goes_away_during_the_guards_run_fails_the_case_by_its_reason(
-    database_folder: Path, tmp_path: Path
-) -> None:
-    """The guard allows the call once the marker is gone, which says nothing of the guard."""
+def test_a_guard_run_that_ends_while_the_marker_stands_fails_the_case(database_folder: Path, tmp_path: Path) -> None:
+    """A guard that answers while the install runs waited for no install."""
     marker = database_folder / "installing"
     marker.touch()
     hook = tmp_path / "guard.py"
-    hook.write_text(f"import pathlib\npathlib.Path({str(marker)!r}).unlink()\n", encoding="utf-8")
+    hook.write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
     entries = [HookEntry("PreToolUse", "Bash", {"command": sys.executable, "args": [str(hook)]}, None)]
 
     case = platform_check.updating_case(entries, tmp_path, lambda: False)
 
-    assert case == Case("guard while updating", False, f"the install marker {marker} went away during the guard's run")
+    assert case == Case("guard while updating", False, f"the guard's run ended while the install marker {marker} stood")
+
+
+@pytest.mark.parametrize(("status", "passed"), [(0, True), (2, False)])
+def test_a_guard_run_during_which_the_install_ends_passes_when_the_guard_allows_the_call(  # noqa: PLR0913 -- the fixtures and the cases
+    database_folder: Path, tmp_path: Path, status: int, passed: bool
+) -> None:
+    marker = database_folder / "installing"
+    marker.touch()
+    hook = tmp_path / "guard.py"
+    hook.write_text(
+        f"import pathlib, sys\npathlib.Path({str(marker)!r}).unlink()\nsys.exit({status})\n", encoding="utf-8"
+    )
+    entries = [HookEntry("PreToolUse", "Bash", {"command": sys.executable, "args": [str(hook)]}, None)]
+
+    case = platform_check.updating_case(entries, tmp_path, lambda: False)
+
+    assert (case.name, case.passed) == ("guard while updating", passed)
