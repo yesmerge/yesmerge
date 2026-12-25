@@ -6,7 +6,6 @@ answer to an early end when it ends before its goal without a `STOP:` line. For 
 driver reads `yesmerge inbox --json` once per poll, and types the answer to each new ask into a new
 interactive session in the primary checkout with `--answer` of `scripts/scenario_driver.py`."""
 
-import re
 import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -14,7 +13,7 @@ from pathlib import Path
 
 from benchmark import container
 from benchmark.step import AskKey, SessionTurns, Step, last_line, stop_line
-from yesmerge.cli.inbox import TASK_READ_PROBLEMS
+from yesmerge.cli.inbox import ProblemKind
 from yesmerge.models import FrozenModel
 
 #: The answer to a `STOP:` line.
@@ -107,14 +106,10 @@ class _Task(FrozenModel):
 
 class _Problem(FrozenModel):
     repo: str
+    #: A container can run a released YesMerge whose output has no `kind`. Such a problem counts
+    #: as a failed board read, which keeps each ask that the poll does not show.
+    kind: ProblemKind = "board"
     problem: str
-
-
-#: The problems of `yesmerge inbox --json` that leave every task in the inbox, each as a pattern of
-#: its words with any text in place of each field. Each other problem can hide a task.
-TASK_PROBLEMS = tuple(
-    re.compile(re.sub(r"\\\{\w+\\\}", ".*", re.escape(text)), re.DOTALL) for text in TASK_READ_PROBLEMS
-)
 
 
 class _Inbox(FrozenModel):
@@ -124,9 +119,7 @@ class _Inbox(FrozenModel):
     @property
     def may_hide_a_task(self) -> bool:
         """Whether a problem is a failed read of a board, which can leave out a waiting task."""
-        return any(
-            not any(pattern.fullmatch(problem.problem) for pattern in TASK_PROBLEMS) for problem in self.problems
-        )
+        return any(problem.kind == "board" for problem in self.problems)
 
 
 @dataclass

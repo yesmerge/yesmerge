@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
+from typing import Literal
 
 from yesmerge.cli.board_facts import SeenProcesses
 from yesmerge.cli.gate import GateRun, new_run
@@ -85,18 +86,21 @@ class WaitingTask(FrozenModel):
 
 
 #: The problems of a failed read of a task's own facts, which leave every task in the result: the
-#: session list, the body of a task's PR and the Remote Control link of a task's session. Each other
-#: problem is a failed read of a board, which can leave out a task.
+#: session list, the body of a task's PR and the Remote Control link of a task's session.
 SESSION_LIST_PROBLEM = "the session list or the process table: no task names its interactive session: {error}"
 PULL_BODY_PROBLEM = "PR #{pr}: the whole ask lacks the body: {error}"
 REMOTE_CONTROL_PROBLEM = "session {session_id}: no Remote Control link: {error}"
-TASK_READ_PROBLEMS = (SESSION_LIST_PROBLEM, PULL_BODY_PROBLEM, REMOTE_CONTROL_PROBLEM)
+
+#: Whether a failed read can leave out a waiting task: `board` for a failed read of a board, which
+#: can leave out a task, and `task` for a failed read of a task's own facts, which keeps every task.
+ProblemKind = Literal["board", "task"]
 
 
 class InboxProblem(FrozenModel):
-    """One read that failed, with its project."""
+    """One read that failed, with its project and its kind."""
 
     repo: str
+    kind: ProblemKind
     problem: str
 
 
@@ -192,7 +196,7 @@ def waiting_tasks(connection: Connection, boards: tuple[ProjectBoard, ...]) -> I
     reads = _TaskReads(connection, seen, now)
     by_repo = {board.project.repo: board for board in read}
     tasks = tuple(reads.task(by_repo[row.repo], row) for row in group.rows)
-    board_problems = (InboxProblem(repo=repo, problem=problem) for repo, problem in page.problems)
+    board_problems = (InboxProblem(repo=repo, kind="board", problem=problem) for repo, problem in page.problems)
     return InboxJson(tasks=tasks, problems=(*board_problems, *seen_problems, *reads.problems))
 
 
@@ -205,7 +209,7 @@ def _seen_processes(boards: Sequence[ProjectBoard]) -> tuple[SeenProcesses, tupl
     except YesMergeError as error:
         problem = SESSION_LIST_PROBLEM.format(error=error)
         return SeenProcesses(sessions=(), table=()), tuple(
-            InboxProblem(repo=board.project.repo, problem=problem) for board in boards
+            InboxProblem(repo=board.project.repo, kind="task", problem=problem) for board in boards
         )
 
 
@@ -334,7 +338,7 @@ class _TaskReads:
             return self._run(board).read(PULL_REQUEST, str(pr)).body
         except YesMergeError as error:
             problem = PULL_BODY_PROBLEM.format(pr=pr, error=error)
-            self.problems.append(InboxProblem(repo=board.project.repo, problem=problem))
+            self.problems.append(InboxProblem(repo=board.project.repo, kind="task", problem=problem))
             return ""
 
     def _run(self, board: ProjectBoard) -> GateRun:
@@ -352,9 +356,8 @@ class _TaskReads:
         try:
             found = claude.remote_control_id(session_id)
         except (YesMergeError, OSError, UnicodeError) as error:
-            self.problems.append(
-                InboxProblem(repo=repo, problem=REMOTE_CONTROL_PROBLEM.format(session_id=session_id, error=error))
-            )
+            problem = REMOTE_CONTROL_PROBLEM.format(session_id=session_id, error=error)
+            self.problems.append(InboxProblem(repo=repo, kind="task", problem=problem))
             return None
         return None if found is None else session_link(found).url
 
