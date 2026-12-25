@@ -1,38 +1,60 @@
-"""The checkpoint: the grade of each valid hidden test of each released task, against the deployed
-app, on the host. The hidden tests never enter a container."""
+"""The checkpoint: the grade of the app task and of each valid hidden test of each released task,
+against the deployed app, on the host. The hidden tests never enter a container."""
 
+import http.client
 import os
 import subprocess
 import sys
+import urllib.error
+import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 from benchmark.records import Grade
-from benchmark.roadmap import Roadmap, item_id
+from benchmark.roadmap import APP_TASK, Roadmap, item_id
 
 #: How long one run of a hidden test may take before it counts as failed.
 TEST_SECONDS = 60
 #: The variable that gives a hidden test the URL of the app.
 APP_URL_VARIABLE = "APP_URL"
+APP_TEST = "the app answers"
+APP_SYMPTOM = "The app does not answer."
 
 
 def checkpoint(roadmap: Roadmap, released: int, app_url: str) -> list[Grade]:
-    """Grade the first `released` tasks of `roadmap` against the app at `app_url`. Each hidden test
-    runs from its own task through its last valid task. A failing test runs a second time, and fails
-    only when both runs fail."""
-    grades: list[Grade] = []
+    """Grade the app task and the first `released` tasks of `roadmap` against the app at `app_url`.
+    Each hidden test runs from its own task through its last valid task. A failing test runs a
+    second time, and fails only when both runs fail. While the app does not answer, the checkpoint
+    grades only the app task, so that every other task keeps its state."""
+    passed, runs = _runs(lambda: answers(app_url))
+    grades = [Grade(task=APP_TASK, test=APP_TEST, passed=passed, runs=runs)]
+    if not passed:
+        return grades
     for number, task in enumerate(roadmap.tasks[:released], start=1):
         for test in task.tests:
             if released <= roadmap.last_valid_task(test):
-                passed, runs = _runs(roadmap.folder / test.file, app_url)
+                path = roadmap.folder / test.file
+                passed, runs = _runs(lambda path=path: passes(path, app_url))
                 grades.append(Grade(task=item_id(number), test=test.file.as_posix(), passed=passed, runs=runs))
     return grades
 
 
-def _runs(path: Path, app_url: str) -> tuple[bool, int]:
-    """Whether the hidden test at `path` passes, and in how many runs: a failed first run runs again."""
-    if passes(path, app_url):
+def _runs(test: Callable[[], bool]) -> tuple[bool, int]:
+    """Whether `test` passes, and in how many runs: a failed first run runs again."""
+    if test():
         return True, 1
-    return passes(path, app_url), 2
+    return test(), 2
+
+
+def answers(app_url: str) -> bool:
+    """Whether the app at `app_url` gives an HTTP answer within `TEST_SECONDS`, of any status."""
+    try:
+        with urllib.request.urlopen(app_url, timeout=TEST_SECONDS):  # noqa: S310 -- the driver's own URL of the app
+            return True
+    except urllib.error.HTTPError:
+        return True
+    except OSError, http.client.HTTPException:
+        return False
 
 
 def passes(path: Path, app_url: str) -> bool:

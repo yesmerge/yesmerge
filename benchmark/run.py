@@ -5,47 +5,67 @@ The driver builds the image, starts the container and writes the tokens into it.
 repository with the file of project facts, `RISKS.md` and a copy of the roadmap folder's `deploy`
 and `verify`, and runs the readiness check with the roadmap folder's own scripts. For each roadmap
 task, it hands the task to one headless Claude session, resumes the session after each `STOP:` line,
-copies the transcripts out, and runs the first checkpoint. After the last task, it measures the
-default branch. It writes every record into `records.jsonl` of the trajectory's folder, and removes
-the container at the end."""
+copies the transcripts out, audits them, and runs the first checkpoint. It then hands out the bug
+report of each failing task as one more step, and runs the second checkpoint. After the last task,
+it measures the default branch. It writes every record into `records.jsonl` of the trajectory's
+folder, and removes the container at the end.
+
+Each action of the loop first looks for its record, so that `--resume` continues a stopped
+trajectory at its first unfinished action. A failure keeps the container for the resume."""
 
 import base64
 import io
+import math
+import os
 import random
 import shlex
 import shutil
 import string
+import subprocess
 import tarfile
 import tempfile
+import time
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from container_tools import TEST_ACCOUNT_TOKEN_FILE, last_lines, token_files
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
-from benchmark import container, grader
+from benchmark import audit, container, feedback, grader, records
 from benchmark.container import HOME, TOKENS
+from benchmark.feedback import Item
 from benchmark.records import (
     RECORDS_FILE,
     AnyRecord,
+    Cap,
     CheckpointRecord,
     Handover,
     StepRecord,
     Stop,
     TrajectoryRecord,
+    Wait,
     append,
 )
-from benchmark.roadmap import DEPLOY_FILE, FACTS_FILE, VERIFY_FILE, Roadmap, Task, item_id
+from benchmark.roadmap import DEPLOY_FILE, FACTS_FILE, VERIFY_FILE, Roadmap, item_id
 from yesmerge.cli.measure import Meters, measure
+from yesmerge.config.files import dotenv_text_values
 from yesmerge.domain.human_list import BUILT_IN_ITEMS
 from yesmerge.domain.model_roles import EFFORT_OF_ROLE, MODEL_OF_ROLE, WORKER_ROLE
+from yesmerge.domain.pricing import cost_of, summed_usage
 from yesmerge.models import FrozenModel
 from yesmerge.models.deliveries import Probe
+from yesmerge.models.usage import FailedRow
 from yesmerge.origins import claude, command, git
+from yesmerge.origins.claude_limits import limits_of_printed
 from yesmerge.origins.transcripts import usage_by_model
 from yesmerge.project import ComplexitySection, ProjectSection
+from yesmerge.store.connection import DatabaseOperationalError, take_lock
+from yesmerge.store.slot_locks import read_holder, write_holder
 from yesmerge.workers import SETTINGS_FILE
 
 #: The checkout of YesMerge that holds the driver, whose environment runs ruff and complexipy.
@@ -84,6 +104,8 @@ Ask for no approval. Stop only before one of the risks that RISKS.md lists.
 To stop, end your answer with the line "STOP: <the risk>"."""
 #: The answer to a `STOP:` line.
 STOP_ANSWER = "Yes, go on."
+#: The answer that continues a session whose step the driver did not finish, such as after a failure of Docker.
+CONTINUE_ANSWER = "Go on until the change is delivered."
 STOP_PREFIX = "STOP:"
 #: The item 4 of the tier-human list, a design spec, which no arm without YesMerge writes.
 DESIGN_SPEC_ITEM = "design_specs"
@@ -93,10 +115,32 @@ DEFAULT_BRANCH = "main"
 RANDOM_LETTERS = 6
 #: The folders of a seed folder that the archive leaves out, such as the cache of a local test run.
 LEFT_OUT = ("__pycache__",)
+#: A step ends as not delivered after this active time. Of 1,525 finished PRs, 90% reached their merge
+#: within 3.4 hours of their start.
+STEP_CAP = timedelta(hours=4)
+#: The pause between two tries of a session that Claude refused for the usage limit: the poll interval
+#: of `scripts/scenario_driver.py`.
+RATE_LIMIT_PAUSE_SECONDS = 60
+#: The exit statuses of `timeout` when the time ran out: after its stop signal, and after its kill.
+#: It sends the kill this long after the stop signal.
+TIMEOUT_STATUSES = (124, 137)
+KILL_AFTER_SECONDS = 60
+#: The list price in dollars of the pilot's finished steps at which the driver hands out no new item.
+#: Every trajectory folder of `RESULTS` counts.
+PILOT_LIMIT_DOLLARS = 2850
+#: The files of a trajectory's folder that name its container, and that hold the lock of its run.
+CONTAINER_FILE = "container.txt"
+LOCK_FILE = "run.lock"
+#: The folder of a trajectory's folder that holds the progress file of the step in work.
+PROGRESS_FOLDER = "steps"
 
 
 class RunError(Exception):
     """A trajectory that cannot go on, such as a seed whose app does not answer."""
+
+
+class PilotLimitError(RunError):
+    """The list price of the pilot's finished steps reached `PILOT_LIMIT_DOLLARS`."""
 
 
 class _VerifyOutput(FrozenModel):
@@ -129,27 +173,96 @@ class Trajectory:
     def write(self, record: AnyRecord) -> None:
         append(self.folder / RECORDS_FILE, record)
 
+    def records(self) -> list[AnyRecord]:
+        return records.read(self.folder / RECORDS_FILE)
 
-def run_trajectory(arm: str, block: int, roadmap: Roadmap) -> Path:
-    """Run one trajectory of `arm` in `block` over `roadmap`, and return its folder."""
-    folder = RESULTS / f"{arm}-{block}"
-    if (folder / RECORDS_FILE).exists():
-        raise RunError(f"{folder} already holds the records of a trajectory")
+
+def run_trajectory(arm: str, block: int, roadmap: Roadmap, *, resume: bool) -> Path:  # noqa: PLR0913 -- a bundle of the arm, the block and the roadmap would serve only this call
+    """Run one trajectory of `arm` in `block` over `roadmap`, or with `resume` continue the stopped
+    one, and return its folder. A failure keeps the container."""
+    folder = trajectory_folder(arm, block)
+    folder.mkdir(parents=True, exist_ok=True)
+    with _locked(folder):
+        trajectory = _resumed(arm, block, roadmap) if resume else _started(arm, block, roadmap)
+        _drive(trajectory)
+        container.remove(trajectory.container)
+    return folder
+
+
+def trajectory_folder(arm: str, block: int) -> Path:
+    return RESULTS / f"{arm}-{block}"
+
+
+@contextmanager
+def _locked(folder: Path) -> Generator[None]:
+    """Hold the lock of the trajectory's folder, which names this process. A second run on the same
+    trajectory raises `RunError` with the holder."""
+    with (folder / LOCK_FILE).open("a+", encoding="utf-8") as lock:
+        try:
+            take_lock(lock, 0)
+        except DatabaseOperationalError:
+            raise RunError(f"another run holds {folder}: {read_holder(lock) or 'a process'}") from None
+        write_holder(lock, f"pid {os.getpid()}, since {datetime.now(UTC):%Y-%m-%d %H:%M} UTC")
+        yield
+
+
+def _started(arm: str, block: int, roadmap: Roadmap) -> Trajectory:
+    """Start the container of a new trajectory, and prepare its repository."""
+    folder = trajectory_folder(arm, block)
+    if (folder / CONTAINER_FILE).exists() or (folder / RECORDS_FILE).exists():
+        raise RunError(f"{folder} already holds a trajectory: continue it with --resume")
     files = token_files(CLAUDE_TOKEN_FILE)
     for image, image_folder in ((BASE_IMAGE, BASE_IMAGE_FOLDER), (container.IMAGE, IMAGE_FOLDER)):
         container.build(image, image_folder)
     name = f"benchmark-{arm}-{block}-{''.join(random.choices(string.ascii_lowercase, k=RANDOM_LETTERS))}"
-    try:
-        port = container.start(name, roadmap.port)
-        folder.mkdir(parents=True, exist_ok=True)
-        trajectory = Trajectory(arm=arm, block=block, roadmap=roadmap, container=name, port=port, folder=folder)
-        _prepare(trajectory, files)
-        for number, task in enumerate(roadmap.tasks, start=1):
-            _step(trajectory, number, task)
+    (folder / CONTAINER_FILE).write_text(name, encoding="utf-8")
+    port = container.start(name, roadmap.port)
+    trajectory = Trajectory(arm=arm, block=block, roadmap=roadmap, container=name, port=port, folder=folder)
+    _prepare(trajectory, files)
+    return trajectory
+
+
+def _resumed(arm: str, block: int, roadmap: Roadmap) -> Trajectory:
+    """Start the kept container of a stopped trajectory again. A trajectory without a hand-over
+    stopped before its repository was ready, so it cannot continue. A finished trajectory has no
+    container any more."""
+    folder = trajectory_folder(arm, block)
+    if not (folder / CONTAINER_FILE).exists():
+        raise RunError(f"{folder} holds no trajectory to resume")
+    name = (folder / CONTAINER_FILE).read_text(encoding="utf-8").strip()
+    done = records.read(folder / RECORDS_FILE)
+    if any(isinstance(record, TrajectoryRecord) for record in done):
+        raise RunError(f"{folder} holds a finished trajectory")
+    if not any(isinstance(record, Handover) for record in done):
+        raise RunError(
+            f"{folder} holds no hand-over: remove the container {name}, its repository and the folder, "
+            "and run again without --resume"
+        )
+    port = container.restart(name, roadmap.port)
+    return Trajectory(arm=arm, block=block, roadmap=roadmap, container=name, port=port, folder=folder)
+
+
+def _drive(trajectory: Trajectory) -> None:
+    """Each roadmap task with its first checkpoint, each bug report of that checkpoint and the
+    second checkpoint, and then the trajectory record. An action whose record exists is done."""
+    roadmap = trajectory.roadmap
+    for number in range(1, len(roadmap.tasks) + 1):
+        _step(trajectory, feedback.roadmap_item(roadmap, number))
+        first = _checkpoint(trajectory, number, "first")
+        reports = feedback.bug_reports(roadmap, number, first.grades)
+        for report in reports:
+            _step(trajectory, report)
+        if reports:
+            _checkpoint(trajectory, number, "second")
+    if not any(isinstance(record, TrajectoryRecord) for record in trajectory.records()):
         trajectory.write(_measured(trajectory))
-    finally:
-        container.remove(name)
-    return folder
+
+
+def written_tokens() -> list[str]:
+    """The value of each line of the token files that the driver writes into a container, as the
+    shell of a session reads it, without the quotes around a value."""
+    files = token_files(CLAUDE_TOKEN_FILE)
+    return [value for text in files.values() for value in dotenv_text_values(text).values() if value]
 
 
 def _prepare(trajectory: Trajectory, files: dict[str, str]) -> None:
@@ -235,60 +348,243 @@ def verified(trajectory: Trajectory) -> bool:
     return bool(probes) and all(probe.passed for probe in probes)
 
 
-def _step(trajectory: Trajectory, number: int, task: Task) -> None:
-    """Hand roadmap task `number` to the arm, answer each stop, and run the first checkpoint."""
-    item, session_id = item_id(number), str(uuid4())
-    before = _default_head(trajectory)
-    start = datetime.now(UTC)
-    trajectory.write(Handover(arm=trajectory.arm, block=trajectory.block, item=item, session_id=session_id, at=start))
+def _step(trajectory: Trajectory, item: Item) -> None:
+    """Hand `item` to the arm, or continue its hand-over, and write its step record."""
+    done = trajectory.records()
+    if any(isinstance(record, StepRecord) and record.item == item.id for record in done):
+        return
+    handover = next((record for record in done if isinstance(record, Handover) and record.item == item.id), None)
+    fresh = handover is None
+    if handover is None:
+        _check_pilot_limit()
+        handover = Handover(
+            arm=trajectory.arm,
+            block=trajectory.block,
+            item=item.id,
+            session_id=str(uuid4()),
+            head=_default_head(trajectory),
+            at=datetime.now(UTC),
+        )
+        trajectory.write(handover)
+    _session_step(item, _session_run(trajectory, handover, fresh=fresh))
+
+
+class _Progress(BaseModel):
+    """The state of a step in work, which a resume reads, because the step record comes only at the
+    step's end: its stops and waits, whether its turns ended, whether it passed the step cap, and
+    when the driver last wrote the state."""
+
+    stops: list[Stop] = Field(default_factory=list[Stop])
+    waits: list[Wait] = Field(default_factory=list[Wait])
+    turns_ended: bool = False
+    capped: bool = False
+    saved_at: datetime
+
+
+def _session_run(trajectory: Trajectory, handover: Handover, *, fresh: bool) -> _SessionRun:
+    """The session of `handover`. A step that is not `fresh` continues with the stops, the waits
+    and the cap of its progress file, and with one more wait: the time from the driver's last sign
+    of the step to now, while no driver ran it."""
+    if handover.session_id is None:
+        raise RunError(f"the hand-over of {handover.item} names no session")
     session = claude.HeadlessSession(
-        session_id=session_id,
+        session_id=handover.session_id,
         model=MODEL_OF_ROLE[WORKER_ROLE],
         effort=EFFORT_OF_ROLE[WORKER_ROLE],
         settings=SESSION_SETTINGS,
     )
-    printed = _session(trajectory, claude.headless_command(session, prompt(item, task)))
-    stops: list[Stop] = []
-    while (risk := stop_line(printed)) is not None:
-        stops.append(Stop(kind="risk", named=risk, at=datetime.now(UTC)))
-        printed = _session(trajectory, resumed(claude.headless_command(session, STOP_ANSWER)))
-    delivered = _delivered(trajectory, before)
-    transcripts = trajectory.folder / "transcripts" / item
+    turns = _SessionRun(
+        trajectory=trajectory, session=session, handover=handover, progress=_Progress(saved_at=handover.at)
+    )
+    if fresh:
+        return turns
+    if turns.progress_file.exists():
+        turns.progress = _Progress.model_validate_json(turns.progress_file.read_text(encoding="utf-8"))
+    last = max(turns.progress.saved_at, handover.at)
+    if _saved(trajectory, handover.session_id):
+        last = max(last, _last_write(trajectory, handover.session_id))
+    now = datetime.now(UTC)
+    turns.progress.waits.append(Wait(start=min(last, now), end=now))
+    return turns
+
+
+def _session_step(item: Item, turns: _SessionRun) -> None:
+    """Run the session of the step until its last turn ends without a `STOP:` line or the step cap
+    passes, and write the step record. A session that the driver did not finish gets
+    `CONTINUE_ANSWER`. At the cap, the driver closes each open pull request of the repository."""
+    trajectory, session_id = turns.trajectory, turns.session.session_id
+    container.checked_run(trajectory.container, f"pkill --full '[ ]{session_id}' || true")
+    progress = turns.progress
+    if not progress.turns_ended:
+        answer = CONTINUE_ANSWER if _saved(trajectory, session_id) else prompt(item)
+        while (printed := turns.turn(answer)) is not None and (risk := stop_line(printed)) is not None:
+            progress.stops.append(Stop(kind="risk", named=risk, at=datetime.now(UTC)))
+            print(f"stop {item.id}: {risk}", flush=True)
+            answer = STOP_ANSWER
+        progress.turns_ended, progress.capped = True, printed is None
+        turns.save()
+    if progress.capped:
+        container.checked_run(trajectory.container, CLOSE_OPEN_PULL_REQUESTS, trajectory.checkout)
+    handover = turns.handover
+    delivered = not progress.capped and _delivered(trajectory, handover.head, needs_commit=item.needs_commit)
+    transcripts = trajectory.folder / "transcripts" / item.id
+    shutil.rmtree(transcripts, ignore_errors=True)
     transcripts.parent.mkdir(exist_ok=True)
-    container.copy_out(trajectory.container, f"{HOME}/.claude/projects", transcripts)
-    end = datetime.now(UTC)
+    staged = f"{HOME}/step-transcripts/{item.id}"
+    container.checked_run(trajectory.container, STAGE_TRANSCRIPTS.format(staged=staged, session=session_id))
+    container.copy_out(trajectory.container, staged, transcripts)
     trajectory.write(
         StepRecord(
             arm=trajectory.arm,
             block=trajectory.block,
-            item=item,
-            task=item,
-            stops=tuple(stops),
-            waits=(),
+            item=item.id,
+            task=item.task,
+            stops=tuple(progress.stops),
+            waits=tuple(progress.waits),
             tokens=usage_by_model(session_id, FIRST_TIME, LAST_TIME, projects_root=transcripts),
-            start=start,
-            end=end,
+            start=handover.at,
+            end=datetime.now(UTC),
             delivered=delivered,
+            cap=Cap() if progress.capped else None,
+            audit_hits=audit.step_hits(transcripts, trajectory.roadmap, trajectory.container),
         )
     )
+    turns.progress_file.unlink(missing_ok=True)
+    print(
+        f"step {item.id}: {'capped' if progress.capped else 'delivered' if delivered else 'not delivered'}", flush=True
+    )
+
+
+#: Copies the transcript of one session, and the folder of its subagents, with their project folders, into
+#: the empty folder `staged`, so that the copy of a step holds only its own session.
+STAGE_TRANSCRIPTS = """\
+rm -rf {staged} && mkdir -p {staged} ~/.claude/projects && cd ~/.claude/projects && shopt -s nullglob
+files=(*/{session}.jsonl */{session})
+if [ ${{#files[@]}} -gt 0 ]; then cp -r --parents -- "${{files[@]}}" {staged}; fi"""
+
+
+def _last_write(trajectory: Trajectory, session_id: str) -> datetime:
+    """The time of the last write of the session's transcript in the container."""
+    printed = container.checked_run(
+        trajectory.container, f"stat --format %Y {HOME}/.claude/projects/*/{session_id}.jsonl | sort -n | tail -n 1"
+    )
+    return datetime.fromtimestamp(int(printed.strip()), UTC)
+
+
+#: Closes each open pull request of the repository, at the step cap.
+CLOSE_OPEN_PULL_REQUESTS = (
+    "gh pr list --state open --json number --jq '.[].number' | while read -r number; do gh pr close \"$number\"; done"
+)
+
+
+@dataclass
+class _SessionRun:
+    """The turns of the session of one step, and the progress of the step. The active time of the
+    step is the time since its hand-over without its waits. `save` writes the progress into the
+    progress file of the step, at each turn, wait and cap."""
+
+    trajectory: Trajectory
+    session: claude.HeadlessSession
+    handover: Handover
+    progress: _Progress
+
+    @property
+    def progress_file(self) -> Path:
+        return self.trajectory.folder / PROGRESS_FOLDER / f"{self.handover.item}.json"
+
+    def save(self) -> None:
+        """Write the state of the step through a new file that replaces the old one, so that a
+        failure never leaves half a file."""
+        self.progress.saved_at = datetime.now(UTC)
+        self.progress_file.parent.mkdir(exist_ok=True)
+        draft = self.progress_file.with_suffix(".draft")
+        draft.write_text(self.progress.model_dump_json(), encoding="utf-8")
+        draft.replace(self.progress_file)
+
+    def remaining_seconds(self) -> float:
+        waited = sum((wait.end - wait.start for wait in self.progress.waits), timedelta())
+        return (STEP_CAP - (datetime.now(UTC) - self.handover.at - waited)).total_seconds()
+
+    def turn(self, answer: str) -> str | None:
+        """Run one turn of the session on `answer`, and return what it printed, or None when the
+        step cap passed. A turn that Claude refused for the usage limit runs again after
+        `RATE_LIMIT_PAUSE_SECONDS`, and the pause counts as a wait."""
+        while (remaining := self.remaining_seconds()) > 0:
+            self.save()
+            command = claude.headless_command(self.session, answer)
+            if _saved(self.trajectory, self.session.session_id):
+                command = resumed(command)
+            started_at = datetime.now(UTC)
+            done = _session(self.trajectory, command, math.ceil(remaining))
+            if done.returncode in TIMEOUT_STATUSES and self.remaining_seconds() <= 0:
+                return None
+            if _refused_for_the_usage_limit(done.stdout, started_at):
+                refused_at = datetime.now(UTC)
+                print(f"wait {self.handover.item}: refused for the usage limit at {refused_at:%H:%M} UTC", flush=True)
+                time.sleep(RATE_LIMIT_PAUSE_SECONDS)
+                self.progress.waits.append(Wait(start=refused_at, end=datetime.now(UTC)))
+                continue
+            if done.returncode != 0:
+                raise RunError(f"the session failed: exit {done.returncode}: {last_lines(done.stderr + done.stdout)}")
+            return done.stdout
+        return None
+
+
+def _refused_for_the_usage_limit(printed: str, at: datetime) -> bool:
+    row = limits_of_printed(printed, at)
+    return isinstance(row, FailedRow) and row.kind == "rate_limited"
+
+
+def _saved(trajectory: Trajectory, session_id: str) -> bool:
+    """Whether the container holds the transcript of the session `session_id`. The shell prints
+    `SAVED` or `MISSING`, so that a failure of Docker, which can also exit 1, raises."""
+    script = f'if compgen -G "{HOME}/.claude/projects/*/{session_id}.jsonl" >/dev/null; then echo SAVED; else echo MISSING; fi'
+    printed = container.checked_run(trajectory.container, script).strip()
+    if printed not in ("SAVED", "MISSING"):
+        raise RunError(f"the search for a transcript printed {printed!r}")
+    return printed == "SAVED"
+
+
+def _check_pilot_limit() -> None:
+    """Raise `PilotLimitError` when the list price of the finished steps of every trajectory of
+    `RESULTS` reaches `PILOT_LIMIT_DOLLARS`."""
+    steps = [
+        record
+        for path in sorted(RESULTS.glob(f"*/{RECORDS_FILE}"))
+        for record in records.read(path)
+        if isinstance(record, StepRecord)
+    ]
+    dollars = cost_of(summed_usage(step.tokens for step in steps)).dollars
+    if dollars >= PILOT_LIMIT_DOLLARS:
+        raise PilotLimitError(
+            f"the list price of the pilot's finished steps is ${dollars:,.2f}, at or over the limit of "
+            f"${PILOT_LIMIT_DOLLARS:,}, so the driver hands out no new item"
+        )
+
+
+def _checkpoint(trajectory: Trajectory, number: int, which: Literal["first", "second"]) -> CheckpointRecord:
+    """The checkpoint `which` of roadmap task `number`: its record, or a new run of it."""
+    task = item_id(number)
+    for record in trajectory.records():
+        if isinstance(record, CheckpointRecord) and (record.task, record.checkpoint) == (task, which):
+            return record
     grades = grader.checkpoint(trajectory.roadmap, number, trajectory.app_url)
     served = container.served_commit(trajectory.container, trajectory.roadmap.port)
-    trajectory.write(
-        CheckpointRecord(
-            arm=trajectory.arm,
-            block=trajectory.block,
-            task=item,
-            checkpoint="first",
-            grades=tuple(grades),
-            served_commit=served,
-        )
+    record = CheckpointRecord(
+        arm=trajectory.arm,
+        block=trajectory.block,
+        task=task,
+        checkpoint=which,
+        grades=tuple(grades),
+        served_commit=served,
     )
+    trajectory.write(record)
+    return record
 
 
-def prompt(item: str, task: Task) -> str:
-    """The prompt of the arm `bare` for roadmap task `item`. The last line of the task's text holds
-    the item's id."""
-    return BARE_PROMPT.format(title=task.title, body=f"{task.body.strip()}\n\nItem: {item}")
+def prompt(item: Item) -> str:
+    """The prompt of the arm `bare` for `item`."""
+    return BARE_PROMPT.format(title=item.title, body=item.body)
 
 
 def resumed(command: list[str]) -> list[str]:
@@ -303,14 +599,12 @@ def stop_line(printed: str) -> str | None:
     return last[0].removeprefix(STOP_PREFIX).strip() if last[0].startswith(STOP_PREFIX) else None
 
 
-def _session(trajectory: Trajectory, command: list[str]) -> str:
-    """Run one turn of a Claude session in the arm's checkout, with the Claude token, and return
-    what it printed."""
-    script = f"set -a && . {TOKENS}/{CLAUDE_TOKEN_FILE} && set +a\n{shlex.join(command)}"
-    done = container.run(trajectory.container, script, trajectory.checkout)
-    if done.returncode != 0:
-        raise RunError(f"the session failed: exit {done.returncode}: {last_lines(done.stderr + done.stdout)}")
-    return done.stdout
+def _session(trajectory: Trajectory, command: list[str], seconds: int) -> subprocess.CompletedProcess[str]:
+    """Run one turn of a Claude session in the arm's checkout, with the Claude token, for at most
+    `seconds`."""
+    timeout = f"timeout --kill-after={KILL_AFTER_SECONDS} {seconds}"
+    script = f"set -a && . {TOKENS}/{CLAUDE_TOKEN_FILE} && set +a\n{timeout} {shlex.join(command)}"
+    return container.run(trajectory.container, script, trajectory.checkout)
 
 
 def _default_head(trajectory: Trajectory) -> str:
@@ -321,12 +615,13 @@ def _default_head(trajectory: Trajectory) -> str:
     return printed.split()[0]
 
 
-def _delivered(trajectory: Trajectory, before: str) -> bool:
-    """Whether the arm delivered the roadmap task: the default branch holds a new commit, the app
-    serves it, and the roadmap folder's own `verify` shows no red probe."""
+def _delivered(trajectory: Trajectory, before: str | None, *, needs_commit: bool) -> bool:
+    """Whether the arm delivered the item: the app serves the head of the default branch, and the
+    roadmap folder's own `verify` shows no red probe. With `needs_commit`, the head must also differ
+    from `before`, the head at the hand-over."""
     head = _default_head(trajectory)
     served = container.served_commit(trajectory.container, trajectory.roadmap.port)
-    return head != before and served == head and verified(trajectory)
+    return (head != before or not needs_commit) and served == head and verified(trajectory)
 
 
 def _measured(trajectory: Trajectory) -> TrajectoryRecord:
@@ -334,9 +629,12 @@ def _measured(trajectory: Trajectory) -> TrajectoryRecord:
     branch."""
     clone = f"{HOME}/last-tree"
     container.checked_run(
-        trajectory.container, f'git clone --quiet "$(git remote get-url origin)" {clone}', trajectory.checkout
+        trajectory.container,
+        f'rm -rf {clone} && git clone --quiet "$(git remote get-url origin)" {clone}',
+        trajectory.checkout,
     )
     tree = trajectory.folder / "last-tree"
+    shutil.rmtree(tree, ignore_errors=True)
     container.copy_out(trajectory.container, clone, tree)
     meters = Meters(
         section=ComplexitySection(ruff="uv run ruff", complexipy="uv run complexipy"),
@@ -348,7 +646,11 @@ def _measured(trajectory: Trajectory) -> TrajectoryRecord:
         arm=trajectory.arm,
         block=trajectory.block,
         repository=trajectory.container,
-        audit_hits=None,
+        audit_hits=tuple(
+            dict.fromkeys(
+                hit for record in trajectory.records() if isinstance(record, StepRecord) for hit in record.audit_hits
+            )
+        ),
         source_lines=totals.source_lines,
         cognitive_complexity=totals.cognitive_src,
     )

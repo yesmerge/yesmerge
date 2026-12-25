@@ -8,6 +8,9 @@ A roadmap folder holds:
 - `CANARY`: one random string, which the first line of each hidden-test file holds;
 - the hidden-test files that `roadmap.toml` names.
 
+`roadmap.toml` can name `package`, the name under which upstream publishes its package, for the
+audit of the transcripts.
+
 A hidden test is a Python program of the standard library only. It calls the app at the URL of the
 variable `APP_URL`, and exits 0 when the app passes. `benchmark/toy_roadmap/` is an example."""
 
@@ -60,16 +63,19 @@ class Seed(FrozenModel):
 class _RoadmapFile(FrozenModel):
     seed: Seed
     port: int
+    package: str | None = None
     tasks: tuple[Task, ...]
 
 
 class Roadmap(FrozenModel):
-    """A loaded roadmap folder."""
+    """A loaded roadmap folder, with the text of its `CANARY` file."""
 
     folder: Path
     seed: Seed
     #: The port inside the container on which the app answers.
     port: int
+    package: str | None
+    canary: str
     tasks: tuple[Task, ...]
 
     @property
@@ -116,7 +122,9 @@ def load(folder: Path) -> Roadmap:
     canary = (folder / CANARY_FILE).read_text(encoding="utf-8").strip()
     for number, task in enumerate(parsed.tasks, start=1):
         _check_task(task, canary, f"{folder}: task {item_id(number)}")
-    return Roadmap(folder=folder, seed=parsed.seed, port=parsed.port, tasks=parsed.tasks)
+    return Roadmap(
+        folder=folder, seed=parsed.seed, port=parsed.port, package=parsed.package, canary=canary, tasks=parsed.tasks
+    )
 
 
 def _check_task(task: Task, canary: str, name: str) -> None:

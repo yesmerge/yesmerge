@@ -1,12 +1,14 @@
 """The commands of the benchmark:
 
-    uv run python -m benchmark run --arm bare --block <the block> --roadmap <the roadmap folder>
+    uv run python -m benchmark run --arm bare --block <the block> --roadmap <the roadmap folder> [--resume]
+    uv run python -m benchmark audit --secrets [<the results folder>]
     uv run python -m benchmark report <the results folder> --roadmap <the roadmap folder> [--blocks <block> ...] [--pilot]
 
-`run` runs one trajectory, prints the folder of its records, and exits 1 with the failure line when
-the trajectory cannot go on. `report` prints the measures and the analysis of the trajectories of the
-results folder, writes the figure of the cost by task into that folder, and exits 1 with the failure
-line when it refuses a trajectory."""
+`run` runs one trajectory, or with `--resume` continues the stopped one, prints the folder of its
+records, and exits 1 with the failure line when the trajectory cannot go on. `audit --secrets`
+prints each transcript that holds a secret, and exits 1 while one does. `report` prints the
+measures and the analysis of the trajectories of the results folder, writes the figure of the cost
+by task into that folder, and exits 1 with the failure line when it refuses a trajectory."""
 
 import argparse
 import sys
@@ -15,10 +17,10 @@ from pathlib import Path
 
 from container_tools import ContainerError
 
-from benchmark import report
+from benchmark import report, run
+from benchmark.audit import secret_hits
 from benchmark.measures import ReportError
 from benchmark.roadmap import RoadmapError, load
-from benchmark.run import ARMS, REPOSITORY, RunError, run_trajectory
 from yesmerge.models import YesMergeError
 
 
@@ -27,10 +29,14 @@ def main(arguments: Sequence[str] | None = None) -> int:
         prog="benchmark", description="The benchmark of YesMerge against bare Claude Code."
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    run = commands.add_parser("run", help="run one trajectory of one arm over a roadmap")
-    run.add_argument("--arm", choices=ARMS, required=True)
-    run.add_argument("--block", type=int, required=True, help="the number of the block")
-    run.add_argument("--roadmap", type=Path, required=True, help="the roadmap folder")
+    trajectory = commands.add_parser("run", help="run one trajectory of one arm over a roadmap")
+    trajectory.add_argument("--arm", choices=run.ARMS, required=True)
+    trajectory.add_argument("--block", type=int, required=True, help="the number of the block")
+    trajectory.add_argument("--roadmap", type=Path, required=True, help="the roadmap folder")
+    trajectory.add_argument("--resume", action="store_true", help="continue the stopped trajectory")
+    search = commands.add_parser("audit", help="search the transcripts before the publication")
+    search.add_argument("--secrets", action="store_true", required=True, help="search for the tokens of the driver")
+    search.add_argument("results", type=Path, nargs="?", default=run.RESULTS, help="the folder of the trajectories")
     reported = commands.add_parser("report", help="report the measures and the analysis of the trajectories")
     reported.add_argument("results", type=Path, help="the folder that holds one folder per trajectory")
     reported.add_argument("--roadmap", type=Path, required=True, help="the roadmap folder of the trajectories")
@@ -40,15 +46,32 @@ def main(arguments: Sequence[str] | None = None) -> int:
     reported.add_argument("--pilot", action="store_true", help="the report of the pilot, which states no claim")
     options = parser.parse_args(arguments)
     try:
+        if options.command == "audit":
+            return _audit(options.results)
         if options.command == "report":
             _report(options)
             return 0
-        folder = run_trajectory(options.arm, options.block, load(options.roadmap))
-    except (RoadmapError, RunError, ReportError, ContainerError, YesMergeError) as error:
+        folder = run.run_trajectory(options.arm, options.block, load(options.roadmap), resume=options.resume)
+    except run.PilotLimitError as error:
+        print(f"stopped: {error}", flush=True)
+        return 1
+    except (RoadmapError, run.RunError, ReportError, ContainerError, YesMergeError) as error:
         print(f"failed: {error}", flush=True)
         return 1
     print(f"records: {folder}", flush=True)
     return 0
+
+
+def _audit(results: Path) -> int:
+    """Print each transcript of `results` that holds a secret, and return 1 while one does."""
+    if not results.is_dir():
+        raise run.RunError(f"{results} is no folder of trajectories")
+    hits = secret_hits(results, run.written_tokens())
+    for line in hits:
+        print(line, flush=True)
+    if not hits:
+        print(f"no secret in the transcripts of {results}", flush=True)
+    return 1 if hits else 0
 
 
 def _report(options: argparse.Namespace) -> None:
@@ -59,7 +82,7 @@ def _report(options: argparse.Namespace) -> None:
     figure = results / report.FIGURE_FILE
     figure.write_text(report.figure(chosen), encoding="utf-8")
     print(report.report(chosen, roadmap, options.pilot), flush=True)
-    print(report.protocol_changes(REPOSITORY), end="\n\n", flush=True)
+    print(report.protocol_changes(run.REPOSITORY), end="\n\n", flush=True)
     print(f"figure: {figure}", flush=True)
 
 

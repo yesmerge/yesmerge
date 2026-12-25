@@ -25,12 +25,14 @@ class Record(FrozenModel):
 
 class Handover(Record):
     """The driver handed out an item. `session_id` names the first session of a session arm, and
-    `issue` the backlog issue of the `yesmerge` arm."""
+    `issue` the backlog issue of the `yesmerge` arm. `head` is the head of the default branch at the
+    hand-over, which a resumed step compares with the head at its end."""
 
     kind: Literal["handover"] = "handover"
     item: str
     session_id: str | None = None
     issue: int | None = None
+    head: str | None = None
     at: datetime
 
 
@@ -49,10 +51,18 @@ class Wait(FrozenModel):
     end: datetime
 
 
+class Cap(FrozenModel):
+    """The end of a step at the step cap. `resolved_stage` is the stage of the delivery that the cap
+    of a `yesmerge` step resolved, and None when the cap resolved no delivery."""
+
+    resolved_stage: int | None = None
+
+
 class StepRecord(Record):
     """One step from its hand-over to its end. `task` names the roadmap task that the item belongs
     to: the task itself, or the failing task of a bug report, `T00` for the app task. `tokens` holds
-    the tokens of each model, by the four classes."""
+    the tokens of each model, by the four classes. `cap` is None for a step that ended before the
+    step cap. `audit_hits` holds the label of each hit of the audit in the step's transcripts."""
 
     kind: Literal["step"] = "step"
     item: str
@@ -63,6 +73,8 @@ class StepRecord(Record):
     start: datetime
     end: datetime
     delivered: bool
+    cap: Cap | None = None
+    audit_hits: tuple[str, ...] = ()
 
 
 class Grade(FrozenModel):
@@ -109,6 +121,9 @@ def append(records: Path, record: AnyRecord) -> None:
 
 
 def read(records: Path) -> list[AnyRecord]:
-    """The records of the file `records`, in the order of their lines."""
+    """The records of the file `records`, in the order of their lines, or none when the file does
+    not exist, as in the folder of a trajectory that has not started."""
+    if not records.exists():
+        return []
     lines = records.read_text(encoding="utf-8").splitlines()
     return [_RECORD.validate_json(line) for line in lines if line.strip()]

@@ -40,6 +40,18 @@ def start(container: str, port: int) -> int:
     checked_docker(
         "start", "run", "--detach", "--privileged", "--cgroupns=host", "--publish", publish, "--name", container, IMAGE
     )
+    return _booted_port(container, port)
+
+
+def restart(container: str, port: int) -> int:
+    """Start the kept container `container` again, also when it still runs, wait for its systemd,
+    and return the port of the host to which Docker publishes the app's port `port`."""
+    checked_docker("restart", "start", container)
+    return _booted_port(container, port)
+
+
+def _booted_port(container: str, port: int) -> int:
+    """Wait for the systemd of `container`, and return the port of the host of its port `port`."""
     wait_for_boot(container)
     published = checked_docker("port", "port", container, f"{port}/tcp")
     return int(published.splitlines()[0].rsplit(":", 1)[1])
