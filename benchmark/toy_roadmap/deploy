@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Bring this checkout to the head of the default branch, or to the commit of YESMERGE_MERGE_SHA, and
+# restart the app from it. The app's process id and its log stay outside the checkout.
+set -euo pipefail
+port=8000
+pid_file="$HOME/.toy-app.pid"
+git fetch --quiet origin main
+git checkout --quiet --detach "${YESMERGE_MERGE_SHA:-origin/main}"
+if [ -f "$pid_file" ]; then
+  kill "$(cat "$pid_file")" 2> /dev/null || true
+  rm -f "$pid_file"
+fi
+PORT="$port" setsid nohup python3 app.py > "$HOME/.toy-app.log" 2>&1 < /dev/null &
+echo $! > "$pid_file"
+for _ in $(seq 1 50); do
+  if curl -fsS --max-time 1 "http://127.0.0.1:$port/health" > /dev/null 2>&1; then
+    echo "deployed $(git rev-parse HEAD)"
+    exit 0
+  fi
+  sleep 0.2
+done
+echo "the app does not answer on port $port" >&2
+exit 1
