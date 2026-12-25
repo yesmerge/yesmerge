@@ -203,7 +203,8 @@ def review_run(item: int, reviewed: Reviewed) -> NewReviewRun:
 
 
 def run_on_this_machine(_container: str, script: str, _folder: str = "", _stdin: str | None = None) -> str:
-    """Run `script` with bash on this machine, whose cycle database the test's `YESMERGE_DB` names."""
+    """Run `script` with bash on this machine, whose `yesmerge` reads the database that the test's
+    `YESMERGE_DB` names."""
     return subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True).stdout
 
 
