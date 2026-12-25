@@ -276,10 +276,11 @@ UV_NO_SYNC_VARIABLE = "UV_NO_SYNC"
 
 @pytest.fixture(autouse=True)
 def uv_run_without_a_sync(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every `uv run` that a test starts leaves the test run's own install of YesMerge as it is. The
-    `[tool.uv]` table of `pyproject.toml` makes each `uv run` in this checkout reinstall YesMerge.
-    The reinstall removes the package's metadata for a moment, so another worker's read of the version
-    would get `None` or `PackageNotFoundError`."""
+    """Every `uv run` that a test starts leaves the test run's own install of YesMerge as it is.
+    `[tool.uv] reinstall-package` of `pyproject.toml` makes each `uv run` in this checkout reinstall
+    YesMerge.
+    The reinstall removes the package's metadata for a moment, so the version read of another
+    pytest-xdist worker process would get `None` or `PackageNotFoundError`."""
     monkeypatch.setenv(UV_NO_SYNC_VARIABLE, "1")
 
 
