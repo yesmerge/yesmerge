@@ -552,10 +552,10 @@ Every PR has a tier. A PR at tier auto merges without the human when every check
 passes. A PR at tier human waits for the human's yes at stage F.
 
 **The tier-human list.** Run `yesmerge doctor --project .` to read the tier-human list of the
-project. The output prints one line per item, with the item's number, its words and its value. An
-item at `human` holds a PR that matches it for the human's yes, and an item at `auto` holds no PR.
-Items 1 to 11 are built in. An own item, number 12 and up, is one that the project or your machine
-config adds.
+project. The output prints one line per item, with the item's number, its words and its value.
+After the items, the output prints the triggers of item 10 and their values. An item at `human`
+holds a PR that matches it for the human's yes, and an item at `auto` holds no PR. Items 1 to 11 are built in. An own item, number 12 and up, is one that the project or
+your machine config adds.
 
 **Own items.** An own item holds paths, words or both. Decide whether the PR matches an own item by
 what the item holds:
@@ -634,18 +634,19 @@ command that starts the check for such an edit of any size, a `yesmerge challeng
    Invoke the `writing-instructions` skill, and test each instruction that the report of the check
    quotes as added. Then continue the cycle, and ask for the human's yes at stage F.
 
-**Demotion.** Move a PR from tier auto to tier human, without asking, in these two cases:
+**Demotion.** Demote a PR at tier auto, without asking, in these two cases:
 
 - `list-item`: during the work, the PR's diff comes to match an item at `human` of the tier-human
   list.
 - `contradiction`: a PR of another session, open or merged, makes the opposite choice on a decision
   of this PR.
 
-Run `yesmerge tier demote <pr> --trigger <the case> --reason "<why>"`. For `list-item`, write the
-item in the reason as the tier line writes it, `list item N: "<the item>"`. A command also
-demotes a PR on its own, such as `yesmerge challenge pr`, or `yesmerge complexity checkpoint`, which
-measures the PR after each round of the review. After each demotion, keep the tier line as the PR
-opened with it, because the gate's check `intake_line` compares the line with the PR's first tier.
+Run `yesmerge tier demote <pr> --trigger <the case> --reason "<why>"`. The command moves the PR to
+tier human, or prints why the PR keeps its tier. For `list-item`, write the item in the reason as
+the tier line writes it, `list item N: "<the item>"`. A command also demotes a PR on its own, such as
+`yesmerge challenge pr`, or `yesmerge complexity checkpoint`, which measures the PR after each round
+of the review. After each demotion, keep the tier line as the PR opened with it, because the gate's
+check `intake_line` compares the line with the PR's first tier.
 
 **Promotion.** Move a PR from tier human to tier auto, without asking, when you can name no file and
 no command of its diff that matches an item. Run
