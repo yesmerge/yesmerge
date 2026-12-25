@@ -34,6 +34,7 @@ class _Delivery(FrozenModel):
     pr: int
     stage: int
     closed_at: str | None
+    note: str | None = None
     owner_pid: int | None = None
     owner_alive: bool = False
 
@@ -50,9 +51,10 @@ class _Issue(FrozenModel):
 def cap_item(trajectory: Trajectory, issue: int) -> Cap:
     """End the item of the backlog issue `issue` at the step cap. Turn the
     runner switch off, and stop the worker. End an open delivery of the item's PR with `yesmerge
-    resolve`, and drop each issue that the command filed. An item whose PR did not merge, also one
-    with a delivery before its merge, gets its open PR closed and its issue dropped. Turn the switch
-    on again at the end, also after a failure."""
+    resolve`, and drop each issue that the command filed. On a resume, the delivery that an earlier run
+    of the cap resolved stands in for the open delivery, as `_capped_delivery` says. An item whose PR
+    did not merge, also one with a delivery before its merge, gets its open PR closed and its issue
+    dropped. Turn the switch on again at the end, also after a failure."""
     name, checkout = trajectory.container, trajectory.checkout
     repository = container.checked_run(name, "gh repo view --json nameWithOwner --jq .nameWithOwner", checkout).strip()
     container.checked_run(name, f"yesmerge project set {repository} --runner off", checkout)
@@ -61,12 +63,7 @@ def cap_item(trajectory: Trajectory, issue: int) -> Cap:
         _stop_worker(trajectory, branch)
         pulls = _read(_PullRequest, trajectory, f"gh pr list --head {branch} --state all --json number,state")
         numbers = {pull.number for pull in pulls}
-        deliveries = _Deliveries.model_validate_json(
-            container.checked_run(name, "yesmerge deliveries --json", checkout)
-        )
-        delivery = next((row for row in deliveries.deliveries if row.pr in numbers and row.closed_at is None), None)
-        if delivery is not None:
-            _resolve(trajectory, delivery)
+        delivery = _capped_delivery(trajectory, numbers)
         if delivery is not None and delivery.stage >= DeliveryStep.MERGED:
             container.checked_run(name, f"gh issue close {issue}", checkout)
             return Cap(resolved_stage=delivery.stage)
@@ -77,6 +74,19 @@ def cap_item(trajectory: Trajectory, issue: int) -> Cap:
         return Cap(resolved_stage=None if delivery is None else delivery.stage)
     finally:
         container.checked_run(name, f"yesmerge project set {repository} --runner on", checkout)
+
+
+def _capped_delivery(trajectory: Trajectory, numbers: set[int]) -> _Delivery | None:
+    """The delivery of the PRs `numbers` that the cap resolves, or None when the item has none. An
+    open delivery is resolved now. Without one, the newest closed delivery whose note is the cap's
+    reason is the delivery that an earlier run of the cap resolved before a later command failed."""
+    printed = container.checked_run(trajectory.container, "yesmerge deliveries --json", trajectory.checkout)
+    rows = [row for row in _Deliveries.model_validate_json(printed).deliveries if row.pr in numbers]
+    delivery = next((row for row in rows if row.closed_at is None), None)
+    if delivery is not None:
+        _resolve(trajectory, delivery)
+        return delivery
+    return next((row for row in reversed(rows) if row.note == CAP_REASON), None)
 
 
 def _stop_worker(trajectory: Trajectory, branch: str) -> None:

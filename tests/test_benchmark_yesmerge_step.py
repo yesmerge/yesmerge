@@ -71,8 +71,37 @@ class CapCase(NamedTuple):
             ["yesmerge resolve 9", "yesmerge backlog drop 12", "gh pr close 9", "yesmerge backlog drop 7"],
             Cap(resolved_stage=0),
         ),
+        CapCase(
+            [{"number": 9, "state": "MERGED"}],
+            [
+                {"pr": 9, "stage": 0, "closed_at": "2027-01-04T08:00:00+00:00", "note": CAP_REASON},
+                {"pr": 9, "stage": 3, "closed_at": "2027-01-04T09:00:00+00:00", "note": CAP_REASON},
+            ],
+            ["gh issue close 7"],
+            Cap(resolved_stage=3),
+        ),
+        CapCase(
+            [{"number": 9, "state": "OPEN"}],
+            [{"pr": 9, "stage": 0, "closed_at": "2027-01-04T09:00:00+00:00", "note": CAP_REASON}],
+            ["gh pr close 9", "yesmerge backlog drop 7"],
+            Cap(resolved_stage=0),
+        ),
+        CapCase(
+            [{"number": 9, "state": "OPEN"}],
+            [{"pr": 9, "stage": 0, "closed_at": "2027-01-04T09:00:00+00:00", "note": "the probe failed"}],
+            ["gh pr close 9", "yesmerge backlog drop 7"],
+            Cap(),
+        ),
     ],
-    ids=["before its pull request", "with an open pull request", "after its merge", "in a delivery before its merge"],
+    ids=[
+        "before its pull request",
+        "with an open pull request",
+        "after its merge",
+        "in a delivery before its merge",
+        "on a resume after its merge",
+        "on a resume of a delivery before its merge",
+        "on a resume after a delivery that another reason closed",
+    ],
 )
 def test_the_cap_of_a_yesmerge_item_ends_its_delivery_or_drops_its_issue(fake_docker: Path, case: CapCase) -> None:
     log = write_answers(
