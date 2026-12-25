@@ -286,7 +286,8 @@ def test_the_review_tokens_of_a_step_count_each_codex_and_gemini_session_recorde
 
 
 #: The end of each run of the direction check that the test stores, before every window of the test.
-#: The store writes the row of each run later, at the test's own clock.
+#: The store writes the row of each run at the real time of the write, and the test reads the same
+#: clock between the writes to place the start and the end of the window.
 RUN_ENDED_AT = datetime(2026, 1, 4, 9, tzinfo=UTC)
 
 

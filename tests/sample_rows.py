@@ -77,6 +77,7 @@ RANKED_LIST_PARENT_ROWS: tuple[tuple[str, Mapping[str, object]], ...] = (
                 "report": f"the report of the {kind}",
                 "started_at": T0,
                 "ended_at": T1,
+                "recorded_at": T1,
             },
         )
         for number, kind in [(1, "judge"), (2, "inventor"), (3, "inventor")]
@@ -297,6 +298,7 @@ VALID_ROWS: dict[str, dict[str, object]] = {
         "report": "the fix belongs here",
         "started_at": T0,
         "ended_at": T1,
+        "recorded_at": T1,
         "usage": '{"gpt-5.6-sol": {"input": 1, "output": 2, "cache_write": 0, "cache_read": 3}}',
     },
     "failed_challenge_runs": {
@@ -313,6 +315,7 @@ VALID_ROWS: dict[str, dict[str, object]] = {
         "usage": '{"gpt-5.6-sol": {"input": 1, "output": 2, "cache_write": 0, "cache_read": 3}}',
         "started_at": T0,
         "ended_at": T1,
+        "recorded_at": T1,
     },
     "judged_reports": {
         "judge_id": 1,
@@ -341,6 +344,7 @@ VALID_ROWS: dict[str, dict[str, object]] = {
         "usage": None,
         "started_at": T0,
         "ended_at": T1,
+        "recorded_at": T1,
     },
     "escapes": {
         "work_item_id": 1,

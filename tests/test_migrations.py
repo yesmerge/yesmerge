@@ -1,6 +1,6 @@
 import sqlite3
 import threading
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import closing, contextmanager
 from pathlib import Path
 
@@ -315,7 +315,9 @@ def test_the_rebuild_of_the_review_runs_keeps_each_run_and_finding_and_accepts_t
 
 
 #: The sample answer without the tokens of migration 31.
-_CHALLENGE_BEFORE_31 = {column: value for column, value in VALID_ROWS["challenges"].items() if column != "usage"}
+_CHALLENGE_BEFORE_31 = {
+    column: value for column, value in VALID_ROWS["challenges"].items() if column not in {"usage", "recorded_at"}
+}
 #: The sample answer without its event key, as a file before migration 22 stores it beside the finding,
 #: the checkpoint or the bare fingerprint of its event.
 OLDER_CHALLENGE = {
@@ -627,13 +629,22 @@ def test_the_migration_of_version_45_keeps_a_chosen_cap_and_leaves_the_values_of
             connection.execute("UPDATE projects SET runner_enabled = 2 WHERE id = 1")
 
 
+#: The tables of the direction check, to which migration `0048` adds the column `recorded_at`.
+_DIRECTION_TABLES = ("challenges", "failed_challenge_runs", "shadow_rankings")
+
+
+def _before_48(table: str, row: Mapping[str, object]) -> dict[str, object]:
+    """`row` of `table` as a file of version 47 holds it: without `recorded_at` in a table of the direction check."""
+    return {column: value for column, value in row.items() if table not in _DIRECTION_TABLES or column != "recorded_at"}
+
+
 def test_a_version_47_run_of_the_direction_check_takes_its_end_as_the_time_of_its_write(temporary_state: Path) -> None:
     with older_database(temporary_state, 47) as older:
         for table, parent in (*PARENT_ROWS, *RANKED_LIST_PARENT_ROWS):
-            insert(older, table, parent)
+            insert(older, table, _before_48(table, parent))
         for table in ("failed_challenge_runs", "shadow_rankings"):
-            insert(older, table, VALID_ROWS[table])
+            insert(older, table, _before_48(table, VALID_ROWS[table]))
     with open_database() as connection:
-        for table in ("challenges", "failed_challenge_runs", "shadow_rankings"):
+        for table in _DIRECTION_TABLES:
             times = connection.execute(f"SELECT DISTINCT ended_at, recorded_at FROM {table}").fetchall()  # noqa: S608
             assert times == [(T1, T1)]
