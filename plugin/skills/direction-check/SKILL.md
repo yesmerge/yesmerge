@@ -3,8 +3,9 @@ name: direction-check
 description: >-
   Use when a `yesmerge` command prints the challenger's answer, `two runs of the
   challenger failed:` or `every run of the challenger exited with an error:`, or when the gate
-  prints a `yesmerge challenge pr` command at a signal other than `protected-change`. Use it also at the third failed fix, as the worker of
-  an issue with the label `direction`, and when the human asks for other designs of a path. The
+  prints a `yesmerge challenge pr` command at a signal other than `protected-change`. Use it also
+  at the third failed fix, on a contradiction with a PR of another session, as the worker of an
+  issue with the label `direction`, and when the human asks for other designs of a path. The
   skill owns the signals, the start of the challenger, of the inventors and of the judge, what to
   do on each answer, and the decision brief of a direction check.
 ---
@@ -18,7 +19,8 @@ fired should keep its design or change it.
 
 ## The signals
 
-The commands of YesMerge measure every signal except `failed-fixes`. When a signal fires,
+The commands of YesMerge measure every signal except `failed-fixes` and `contradiction`, which you
+find yourself. When a measured signal fires,
 `yesmerge review record` or `yesmerge complexity checkpoint` runs the challenger and prints the
 answer.
 
@@ -30,12 +32,13 @@ answer.
 | `second-review` | round 2 of stage E holds a finding with the reply **fixed** and a score of 7 or more, on a line that a fix of round 1 changed. `RUBRIC.md` of the `independent-review` skill gives the score. |
 | `complexity` | at tier auto, after the simplification pass of stage C, the pull request raises the cognitive complexity of its source files by more than `[tiers] auto_max_cognitive_delta` |
 | `review-fixes` | the review-fix alarm still fires after the simplification pass of stage E |
+| `contradiction` | a pull request of another session, open or merged, makes the opposite choice on a decision of the pull request |
 
 ## Start the challenger
 
 Run the challenger yourself when the gate prints a `yesmerge challenge pr` command at a signal of
-*The signals*, and at the third failed fix. When the gate printed the command, run the printed
-command.
+*The signals*, at the third failed fix, and on a contradiction. When the gate printed the command,
+run the printed command.
 
 Run the command from the worktree of the pull request.
 
@@ -65,6 +68,9 @@ the rows says so.
 | `keep, leave the fix out` | The challenger gives this answer only at the signal `escalation`.<br>- File the defect of the escalated finding with `yesmerge backlog file` and the label `cleanup`. Give the links of the finding and of the challenger's comment in `--why`.<br>- Revert the commit of the fix when the reply on the finding names one.<br>- Continue the cycle. |
 | `change, rewrite` | The challenger gives this answer only at the signal `second-review`, after round 2 of stage E.<br>- Rewrite the subject that the command printed under `the subject and its rule:`, such as a component. Make all of the subject's code follow the printed rule, such as "a report needs an answer line".<br>- Run round 3 of stage E over the rewrite.<br>- Continue the cycle. |
 | `change` | The command moved a tier-auto pull request to tier human. Write the decision brief of a direction check from the challenger's report on the pull request. At the signal `escalation`, also revert the commit of the fix when the reply on the finding names one. When the challenger's own answer is `keep, leave the fix out`, on a finding that scores 9 or 10, ask the human in the brief whether the pull request merges without the fix. Then stop for the human. |
+| `keep this choice` | The challenger gives this answer only at the signal `contradiction`.<br>- File one backlog issue with `yesmerge backlog file --after <the pull request> <the other pull request>` that aligns the code of the other pull request with the verdict. When the other pull request has merged, file the issue only when the verdict names a place that still holds the other choice.<br>- Write the contradiction and the choice under **Decisions I made**.<br>- Continue the cycle. |
+| `take the other choice` | The challenger gives this answer only at the signal `contradiction`.<br>- Change the pull request as the verdict under `the choice to take:` says.<br>- Run the tests of the files that the change touches.<br>- Write the contradiction and the choice under **Decisions I made**.<br>- Continue the cycle. |
+| `ask the human` | The challenger gives this answer only at the signal `contradiction`. The command moved a tier-auto pull request to tier human on item 9 of the tier-human list.<br>- Write the decision brief of a direction check from the challenger's report on the pull request.<br>- Stop for the human. |
 | `two runs of the challenger failed:` | The command posted the logs on the pull request, and moved a tier-auto pull request to tier human.<br>- Write the decision brief with the logs.<br>- Stop for the human. |
 | `every run of the challenger exited with an error:` | Each run stopped on an error, such as an API error. The command posted the logs and the printed cause, and kept the tier.<br>- Write the decision brief with the logs and the printed cause.<br>- Stop for the human. |
 

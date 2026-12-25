@@ -782,13 +782,12 @@ DIRECTION_SKILL = Path(__file__).parent.parent / "src" / "yesmerge" / "skills" /
 
 def test_the_skill_names_each_signal_in_its_part_and_in_order() -> None:
     """The table *The signals* of the skill holds one row of each signal of `PullRequestSignal` but
-    `protected-change`, whose rule the paragraph **Demotion.** of the cycle standard holds, and but
-    `contradiction`, whose row task T2 of the plan contradiction-challenger, issue #456, adds. The
+    `protected-change`, whose rule the paragraph **The small-change check.** of the cycle standard holds. The
     opening of the part of a file holds one bullet of each signal of `FileSignal`. Each comes in order,
     so that a new signal fails here until the skill names it."""
     on_a_pull_request, on_a_file = DIRECTION_SKILL.read_text().split("\n# The direction check of a file\n", 1)
     table = on_a_pull_request.split("\n## The signals\n", 1)[1].split("\n## ", 1)[0]
     opening_of_a_file = on_a_file.split("\n## ", 1)[0]
-    signals = [signal for signal in get_args(PullRequestSignal) if signal not in {PROTECTED_CHANGE, "contradiction"}]
+    signals = [signal for signal in get_args(PullRequestSignal) if signal != PROTECTED_CHANGE]
     assert re.findall(r"^\| `([a-z-]+)` \|", table, re.MULTILINE) == signals
     assert re.findall(r"^- `([a-z-]+)`: ", opening_of_a_file, re.MULTILINE) == list(get_args(FileSignal))

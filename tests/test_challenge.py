@@ -546,6 +546,7 @@ def answer_table() -> str:
 @pytest.mark.parametrize(
     "step",
     [challenge.next_step("second-review", answer) for answer in get_args(Answer) if answer != "keep"]
+    + [challenge.next_step("contradiction", answer) for answer in ("keep", "change-rewrite", "change")]
     + [challenge.next_step_of_row(row) for row in (challenge.FAILED_RUNS, challenge.EXITED_RUNS)],
 )
 def test_the_next_step_invokes_the_skill_at_a_row_of_its_table_for_each_printed_line(step: str) -> None:
