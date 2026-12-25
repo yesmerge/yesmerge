@@ -1,12 +1,10 @@
-import json
-import sys
 from pathlib import Path
 from typing import NamedTuple
 
 import container_tools
 import pytest
 from container_tools import ContainerError
-from test_linux_scenario import FAKE_DOCKER
+from test_linux_scenario import FAKE_DOCKER, use_fake_docker, write_answers
 
 CLAUDE_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN=claude-secret"
 GITHUB_TOKEN = "GH_TOKEN=github-secret"
@@ -66,20 +64,9 @@ def test_the_last_lines_quote_up_to_three_lines_with_a_text(output: str, quoted:
 
 
 @pytest.fixture
-def answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point the helpers at the fake Docker program, and return the file of its one answer."""
-    program = tmp_path / "docker.py"
-    program.write_text(FAKE_DOCKER, encoding="utf-8")
-    monkeypatch.setattr(container_tools, "DOCKER", (sys.executable, str(program)))
-    answers = tmp_path / "answers.json"
-    monkeypatch.setenv("FAKE_DOCKER", str(answers))
-    return answers
-
-
-def write_answer(answers: Path, reply: tuple[str, str, int]) -> None:
-    """Write the fake Docker's one reply: the text of the arguments, the output and the exit status."""
-    log = answers.with_name("calls.jsonl")
-    answers.write_text(json.dumps({"log": str(log), "answers": [reply]}), encoding="utf-8")
+def fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the helpers at the fake Docker program, and return the file of its answers."""
+    return use_fake_docker(FAKE_DOCKER, tmp_path, monkeypatch)
 
 
 class BootCase(NamedTuple):
@@ -93,8 +80,8 @@ class BootCase(NamedTuple):
 @pytest.mark.parametrize(
     "case", [BootCase("running", 0, True), BootCase("degraded", 1, True), BootCase("starting", 124, False)]
 )
-def test_the_boot_ends_in_a_booted_state_whatever_the_exit_status(answer: Path, case: BootCase) -> None:
-    write_answer(answer, ("is-system-running", case.output, case.status))
+def test_the_boot_ends_in_a_booted_state_whatever_the_exit_status(fake_docker: Path, case: BootCase) -> None:
+    write_answers(fake_docker, ("is-system-running", case.output, case.status))
 
     if case.booted:
         container_tools.wait_for_boot("c")
@@ -103,15 +90,15 @@ def test_the_boot_ends_in_a_booted_state_whatever_the_exit_status(answer: Path, 
             container_tools.wait_for_boot("c")
 
 
-def test_a_failed_docker_command_names_its_step_and_quotes_its_output(answer: Path) -> None:
-    write_answer(answer, ("build", "no space left", 1))
+def test_a_failed_docker_command_names_its_step_and_quotes_its_output(fake_docker: Path) -> None:
+    write_answers(fake_docker, ("build", "no space left", 1))
 
     with pytest.raises(ContainerError, match="^fail image: exit 1: no space left$"):
         container_tools.checked_docker("image", "build")
 
 
-def test_a_checked_docker_command_returns_its_output(answer: Path) -> None:
-    write_answer(answer, ("port", "127.0.0.1:5000", 0))
+def test_a_checked_docker_command_returns_its_output(fake_docker: Path) -> None:
+    write_answers(fake_docker, ("port", "127.0.0.1:5000", 0))
 
     assert container_tools.checked_docker("port", "port", "c") == "127.0.0.1:5000\n"
 

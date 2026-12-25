@@ -39,13 +39,22 @@ def token_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return folder
 
 
+def use_fake_docker(program_text: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point `container_tools` at a fake Docker program of `program_text`, and return the file of its
+    answers, which a test writes."""
+    program = tmp_path / "docker.py"
+    program.write_text(program_text, encoding="utf-8")
+    monkeypatch.setattr(container_tools, "DOCKER", (sys.executable, str(program)))
+    answers = tmp_path / "answers.json"
+    monkeypatch.setenv("FAKE_DOCKER", str(answers))
+    return answers
+
+
 @pytest.fixture
 def fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point the script at the fake Docker program and at a new git repository, and return the file of
     the answers, which a test writes."""
-    program = tmp_path / "docker.py"
-    program.write_text(FAKE_DOCKER, encoding="utf-8")
-    monkeypatch.setattr(container_tools, "DOCKER", (sys.executable, str(program)))
+    answers = use_fake_docker(FAKE_DOCKER, tmp_path, monkeypatch)
     repository = tmp_path / "repository"
     repository.mkdir()
     for command in (["init", "--quiet"], ["commit", "--quiet", "--allow-empty", "--message", "first"]):
@@ -53,8 +62,6 @@ def fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             ["git", "-c", "user.name=test", "-c", "user.email=test@example.com", *command], cwd=repository, check=True
         )
     monkeypatch.setattr(linux_scenario, "REPOSITORY", repository)
-    answers = tmp_path / "answers.json"
-    monkeypatch.setenv("FAKE_DOCKER", str(answers))
     return answers
 
 

@@ -12,7 +12,7 @@ from uuid import UUID
 import container_tools
 import pytest
 from platform_marks import only_on_posix
-from test_linux_scenario import FAKE_DOCKER, logged_calls
+from test_linux_scenario import FAKE_DOCKER, logged_calls, use_fake_docker
 
 from benchmark import __main__ as benchmark_main
 from benchmark import container, grader, run
@@ -69,12 +69,7 @@ def result_line(text: str) -> str:
 @pytest.fixture
 def fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point the driver at the fake Docker program, and return the file of its answers."""
-    program = tmp_path / "docker.py"
-    program.write_text(FAKE_DOCKER_WITH_COPIES, encoding="utf-8")
-    monkeypatch.setattr(container_tools, "DOCKER", (sys.executable, str(program)))
-    answers = tmp_path / "answers.json"
-    monkeypatch.setenv("FAKE_DOCKER", str(answers))
-    return answers
+    return use_fake_docker(FAKE_DOCKER_WITH_COPIES, tmp_path, monkeypatch)
 
 
 def write_answers(answers: Path, *replies: tuple[str, str, int]) -> Path:
