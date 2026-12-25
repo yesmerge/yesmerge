@@ -2,7 +2,8 @@
 
 A roadmap folder holds:
 
-- `roadmap.toml`: the seed, the port of the app, and the ordered tasks with their hidden tests;
+- `roadmap.toml`: the seed, the port of the app, the commands of `[checks]` of the arm `yesmerge`,
+  and the ordered tasks with their hidden tests;
 - `deploy` and `verify`: the scripts that deliver the app to production and probe it;
 - `project-facts.md`: the file of project facts, which says how to run the tests;
 - `CANARY`: one random string, which the first line of each hidden-test file holds;
@@ -57,9 +58,20 @@ class Seed(FrozenModel):
     commit: str | None = None
 
 
+class Checks(FrozenModel):
+    """The commands that the arm `yesmerge` writes into `[checks]` of its `yesmerge.toml`: the
+    command with which the seed's tests ran in the container, and the seed's own lint and coverage
+    commands, or `none` where upstream documents none."""
+
+    precommit: str
+    tests: str
+    coverage: str
+
+
 class _RoadmapFile(FrozenModel):
     seed: Seed
     port: int
+    checks: Checks | None = None
     tasks: tuple[Task, ...]
 
 
@@ -70,6 +82,8 @@ class Roadmap(FrozenModel):
     seed: Seed
     #: The port inside the container on which the app answers.
     port: int
+    #: None for a roadmap on which only the arms without YesMerge run.
+    checks: Checks | None
     tasks: tuple[Task, ...]
 
     @property
@@ -101,7 +115,7 @@ def load(folder: Path) -> Roadmap:
     canary = (folder / CANARY_FILE).read_text(encoding="utf-8").strip()
     for number, task in enumerate(parsed.tasks, start=1):
         _check_task(task, canary, f"{folder}: task {item_id(number)}")
-    return Roadmap(folder=folder, seed=parsed.seed, port=parsed.port, tasks=parsed.tasks)
+    return Roadmap(folder=folder, seed=parsed.seed, port=parsed.port, checks=parsed.checks, tasks=parsed.tasks)
 
 
 def _check_task(task: Task, canary: str, name: str) -> None:

@@ -20,8 +20,13 @@ BOOT_SECONDS = 120
 BOOT_WAIT = "until [ -S /run/systemd/private ]; do sleep 1; done; systemctl is-system-running --wait"
 #: The states of a booted systemd.
 BOOTED_STATES = ("running", "degraded")
-#: The lines that each shell of `USER` runs first: the PATH of the installed programs.
-PREAMBLE = 'export PATH="$HOME/.local/bin:$PATH"\nset -euo pipefail\n'
+#: The lines that each shell of `USER` runs first: the user's systemd, whose bus also carries the
+#: keyring of the Antigravity CLI, and the PATH of the installed programs.
+PREAMBLE = (
+    'export XDG_RUNTIME_DIR="/run/user/$(id -u)"\n'
+    'export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"\n'
+    'export PATH="$HOME/.local/bin:$PATH"\nset -euo pipefail\n'
+)
 #: The most output lines that a failure quotes.
 QUOTED_LINES = 3
 #: Prints the head of the checkout from which the process on a port runs, the time of the head's last
@@ -98,6 +103,16 @@ def checked_run(container: str, script: str, folder: str = HOME, stdin: str | No
         first = script.strip().splitlines()[0]
         raise ContainerError(f"fail {first}: exit {done.returncode}: {last_lines(done.stderr + done.stdout)}")
     return done.stdout
+
+
+def interactive(container: str, script: str) -> int:
+    """Run the shell lines `script` as `USER` in `container` on the terminal of this process, so that
+    the human answers its questions, and return its exit status."""
+    arguments = ["exec", "--interactive", "--tty", "--user", USER, "--workdir", HOME, container, "bash", "-c"]
+    try:
+        return subprocess.run([*DOCKER, *arguments, PREAMBLE + script], check=False).returncode
+    except OSError as error:
+        raise ContainerError(f"fail exec: {error}") from error
 
 
 def write_tokens(container: str, files: dict[str, str]) -> None:

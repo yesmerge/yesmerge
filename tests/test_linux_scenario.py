@@ -11,7 +11,9 @@ from linux_scenario import ScenarioError, Step
 CLAUDE_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN=claude-secret"
 GITHUB_TOKEN = "GH_TOKEN=github-secret"
 #: A Docker program for the tests. It logs each call with its input, then answers with the output and
-#: the exit status of the first answer whose text its arguments hold, or with nothing and 0.
+#: the exit status of the first answer whose text its arguments hold, or with nothing and 0. An answer
+#: with a list of outputs gives its nth output to the nth call that holds its text, and its last
+#: output to each later call.
 FAKE_DOCKER = """\
 import json, os, sys
 config = json.load(open(os.environ["FAKE_DOCKER"], encoding="utf-8"))
@@ -21,6 +23,9 @@ with open(config["log"], "a", encoding="utf-8") as log:
     log.write(json.dumps({"arguments": arguments, "stdin": stdin}) + "\\n")
 for text, output, status in config["answers"]:
     if text in arguments:
+        if isinstance(output, list):
+            calls = [json.loads(line)["arguments"] for line in open(config["log"], encoding="utf-8")]
+            output = output[min(sum(text in call for call in calls), len(output)) - 1]
         print(output)
         sys.exit(status)
 """

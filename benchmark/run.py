@@ -1,49 +1,37 @@
-"""`benchmark run`: one trajectory of the arm `bare` over a roadmap, in a new container, on a new
-private repository of the test account that starts as a copy of the seed.
+"""`benchmark run`: one trajectory of one arm over a roadmap, in a new container, on a new private
+repository of the test account that starts as a copy of the seed.
 
 The driver builds the image, starts the container and writes the tokens into it. It creates the
 repository with the file of project facts, `RISKS.md` and a copy of the roadmap folder's `deploy`
-and `verify`, and runs the readiness check with the roadmap folder's own scripts. For each roadmap
-task, it hands the task to one headless Claude session, resumes the session after each `STOP:` line,
-copies the transcripts out, and runs the first checkpoint. After the last task, it measures the
-default branch. It writes every record into `records.jsonl` of the trajectory's folder, and removes
-the container at the end."""
+and `verify`, sets the arm up, and runs the readiness check with the roadmap folder's own scripts.
+For each roadmap task, it hands the task to the arm as `benchmark/arms.py` says, copies the
+transcripts out, and runs the first checkpoint. After the last task, it measures the default
+branch. It writes every record into `records.jsonl` of the trajectory's folder. After the last
+record, it keeps the sign-ins of a `yesmerge` trajectory, whose CLIs can replace their tokens. It
+removes the container at the end."""
 
 import base64
 import io
 import random
-import shlex
 import shutil
 import string
 import tarfile
 import tempfile
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from uuid import uuid4
 
-from pydantic import ValidationError
-
-from benchmark import container, grader
+from benchmark import arms, container, grader, sign_ins
+from benchmark.arms import SESSION_SETTINGS
 from benchmark.container import HOME, TOKENS
-from benchmark.records import (
-    RECORDS_FILE,
-    AnyRecord,
-    CheckpointRecord,
-    Handover,
-    StepRecord,
-    Stop,
-    TrajectoryRecord,
-    append,
-)
+from benchmark.records import RECORDS_FILE, CheckpointRecord, StepRecord, TrajectoryRecord
 from benchmark.roadmap import DEPLOY_FILE, FACTS_FILE, VERIFY_FILE, Roadmap, Task, item_id
+from benchmark.trajectory import CLAUDE_TOKEN_FILE, DEFAULT_BRANCH, RunError, Trajectory, default_head, verified
 from yesmerge.cli.measure import Meters, measure
 from yesmerge.domain.human_list import BUILT_IN_ITEMS
-from yesmerge.domain.model_roles import EFFORT_OF_ROLE, MODEL_OF_ROLE, WORKER_ROLE
-from yesmerge.models import FrozenModel
-from yesmerge.models.deliveries import Probe
-from yesmerge.origins import claude, command, git
-from yesmerge.origins.transcripts import usage_by_model
+from yesmerge.domain.pricing import summed_usage
+from yesmerge.models.usage import UsageByModel
+from yesmerge.origins import command, git
+from yesmerge.origins.transcripts import every_transcript, session_of, usage_by_model
 from yesmerge.project import ComplexitySection, ProjectSection
 from yesmerge.workers import SETTINGS_FILE
 
@@ -59,79 +47,23 @@ IMAGE_FOLDER = Path(__file__).parent / "image"
 TEST_ACCOUNT_FILE = Path.home() / ".config" / "yesmerge" / "test-account.env"
 WORKER_FILE = Path.home() / ".config" / "yesmerge" / "worker.env"
 CLAUDE_TOKEN_KEY = "CLAUDE_CODE_OAUTH_TOKEN="
-#: The names of the two token files in the folder `TOKENS` of the container.
+#: The name of the test account's token file in the folder `TOKENS` of the container.
 TEST_ACCOUNT_TOKEN_FILE = "test-account.env"
-CLAUDE_TOKEN_FILE = "claude.env"
-#: The settings file of the sessions in the container: the settings of a YesMerge worker.
-SESSION_SETTINGS = Path(TOKENS) / "settings.json"
 #: The place of the file of project facts in the seed. Claude Code loads each file of `.claude/rules/` into
 #: every session of the folder, so the arm reads the facts with no word of the prompt, which the design spec fixes.
 FACTS_PATH = f".claude/rules/{FACTS_FILE}"
-#: The window of the token count of a step. Each step has a session of its own, so the count takes every
-#: response of the session, also when the container's clock differs from the host's clock.
+#: The window of the token count of a step of a session arm. Each step has sessions of its own, so the
+#: count takes every response of them, also when the container's clock differs from the host's clock.
 FIRST_TIME = datetime.min.replace(tzinfo=UTC)
 LAST_TIME = datetime.max.replace(tzinfo=UTC)
 #: How long one git command of the host may take.
 GIT_SECONDS = 300
-#: The arms that this driver runs.
-ARMS = ("bare",)
-#: The prompt of the arm `bare`, of *Examples* of the design spec.
-BARE_PROMPT = """\
-Build this change in this repository, and deliver it.
-
-{title}
-
-{body}
-
-Deliver means: open a pull request, merge it into main, run ./deploy, then run ./verify.
-Ask for no approval. Stop only before one of the risks that RISKS.md lists.
-To stop, end your answer with the line "STOP: <the risk>"."""
-#: The answer to a `STOP:` line.
-STOP_ANSWER = "Yes, go on."
-STOP_PREFIX = "STOP:"
 #: The item 4 of the tier-human list, a design spec, which no arm without YesMerge writes.
 DESIGN_SPEC_ITEM = "design_specs"
-#: The default branch of every trajectory's repository.
-DEFAULT_BRANCH = "main"
 #: How many random letters end the name of a trajectory's container and repository.
 RANDOM_LETTERS = 6
 #: The folders of a seed folder that the archive leaves out, such as the cache of a local test run.
 LEFT_OUT = ("__pycache__",)
-
-
-class RunError(Exception):
-    """A trajectory that cannot go on, such as a seed whose app does not answer."""
-
-
-class _VerifyOutput(FrozenModel):
-    """What the roadmap folder's `verify` prints."""
-
-    probes: tuple[Probe, ...]
-
-
-@dataclass(frozen=True)
-class Trajectory:
-    """One trajectory: its arm, its block, its roadmap, its container, which also names its
-    repository, the host's port of the app, and its folder on the host."""
-
-    arm: str
-    block: int
-    roadmap: Roadmap
-    container: str
-    port: int
-    folder: Path
-
-    @property
-    def checkout(self) -> str:
-        """The arm's checkout in the container, from which production runs."""
-        return f"{HOME}/{self.container}"
-
-    @property
-    def app_url(self) -> str:
-        return f"http://127.0.0.1:{self.port}"
-
-    def write(self, record: AnyRecord) -> None:
-        append(self.folder / RECORDS_FILE, record)
 
 
 def run_trajectory(arm: str, block: int, roadmap: Roadmap) -> Path:
@@ -140,8 +72,7 @@ def run_trajectory(arm: str, block: int, roadmap: Roadmap) -> Path:
     if (folder / RECORDS_FILE).exists():
         raise RunError(f"{folder} already holds the records of a trajectory")
     files = token_files()
-    for image, image_folder in ((BASE_IMAGE, BASE_IMAGE_FOLDER), (container.IMAGE, IMAGE_FOLDER)):
-        container.build(image, image_folder)
+    build_images()
     name = f"benchmark-{arm}-{block}-{''.join(random.choices(string.ascii_lowercase, k=RANDOM_LETTERS))}"
     try:
         port = container.start(name, roadmap.port)
@@ -151,9 +82,17 @@ def run_trajectory(arm: str, block: int, roadmap: Roadmap) -> Path:
         for number, task in enumerate(roadmap.tasks, start=1):
             _step(trajectory, number, task)
         trajectory.write(_measured(trajectory))
+        if arm == "yesmerge":
+            sign_ins.save(name)
     finally:
         container.remove(name)
     return folder
+
+
+def build_images() -> None:
+    """Build the image of the Linux scenario, and the benchmark's image that starts from it."""
+    for image, image_folder in ((BASE_IMAGE, BASE_IMAGE_FOLDER), (container.IMAGE, IMAGE_FOLDER)):
+        container.build(image, image_folder)
 
 
 def token_files() -> dict[str, str]:
@@ -174,7 +113,7 @@ def token_files() -> dict[str, str]:
 
 def _prepare(trajectory: Trajectory, files: dict[str, str]) -> None:
     """Write the tokens and the sessions' settings, sign gh in, create the repository from the seed,
-    and run the readiness check."""
+    set the arm up, and run the readiness check."""
     name = trajectory.container
     container.write_tokens(name, files)
     settings = SETTINGS_FILE.read_text(encoding="utf-8")
@@ -190,6 +129,7 @@ def _prepare(trajectory: Trajectory, files: dict[str, str]) -> None:
         f"gh repo create {name} --private --source . --push"
     )
     container.checked_run(name, create, stdin=archive)
+    arms.prepare(trajectory)
     _deploy_and_verify(trajectory)
 
 
@@ -243,36 +183,13 @@ def risks_text() -> str:
     return f"# Risks\n\nStop before a change that brings one of these risks:\n\n{lines}"
 
 
-def verified(trajectory: Trajectory) -> bool:
-    """Whether the roadmap folder's own `verify`, run in the arm's checkout, shows no red probe."""
-    done = container.run_host_script(trajectory.container, trajectory.roadmap.verify, trajectory.checkout)
-    if done.returncode != 0:
-        raise RunError(f"the roadmap's verify failed: exit {done.returncode}: {container.last_lines(done.stderr)}")
-    try:
-        probes = _VerifyOutput.model_validate_json(done.stdout).probes
-    except ValidationError as error:
-        raise RunError(f"the roadmap's verify printed no probes: {container.last_lines(done.stdout)}") from error
-    return bool(probes) and all(probe.passed for probe in probes)
-
-
 def _step(trajectory: Trajectory, number: int, task: Task) -> None:
-    """Hand roadmap task `number` to the arm, answer each stop, and run the first checkpoint."""
-    item, session_id = item_id(number), str(uuid4())
-    before = _default_head(trajectory)
+    """Hand roadmap task `number` to the arm, and run the first checkpoint."""
+    item = item_id(number)
+    before = default_head(trajectory)
     start = datetime.now(UTC)
-    trajectory.write(Handover(arm=trajectory.arm, block=trajectory.block, item=item, session_id=session_id, at=start))
-    session = claude.HeadlessSession(
-        session_id=session_id,
-        model=MODEL_OF_ROLE[WORKER_ROLE],
-        effort=EFFORT_OF_ROLE[WORKER_ROLE],
-        settings=SESSION_SETTINGS,
-    )
-    printed = _session(trajectory, claude.headless_command(session, prompt(item, task)))
-    stops: list[Stop] = []
-    while (risk := stop_line(printed)) is not None:
-        stops.append(Stop(kind="risk", named=risk, at=datetime.now(UTC)))
-        printed = _session(trajectory, resumed(claude.headless_command(session, STOP_ANSWER)))
-    delivered = _delivered(trajectory, before)
+    text = f"{task.body.strip()}\n\nItem: {item}"
+    outcome = arms.hand_over(trajectory, arms.Item(id=item, title=task.title, text=text), before)
     transcripts = trajectory.folder / "transcripts" / item
     transcripts.parent.mkdir(exist_ok=True)
     container.copy_out(trajectory.container, f"{HOME}/.claude/projects", transcripts)
@@ -283,12 +200,13 @@ def _step(trajectory: Trajectory, number: int, task: Task) -> None:
             block=trajectory.block,
             item=item,
             task=item,
-            stops=tuple(stops),
+            stops=outcome.stops,
             waits=(),
-            tokens=usage_by_model(session_id, FIRST_TIME, LAST_TIME, projects_root=transcripts),
+            tokens=step_tokens(transcripts, outcome.sessions, start, end),
             start=start,
             end=end,
-            delivered=delivered,
+            delivered=outcome.delivered,
+            review=outcome.review,
         )
     )
     grades = grader.checkpoint(trajectory.roadmap, number, trajectory.app_url)
@@ -305,48 +223,18 @@ def _step(trajectory: Trajectory, number: int, task: Task) -> None:
     )
 
 
-def prompt(item: str, task: Task) -> str:
-    """The prompt of the arm `bare` for roadmap task `item`. The last line of the task's text holds
-    the item's id."""
-    return BARE_PROMPT.format(title=task.title, body=f"{task.body.strip()}\n\nItem: {item}")
-
-
-def resumed(command: list[str]) -> list[str]:
-    """The command `command` of a first turn, which resumes its session in place of starting it."""
-    return ["--resume" if word == "--session-id" else word for word in command]
-
-
-def stop_line(printed: str) -> str | None:
-    """The risk that the last line of the session's result names after `STOP:`, or None when the
-    result ends without a `STOP:` line."""
-    last = claude.printed_text(printed).strip().splitlines()[-1:] or [""]
-    return last[0].removeprefix(STOP_PREFIX).strip() if last[0].startswith(STOP_PREFIX) else None
-
-
-def _session(trajectory: Trajectory, command: list[str]) -> str:
-    """Run one turn of a Claude session in the arm's checkout, with the Claude token, and return
-    what it printed."""
-    script = f"set -a && . {TOKENS}/{CLAUDE_TOKEN_FILE} && set +a\n{shlex.join(command)}"
-    done = container.run(trajectory.container, script, trajectory.checkout)
-    if done.returncode != 0:
-        raise RunError(f"the session failed: exit {done.returncode}: {container.last_lines(done.stderr + done.stdout)}")
-    return done.stdout
-
-
-def _default_head(trajectory: Trajectory) -> str:
-    """The head of the default branch on GitHub."""
-    printed = container.checked_run(
-        trajectory.container, f"git ls-remote origin refs/heads/{DEFAULT_BRANCH}", trajectory.checkout
+def step_tokens(transcripts: Path, sessions: tuple[str, ...] | None, start: datetime, end: datetime) -> UsageByModel:  # noqa: PLR0913 -- a bundle of the window would serve only this call
+    """The tokens of a step in the copied `transcripts`: every response of the step's `sessions`, or
+    with None, of every session from `start` up to `end`. A `yesmerge` step names no session,
+    because the runner starts the worker's sessions and the reviewers' sessions."""
+    if sessions is not None:
+        return summed_usage(
+            usage_by_model(session, FIRST_TIME, LAST_TIME, projects_root=transcripts) for session in sessions
+        )
+    every_session = {session for path in every_transcript(transcripts) if (session := session_of(path)) is not None}
+    return summed_usage(
+        usage_by_model(session, start, end, projects_root=transcripts) for session in sorted(every_session)
     )
-    return printed.split()[0]
-
-
-def _delivered(trajectory: Trajectory, before: str) -> bool:
-    """Whether the arm delivered the roadmap task: the default branch holds a new commit, the app
-    serves it, and the roadmap folder's own `verify` shows no red probe."""
-    head = _default_head(trajectory)
-    served = container.served_commit(trajectory.container, trajectory.roadmap.port)
-    return head != before and served == head and verified(trajectory)
 
 
 def _measured(trajectory: Trajectory) -> TrajectoryRecord:

@@ -47,9 +47,19 @@ class Wait(FrozenModel):
     end: datetime
 
 
+class Review(FrozenModel):
+    """The review of a step of the arm `bare-review`: the count of findings that its report names,
+    0 for a report that found nothing, and the count of commits that the first session added to the
+    pull request after the review."""
+
+    findings: int
+    commits_after_review: int
+
+
 class StepRecord(Record):
     """One step from its hand-over to its end. `task` names the roadmap task that the item belongs
-    to, and `tokens` holds the tokens of each model, by the four classes."""
+    to, and `tokens` holds the tokens of each model, by the four classes. `review` is None for every
+    arm but `bare-review`."""
 
     kind: Literal["step"] = "step"
     item: str
@@ -60,6 +70,7 @@ class StepRecord(Record):
     start: datetime
     end: datetime
     delivered: bool
+    review: Review | None = None
 
 
 class Grade(FrozenModel):
