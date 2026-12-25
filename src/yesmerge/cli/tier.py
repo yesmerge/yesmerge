@@ -91,11 +91,10 @@ def move(request: TierMove) -> int:
     """Write the move and commit it, then make the PR's tier label show the new tier and post the
     comment that says why. A failed write on GitHub leaves the database as it is and is printed. A
     demotion then refreshes the PR's complexity summary, which names the tier. A demotion on a
-    contradiction moves nothing while the project's switch of contradictions is at `auto`."""
+    contradiction that the command does not refuse moves nothing while the project's switch of
+    contradictions is at `auto`."""
     timeout = load_machine_config().call_timeout_seconds
     with project_database() as (connection, project):
-        if _is_a_contradiction_at_auto(request, project):
-            return _keep_the_tier(request, project.repo, timeout)
         item = work_item_of_pr(connection, project, request.pr, timeout)
         rows = _tier_changes(connection, item)
         before = rows[-1].tier
@@ -107,10 +106,18 @@ def move(request: TierMove) -> int:
             refusal = move_refusal(request.kind, [row.tier for row in rows], request.target)
         if refusal is not None:
             raise YesMergeError(f"PR #{request.pr}: {refusal}")
-        change = NewTierChange(
-            work_item_id=item.id, tier=request.target, cause=request.cause, reason=request.reason, at=datetime.now(UTC)
-        )
-        add_tier_change(connection, change)
+        kept = _is_a_contradiction_at_auto(request, project)
+        if not kept:
+            change = NewTierChange(
+                work_item_id=item.id,
+                tier=request.target,
+                cause=request.cause,
+                reason=request.reason,
+                at=datetime.now(UTC),
+            )
+            add_tier_change(connection, change)
+    if kept:
+        return _keep_the_tier(request, project.repo, timeout)
     print(f"PR #{request.pr}: {tier_label(before)} -> {tier_label(request.target)}, {request.cause}")
     try:
         labels = github.pull_request(project.repo, request.pr, timeout).labels

@@ -510,6 +510,24 @@ def test_a_contradiction_at_auto_is_posted_and_printed_and_a_list_item_still_mov
     assert tiers(database, "feature")[-1] == ("human", "list-item", "a UI change")
 
 
+def test_a_contradiction_at_auto_is_refused_as_at_human_for_no_work_item_and_for_a_pr_at_tier_human(
+    fake_github: FakeGithub, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    work_item(database, "feature", 7)
+    Path("yesmerge.toml").write_text(CONTRADICTIONS_AT.format(value="auto"), encoding="utf-8")
+    fake_github.add(7, "feature", "OPEN", labels=["tier:auto"])
+    fake_github.add(3, "stray", "OPEN", labels=[])
+    assert main(["tier", "demote", "3", "--trigger", "contradiction", "--reason", "no work item"]) == 1
+    assert "PR #3" in capsys.readouterr().err
+    assert fake_github.comments == []
+    assert main(["tier", "demote", "7", "--trigger", "list-item", "--reason", "a UI change"]) == 0
+    fake_github.comments.clear()
+    capsys.readouterr()
+    assert main(DEMOTE_ON_A_CONTRADICTION) == 1
+    assert "PR #7: the tier is tier:human already" in capsys.readouterr().err
+    assert fake_github.comments == []
+
+
 @pytest.mark.parametrize("trigger", ["escalation", "failed-fixes", "forecast-overrun", "challenge"])
 def test_a_demotion_refuses_a_trigger_that_only_the_direction_check_moves_a_pr_on(
     database: sqlite3.Connection, capsys: pytest.CaptureFixture[str], trigger: str
