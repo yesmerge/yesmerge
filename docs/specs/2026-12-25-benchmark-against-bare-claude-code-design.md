@@ -141,7 +141,7 @@ yesmerge minus bare, paired by block: <difference> [<interval>]
 | S14 | The protocol document `docs/benchmark/protocol.md` holds what this design leaves open: the seed, the skill set, each prompt word for word, the versions and the SHA-256 hash of the roadmap. A PR merges it before the first block starts. |
 | S15 | The full run has 6 blocks, and starts only after the human's yes on its list price. The analysis of the full run leaves out the pilot's trajectories. |
 | S16 | After the full run, the roadmap repository becomes public, with every record, every transcript and the results. |
-| S17 | The driver hands out no new item of the pilot once the list price of the pilot's finished steps reaches $2,850. |
+| S17 | The driver hands out no new item of the pilot once it reads a list price of the pilot's finished steps of $2,850 or more. |
 
 ### 2. Parts
 
