@@ -33,14 +33,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import container_tools
-from container_tools import (
-    TEST_ACCOUNT_TOKEN_FILE,
-    ContainerError,
-    checked_docker,
-    last_lines,
-    token_files,
-    wait_for_boot,
-)
+from container_tools import ContainerError, checked_docker, last_lines, token_files, wait_for_boot
 
 from yesmerge.cli.watchdog import HEARTBEAT_FILE_NAME
 from yesmerge.domain.runner import PASS_INTERVAL, PASS_LAUNCH_BUDGET, PASS_TAIL
@@ -196,7 +189,7 @@ def scenario_a_steps(sample: str, prerequisites: Sequence[str]) -> list[Step]:
                 # The Docker VM of the Mac has less free memory than the default floor of a launch, so
                 # the container lowers the floor as the manual's section *The memory of a launch* says.
                 f"yesmerge config set memory_floor_gb {MEMORY_FLOOR_GB}",
-                f"sed -n 's/^GH_TOKEN=//p' {INBOX}/{TEST_ACCOUNT_TOKEN_FILE} | gh auth login --with-token",
+                f"sed -n 's/^GH_TOKEN=//p' {INBOX}/{container_tools.TEST_ACCOUNT_TOKEN_FILE} | gh auth login --with-token",
                 "gh auth setup-git",
                 f"yesmerge sample create ~/{sample} --language go",
                 f"cd ~/{sample} && gh repo create {sample} --private --source . --push",
