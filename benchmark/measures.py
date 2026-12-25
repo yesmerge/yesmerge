@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 from benchmark.records import RECORDS_FILE, CheckpointRecord, StepRecord, Stop, TrajectoryRecord, read
 from benchmark.roadmap import APP_TASK, Roadmap, bug_report_id, item_id, task_number
@@ -148,23 +149,32 @@ def measures(records: TrajectoryRecords, roadmap: Roadmap) -> Measures:
     )
 
 
+class _Recorded(NamedTuple):
+    """The items of the step records of a trajectory, and the tasks of its second checkpoints."""
+
+    items: set[str]
+    seconds: set[str]
+
+
 def _check_complete(records: TrajectoryRecords, tasks: Sequence[str], first: dict[str, States]) -> None:
-    missing = next((need for task in tasks for met, need in _needs(records, task, first) if not met), None)
+    recorded = _Recorded(
+        items={step.item for step in records.steps},
+        seconds={checkpoint.task for checkpoint in records.checkpoints if checkpoint.checkpoint == "second"},
+    )
+    missing = next((need for task in tasks for met, need in _needs(task, first, recorded) if not met), None)
     if missing is not None:
         raise ReportError(f"{records.folder}: {missing}")
 
 
-def _needs(records: TrajectoryRecords, task: str, first: dict[str, States]) -> list[tuple[bool, str]]:
+def _needs(task: str, first: dict[str, States], recorded: _Recorded) -> list[tuple[bool, str]]:
     """Each record that roadmap task `task` needs, in the order of the run: whether the records hold
     it, and the refusal when they do not."""
-    items = {step.item for step in records.steps}
-    seconds = {checkpoint.task for checkpoint in records.checkpoints if checkpoint.checkpoint == "second"}
     reports = [bug_report_id(task, failing) for failing, passing in first.get(task, {}).items() if not passing]
     return [
-        (task in items, f"no step record of {task}"),
+        (task in recorded.items, f"no step record of {task}"),
         (task in first, f"no first checkpoint of {task}"),
-        *((report in items, f"no step record of the bug report {report}") for report in reports),
-        (not reports or task in seconds, f"no second checkpoint of {task}, which has a bug report"),
+        *((report in recorded.items, f"no step record of the bug report {report}") for report in reports),
+        (not reports or task in recorded.seconds, f"no second checkpoint of {task}, which has a bug report"),
     ]
 
 

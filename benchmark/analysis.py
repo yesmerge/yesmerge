@@ -52,9 +52,12 @@ class Claim:
     difference: Callable[[Measures, Measures], float]
 
 
+#: The primary claim, on the avoided defects, and the claim on the extra list price, whose ratio is
+#: the price of a gain.
+AVOIDED_CLAIM, PRICE_CLAIM = "H1", "H2"
 CLAIMS = (
-    Claim("H1", "avoided defects, bare minus yesmerge", BARE, avoided_defects),
-    Claim("H2", "extra list price, yesmerge minus bare", BARE, extra_price),
+    Claim(AVOIDED_CLAIM, "avoided defects, bare minus yesmerge", BARE, avoided_defects),
+    Claim(PRICE_CLAIM, "extra list price, yesmerge minus bare", BARE, extra_price),
     Claim("H3", "avoided defects, bare-review minus yesmerge", "bare-review", avoided_defects),
     Claim("H4", "avoided defects of bare, second half of the roadmap minus first half", BARE, later_gain),
     Claim("H5", "avoided defects, skills minus yesmerge", "skills", avoided_defects),

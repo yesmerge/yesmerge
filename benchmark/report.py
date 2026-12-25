@@ -10,7 +10,7 @@ from collections import defaultdict
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from benchmark.analysis import CLAIMS, Block, Result, analysed, price_of_gain
+from benchmark.analysis import AVOIDED_CLAIM, CLAIMS, PRICE_CLAIM, Block, Result, analysed, price_of_gain
 from benchmark.figure import cost_by_task_figure
 from benchmark.measures import Measures, measures, read_trajectory
 from benchmark.records import RECORDS_FILE
@@ -122,7 +122,7 @@ def _claims(counted: Sequence[Measures]) -> str:
     results = {claim.name: analysed(claim, paired) for claim in CLAIMS}
     lines = [_claim_line(claim.name, claim.statement, results[claim.name]) for claim in CLAIMS]
     lines.append("The analysis applies no correction over the five claims.")
-    avoided, extra = results["H1"], results["H2"]
+    avoided, extra = results[AVOIDED_CLAIM], results[PRICE_CLAIM]
     if avoided is not None and extra is not None and avoided.holds:
         price, interval = price_of_gain(avoided, extra)
         lines.append(f"list price per avoided production defect: {price:.2f} {_interval(interval)}")
@@ -189,16 +189,16 @@ def _tokens(by_arm: dict[str, list[Measures]]) -> str:
 
 
 def _first_pass_by_size(by_arm: dict[str, list[Measures]], roadmap: Roadmap) -> str:
-    large = [task.changed_files >= LARGE_CHANGE_FILES for task in roadmap.tasks]
+    """The first-pass rate of each arm over the small changes and over the large changes."""
+    small = [index for index, task in enumerate(roadmap.tasks) if task.changed_files < LARGE_CHANGE_FILES]
+    large = [index for index, task in enumerate(roadmap.tasks) if task.changed_files >= LARGE_CHANGE_FILES]
     header = ("arm", "first-pass rate, 1 or 2 files", "3 or more files")
     rows = [
         (
             arm,
             *(
-                _share(
-                    [one.first_pass[index] for one in trajectories for index, big in enumerate(large) if big is size]
-                )
-                for size in (False, True)
+                _share([one.first_pass[index] for one in trajectories for index in indexes])
+                for indexes in (small, large)
             ),
         )
         for arm, trajectories in by_arm.items()
