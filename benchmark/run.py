@@ -15,7 +15,6 @@ import random
 import shlex
 import shutil
 import string
-import subprocess
 import tarfile
 import tempfile
 from dataclasses import dataclass
@@ -43,7 +42,7 @@ from yesmerge.domain.human_list import BUILT_IN_ITEMS
 from yesmerge.domain.model_roles import EFFORT_OF_ROLE, MODEL_OF_ROLE, WORKER_ROLE
 from yesmerge.models import FrozenModel
 from yesmerge.models.deliveries import Probe
-from yesmerge.origins import claude, git
+from yesmerge.origins import claude, command, git
 from yesmerge.origins.transcripts import usage_by_model
 from yesmerge.project import ComplexitySection, ProjectSection
 from yesmerge.workers import SETTINGS_FILE
@@ -173,17 +172,6 @@ def token_files() -> dict[str, str]:
     }
 
 
-def _git(*arguments: str) -> str:
-    """Run one git command on the host, and return its output. A failure raises `RunError`."""
-    try:
-        done = subprocess.run(["git", *arguments], capture_output=True, text=True, errors="replace", check=False)
-    except OSError as error:
-        raise RunError(f"git {arguments[0]} could not start: {error}") from error
-    if done.returncode != 0:
-        raise RunError(f"git {arguments[0]} exit {done.returncode}: {container.last_lines(done.stderr)}")
-    return done.stdout
-
-
 def _prepare(trajectory: Trajectory, files: dict[str, str]) -> None:
     """Write the tokens and the sessions' settings, sign gh in, create the repository from the seed,
     and run the readiness check."""
@@ -239,8 +227,8 @@ def _seed_tree(roadmap: Roadmap, scratch: Path) -> Path:
     if roadmap.seed.commit is None:
         return roadmap.folder / roadmap.seed.repository
     clone = scratch / "seed"
-    _git("clone", "--quiet", roadmap.seed.repository, str(clone))
-    _git("-C", str(clone), "checkout", "--quiet", roadmap.seed.commit)
+    command.run(["git", "clone", "--quiet", roadmap.seed.repository, str(clone)], GIT_SECONDS)
+    command.run(["git", "-C", str(clone), "checkout", "--quiet", roadmap.seed.commit], GIT_SECONDS)
     shutil.rmtree(clone / ".git")
     return clone
 
