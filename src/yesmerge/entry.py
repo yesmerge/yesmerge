@@ -2,9 +2,10 @@
 so the program runs it before any command module loads.
 
 A failure of the guard that the program catches allows the call and logs the rule `guard-error`. A
-failure that ends the program with another status than 0 and 2, such as a failed import of this
-module, refuses the call, because the plugin's hook sets `onFailure: "block"`. The guard logs a
-failure while it judges a call itself. The program logs a failure to import the guard or to finish its run,
+failure that ends the program with a status other than 0 and 2, such as a failed import of this
+module, refuses the call of the plugin's hook, which sets `onFailure: "block"`. Claude Code still
+runs such a call of the guard's entry in the user settings. The guard logs a failure while it judges
+a call itself. The program logs a failure to import the guard or to finish its run,
 with the standard library alone, since the YesMerge modules may be what failed to import. A failure
 while a release installs takes the rule `guard-error-during-install` and the level WARNING, which
 the health monitor only counts. During the install, the release installed before may refuse the

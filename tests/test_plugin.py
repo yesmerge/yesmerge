@@ -135,9 +135,10 @@ def test_the_launcher_runs_the_installed_program_when_path_finds_none(tmp_path: 
 MARKER_AGE_MINUTES = 1
 #: A `sleep` that records its argument in `{slept}` and then runs `{install_end}`, the end of the install.
 SLEEP_PROGRAM = '#!/bin/sh\necho "$1" > "{slept}"\n{install_end}\n'
-#: A `date` that prints 1000 seconds until the `sleep` recorded its argument in `{slept}`, and then one
-#: marker life and a second more.
-LATE_CLOCK = '#!/bin/sh\nif [ -f "{slept}" ]; then echo 1601; else echo 1000; fi\n'
+#: The time of the fake `date` at the call, in seconds.
+CLOCK_START = 1000
+#: A `date` that prints `{start}` until the `sleep` recorded its argument in `{slept}`, and then `{late}`.
+LATE_CLOCK = '#!/bin/sh\nif [ -f "{slept}" ]; then echo {late}; else echo {start}; fi\n'
 
 
 def write_install_marker(database: Path, age_minutes: float) -> None:
@@ -205,7 +206,8 @@ def test_a_guard_call_waits_at_most_one_marker_life_for_an_install_that_writes_t
     write_program(tmp_path / ".local" / "bin", "installed")
     marker = (database_of(tmp_path, False).parent / "installing").as_posix()
     write_install_marker(database_of(tmp_path, False), MARKER_AGE_MINUTES)
-    clock = LATE_CLOCK.format(slept=(tmp_path / "slept").as_posix())
+    late = CLOCK_START + INSTALL_MARKER_SECONDS + 1
+    clock = LATE_CLOCK.format(slept=(tmp_path / "slept").as_posix(), start=CLOCK_START, late=late)
     path, slept = sleep_ending_the_install(tmp_path, f'touch "{marker}"', clock=clock)
     launched = launch(Machine(tmp_path, path, tmp_path), "guard", "--plugin")
     assert (launched.returncode, launched.stdout, launched.stderr) == (0, "installed hook guard --plugin\n", "")
