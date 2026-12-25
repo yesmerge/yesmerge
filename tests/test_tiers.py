@@ -13,6 +13,7 @@ import pytest
 from conftest import COMMENT_URL, FakeGithub, stored_answer
 from runner_error_lines import runner_errors
 
+from yesmerge import config
 from yesmerge.cli import main
 from yesmerge.cli import tier as tier_module
 from yesmerge.cli.complexity_comments import Refreshed
@@ -444,6 +445,7 @@ def test_a_demotion_writes_the_row_then_swaps_the_labels_and_posts_why(
     fake_github: FakeGithub, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
 ) -> None:
     work_item(database, "feature", 7)
+    Path("yesmerge.toml").write_text("", encoding="utf-8")
     fake_github.add(7, "feature", "OPEN", labels=["bug", "tier:auto"])
     reason = "a contradiction with another session"
     assert main(["tier", "demote", "7", "--trigger", "contradiction", "--reason", reason]) == 0
@@ -453,6 +455,77 @@ def test_a_demotion_writes_the_row_then_swaps_the_labels_and_posts_why(
     ((number, body),) = fake_github.comments
     assert (number, body.splitlines()[0]) == (7, "**Tier demoted: tier:auto → tier:human**, trigger `contradiction`")
     assert reason in body
+
+
+DEMOTE_ON_A_CONTRADICTION = [
+    "tier",
+    "demote",
+    "7",
+    "--trigger",
+    "contradiction",
+    "--reason",
+    "PR #5 chose the opposite",
+]
+CONTRADICTIONS_AT = '[tiers.human]\ncontradictions = "{value}"\n'
+
+
+@pytest.mark.parametrize(
+    ("machine", "project", "tier"),
+    [
+        (CONTRADICTIONS_AT.format(value="auto"), "", "auto"),
+        ("", CONTRADICTIONS_AT.format(value="auto"), "auto"),
+        (CONTRADICTIONS_AT.format(value="auto"), CONTRADICTIONS_AT.format(value="human"), "human"),
+        (CONTRADICTIONS_AT.format(value="human"), CONTRADICTIONS_AT.format(value="auto"), "auto"),
+    ],
+    ids=["the machine's file", "yesmerge.toml", "the project's human wins", "the project's auto wins"],
+)
+def test_a_contradiction_moves_the_tier_unless_its_switch_is_at_auto(  # noqa: PLR0913 -- one case tuple would hide the three values
+    fake_github: FakeGithub, database: sqlite3.Connection, machine: str, project: str, tier: Tier
+) -> None:
+    work_item(database, "feature", 7)
+    config.MACHINE_CONFIG_PATH.write_text(machine, encoding="utf-8")
+    Path("yesmerge.toml").write_text(project, encoding="utf-8")
+    fake_github.add(7, "feature", "OPEN", labels=["tier:auto"])
+    assert main(DEMOTE_ON_A_CONTRADICTION) == 0
+    assert tiers(database, "feature")[-1][0] == tier
+    assert fake_github.labels[7] == [f"tier:{tier}"]
+
+
+def test_a_contradiction_at_auto_is_posted_and_printed_and_a_list_item_still_moves_the_tier(
+    fake_github: FakeGithub, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    work_item(database, "feature", 7)
+    Path("yesmerge.toml").write_text(CONTRADICTIONS_AT.format(value="auto"), encoding="utf-8")
+    fake_github.add(7, "feature", "OPEN", labels=["tier:auto"])
+    assert main(DEMOTE_ON_A_CONTRADICTION) == 0
+    assert capsys.readouterr().out == (
+        "PR #7 keeps its tier: `[tiers.human] contradictions` is at `auto`. Write the contradiction and your "
+        "choice under **Decisions I made** in the PR body.\n"
+    )
+    assert tiers(database, "feature") == [("auto", PLAN_TASK.criterion, "")]
+    ((number, body),) = fake_github.comments
+    assert (number, body.splitlines()[0]) == (7, "**Tier kept**, trigger `contradiction`")
+    assert "PR #5 chose the opposite" in body
+    assert main(["tier", "demote", "7", "--trigger", "list-item", "--reason", "a UI change"]) == 0
+    assert tiers(database, "feature")[-1] == ("human", "list-item", "a UI change")
+
+
+def test_a_contradiction_at_auto_is_refused_as_at_human_for_no_work_item_and_for_a_pr_at_tier_human(
+    fake_github: FakeGithub, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    work_item(database, "feature", 7)
+    Path("yesmerge.toml").write_text(CONTRADICTIONS_AT.format(value="auto"), encoding="utf-8")
+    fake_github.add(7, "feature", "OPEN", labels=["tier:auto"])
+    fake_github.add(3, "stray", "OPEN", labels=[])
+    assert main(["tier", "demote", "3", "--trigger", "contradiction", "--reason", "no work item"]) == 1
+    assert "PR #3" in capsys.readouterr().err
+    assert fake_github.comments == []
+    assert main(["tier", "demote", "7", "--trigger", "list-item", "--reason", "a UI change"]) == 0
+    fake_github.comments.clear()
+    capsys.readouterr()
+    assert main(DEMOTE_ON_A_CONTRADICTION) == 1
+    assert "PR #7: the tier is tier:human already" in capsys.readouterr().err
+    assert fake_github.comments == []
 
 
 @pytest.mark.parametrize("trigger", ["escalation", "failed-fixes", "forecast-overrun", "challenge"])
@@ -491,6 +564,7 @@ def test_a_demotion_refreshes_the_complexity_summary_and_a_failed_refresh_leaves
     )
     assert main(["tier", "set", "7", "--to", "auto", "--reason", "the human's call"]) == 0
     assert refreshed == [7]
+    Path("yesmerge.toml").write_text("", encoding="utf-8")
     assert main(["tier", "demote", "7", "--trigger", "contradiction", "--reason", "a finding"]) == 0
     assert capsys.readouterr().err == (
         "note: the complexity summary of #7 was not refreshed: #7 has no feature or review_round checkpoint to "
@@ -503,6 +577,7 @@ def test_a_promotion_is_refused_after_a_demotion_and_the_human_s_set_moves_eithe
     fake_github: FakeGithub, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
 ) -> None:
     work_item(database, "feature", 7)
+    Path("yesmerge.toml").write_text("", encoding="utf-8")
     fake_github.add(7, "feature", "OPEN", labels=["tier:auto"])
     main(["tier", "demote", "7", "--trigger", "contradiction", "--reason", "another session"])
     assert main(["tier", "promote", "7", "--ground", "scope-reduced", "--reason", "smaller"]) == 1

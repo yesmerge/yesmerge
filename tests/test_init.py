@@ -489,7 +489,7 @@ def test_doctor_project_prints_the_effective_tier_human_list_and_warns_on_secret
     checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     config.MACHINE_CONFIG_PATH.write_text(
-        '[tiers.human]\nsecrets = "auto"\nllm_prompts = "human"\n[tiers.human.own.13]\nwords = "a change of the terms"\n'
+        '[tiers.human]\nsecrets = "auto"\nllm_prompts = "human"\ncontradictions = "auto"\n[tiers.human.own.13]\nwords = "a change of the terms"\n'
     )
     (checkout / "yesmerge.toml").write_text(
         '[tiers.human]\nllm_prompts = "auto"\n'
@@ -499,7 +499,7 @@ def test_doctor_project_prints_the_effective_tier_human_list_and_warns_on_secret
     assert main(["doctor", "--project", str(checkout)]) == 0
     lines = capsys.readouterr().out.splitlines()
     start = lines.index("tier-human list, from the built-in table, your file and yesmerge.toml:")
-    assert lines[start + 1 : start + 16] == [
+    assert lines[start + 1 : start + 18] == [
         'item 1 "significant changes in the UI": human (built-in); a yes on an issue covers it by default',
         'item 2 "LLM prompts and model choices": auto (yesmerge.toml); a yes on an issue covers it by default',
         'item 3 "spend": human (built-in); a yes on an issue covers it by default',
@@ -521,6 +521,8 @@ def test_doctor_project_prints_the_effective_tier_human_list_and_warns_on_secret
         "a yes on an issue that covers an item covers it",
         'item 14 "a change under src/tax": human, own item of yesmerge.toml; the gate stops every PR under src/tax/; '
         "a yes on an issue that covers an item covers it",
+        "item 10 trigger contradiction: auto (your file); [tiers.human] contradictions sets it",
+        "item 10 triggers without a switch: escalation, forecast-overrun, failed-fixes, challenge",
         'warning: item 7 "the value of a secret sent to a new place" is at auto; no PR waits for the human on it',
     ]
     assert not any(line.startswith('warning: item 6 "') for line in lines)
