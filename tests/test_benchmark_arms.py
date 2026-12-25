@@ -292,6 +292,18 @@ def test_the_yesmerge_setup_refuses_a_missing_sign_in_and_a_failed_reviewer_turn
         arms.prepare(a_trajectory("yesmerge", sign_ins_file.parent / "folder"))
 
 
+@pytest.mark.usefixtures("driver_folders", "sign_ins_file")
+def test_a_yesmerge_run_without_the_sign_ins_starts_no_container(
+    fake_docker: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    log = write_answers(fake_docker)
+
+    assert benchmark_main.main(["run", "--arm", "yesmerge", "--block", "0", "--roadmap", str(TOY_ROADMAP)]) == 1
+
+    assert "benchmark-sign-ins.tar is missing: run `uv run python -m benchmark sign-in`" in capsys.readouterr().out
+    assert not log.exists()
+
+
 def test_the_yesmerge_setup_refuses_a_roadmap_without_checks(tmp_path: Path) -> None:
     trajectory = a_trajectory("yesmerge", tmp_path / "folder")
     without = dataclasses.replace(trajectory, roadmap=trajectory.roadmap.model_copy(update={"checks": None}))

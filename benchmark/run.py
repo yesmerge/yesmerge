@@ -72,6 +72,7 @@ def run_trajectory(arm: str, block: int, roadmap: Roadmap) -> Path:
     if (folder / RECORDS_FILE).exists():
         raise RunError(f"{folder} already holds the records of a trajectory")
     files = token_files()
+    arms.check_needs(arm, roadmap)
     build_images()
     name = f"benchmark-{arm}-{block}-{''.join(random.choices(string.ascii_lowercase, k=RANDOM_LETTERS))}"
     try:

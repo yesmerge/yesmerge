@@ -25,7 +25,7 @@ from benchmark import container, human, sign_ins
 from benchmark.container import TOKENS
 from benchmark.human import Conversation, Goal, ScriptedHuman
 from benchmark.records import Handover, Review, Stop
-from benchmark.roadmap import Checks
+from benchmark.roadmap import Checks, Roadmap
 from benchmark.trajectory import CLAUDE_TOKEN_FILE, CLAUDE_TOKEN_LINE, RunError, Trajectory, delivered
 from yesmerge.domain.model_roles import EFFORT_OF_ROLE, MODEL_OF_ROLE, WORKER_ROLE
 from yesmerge.models import FrozenModel
@@ -116,6 +116,23 @@ class Outcome:
     delivered: bool
     sessions: tuple[str, ...] | None
     review: Review | None = None
+
+
+def check_needs(arm: str, roadmap: Roadmap) -> None:
+    """Raise before the run starts a container when a file that the arm needs is missing: the skill
+    set of `skills`, and the `[checks]` of the roadmap and the sign-ins of `yesmerge`."""
+    if arm == "skills":
+        load_skill_set()
+    if arm == "yesmerge":
+        _checks_of(roadmap)
+        sign_ins.check_file()
+
+
+def _checks_of(roadmap: Roadmap) -> Checks:
+    """The `[checks]` of the roadmap, which the arm `yesmerge` needs."""
+    if roadmap.checks is None:
+        raise RunError(f"{roadmap.folder} gives no [checks] for the arm yesmerge")
+    return roadmap.checks
 
 
 def prepare(trajectory: Trajectory) -> None:
@@ -219,9 +236,7 @@ def _set_up_yesmerge(trajectory: Trajectory) -> None:
     """Sign the reviewers in and check them, install YesMerge as *Install* of the manual says, set
     the project up with the keys that every project sets, and turn on the runner switch and the
     backlog switch."""
-    checks = trajectory.roadmap.checks
-    if checks is None:
-        raise RunError(f"{trajectory.roadmap.folder} gives no [checks] for the arm yesmerge")
+    checks = _checks_of(trajectory.roadmap)
     sign_ins.write(trajectory.container)
     sign_ins.check_ready(trajectory.container, trajectory.checkout)
     driver = human.SCENARIO_DRIVER.read_text(encoding="utf-8")

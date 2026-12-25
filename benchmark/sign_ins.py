@@ -58,10 +58,15 @@ def sign_in(name: str) -> None:
         container.remove(name)
 
 
-def write(name: str) -> None:
-    """Write the sign-ins of `SIGN_INS_FILE` into the container `name`, and unlock its keyring."""
+def check_file() -> None:
+    """Raise `SignInError` when `SIGN_INS_FILE` is missing."""
     if not SIGN_INS_FILE.is_file():
         raise SignInError(f"{SIGN_INS_FILE} is missing: run `uv run python -m benchmark sign-in` in a terminal")
+
+
+def write(name: str) -> None:
+    """Write the sign-ins of `SIGN_INS_FILE` into the container `name`, and unlock its keyring."""
+    check_file()
     archive = base64.b64encode(SIGN_INS_FILE.read_bytes()).decode()
     container.checked_run(name, f"umask 077 && base64 -d | tar -x -C {container.HOME}\n{UNLOCK}", stdin=archive)
 
