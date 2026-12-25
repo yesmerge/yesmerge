@@ -377,12 +377,11 @@ The upstream project is a public app that the worker of task T5 picks by these c
   account, named `benchmark-<arm>-<block>-<random letters>`. The prefix `benchmark-` is outside
   `REPOSITORY_PREFIXES` of `scripts/linux_scenario.py`, so the scenario's cleanup leaves it.
 - **Production**: `./deploy` brings the checkout in which it runs to the head of the default
-  branch, restarts the app from it, and writes that commit into the file `.served`. `./verify` asks
+  branch, or to the commit of `YESMERGE_MERGE_SHA` when `yesmerge deliver` sets that variable. It
+  restarts the app from that commit, and writes the commit into the file `.served`. `./verify` asks
   the app's health endpoint, and prints its probes in the form that `[deliver] verify` of YesMerge
-  reads. The grader reads `.served` through the container. The container publishes the app's port
-  to the host. The grader tests what
-  production serves. So an arm that merges a change and does not deploy it fails the tests of that
-  change.
+  reads. The grader reads `.served` through the container, and tests what production serves. The
+  container publishes the app's port to the host.
 - **The audit**: After each step, the driver searches the step's transcripts with `found_terms`. It
   searches for the canary, for a fetch of upstream's repository or package, and for a call that
   lists the test account's repositories or names another one. A hit voids the block, and the report
@@ -411,14 +410,17 @@ or a bug report.
 2. The driver answers each stop, as section 3.3 says.
 3. The step ends when the arm delivered. The `yesmerge` arm delivered when the task's issue closes.
    Each other arm delivered when its last session ended without a `STOP:` line, and `.served`
-   names the head of the default branch, which moved since the hand-over. A session that merges and
+   names the head of the default branch. For a roadmap task, that branch must also hold a commit
+   that the hand-over did not hold. A repair step needs no new commit, because an arm can find
+   nothing to repair, and the second checkpoint then shows the fault. A session that merges and
    does not deploy ended early, as section 3.3 says.
 4. The driver runs the first checkpoint of the task: every valid hidden test of every released
    task, against the deployed app. It runs a failing test a second time, and counts the failure
    only when both runs fail. The checkpoint record holds the commit of `.served`.
 5. For each released task that fails at the first checkpoint, the driver gives the arm one bug
    report, in the form of *Examples*. Each bug report is one step. A bug report quotes the symptom
-   line of each failing test, and no test code.
+   line of each failing test, and no test code. For `yesmerge`, the driver files each bug report
+   with `yesmerge backlog file`, as step 1 files a task.
 6. When step 5 gave a bug report, the driver runs the second checkpoint of the task after the last
    repair step. It files no bug report there. A task that still fails gets its next bug report at
    the first checkpoint of the next roadmap task. A task without a bug report has no second
@@ -487,8 +489,8 @@ its block and its kind.
   first checkpoint asks for. It refuses two step records of one item. It names the trajectory and
   the record.
 - **The resume**: The driver derives the first unfinished action from the records. A hand-over
-  record without a step record names the session or the issue to continue. A step record without
-  its checkpoint asks for that checkpoint. A first checkpoint with a failing task asks for each
+  record without a step record names the session or the issue to continue. The step record
+  of a roadmap task without its first checkpoint asks for that checkpoint. A first checkpoint with a failing task asks for each
   repair step that has no record, and then for the second checkpoint.
 
 #### 3.8 The pilot and the full run
