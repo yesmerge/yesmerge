@@ -58,6 +58,13 @@ def code_tree(source: str) -> str:
     return ast.dump(_tree_without_docstrings(source)[0])
 
 
+def code_line_count(source: str) -> int:
+    """The count of the lines that hold code, as `same_code` finds them: each line that holds a token
+    other than a comment, outside the docstrings that hold no doctest. Raises SyntaxError or
+    ValueError when the source does not parse."""
+    return len(_code_lines(source, _tree_without_docstrings(source)[1]))
+
+
 def _code_form(source: str) -> tuple[str, list[str], list[tuple[int, bool, str]]] | None:
     """The syntax tree of the source as `code_tree` prints it, the lines that hold code, and the
     directive comments. None when the source does not parse."""

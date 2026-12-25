@@ -21,6 +21,9 @@ class FileTotals(FrozenModel):
     #: The lines of a source file. None for a test file, whose lines YesMerge does not count, and on
     #: a row recorded before YesMerge counted the lines of each file.
     lines: int | None = None
+    #: The lines of a source file that hold code, outside a comment and a docstring that holds no
+    #: doctest. None for a test file, and on a row recorded before YesMerge counted them.
+    code_lines: int | None = None
     #: The functions, the classes and the parameters of a source file. None for a test file, and on a
     #: row recorded before YesMerge counted them for each file.
     functions: int | None = None
@@ -29,7 +32,7 @@ class FileTotals(FrozenModel):
 
 
 #: The totals of a file that does not exist on one side of a change.
-MISSING_FILE = FileTotals(lines=0, functions=0, classes=0, parameters=0)
+MISSING_FILE = FileTotals(lines=0, code_lines=0, functions=0, classes=0, parameters=0)
 
 
 class FileChange(FrozenModel):

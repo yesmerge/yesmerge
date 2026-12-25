@@ -91,8 +91,8 @@ The fields of each task:
 - title: the title of the task's sub-issue.
 - start_after: the id of each task whose result the task reads or builds on. Write [] for a task
   that waits for no task.
-- forecast: optional. The count of the net source lines that the task's PR is expected to add,
-  tests excluded.
+- forecast: optional. The count of the net code lines that the task's PR is expected to add,
+  tests excluded: lines that hold code, outside a comment and a docstring.
 - where: optional. The files that the task changes, which the Where line of the task's sub-issue
   names. Without it, the Where line names the parent issue, or the document when the split opens a
   new parent issue.
