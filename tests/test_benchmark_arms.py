@@ -745,6 +745,11 @@ def test_the_token_window_of_a_yesmerge_step_starts_at_the_end_of_the_step_befor
         )
     )
     handover = Handover(arm="yesmerge", block=0, item="T01", issue=5, at=NOW)
+    # A response of a Claude session during the checkpoint between the two steps.
+    fake_docker.with_name("state.json").write_text(
+        json.dumps({str(SESSIONS[0]): (before + timedelta(minutes=5)).isoformat()}), encoding="utf-8"
+    )
+    trajectory.run(f"claude --resume {SESSIONS[0]}")
 
     run._record(a_step(trajectory, handover, steps.Progress(saved_at=NOW, delivered=True)), ITEM)  # pyright: ignore[reportPrivateUsage]
 
@@ -753,3 +758,4 @@ def test_the_token_window_of_a_yesmerge_step_starts_at_the_end_of_the_step_befor
     assert utc_text(NOW) not in read
     (record,) = [record for record in trajectory.records() if isinstance(record, StepRecord) and record.item == "T01"]
     assert record.start == NOW
+    assert record.tokens["claude-opus-5-5"].output == 2 * USAGE["output_tokens"]
