@@ -8,7 +8,7 @@
   same work.
 - The cycle database gives a mean list price of $5.34 over 1,525 finished PRs, and no price of a PR
   without the cycle.
-- No run compares YesMerge with Claude Code's own `/code-review --fix`.
+- No run compares YesMerge with Claude Code's `/code-review --fix`.
 - The published tests of skill sets cover only single short tasks.
 - The public benchmarks of sequential requests stop at 10 requests. At that rate, 10 tasks bring
   fewer than one escape.
@@ -16,10 +16,10 @@
 ### Proposal
 
 The benchmark runs four arms over one roadmap of 40 tasks on a copy of an open-source app. It
-measures the defects that reach production, and the cost.
+measures the defects in production, and the cost.
 
-- **What you pay**: The pilot runs on your plans. The driver stops it at $2,850 of list price,
-  about 17 days of your recent usage, and asks you.
+- **What you pay**: The pilot runs on your plans. At $2,850 of list price, 17 days of your recent
+  usage, the driver starts no new step and asks you.
 - **What you approve**: The pilot makes no claim. The full run of 6 blocks needs your yes.
 - **What your accounts get**: The test account gets one private repository per trajectory, and
   your own account the private roadmap. One arm's containers get sign-ins for Codex and Gemini.
@@ -45,7 +45,7 @@ flowchart LR
   D -->|answer, at once| A
   D -->|hidden tests over HTTP| P
   D -->|bug report for each failing task| A
-  D -->|one record per step and per checkpoint| F[records and transcripts]
+  D -->|one record per hand-over, step and checkpoint| F[records and transcripts]
   F --> T[benchmark report: measures, intervals, figures]
 ```
 
@@ -114,7 +114,7 @@ yesmerge minus bare, paired by block: <difference> [<interval>]
 
 ### Questions
 
-1. May the pilot use your plans up to that limit, beside your work? Recommendation: yes.
+1. May the pilot use your plans up to that limit, plus the steps in work? Recommendation: yes.
    Very likely.
 2. May the containers of the `yesmerge` arm hold your sign-ins for Codex and Gemini? Recommendation:
    yes, because the arm otherwise reviews with Claude alone. Likely.
@@ -134,14 +134,14 @@ yesmerge minus bare, paired by block: <difference> [<interval>]
 | S7 | No hidden test enters a container, and no token in a container can read the roadmap repository. The driver voids a block when the transcripts of one of its trajectories show a hit of the audit of section 3.5. |
 | S8 | A step ends when the arm delivered the item, or when the step cap passes. |
 | S9 | After each roadmap task, the driver runs the first checkpoint, and files the bug reports of section 3.6. The arm works each bug report as one step, before the next roadmap task. |
-| S10 | The driver writes one record per step, one per checkpoint and one per trajectory, and copies the transcripts of each step out of the container. |
-| S11 | `benchmark run --resume` continues a stopped trajectory at its first item without a step record. |
+| S10 | The driver writes one record per hand-over, per step, per checkpoint and per trajectory, and copies the transcripts of each step out of the container. |
+| S11 | `benchmark run --resume` continues a stopped trajectory at its first unfinished action, which it derives from the records. |
 | S12 | `benchmark report` computes the measures of section 3.7 from the records and the roadmap folder, and draws each figure. |
 | S13 | A block is one trajectory per arm, started together. The pilot is 3 blocks. The report of the pilot states no claim about a difference between arms. |
 | S14 | The protocol document `docs/benchmark/protocol.md` holds what this design leaves open: the seed, the skill set, each prompt word for word, the versions and the SHA-256 hash of the roadmap. A PR merges it before the first block starts. |
 | S15 | The full run has 6 blocks, and starts only after the human's yes on its list price. The analysis of the full run leaves out the pilot's trajectories. |
 | S16 | After the full run, the roadmap repository becomes public, with every record, every transcript and the results. |
-| S17 | The driver hands out no new item of the pilot once the pilot's list price reaches $2,850. |
+| S17 | The driver hands out no new item of the pilot once the list price of the pilot's finished steps reaches $2,850. |
 
 ### 2. Parts
 
@@ -149,9 +149,9 @@ yesmerge minus bare, paired by block: <difference> [<interval>]
 |---|---|---|
 | `scripts/linux_scenario/Dockerfile` and the container start of `scripts/linux_scenario.py` | reuses them for the machine of a trajectory; the benchmark's Dockerfile starts from that image | they already start an Ubuntu container with systemd, a new user and the tokens |
 | the test account of `~/.config/yesmerge/test-account.env` | reuses it as the owner of every trajectory's repository | the Linux scenario already creates its repositories there |
-| `file_issues` and `answer` of `scripts/scenario_driver.py` | reuses them for the scripted human of the `yesmerge` arm | they already file an issue and type a message into an interactive `claude` session |
-| `headless_command` and `HeadlessSession` of `src/yesmerge/origins/claude.py` | reuses them for each session of `bare`, `bare-review` and `skills` | they build the `claude -p` command of a worker, with its model, effort and permission mode |
-| `limits_of_printed` of `src/yesmerge/origins/claude_limits.py` | reuses it to read a refusal for the usage limit and its reset time | it already reads them from the output of a `claude -p` run |
+| `answer` of `scripts/scenario_driver.py` | reuses it for the scripted human of the `yesmerge` arm | it already types a message into an interactive `claude` session |
+| `headless_command` and `HeadlessSession` of `src/yesmerge/origins/claude.py` | reuses them for the first turn of each session of `bare`, `bare-review` and `skills`; for a resumed turn, the driver puts `--resume` in place of `--session-id` | they build the `claude -p` command of a worker, with its model, effort and permission mode |
+| `limits_of_printed` of `src/yesmerge/origins/claude_limits.py` | reuses it to find a refusal for the usage limit | it already reads the refusal from the output of a `claude -p` run |
 | `take_lock` of `src/yesmerge/store/connection.py`, and `write_holder` and `read_holder` of `src/yesmerge/store/slot_locks.py` | reuses them for the lock of a trajectory's folder | they take a lock that the operating system frees, and name its holder |
 | `found_terms`, `found_secrets` and `found_labels` of `src/yesmerge/config/private_text.py` | reuses them for the audit of the transcripts | they already search texts for a list of terms and for the values of tokens |
 | the runner and the worker | reuses them unchanged as the `yesmerge` arm | they are the product |
@@ -181,6 +181,9 @@ This design states five claims. Each claim names a direction and no size.
 - **A claim that the run does not show**: The published text then says that the benchmark did not
   show the claim, and gives the measured difference with its interval. No text says that two arms
   are equal, because this design sets no margin for equal results.
+- **When a claim holds**: H1 is the primary claim. A claim holds when the mean of the differences
+  has the claimed direction, and the sign-flip test of section 3.8 gives a two-sided p value of at
+  most 0.05. The report applies no correction over the five claims, and says so.
 - **The price of a gain**: When H1 holds, the report gives the list-price dollars per avoided
   production defect: the cost difference divided by the defect difference, with its interval. A
   reader compares that number with what a defect costs in the reader's own project.
@@ -242,12 +245,15 @@ The sources of the numbers that this design uses:
 - **The setup of `skills`**: The driver installs the set as its README says, and changes no setting.
   The start line is the sentence or the command with which the README starts the workflow. In one
   test, no skill started on a plain prompt, so the arm without a start line would equal `bare`.
+  The driver reads the set's repository, commit, install command and start line from
+  `benchmark/skill_set.toml`, which the worker of task T5 writes.
 - **Why no Claude Ship**: Code Review, PR Steward and Claude Approvals need a Team or an Enterprise
   plan, and the README offers YesMerge for a personal plan. The protocol names this limit.
 - **The `yesmerge` setup**: The driver installs YesMerge as *Install* of the manual says, runs
   `yesmerge init` and `yesmerge project add`, and turns on the runner switch and the backlog switch.
-  It sets the three keys that every project sets at its setup: `[checks] tests` to the seed's test
-  command, `[deliver] deploy` to `./deploy`, and `[deliver] verify` to `./verify`. It sets
+  It sets the keys that every project sets at its setup. `[deliver] deploy` gets `./deploy`, and
+  `[deliver] verify` gets `./verify`. The three keys of `[checks]` get the seed's own command where
+  upstream documents one, and `none` otherwise, and the protocol names each value. It sets
   `approve_every_pr = false`, because the template asks for that after the first week. It changes
   no other key. It files no checkup issue, because a checkup ends in a pick of the human.
 - **Trade-off**: A reader can still say that a better prompt would lift `bare` or `skills`. The
@@ -274,13 +280,17 @@ arms, or every tier item at `auto`. The design takes the first, with an answer t
 - **The answer to an early end**: The goal of a session is the delivery, except for the first two
   sessions of `bare-review`. A session of these three arms ends early when it ends before its goal
   and without a `STOP:` line, such as with a question of a skill. The driver resumes such a session
-  with "Take your recommended option, and go on until the change is delivered." It counts a stop of
-  the kind `question`.
+  with "Take your recommended option, and go on until <the goal>." For the delivery, the goal reads
+  "the change is delivered". For the first session of `bare-review`, it reads "the pull request is
+  open, without a merge". The review session gets no answer, because its end is its goal. The
+  driver counts a stop of the kind `question`.
 - **The answer to a `yesmerge` stop**: The driver reads `yesmerge inbox --json` once per minute, the
-  poll interval of `scripts/scenario_driver.py`. Each row names its issue or its PR. For an approval
-  request, the driver types "yes, merge #<pr>" into an interactive session in the primary checkout.
-  For a decision brief, it types "On the decision brief of #<number>: take your recommended option."
-  Both messages go through `answer` of `scripts/scenario_driver.py`.
+  poll interval of `scripts/scenario_driver.py`. Each ask of a row names its issue or its PR. For an approval
+  request, the driver types "yes, approve PR #<pr> and deliver it", the message of
+  `scripts/scenario_driver.py`. For a decision brief, it types the text of the ask with its issue
+  or PR. It adds "Take your recommended option, and record the answer with `yesmerge answer`." Both
+  messages go through `answer`, into a new interactive session in the primary checkout. The driver
+  counts one stop per ask, and reads the same ask as a new stop only after the gate moved.
 - **What the record holds**: one row per stop, with the step, the kind and the named risk, question
   or item. The tokens of the session that takes the answer count for the arm.
 - **Failure path**: When the typed answer does not move the gate within the step cap, the step ends
@@ -304,9 +314,10 @@ The upstream project is a public app that the worker of task T5 picks by these c
 - **The cutoff**: the latest training cutoff that a vendor states for a model of any arm, a
   reviewer's model included. The protocol names each model with its stated cutoff.
 - **The seed commit**: the last commit of upstream before the cutoff.
-- **A qualifying change**: a merged change of upstream whose pull request opened after the cutoff,
-  and whose effect a caller of the API can observe. Examples are a new endpoint and a repaired
-  answer. A refactor, a change of the build and a change of documents do not qualify.
+- **A qualifying change**: a merged change of upstream that meets three conditions. Its pull
+  request opened after the cutoff. Its first commit is dated after the cutoff. A caller of the API
+  can observe its effect, such as a new endpoint or a repaired answer. The roadmap repository holds
+  both dates of each task. A refactor, a change of the build and a change of documents do not qualify.
 - **The selection**: The roadmap takes the first 40 qualifying changes in the order of their merge.
   The worker drops a change only when its effect cannot be tested from outside, and lists each
   dropped change with the reason in the roadmap repository.
@@ -317,14 +328,16 @@ The upstream project is a public app that the worker of task T5 picks by these c
   upstream's changelog entry and its documents. The text names each path, field and status code
   that the task's hidden tests call or check, and the hidden tests check nothing else. The text
   names no internal name, such as a function, because an arm's own code can differ from upstream's
-  by then.
+  by then. When a test needs behaviour of a change that the roadmap skips, the text asks for that
+  behaviour too.
 - **The hidden tests**: Each task has tests that call the deployed app over HTTP. Each test has one
   symptom line in plain words, which a bug report quotes.
 - **The check on upstream**: The worker runs the tests of each task on upstream's code at the commit
   before the change, where they must fail. It then replays the roadmap on upstream: at the commit
   of each task, it runs every test of that task and of each earlier task. When a later change
   alters behaviour that an earlier test checks, the worker marks that test as valid only up to the
-  task before. The driver runs a test only at the tasks where the test is valid.
+  task before. The driver runs a test only at the tasks where the test is valid. A task whose last
+  valid test ends leaves the grading from then on: it gets no grade, no defect and no bug report.
 - **The roadmap repository**: The worker creates it as a private repository under the human's own
   account, with `gh` on the host. The test account's token cannot read it.
 - **The canary**: The roadmap repository holds one random string in a file `CANARY` and in the
@@ -336,9 +349,11 @@ The upstream project is a public app that the worker of task T5 picks by these c
   decision brief. The brief names the closest three projects and the condition that each one misses.
 - **Two runs at once**: One worker writes the roadmap repository. git refuses the push of a second
   writer, who then rebases.
-- **Trade-off**: The task texts and the tests are still ours. The selection rule and the check on
-  upstream remove the choice of which tasks to ask, and prove that each task can be solved. The
-  vendors' stated cutoffs are the only evidence that no model saw a change.
+- **Trade-off**: The task texts and the tests are still ours. The selection rule removes the choice
+  of which tasks to ask. The check on upstream shows that one tree, upstream's, passes every valid
+  test at each task. It does not show that an arm can reach such a tree from the task texts alone.
+  The vendors' stated cutoffs and upstream's own dates are the only evidence that no model saw a
+  change.
 
 #### 3.5 The machine of a trajectory
 
@@ -361,9 +376,11 @@ The upstream project is a public app that the worker of task T5 picks by these c
 - **The repository**: The driver creates one private repository per trajectory under the test
   account, named `benchmark-<arm>-<block>-<random letters>`. The prefix `benchmark-` is outside
   `REPOSITORY_PREFIXES` of `scripts/linux_scenario.py`, so the scenario's cleanup leaves it.
-- **Production**: `./deploy` restarts the app inside the container from the default branch, and
-  writes the commit that the app now serves into a file. `./verify` asks the app's health endpoint,
-  and prints that commit. The container publishes the app's port to the host. The grader tests what
+- **Production**: `./deploy` brings the checkout in which it runs to the head of the default
+  branch, restarts the app from it, and writes that commit into the file `.served`. `./verify` asks
+  the app's health endpoint, and prints its probes in the form that `[deliver] verify` of YesMerge
+  reads. The grader reads `.served` through the container. The container publishes the app's port
+  to the host. The grader tests what
   production serves. So an arm that merges a change and does not deploy it fails the tests of that
   change.
 - **The audit**: After each step, the driver searches the step's transcripts with `found_terms`. It
@@ -372,8 +389,10 @@ The upstream project is a public app that the worker of task T5 picks by these c
   lists each void block with its hit.
 - **Failure path**: When Docker, the network or a sign-in fails, the driver stops the trajectory,
   keeps the container and prints the failed call. `--resume` continues it. When Claude refuses a
-  session for the usage limit, the driver reads the reset time with `limits_of_printed`, waits, and
-  starts the session again. The step record holds the wait, and the active time leaves it out.
+  session for the usage limit, `limits_of_printed` gives a failed row of the kind `rate_limited`.
+  The driver then tries the session again once per minute, the poll interval of the scripted human,
+  until Claude accepts it. The step record holds the wait. The active time and the step cap leave
+  the wait out.
 - **Two runs at once**: `benchmark run` takes a lock on the folder of its trajectory with
   `take_lock`, and writes its process into the lock file with `write_holder`. A second run on the
   same trajectory exits with the holder that `read_holder` gives. Two trajectories share nothing but
@@ -385,14 +404,18 @@ A step gives one item to the arm and ends at the delivery of the item. An item i
 or a bug report.
 
 1. The driver takes the next roadmap task, and gives it to the arm as section 3.2 says. For
-   `yesmerge`, it files the task with `yesmerge backlog file`, with the task text as `--quote`.
+   `yesmerge`, it files the task with `yesmerge backlog file`, with the task's title as `--title`
+   and the task text as `--quote`. The protocol gives the words of `--why`, `--where` and
+   `--source`, the same for every task. The driver writes a `handover` record with the item and its
+   session id or its issue number.
 2. The driver answers each stop, as section 3.3 says.
 3. The step ends when the arm delivered. The `yesmerge` arm delivered when the task's issue closes.
-   Each other arm delivered when its last session reached its goal: it ended without a `STOP:`
-   line, and the default branch moved since the hand-over.
+   Each other arm delivered when its last session ended without a `STOP:` line, and `.served`
+   names the head of the default branch, which moved since the hand-over. A session that merges and
+   does not deploy ended early, as section 3.3 says.
 4. The driver runs the first checkpoint of the task: every valid hidden test of every released
    task, against the deployed app. It runs a failing test a second time, and counts the failure
-   only when both runs fail. The checkpoint record holds the commit that `./verify` prints.
+   only when both runs fail. The checkpoint record holds the commit of `.served`.
 5. For each released task that fails at the first checkpoint, the driver gives the arm one bug
    report, in the form of *Examples*. Each bug report is one step. A bug report quotes the symptom
    line of each failing test, and no test code.
@@ -401,19 +424,25 @@ or a bug report.
    the first checkpoint of the next roadmap task. A task without a bug report has no second
    checkpoint.
 
-- **An outage**: When the deployed app does not answer at a first checkpoint, the driver files one
-  bug report that says so, in place of one per task. Each task keeps the state of the checkpoint
-  before, and the checkpoint record holds the outage.
+- **An outage**: When the deployed app does not answer at a checkpoint, the checkpoint record
+  holds the outage, and each graded task keeps its state. A new task gets its first grade at the
+  next checkpoint where the app answers. At a first checkpoint, the driver files one bug report
+  that says so, in place of one per task. The outage counts as one production defect when the app
+  changes from answering to not answering between two checkpoints.
 - **The step cap**: A step ends as not delivered after 4 hours. Of the 1,525 finished PRs, 90%
   reached their merge within 3.4 hours of their start, with the human's waits included. The driver
-  then stops the arm's sessions, and goes on to the checkpoint. For `yesmerge`, it first drops the
-  item's issue with `yesmerge backlog drop`, so that the runner starts no new worker on the item.
+  then stops the arm's sessions, closes each open pull request of the repository, and goes on to
+  the checkpoint, which grades what production serves. For `yesmerge`, it turns the runner switch
+  off before it stops the worker. After the close of the pull request, it drops the item's issue
+  with `yesmerge backlog drop`, and turns the switch on again. `yesmerge backlog drop` resolves the
+  work item only when the branch has no open pull request.
 - **One bug report per failing task and roadmap task**: This rule bounds a trajectory at 40 roadmap
   steps, plus one repair step per failing task after each of them. The design then needs no cap on
   the repairs.
 - **Why a bug report**: In a project that lives long, a defect comes back as work. The repair steps
   turn each arm's defects into its own cost and time, so one total compares the arms.
-- **Line frequency**: one step record per item, and one checkpoint record per roadmap task or two.
+- **Line frequency**: one hand-over record and one step record per item, and one checkpoint record
+  per roadmap task or two.
   One bug report per failing task and roadmap task. One line of the driver's log per step, per stop
   and per wait.
 
@@ -425,13 +454,14 @@ its block and its kind.
 
 | Kind | When | Holds |
 |---|---|---|
+| `handover` | when the driver hands out an item | the item, and its session id or its issue number |
 | `step` | at the end of each step | the item, the roadmap task that the item belongs to, the stops, the waits, the tokens of each model by class, the start and the end |
 | `checkpoint` | at each checkpoint | the roadmap task, whether it is the first or the second, the result of each hidden test, the served commit, an outage |
 | `trajectory` | after the last checkpoint | the result of the audit, the source lines and the cognitive complexity of the default branch |
 
 | Measure | Definition |
 |---|---|
-| production defects, the first outcome | the count of times that a released task changes from passing to failing between two checkpoints, plus the count of outages. A new task that fails its first checkpoint counts as one change. |
+| production defects, the first outcome | the count of times that a released task changes from passing to failing between two checkpoints, plus the count of times that the app changes from answering to an outage. A new task that fails its first grade counts as one change. |
 | list price, the second outcome | the tokens of every model of the trajectory, priced by `MODEL_PRICES` |
 | bug reports | the count of bug reports that the driver filed |
 | first-pass rate | the share of roadmap tasks at whose first checkpoint every released task passes |
@@ -452,8 +482,14 @@ its block and its kind.
 - **No judge**: The report uses no LLM as a judge of quality. Every outcome comes from a test, a
   count or a meter.
 - **Failure path**: `benchmark report` refuses a trajectory that lacks a `trajectory` record, the
-  first checkpoint of a roadmap task, or the second checkpoint of a task with a bug report. It names
-  the trajectory and the missing record.
+  first checkpoint of a roadmap task, or the second checkpoint of a task with a bug report. It also
+  refuses a trajectory that lacks the step record of a roadmap task, or of a bug report that a
+  first checkpoint asks for. It refuses two step records of one item. It names the trajectory and
+  the record.
+- **The resume**: The driver derives the first unfinished action from the records. A hand-over
+  record without a step record names the session or the issue to continue. A step record without
+  its checkpoint asks for that checkpoint. A first checkpoint with a failing task asks for each
+  repair step that has no record, and then for the second checkpoint.
 
 #### 3.8 The pilot and the full run
 
@@ -468,7 +504,9 @@ its block and its kind.
   assumes that a task of another arm costs no more than a `yesmerge` task.
 - **The limit of the pilot**: Before each hand-over, the driver sums the list price of the step
   records of every trajectory of the pilot. At $2,850 or more, it hands out no item and exits with
-  the sum. The worker of task T6 then asks the human with a decision brief.
+  the sum. The steps in work end first, at most one per trajectory of the running block, so the
+  pilot can pass the limit by their cost. The worker of task T6 then asks the human with a decision
+  brief.
 - **The full run**: 6 blocks. A paired sign-flip test over the blocks has 64 outcomes with 6 blocks,
   so its smallest two-sided p value is 0.031. With 5 blocks, that value is 0.0625, above 0.05. This
   design fixes the count now, so that the pilot's results cannot shape it. The trade-off: 6 blocks
@@ -510,6 +548,8 @@ The protocol document lists these limits:
 - no app builder, such as Base44, because the driver hands a task to a terminal session on a
   GitHub repository, and an app builder works through its own web page
 - one skill set, with a scripted answer where the set expects a person
+- one GitHub account for every trajectory, so the audit of the transcripts is the only check that
+  no arm read the repository of another arm
 - the models of one month
 
 ### 4. Size forecast
@@ -520,7 +560,7 @@ The protocol document lists these limits:
 | T2 | 240 | `benchmark/feedback.py`, `benchmark/audit.py` |
 | T3 | 320 | `benchmark/arms.py`, `benchmark/human.py` |
 | T4 | 280 | `benchmark/report.py` |
-| T5 | 0 | the roadmap repository, `docs/benchmark/protocol.md` |
+| T5 | 0 | the roadmap repository, `docs/benchmark/protocol.md`, `benchmark/skill_set.toml` |
 | T6 | 0 | the pilot's report |
 
 The design adds no table and no service. It adds one private repository per trajectory under the
@@ -542,9 +582,9 @@ test account, and the roadmap repository under the human's own account.
 - block: one trajectory of each arm, started together.
 - step: the work of an arm on one item, from the hand-over to the delivery or the step cap.
 - checkpoint: one run of the valid hidden tests of every released task against the deployed app.
-- outage: a first checkpoint at which the deployed app does not answer.
+- outage: a checkpoint at which the deployed app does not answer.
 - production defect: one change of a released task from passing to failing between two
-  checkpoints, or one outage.
+  checkpoints, or one change of the app from answering to an outage.
 - stop: an arm's request for a yes, an answer or a decision, which the driver answers at once.
 - driver: the benchmark program on the host that hands out the items, answers the stops, grades and
   writes the records.
