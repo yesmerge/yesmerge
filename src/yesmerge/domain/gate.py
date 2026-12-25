@@ -79,7 +79,8 @@ class CheckpointFacts:
     """What `checkpoint` reads of a PR at the checked tier auto: its changed files, its diff, the
     complexity checkpoints of its work item in the order they were recorded, the project's
     `[project] test_paths`, its head, the read of its merge base with the default branch, which runs
-    only when a checkpoint at the head needs it, and whether the item of a binary file is at `human`."""
+    only when a checkpoint at the head needs it, whether the item of a binary file is at `human`, and
+    whether the project's `yesmerge.toml` has a `[complexity]` table."""
 
     files: Sequence[ChangedFile]
     diff: str
@@ -88,6 +89,7 @@ class CheckpointFacts:
     head: str
     merge_base: Callable[[], str]
     binary_files_at_human: bool
+    measures_complexity: bool
 
 
 @dataclass(frozen=True)
@@ -195,13 +197,17 @@ def refused_checks(result: GateResult) -> str:
 #: The detail of the check `checkpoint` for a PR that changes no Python file, the only files that
 #: ruff and complexipy measure.
 NO_PYTHON_DETAIL = "changes no Python file, so no complexity budget measured the PR"
+#: The detail of the check `checkpoint` in a project whose `yesmerge.toml` has no `[complexity]`
+#: table, which `yesmerge complexity checkpoint` needs to measure a PR.
+NO_COMPLEXITY_DETAIL = "the project's yesmerge.toml has no [complexity], so no complexity budget measured the PR"
 
 
 def checkpoint(tier: Tier, checked_tier: Tier, read_facts: Callable[[], CheckpointFacts]) -> CheckOutcome:
     """At the checked tier auto, a PR that changes a Python file needs a complexity checkpoint at its
-    head, measured from its merge base with the default branch. A binary file that the PR adds or
-    modifies fails only at the PR's own tier `tier` auto, while the item of a binary file is at
-    `human`. Every other checked tier passes without reading a fact."""
+    head, measured from its merge base with the default branch. A project without `[complexity]`
+    needs no checkpoint. A binary file that the PR adds or modifies fails only at the PR's own tier
+    `tier` auto, while the item of a binary file is at `human`. Every other checked tier passes
+    without reading a fact."""
     if checked_tier != "auto":
         return CheckOutcome(passed=True, detail=f"tier {checked_tier} needs no complexity checkpoint")
     facts = read_facts()
@@ -213,6 +219,8 @@ def checkpoint(tier: Tier, checked_tier: Tier, read_facts: Callable[[], Checkpoi
         )
     if not any(file.path.endswith(".py") for file in facts.files):
         return CheckOutcome(passed=True, detail=NO_PYTHON_DETAIL)
+    if not facts.measures_complexity:
+        return CheckOutcome(passed=True, detail=NO_COMPLEXITY_DETAIL)
     return _measured_head(facts)
 
 

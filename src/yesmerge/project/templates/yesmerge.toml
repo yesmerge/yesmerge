@@ -174,7 +174,8 @@ approve_every_pr = true  # every PR waits for your yes; remove this line after t
 
 # [complexity]
 # The commands that start ruff and complexipy in this project's environment. YesMerge adds the
-# arguments itself. `yesmerge complexity checkpoint` needs this section.
+# arguments itself. `yesmerge complexity checkpoint` needs this section. Without it, the gate
+# measures no complexity budget, and a tier-auto PR merges without a checkpoint.
 # ruff       = "uv run ruff"
 # complexipy = "uv run complexipy"
 # timeout    = "5m"                           # for each measuring command
