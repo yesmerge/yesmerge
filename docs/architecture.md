@@ -127,6 +127,11 @@ standard, a skill or a prompt gives to `--label`.
   It hands each task to the arm, answers each `STOP:` line, grades each task with the roadmap's
   hidden tests against the deployed app from the host, and writes one JSON record per hand-over,
   step, checkpoint and trajectory. `benchmark/toy_roadmap/` is a public roadmap of two tasks.
+- `scripts/container_tools.py`: the Docker helpers of `scripts/linux_scenario.py` and
+  `benchmark/`. They are the calls of Docker, the wait for the container's systemd, the token files
+  that the container gets, and the quote of a failed output. `scripts/platform_check.py` imports
+  the quote for its case lines too. The editable install puts `scripts/` on the path, so that
+  `benchmark/` imports the module.
 - `scripts/scenario_driver.py`: the human's part in the four scenario issues of the Go sample on a
   test day. It files the issues, types the yes and the hold into interactive `claude` sessions when
   the gate waits for them, and prints one `pass` or `fail` line per check of the scenario.

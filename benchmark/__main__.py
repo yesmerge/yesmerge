@@ -10,7 +10,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from benchmark.container import ContainerError
+from container_tools import ContainerError
+
 from benchmark.roadmap import RoadmapError, load
 from benchmark.run import ARMS, RunError, run_trajectory
 from yesmerge.models import YesMergeError
