@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from container_tools import TEST_ACCOUNT_TOKEN_FILE, last_lines, token_files
 from pydantic import ValidationError
 
 from benchmark import container, grader
@@ -55,12 +56,7 @@ RESULTS = Path.home() / "benchmark-results"
 BASE_IMAGE = "yesmerge-linux-scenario"
 BASE_IMAGE_FOLDER = REPOSITORY / "scripts" / "linux_scenario"
 IMAGE_FOLDER = Path(__file__).parent / "image"
-#: The token of the test account, as `GH_TOKEN=<the token>`, and the machine's file with the Claude token line.
-TEST_ACCOUNT_FILE = Path.home() / ".config" / "yesmerge" / "test-account.env"
-WORKER_FILE = Path.home() / ".config" / "yesmerge" / "worker.env"
-CLAUDE_TOKEN_KEY = "CLAUDE_CODE_OAUTH_TOKEN="
-#: The names of the two token files in the folder `TOKENS` of the container.
-TEST_ACCOUNT_TOKEN_FILE = "test-account.env"
+#: The name of the file with the Claude token line in the folder `TOKENS` of the container.
 CLAUDE_TOKEN_FILE = "claude.env"
 #: The settings file of the sessions in the container: the settings of a YesMerge worker.
 SESSION_SETTINGS = Path(TOKENS) / "settings.json"
@@ -139,7 +135,7 @@ def run_trajectory(arm: str, block: int, roadmap: Roadmap) -> Path:
     folder = RESULTS / f"{arm}-{block}"
     if (folder / RECORDS_FILE).exists():
         raise RunError(f"{folder} already holds the records of a trajectory")
-    files = token_files()
+    files = token_files(CLAUDE_TOKEN_FILE)
     for image, image_folder in ((BASE_IMAGE, BASE_IMAGE_FOLDER), (container.IMAGE, IMAGE_FOLDER)):
         container.build(image, image_folder)
     name = f"benchmark-{arm}-{block}-{''.join(random.choices(string.ascii_lowercase, k=RANDOM_LETTERS))}"
@@ -154,22 +150,6 @@ def run_trajectory(arm: str, block: int, roadmap: Roadmap) -> Path:
     finally:
         container.remove(name)
     return folder
-
-
-def token_files() -> dict[str, str]:
-    """The token files of the container, by their names: the test account's file whole, and the
-    Claude token line of `WORKER_FILE`."""
-    for path in (TEST_ACCOUNT_FILE, WORKER_FILE):
-        if not path.is_file():
-            raise RunError(f"{path} is missing")
-    lines = WORKER_FILE.read_text(encoding="utf-8").splitlines()
-    token_line = next((line for line in lines if line.startswith(CLAUDE_TOKEN_KEY)), None)
-    if token_line is None:
-        raise RunError(f"{WORKER_FILE} holds no line {CLAUDE_TOKEN_KEY}")
-    return {
-        TEST_ACCOUNT_TOKEN_FILE: TEST_ACCOUNT_FILE.read_text(encoding="utf-8"),
-        CLAUDE_TOKEN_FILE: f"{token_line}\n",
-    }
 
 
 def _prepare(trajectory: Trajectory, files: dict[str, str]) -> None:
@@ -197,7 +177,7 @@ def _deploy_and_verify(trajectory: Trajectory) -> None:
     """The readiness check: the roadmap folder's own `deploy` and `verify` on the seed."""
     done = container.run_host_script(trajectory.container, trajectory.roadmap.deploy, trajectory.checkout)
     if done.returncode != 0 or not verified(trajectory):
-        raise RunError(f"the seed's app does not answer: {container.last_lines(done.stderr + done.stdout)}")
+        raise RunError(f"the seed's app does not answer: {last_lines(done.stderr + done.stdout)}")
 
 
 def seed_archive(roadmap: Roadmap) -> bytes:
@@ -247,11 +227,11 @@ def verified(trajectory: Trajectory) -> bool:
     """Whether the roadmap folder's own `verify`, run in the arm's checkout, shows no red probe."""
     done = container.run_host_script(trajectory.container, trajectory.roadmap.verify, trajectory.checkout)
     if done.returncode != 0:
-        raise RunError(f"the roadmap's verify failed: exit {done.returncode}: {container.last_lines(done.stderr)}")
+        raise RunError(f"the roadmap's verify failed: exit {done.returncode}: {last_lines(done.stderr)}")
     try:
         probes = _VerifyOutput.model_validate_json(done.stdout).probes
     except ValidationError as error:
-        raise RunError(f"the roadmap's verify printed no probes: {container.last_lines(done.stdout)}") from error
+        raise RunError(f"the roadmap's verify printed no probes: {last_lines(done.stdout)}") from error
     return bool(probes) and all(probe.passed for probe in probes)
 
 
@@ -329,7 +309,7 @@ def _session(trajectory: Trajectory, command: list[str]) -> str:
     script = f"set -a && . {TOKENS}/{CLAUDE_TOKEN_FILE} && set +a\n{shlex.join(command)}"
     done = container.run(trajectory.container, script, trajectory.checkout)
     if done.returncode != 0:
-        raise RunError(f"the session failed: exit {done.returncode}: {container.last_lines(done.stderr + done.stdout)}")
+        raise RunError(f"the session failed: exit {done.returncode}: {last_lines(done.stderr + done.stdout)}")
     return done.stdout
 
 

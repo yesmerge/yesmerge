@@ -47,6 +47,7 @@ from typing import Literal, NamedTuple, cast
 
 import git_http
 import psutil
+from container_tools import last_lines
 from release import CLAUDE_PLUGIN, GIT_SOURCE
 
 from yesmerge.claude_config import session_user_settings
@@ -88,8 +89,6 @@ DEFAULT_HOOK_TIMEOUT_SECONDS = 60
 BLOCK_STATUS = 2
 #: How long the dashboard may take to answer.
 DASHBOARD_TIMEOUT_SECONDS = 10
-#: How many of the last lines of a failed command's output a case quotes.
-QUOTED_LINES = 3
 #: The session id of each sample hook input, which names no real session.
 SAMPLE_SESSION = "platform-check"
 #: The variable of a Claude Code session that names its entry point. The time-stamp hook prints nothing
@@ -327,12 +326,6 @@ def command_case(name: str, command: Sequence[str], folder: Path | None) -> Case
     if result.returncode == 0:
         return Case(name, True, "exit 0")
     return Case(name, False, f"exit {result.returncode}: {last_lines(result.stderr + result.stdout)}")
-
-
-def last_lines(output: str) -> str:
-    """The last `QUOTED_LINES` lines of `output` that hold a text, joined by ` | `."""
-    lines = [line.strip() for line in output.splitlines() if line.strip()]
-    return " | ".join(lines[-QUOTED_LINES:]) or "no output"
 
 
 # The phase `hooks`.
