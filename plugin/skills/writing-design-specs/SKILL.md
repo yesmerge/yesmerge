@@ -155,8 +155,11 @@ sections and this order.
 - **Line frequency**: For each new or changed line for a reader, say how often the code writes the
   line in normal operation, such as once at each deploy. Such a line is a log line, a notice or an
   issue, for example.
-- **Forecast count**: Count in *Size forecast* each docstring, comment and blank line that a task
-  adds, besides its code.
+- **Forecast count**: Forecast the code lines of each task first. A code line is a line that holds
+  code, outside a comment and a docstring. Then run `yesmerge complexity lines` in the worktree, and
+  multiply the count by the lines per code line that the command prints. Write the product in
+  *Size forecast*. The product already counts the docstrings, the comments and the blank lines, so
+  add none of them besides.
 - **Terms of the spec**: Write *Terms* only when two or more sections of the design spec use a term,
   such as the name that the design gives a new table.
 

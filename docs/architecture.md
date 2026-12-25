@@ -414,7 +414,8 @@ Commands a worker calls:
   A test that searches the source of a Python file searches what `code_change.code_tree` returns:
   the syntax tree of the file without comments and without the docstrings that hold no doctest.
 - `yesmerge complexity`: `checkpoint` measures the complexity of a head, and `fix` measures one
-  review fix. `delta`, `report` and `summary` print the measurements of a PR.
+  review fix. `delta`, `report` and `summary` print the measurements of a PR. `lines` prints the
+  lines of the worktree's Python source per code line, for a size forecast at stage B.
 - `yesmerge review`: `launch` runs a round, and `record` stores one reviewer run and its findings.
   `transcript` gives a later round the earlier findings, and `status` says whether a reviewer run
   finished. `later-reviewer` picks the model of a later round, and `reviewer-settings` prints the

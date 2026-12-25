@@ -3,7 +3,14 @@ from pathlib import Path
 
 import pytest
 
-from yesmerge.domain.measurement import ToolOutputs, file_changes, is_test_path, parse_measurement
+from yesmerge.domain.measurement import (
+    LineSplit,
+    ToolOutputs,
+    file_changes,
+    is_test_path,
+    line_split,
+    parse_measurement,
+)
 from yesmerge.models import YesMergeError
 from yesmerge.models.complexity import MISSING_FILE, FileChange, FileTotals
 
@@ -124,3 +131,20 @@ def test_a_changed_file_that_is_missing_on_one_side_counts_zero_there() -> None:
         "new.py": FileChange(base=MISSING_FILE, head=FileTotals(cyclomatic=3)),
         "old.py": FileChange(base=FileTotals(cognitive=2), head=MISSING_FILE),
     }
+
+
+def test_the_line_split_sums_the_lines_and_the_code_lines_of_each_source_file() -> None:
+    documented = b'"""A module."""\n\n# A comment.\nx = 1\ny = 2'
+    split = line_split({"app/a.py": documented, "app/b.py": b"z = 3\n"})
+    assert split == LineSplit(lines=6, code_lines=3)
+    assert split.lines_per_code_line == 2
+
+
+def test_the_line_split_refuses_a_file_that_does_not_parse() -> None:
+    with pytest.raises(YesMergeError, match="app/a.py does not parse"):
+        line_split({"app/a.py": b"def f(:\n"})
+
+
+def test_files_without_code_give_no_lines_per_code_line() -> None:
+    with pytest.raises(YesMergeError, match="no line of code"):
+        _ = line_split({"app/a.py": b"# only a comment\n"}).lines_per_code_line

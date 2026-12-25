@@ -2107,7 +2107,15 @@ yesmerge complexity fix --comment <review comment URL>             # before the 
 yesmerge complexity delta --pr <n> --json
 yesmerge complexity report --pr <n>
 yesmerge complexity summary --pr <n>
+yesmerge complexity lines                                          # at stage B, for a size forecast
 ```
+
+`yesmerge complexity lines` prints the lines of the worktree's Python source per code line. It
+counts each Python file that a checkpoint measures, outside `[project] test_paths`. A code line is a
+line that holds code, outside a comment and a docstring. A writer of a size forecast multiplies a
+count of code lines by the ratio, so that the forecast counts the docstrings, the comments and the
+blank lines that the codebase writes. The command reads no work item, fetches no branch and needs no
+`[complexity]` section.
 
 ruff and complexipy measure only Python files. A PR that changes no Python file passes the gate's
 check `checkpoint` without a measure, so the tier-auto budget, the size smell and the high-risk
