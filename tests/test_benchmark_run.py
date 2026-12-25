@@ -392,6 +392,10 @@ def session_run(folder: Path, at: datetime | None = None) -> run._SessionRun:  #
 RATE_LIMITED = json.dumps({"type": "assistant", "error": "rate_limit", "message": {}})
 
 
+#: The pause of the fake sleep, which stands in for `RATE_LIMIT_PAUSE_SECONDS`.
+PAUSE = timedelta(milliseconds=20)
+
+
 def test_a_turn_refused_for_the_usage_limit_runs_again_and_records_the_wait(
     fake_docker: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -406,14 +410,22 @@ def test_a_turn_refused_for_the_usage_limit_runs_again_and_records_the_wait(
         return done
 
     pauses: list[float] = []
+    sleep = time.sleep
+
+    def short_pause(seconds: float) -> None:
+        pauses.append(seconds)
+        sleep(PAUSE.total_seconds())
+
     monkeypatch.setattr(run, "_session", timed_session)
-    monkeypatch.setattr(run.time, "sleep", pauses.append)
+    monkeypatch.setattr(run.time, "sleep", short_pause)
     printed = turns.turn("the prompt")
 
     assert printed is not None
     assert "Done." in printed
     (wait,) = turns.progress.waits
-    assert returns[0] <= wait.start <= wait.end <= returns[1]
+    assert returns[0] <= wait.start
+    assert wait.end - wait.start >= PAUSE
+    assert wait.end <= returns[1]
     assert pauses == [run.RATE_LIMIT_PAUSE_SECONDS]
 
 
