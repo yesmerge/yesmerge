@@ -6,11 +6,13 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from runner_error_lines import runner_errors
 
 from yesmerge.cli.backup import COPY_NAME, backup_folder
-from yesmerge.cli.job_check import BACKUP_LATE_AFTER, check_the_jobs, job_reports
+from yesmerge.cli.job_check import BACKUP_LATE_AFTER, SKIPPED_FOR_AN_INSTALL, check_the_jobs, job_reports
 from yesmerge.cli.service import BACKUP_JOB_NAME, DASHBOARD_JOB_NAME, RUNNER_JOB_NAME
 from yesmerge.domain.display import local_time
+from yesmerge.entry import INSTALL_MARKER_SECONDS, install_marker
 from yesmerge.models.scheduled_jobs import LoadedJob
 from yesmerge.origins import launchd
 from yesmerge.origins.launchd import SERVICE_NAME_VARIABLE
@@ -137,3 +139,40 @@ def test_the_backup_is_late_from_the_later_of_its_newest_copy_and_its_install(  
         ]
     )
     assert check_the_jobs(now, 1.0).splitlines() == late
+
+
+@pytest.mark.parametrize(
+    ("marker_age_seconds", "skipped"),
+    [
+        pytest.param(None, False, id="no install"),
+        pytest.param(60, True, id="an install that paused the backup and the dashboard"),
+        pytest.param(INSTALL_MARKER_SECONDS + 1, False, id="a marker that a killed install left"),
+    ],
+)
+@pytest.mark.usefixtures("temporary_state")
+def test_the_check_reports_nothing_while_a_release_installs(
+    monkeypatch: pytest.MonkeyPatch, marker_age_seconds: int | None, skipped: bool
+) -> None:
+    monkeypatch.setenv(SERVICE_NAME_VARIABLE, launchd.label(RUNNER_JOB_NAME))
+    listed = f"PID\tStatus\tLabel\n1\t0\t{launchd.label(RUNNER_JOB_NAME)}\n"
+
+    def launchctl(command: Sequence[str], timeout: float) -> str:
+        return listed
+
+    monkeypatch.setattr(launchd, "run", launchctl)
+    now = datetime.now(UTC)
+    if marker_age_seconds is not None:
+        install_marker().parent.mkdir(parents=True, exist_ok=True)
+        install_marker().touch()
+        written = now.timestamp() - marker_age_seconds
+        os.utime(install_marker(), (written, written))
+    unloaded = [
+        f"launchd has not loaded the job {launchd.label(BACKUP_JOB_NAME)}",
+        f"launchd has not loaded the job {launchd.label(DASHBOARD_JOB_NAME)}, so the runner's watchdog does not run either",
+    ]
+    reported = check_the_jobs(now, 1.0)
+    assert (reported, runner_errors()) == (
+        (SKIPPED_FOR_AN_INSTALL, [])
+        if skipped
+        else ("\n".join(unloaded), [(None, report, "ERROR") for report in unloaded])
+    )
