@@ -31,8 +31,6 @@ _FINISHED = "status = 'ok'"
 _STAGE_E = "page = 0"
 #: A reviewer run, not a run of the reuse reviewer.
 _ARM = f"role <> '{REUSE_ROLE}'"
-#: A run that started before the first parameter and was recorded at or after the second.
-RUN_IN_WINDOW = "started_at < ? AND recorded_at >= ?"
 #: A finding that scored the named parameter `score` or more and passed every gate.
 _ACCEPTED_FROM_SCORE = "review_findings.score >= :score AND review_findings.gate_failed = 'none'"
 #: The fields of a finding that a second record of its run writes over the stored finding. The
@@ -66,7 +64,7 @@ def review_runs_between(connection: sqlite3.Connection, start: datetime, end: da
     return fetch_all(
         connection,
         ReviewRun,
-        f"SELECT * FROM review_runs WHERE {RUN_IN_WINDOW} ORDER BY started_at, id",
+        "SELECT * FROM review_runs WHERE started_at < ? AND recorded_at >= ? ORDER BY started_at, id",
         (end, start),
     )
 

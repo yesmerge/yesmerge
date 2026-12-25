@@ -18,7 +18,6 @@ from yesmerge.models.deliveries import DeliveryStep
 from yesmerge.models.usage import UsageByModel
 from yesmerge.origins import claude
 from yesmerge.store.connection import DATABASE_PATH_VARIABLE, DEFAULT_DATABASE_PATH
-from yesmerge.store.reviews import RUN_IN_WINDOW
 from yesmerge.store.rows import utc_text
 
 #: The reason of each `yesmerge resolve` and `yesmerge backlog drop` of the cap.
@@ -37,11 +36,12 @@ ISSUE_LIST_LIMIT = 1000
 #: The cycle database of the container, as `chosen_database_path` of `yesmerge.store.connection`
 #: chooses it for the container's user.
 CYCLE_DATABASE = f'"${{{DATABASE_PATH_VARIABLE}:-$HOME/{DEFAULT_DATABASE_PATH.relative_to(Path.home()).as_posix()}}}"'
-#: The reviewer session and the tokens of each review run in a window of time whose column `usage`
-#: holds tokens. `yesmerge review record` writes the column for a Codex or a Gemini run.
+#: The reviewer session and the tokens of each review run recorded at or after the first parameter
+#: and before the second, whose column `usage` holds tokens. `yesmerge review record` writes the
+#: column for a Codex or a Gemini run.
 REVIEW_TOKENS_QUERY = (
     "SELECT reviewer_session_id AS session_id, usage FROM review_runs "
-    f"WHERE {RUN_IN_WINDOW} AND usage IS NOT NULL ORDER BY started_at, id"
+    "WHERE recorded_at >= ? AND recorded_at < ? AND usage IS NOT NULL ORDER BY recorded_at, id"
 )
 #: Prints as a JSON list the rows that the query of its second argument returns from the database
 #: file of its first argument, with the later arguments as the query's parameters. It opens the file
@@ -179,13 +179,13 @@ def issue_of_item(trajectory: Trajectory, item: str) -> int | None:
 
 
 def review_tokens(trajectory: Trajectory, start: datetime, end: datetime) -> UsageByModel:
-    """The tokens of the Codex and Gemini review runs from `start` up to `end`, from `review_runs` of
-    the container's cycle database. The window takes the reviews of every issue that the step's
-    worker filed too, as `step_tokens` of `benchmark.run` takes every Claude session of the window.
-    The column `usage` of a run holds the tokens of its whole reviewer session, so each session
-    counts once, with its newest run. A Claude reviewer leaves the column empty, and the step's
-    transcripts count its tokens."""
-    window = [utc_text(end), utc_text(start)]
+    """The tokens of the Codex and Gemini review runs recorded from `start` up to `end`, from
+    `review_runs` of the container's cycle database. The window takes the reviews of every issue
+    that the step's worker filed too, as `step_tokens` of `benchmark.run` takes every Claude session
+    of the window. The time of its record puts each run into one step only. The column `usage` of a
+    run holds the tokens of its whole reviewer session, so each session counts once, with its newest
+    run. A Claude reviewer leaves the column empty, and the step's transcripts count its tokens."""
+    window = [utc_text(start), utc_text(end)]
     script = f"python3 -c {shlex.quote(PRINT_ROWS)} {CYCLE_DATABASE} {shlex.join([REVIEW_TOKENS_QUERY, *window])}"
     runs = _read(_ReviewTokens, trajectory, script)
     return summed_usage({run.session_id: run.usage for run in runs}.values())

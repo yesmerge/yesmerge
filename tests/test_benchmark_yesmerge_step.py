@@ -171,7 +171,8 @@ MODELS: dict[Vendor, str] = {"codex": CODEX_MODEL, "gemini": GEMINI_MODEL, "clau
 
 class Reviewed(NamedTuple):
     """One review run to store: its round, its vendor, its reviewer session, its tokens, and its start
-    in hours after `NOW`. Each run takes one hour."""
+    in hours after `NOW`. Each run takes one hour, so a run that starts one hour before a window's
+    end is recorded at the end."""
 
     number: int
     vendor: Vendor
@@ -207,7 +208,7 @@ def run_on_this_machine(_container: str, script: str, _folder: str = "", _stdin:
 
 
 @only_on_posix
-def test_the_review_tokens_of_a_step_count_each_codex_and_gemini_session_of_its_window_once(
+def test_the_review_tokens_of_a_step_count_each_codex_and_gemini_session_recorded_in_its_window_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first = {CODEX_MODEL: TokenCounts(input=10, output=20, cache_read=30)}
@@ -222,11 +223,12 @@ def test_the_review_tokens_of_a_step_count_each_codex_and_gemini_session_of_its_
         own, filed = (item.id for item in items if item is not None)
         stored = [
             (filed, Reviewed(1, "codex", "codex-before", first, -2)),
+            (filed, Reviewed(2, "codex", "codex-at-the-start", first, -1)),
             (own, Reviewed(1, "codex", "codex-1", first, 0)),
             (own, Reviewed(1, "claude", "claude-1", None, 0)),
             (own, Reviewed(2, "codex", "codex-1", newest, 1)),
             (filed, Reviewed(1, "gemini", "gemini-1", gemini, 2)),
-            (filed, Reviewed(2, "gemini", "gemini-after", gemini, 4)),
+            (filed, Reviewed(2, "gemini", "gemini-at-the-end", gemini, 3)),
         ]
         for item, reviewed in stored:
             add_review_run(connection, review_run(item, reviewed), [])
@@ -234,4 +236,4 @@ def test_the_review_tokens_of_a_step_count_each_codex_and_gemini_session_of_its_
 
     tokens = review_tokens(trajectory(TOY_ROADMAP), NOW, NOW + timedelta(hours=4))
 
-    assert tokens == newest | gemini
+    assert tokens == {CODEX_MODEL: newest[CODEX_MODEL] + first[CODEX_MODEL]} | gemini
