@@ -11,8 +11,8 @@ from pathlib import PurePosixPath
 from typing import Literal, get_args
 
 from yesmerge.domain.direction import (
-    ANY_SIZE_ITEM,
     CHALLENGER,
+    CONTRADICTION,
     PROTECTED_CHANGE,
     SMALL_CHANGE_CHECK,
     answer_words,
@@ -20,7 +20,7 @@ from yesmerge.domain.direction import (
     stored_list_item,
 )
 from yesmerge.domain.guard.paths import has_path_prefix
-from yesmerge.domain.human_list import EffectiveItem, EffectiveList, built_in_item
+from yesmerge.domain.human_list import EffectiveItem, EffectiveList, ListItem, built_in_item
 from yesmerge.domain.protected_paths import ProtectedChanges
 from yesmerge.models.challenges import Answer, Challenge, PullRequestSignal, protected_key
 from yesmerge.models.github import TIER_LABEL_PREFIX, ChangedFile
@@ -53,6 +53,9 @@ BINARY_ITEM = built_in_item("binary_files").words
 #: The item of the human list that holds a PR with a protected path, which `tier_reason` gives for
 #: the checkpoint's demotion.
 _PROCESS_DOCUMENTS = built_in_item("process_documents")
+#: The item of the human list, a disagreement between two sources that survives verification, on which
+#: the answer `ask the human` of the challenger at the signal `contradiction` demotes the PR.
+_DISAGREEMENTS = built_in_item("disagreements")
 #: The start of the reason of each demotion that `yesmerge complexity checkpoint` makes on a protected
 #: path that no small change covers.
 CHECKPOINT_REASON_PREFIX = "yesmerge complexity checkpoint: "
@@ -109,6 +112,12 @@ def worded_items(text: str, human_list: EffectiveList) -> tuple[EffectiveItem, .
     return tuple(item for item in human_list.items if quotes(text, item.words))
 
 
+#: The item of the human list on which a stored answer at a signal demotes the PR: `not small` at
+#: the signal `protected-change`, and `ask the human` at the signal `contradiction`.
+_ITEM_OF_ANSWER: dict[tuple[PullRequestSignal, Answer], ListItem] = {
+    (PROTECTED_CHANGE, "change"): _PROCESS_DOCUMENTS,
+    (CONTRADICTION, "change"): _DISAGREEMENTS,
+}
 #: The start of the reason of each tier move that `yesmerge challenge pr` makes.
 CHALLENGE_REASON_PREFIX = "yesmerge challenge pr: "
 #: The reason of a tier move that a stored answer of the challenger or of the small-change check
@@ -122,12 +131,11 @@ _ANSWER_REASON = re.compile(
 
 def answer_reason_words(signal: PullRequestSignal, answer: Answer, answer_id: int) -> str:
     """The words after the prefix of a tier move that the stored answer `answer_id` made at `signal`.
-    At the signal `protected-change`, the words quote `ANY_SIZE_ITEM` of the human list as a tier line
-    does, since each `not small` demotes the PR on that item."""
+    The words quote the item of `_ITEM_OF_ANSWER` as a tier line does when the answer demotes the PR
+    on an item."""
     words = f"{run_name(signal)} answered {answer_words(signal, answer)}, answer {answer_id}"
-    if signal != PROTECTED_CHANGE:
-        return words
-    return f'{words}, list item {ANY_SIZE_ITEM}: "{_PROCESS_DOCUMENTS.words}"'
+    item = _ITEM_OF_ANSWER.get((signal, answer))
+    return words if item is None else f'{words}, list item {item.number}: "{item.words}"'
 
 
 def moving_answer(reason: str) -> int | None:

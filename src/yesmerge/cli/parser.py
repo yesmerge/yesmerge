@@ -1018,16 +1018,27 @@ def add_challenge_actions(challenge_parser: argparse.ArgumentParser) -> None:
     pr_parser.add_argument(
         "--reason",
         type=_line,
-        help="at the signal failed-fixes, and only there, one line that names the failure and its failing boundary",
+        help="at the signals failed-fixes and contradiction, and only there, one line: at failed-fixes the failure "
+        "and its failing boundary, and at contradiction the decision and the two choices",
     )
     pr_parser.add_argument(
         "--finding", type=_positive, help="the id of the escalated finding, at the signal escalation"
+    )
+    pr_parser.add_argument(
+        "--other",
+        type=_positive,
+        help="at the signal contradiction, and only there, the PR of another session in the same repository that "
+        "makes the opposite choice, open or merged",
     )
     set_run(
         pr_parser,
         lambda arguments: challenge.challenge_pr(
             challenge.PullRequestChallenge(
-                pr=arguments.pr, signal=arguments.signal, reason=arguments.reason, finding=arguments.finding
+                pr=arguments.pr,
+                signal=arguments.signal,
+                reason=arguments.reason,
+                finding=arguments.finding,
+                other=arguments.other,
             )
         ),
     )
