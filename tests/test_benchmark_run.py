@@ -274,6 +274,58 @@ def test_a_resume_of_a_yesmerge_trajectory_unlocks_the_keyring_only_with_the_sig
     assert (resumed.claude_alone, resumed.signed_in, unlocked) == (claude_alone, not claude_alone, not claude_alone)
 
 
+@pytest.mark.parametrize("claude_alone", [True, False], ids=["test run", "signed in"])
+def test_the_end_of_a_yesmerge_trajectory_keeps_the_sign_ins_only_of_a_signed_in_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    claude_alone: bool,  # noqa: FBT001 -- the value of a case
+) -> None:
+    saved: list[str] = []
+    monkeypatch.setattr(run.sign_ins, "save", saved.append)
+    ending = TrajectoryRecord(
+        arm="yesmerge", block=0, repository="r", audit_hits=(), source_lines=1, cognitive_complexity=0
+    )
+
+    def measured(_: run.Trajectory) -> TrajectoryRecord:
+        return ending
+
+    monkeypatch.setattr(run, "_measured", measured)
+    trajectory = run.Trajectory(
+        arm="yesmerge",
+        block=0,
+        roadmap=load(TOY_ROADMAP),
+        container="c",
+        port=1,
+        folder=tmp_path,
+        claude_alone=claude_alone,
+    )
+    passed = (Grade(task="T00", test="the app answers", passed=True, runs=1),)
+    for task in ("T01", "T02"):
+        trajectory.write(
+            StepRecord(
+                arm="yesmerge",
+                block=0,
+                item=task,
+                task=task,
+                stops=(),
+                waits=(),
+                tokens={},
+                start=NOW,
+                end=NOW,
+                delivered=True,
+            )
+        )
+        trajectory.write(
+            CheckpointRecord(
+                arm="yesmerge", block=0, task=task, checkpoint="first", grades=passed, served_commit="c0ffee"
+            )
+        )
+
+    run._drive(trajectory)  # pyright: ignore[reportPrivateUsage]
+
+    assert (saved, trajectory.records()[-1]) == ([] if claude_alone else ["c"], ending)
+
+
 @only_on_posix
 def test_a_second_run_on_the_same_trajectory_exits_with_the_holder(driver_folders: Path) -> None:
     folder = driver_folders / "bare-0"
