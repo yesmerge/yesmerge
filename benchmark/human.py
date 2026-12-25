@@ -65,11 +65,8 @@ class Conversation:
         `prompt`, so the session gets `CONTINUE_ANSWER` in its place. A process of the session that
         a stopped driver left running ends first."""
         step = self.turns.step
-        answer = prompt
-        if self.turns.saved():
-            self.turns.end_a_stale_process()
-            if begun:
-                answer = CONTINUE_ANSWER.format(goal=goal.words)
+        self.turns.end_a_stale_process()
+        answer = CONTINUE_ANSWER.format(goal=goal.words) if begun and self.turns.saved() else prompt
         while (printed := self.turns.turn(answer)) is not None:
             if goal.reached(printed):
                 return True
@@ -113,16 +110,23 @@ class _Problem(FrozenModel):
     problem: str
 
 
-class _Inbox(FrozenModel):
-    tasks: tuple[_Task, ...]
-    problems: tuple[_Problem, ...] = ()
-
-
 #: The problems of `yesmerge inbox --json` that leave every task in the inbox, each as a pattern of
 #: its words with any text in place of each field. Each other problem can hide a task.
 TASK_PROBLEMS = tuple(
     re.compile(re.sub(r"\\\{\w+\\\}", ".*", re.escape(text)), re.DOTALL) for text in TASK_READ_PROBLEMS
 )
+
+
+class _Inbox(FrozenModel):
+    tasks: tuple[_Task, ...]
+    problems: tuple[_Problem, ...] = ()
+
+    @property
+    def may_hide_a_task(self) -> bool:
+        """Whether a problem is a failed read of a board, which can leave out a waiting task."""
+        return any(
+            not any(pattern.fullmatch(problem.problem) for pattern in TASK_PROBLEMS) for problem in self.problems
+        )
 
 
 @dataclass
@@ -148,12 +152,9 @@ class ScriptedHuman:
             for ask in task.row.asks
             if (answer := _answer_of(task.row, ask.item)) is not None
         }
-        # Only a failed read of a board hides a task, so a task that the poll shows drops each ask
-        # that left it, also under a problem.
+        # A task that the poll shows drops each ask that left it, also under a problem.
         shown = {task.task for task in inbox.tasks}
-        hidden = any(
-            not any(pattern.fullmatch(problem.problem) for pattern in TASK_PROBLEMS) for problem in inbox.problems
-        )
+        hidden = inbox.may_hide_a_task
         kept = {key for key in progress.counted | progress.typed if key in answers or (hidden and key[0] not in shown)}
         progress.counted &= kept
         progress.typed &= kept
