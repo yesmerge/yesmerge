@@ -9,15 +9,15 @@
 - The cycle database gives a mean list price of $5.34 over 1,525 finished PRs, and no price of a PR
   without the cycle.
 - No run compares YesMerge with Claude Code's own `/code-review --fix`.
-- The public benchmarks of sequential requests stop at 10 requests. At that escape rate, 10 tasks
-  bring fewer than one escape.
+- The public benchmarks of sequential requests stop at 10 requests. At that rate, 10 tasks bring
+  fewer than one escape.
 
 ### Proposal
 
 The benchmark runs four arms over one roadmap of 40 tasks on a copy of an open-source app. It
 measures the defects that reach production, and the cost.
 
-- **What you pay**: The pilot runs on your plans, beside your own work. Its upper bound is about
+- **What you pay**: The pilot runs on your plans, beside your work. Its upper bound is about
   $2,850 at list prices, or 17 days of your recent usage.
 - **What you approve**: The pilot makes no claim, and the full run starts only after your yes.
 - **What your accounts get**: The test account gets private repositories, and the containers of
