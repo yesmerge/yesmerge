@@ -158,8 +158,8 @@ sections and this order.
 - **Forecast count**: Forecast the code lines of each task first. A code line is a line that holds
   code, outside a comment and a docstring. Then run `yesmerge complexity lines` in the worktree, and
   multiply the count by the lines per code line that the command prints. Write the product in
-  *Size forecast*. When the command finds no line of code, count each docstring, comment and blank
-  line that a task adds, besides its code lines.
+  *Size forecast*. When a task changes no code line, or the command finds no line of code, forecast
+  the task's net source lines directly.
 - **Terms of the spec**: Write *Terms* only when two or more sections of the design spec use a term,
   such as the name that the design gives a new table.
 

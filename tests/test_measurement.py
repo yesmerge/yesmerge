@@ -140,9 +140,10 @@ def test_the_line_split_sums_the_lines_and_the_code_lines_of_each_source_file() 
     assert split.lines_per_code_line == 2
 
 
-def test_the_line_split_refuses_a_file_that_does_not_parse() -> None:
+@pytest.mark.parametrize("source", [b"def f(:\n", b"# coding: hex\nx = 1\n"], ids=["syntax", "encoding"])
+def test_the_line_split_refuses_a_file_that_does_not_parse(source: bytes) -> None:
     with pytest.raises(YesMergeError, match="app/a.py does not parse"):
-        line_split({"app/a.py": b"def f(:\n"})
+        line_split({"app/a.py": source})
 
 
 def test_files_without_code_give_no_lines_per_code_line() -> None:

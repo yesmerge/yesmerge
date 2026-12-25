@@ -138,7 +138,7 @@ def line_split(sources: Mapping[str, bytes]) -> LineSplit:
     for path, source in sources.items():
         try:
             code_lines += code_line_count(importlib.util.decode_source(source))
-        except (SyntaxError, ValueError) as error:
+        except (SyntaxError, ValueError, LookupError) as error:
             raise YesMergeError(f"{path} does not parse: {error}") from error
         lines += _line_count(source)
     return LineSplit(lines=lines, code_lines=code_lines)
