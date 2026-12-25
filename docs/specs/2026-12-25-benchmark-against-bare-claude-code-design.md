@@ -143,6 +143,7 @@ extra list price, yesmerge minus bare, paired by block: <difference> [<interval>
 | S15 | The full run has 6 blocks, and starts only after the human's yes on its list price. The analysis of the full run leaves out the pilot's trajectories. |
 | S16 | After the full run, the roadmap repository becomes public, with every record, every transcript and the results. |
 | S17 | The driver hands out no new item of the pilot once it reads a list price of the pilot's finished steps of $2,850 or more. |
+| S18 | Before the worker of task T5 freezes the roadmap, it sends the human the preparation brief of section 3.4, and waits for the human's yes. No trajectory over the roadmap starts before that yes. |
 
 ### 2. Parts
 
@@ -364,8 +365,25 @@ The upstream project is a public app that the worker of task T5 picks by these c
 - **The canary**: The roadmap repository holds one random string in a file `CANARY` and in the
   first line of each hidden-test file. The task texts and the symptom lines hold no canary. The
   roadmap loader refuses a task text or a symptom line that holds the string.
-- **The hash**: The worker computes the SHA-256 hash of an archive of the roadmap repository at the
-  frozen commit, and writes the hash into the protocol document.
+- **The preparation brief**: The human asked for a stop before the arms run. So the worker stops
+  with a decision brief before it computes the hash, and freezes nothing before the human's yes.
+  When the human asks for a change, the worker makes it, runs the check on upstream again, and
+  sends the brief again. The brief holds:
+  - the upstream project: its licence, its size, what it does, and how it meets each of the six
+    conditions;
+  - the link of the roadmap repository, with the list of the 40 tasks, the link of upstream's
+    change for each one, and each dropped change with its reason;
+  - three tasks word for word, each with its text, its hidden tests and its symptom lines;
+  - as those three: the smallest change, the largest, and one whose test loses its validity at a
+    later task;
+  - the result of the check on upstream for those three tasks;
+  - the draft of the protocol document, with the skill set and each prompt;
+  - how the driver grades an arm, in three rules, and the trade-off of this section.
+- **The three rules of the grading**: A hidden test is right when upstream's code fails it before
+  the change and passes it after. An arm fails a task when the deployed app fails a valid test of
+  the task in two runs. Between two arms, the rule of section 3.1 on when a claim holds decides.
+- **The hash**: After the human's yes, the worker computes the SHA-256 hash of an archive of the
+  roadmap repository at the frozen commit. It writes the hash into the protocol document.
 - **Failure path**: When no project meets all six conditions, the worker of task T5 stops with a
   decision brief. The brief names the closest three projects and the condition that each one misses.
 - **Two runs at once**: One worker writes the roadmap repository. git refuses the push of a second
