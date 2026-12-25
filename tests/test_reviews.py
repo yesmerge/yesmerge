@@ -416,6 +416,39 @@ def test_a_second_record_of_a_run_keeps_its_stored_tokens(tmp_path: Path, databa
         ),
         (payload(findings=SHARED_KEY_FINDINGS), SHARED_KEY_REFUSAL),
         (payload(findings=[FINDING_WITHOUT_TAG]), "findings.0.severity_claimed: Field required"),
+        (
+            payload(findings=[payload()["findings"][0] | {"fix_disposition": "escalated"}]),
+            "fix_disposition escalated with escalation_reason None",
+        ),
+        (
+            payload(findings=[payload()["findings"][0] | {"escalation_reason": "tier"}]),
+            "fix_disposition as-proposed with escalation_reason tier",
+        ),
+        (
+            payload(findings=[payload()["findings"][0] | {"smells": ["repeat"], "score": 6}]),
+            "smell repeat needs a score of 7 or more, not 6",
+        ),
+        (
+            payload(
+                findings=[
+                    payload()["findings"][0]
+                    | {"smells": ["breadth"], "gate_failed": "2", "fix_disposition": "none", "score": 5}
+                ]
+            ),
+            "smells ['breadth'] on a finding that failed gate 2",
+        ),
+        (
+            payload(findings=[payload()["findings"][0] | {"smells": ["breadth", "breadth"]}]),
+            "smells ['breadth', 'breadth'] names a smell twice",
+        ),
+        (
+            payload(findings=[payload()["findings"][0] | {"same_defect_as": f"{PR}-code-01"}]),
+            "same_defect_as names the finding's own dedup_key",
+        ),
+        (
+            payload(findings=[payload()["findings"][0] | {"same_defect_as": "7-code-01"}]),
+            f"same_defect_as 7-code-01 of {PR}-code-01 must read {PR}-<artifact>-<nn>",
+        ),
     ],
     ids=[
         "short-head",
@@ -430,6 +463,13 @@ def test_a_second_record_of_a_run_keeps_its_stored_tokens(tmp_path: Path, databa
         "key-of-another-artifact",
         "one-key-on-two-findings-of-the-run",
         "no-severity-without-a-launch-file",
+        "escalated-without-a-reason",
+        "reason-without-an-escalation",
+        "repeat-below-7",
+        "smell-on-a-failed-finding",
+        "smell-twice",
+        "same-defect-as-itself",
+        "same-defect-as-a-key-of-another-pr",
     ],
 )
 def test_a_record_the_rules_refuse_writes_nothing(  # noqa: PLR0913
@@ -873,7 +913,10 @@ def test_a_second_record_with_other_dedup_keys_is_refused_and_keeps_the_stored_f
     tmp_path: Path, database: sqlite3.Connection, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert record(tmp_path, payload()) == 0
-    other = [payload()["findings"][0] | {"dedup_key": f"{PR}-code-02", "fix_disposition": "escalated"}]
+    other = [
+        payload()["findings"][0]
+        | {"dedup_key": f"{PR}-code-02", "fix_disposition": "escalated", "escalation_reason": "measure"}
+    ]
     assert record(tmp_path, payload(findings=other)) == 1
     assert capsys.readouterr().err == (
         f"yesmerge: review run 1 already records the scheduled codex review 1 of {HEAD}, and the record's dedup keys "
@@ -907,6 +950,7 @@ def test_a_second_record_of_one_run_writes_the_new_triage_and_challenges_an_esca
     escalated = payload()["findings"][0] | {
         "comment_url": f"{URL}0",
         "fix_disposition": "escalated",
+        "escalation_reason": "measure",
         "score": 9,
         "note": "about +6 cognitive",
     }
@@ -919,6 +963,35 @@ def test_a_second_record_of_one_run_writes_the_new_triage_and_challenges_an_esca
         "SELECT id, run_id, comment_url, fix_disposition, score, note FROM review_findings"
     ).fetchall() == [(1, 1, f"{URL}0", "escalated", 9, "about +6 cognitive")]
     assert database.execute("SELECT count(*) FROM review_runs").fetchone() == (1,)
+
+
+def test_the_escalated_findings_of_one_run_on_one_defect_start_one_challenger_and_store_the_triage_fields(
+    tmp_path: Path, database: sqlite3.Connection, challenged_findings: list[int | None]
+) -> None:
+    first = payload()["findings"][0] | {
+        "fix_disposition": "escalated",
+        "escalation_reason": "cause",
+        "smells": ["repeat"],
+    }
+    later = first | {"dedup_key": f"{PR}-code-02", "comment_url": SECOND_URL, "same_defect_as": f"{PR}-code-01"}
+    assert record(tmp_path, payload(findings=[first, later])) == 0
+    assert challenged_findings == [1]
+    assert database.execute(
+        "SELECT dedup_key, smells, same_defect_as, escalation_reason FROM review_findings ORDER BY id"
+    ).fetchall() == [
+        (f"{PR}-code-01", '["repeat"]', None, "cause"),
+        (f"{PR}-code-02", '["repeat"]', f"{PR}-code-01", "cause"),
+    ]
+
+
+def test_a_second_record_writes_the_smell_over_the_stored_finding(tmp_path: Path, database: sqlite3.Connection) -> None:
+    assert record(tmp_path, payload()) == 0
+    assert (
+        record(tmp_path, payload(findings=[payload()["findings"][0] | {"smells": ["breadth", "concentration"]}])) == 0
+    )
+    assert database.execute("SELECT id, smells FROM review_findings").fetchall() == [
+        (1, '["breadth", "concentration"]')
+    ]
 
 
 @pytest.mark.parametrize(("score", "challenged"), [(8, []), (9, [2])])
@@ -937,7 +1010,7 @@ def test_a_second_run_on_an_answered_defect_starts_no_challenger_below_the_score
         return 0
 
     fake_github.add(PR, "feature", "OPEN")
-    escalated = payload()["findings"][0] | {"fix_disposition": "escalated"}
+    escalated = payload()["findings"][0] | {"fix_disposition": "escalated", "escalation_reason": "tier"}
     with monkeypatch.context() as patch:
         patch.setattr(review_cli, "challenge_unanswered_events", no_challenge)
         assert record(tmp_path, payload(findings=[escalated])) == 0
@@ -1009,6 +1082,35 @@ def add_finding(database: sqlite3.Connection, run_id: int, key: str, **changes: 
         "fix_disposition": "adapted",
     }
     insert(database, "review_findings", row | changes)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"escalation_reason": "tier"},
+        {"escalation_reason": "taste", "fix_disposition": "escalated"},
+        {"smells": "taste"},
+        {"smells": '["taste"]'},
+        {"smells": '["breadth"]', "gate_failed": "2", "fix_disposition": "none"},
+        {"smells": '["repeat"]', "score": 6},
+        {"same_defect_as": f"{PR}-code-01"},
+    ],
+    ids=[
+        "reason-without-an-escalation",
+        "unknown-reason",
+        "smells-not-a-list",
+        "unknown-smell",
+        "smell-on-a-failed-finding",
+        "repeat-below-7",
+        "same-defect-as-itself",
+    ],
+)
+def test_the_table_refuses_a_triage_field_that_the_record_refuses(
+    database: sqlite3.Connection, changes: dict[str, object]
+) -> None:
+    run_id = add_run(database)
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+        add_finding(database, run_id, f"{PR}-code-01", **changes)
 
 
 @pytest.mark.parametrize(

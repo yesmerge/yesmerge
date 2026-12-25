@@ -2320,7 +2320,9 @@ a `throttled` launch note on each such issue.
   "change" of a file whose cause is the code.
 
 At tier auto the gate's check `escalations_answered` fails while an escalated finding holds neither
-the answer `keep, apply the fix` nor the answer `keep, leave the fix out`. The gate's check
+the answer `keep, apply the fix` nor the answer `keep, leave the fix out`. One answer holds for each
+escalated finding of one defect: the findings that share one `dedup_key`, and each finding that names
+the first finding of the defect in `same_defect_as`. The gate's check
 `direction` fails while an event of the signal `forecast`, `second-review`, `complexity` or
 `review-fixes` holds no `keep` answer. At the signal `second-review` the answer `change, rewrite`
 passes too. The gate's check `protected_paths` reads the signal `protected-change`, as the section

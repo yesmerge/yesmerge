@@ -3,7 +3,7 @@ end a challenger's report, the sentence of a report that the list of keeps shows
 file, and the pause of the backlog issues that name the file of an open direction issue."""
 
 import re
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence, Set
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from itertools import takewhile
@@ -252,12 +252,32 @@ class FindingPlace(FrozenModel):
 
 def escalation_events(findings: Sequence[ReviewFinding]) -> list[SignalEvent]:
     """The events of the signal `escalation`: each defect of the work item that the implementer recorded as
-    escalated, oldest first. The escalated findings of one `dedup_key` report one defect, and make one event."""
+    escalated, oldest first. The escalated findings of one defect make one event. A finding names its defect by
+    the root that `defect_roots` gives its `dedup_key`."""
+    roots = defect_roots((finding.dedup_key, finding.same_defect_as) for finding in findings if finding.same_defect_as)
     defects: dict[str, list[ReviewFinding]] = {}
     for finding in findings:
         if finding.fix_disposition == "escalated":
-            defects.setdefault(finding.dedup_key, []).append(finding)
+            defects.setdefault(roots.get(finding.dedup_key, finding.dedup_key), []).append(finding)
     return [_escalation_event(defect) for defect in defects.values()]
+
+
+def defect_roots(links: Iterable[tuple[str, str]]) -> dict[str, str]:
+    """The root of each dedup key of `links`: the smallest key of the defect that holds it. A link joins a key and the
+    `same_defect_as` that a finding gave it. The links join keys whatever their direction, so two runs that order the
+    findings of one defect differently, or give one key two `same_defect_as`, still make one defect."""
+    parent: dict[str, str] = {}
+
+    def root(key: str) -> str:
+        while parent.get(key, key) != key:
+            key = parent[key]
+        return key
+
+    for key, first in links:
+        low, high = sorted((root(key), root(first)))
+        if low != high:
+            parent[high] = low
+    return {key: root(key) for key in [*parent, *parent.values()]}
 
 
 def _escalation_event(defect: Sequence[ReviewFinding]) -> SignalEvent:
@@ -265,7 +285,11 @@ def _escalation_event(defect: Sequence[ReviewFinding]) -> SignalEvent:
     more, or else by the oldest of them. A later finding that reaches `HUMAN_SCORE` thus makes a new event, which
     gets a run of its own although an answer named the earlier event."""
     named = next((finding for finding in defect if finding.score >= HUMAN_SCORE), defect[0])
-    others = ", ".join(str(finding.id) for finding in defect if finding is not named)
+    others = ", ".join(
+        f"{finding.id} at {finding.comment_url}" if finding.comment_url else str(finding.id)
+        for finding in defect
+        if finding is not named
+    )
     return SignalEvent(
         signal="escalation",
         finding_id=named.id,
@@ -345,30 +369,54 @@ def protected_change_events(tier: Tier | None, measure: ProtectedMeasure | None)
     ]
 
 
-def second_review_findings(runs: Sequence[ReviewRun], findings: Sequence[ReviewFinding]) -> list[ReviewFinding]:
-    """The findings that the signal `second-review` reads: each accepted finding of a round-2 run that finished, that
-    scores 7 or more and that is not escalated. An escalated finding is an event of the signal `escalation`.
-    `findings` are the findings of stage E."""
+class SecondReviewFindings(FrozenModel):
+    """The findings that the signal `second-review` reads: the serious accepted findings of round 2, which raise
+    the event when they land on a fix of round 1, and the findings that carry a smell, which raise it wherever
+    they stand."""
+
+    serious: list[ReviewFinding] = []
+    smelled: list[ReviewFinding] = []
+
+
+def second_review_findings(runs: Sequence[ReviewRun], findings: Sequence[ReviewFinding]) -> SecondReviewFindings:
+    """The findings that the signal `second-review` reads, once `runs` hold a round-2 run that finished: each accepted
+    finding of a finished round-2 run that scores 7 or more and that is not escalated, and each finding of `runs`
+    that carries a smell, whatever its round and its score. An escalated finding without a smell is an event of
+    the signal `escalation`. `runs` are the runs of one cycle of stage E, and `findings` are the findings of
+    stage E."""
     second = {run.id for run in runs if run.review_number == SECOND_ROUND and run.status == "ok"}
-    return [
-        finding
-        for finding in findings
-        if finding.run_id in second
+    if not second:
+        return SecondReviewFindings()
+    cycle = {run.id for run in runs}
+    return SecondReviewFindings(
+        serious=[finding for finding in findings if _is_serious_on_round_2(finding, second)],
+        smelled=[finding for finding in findings if finding.run_id in cycle and finding.smells],
+    )
+
+
+def _is_serious_on_round_2(finding: ReviewFinding, second: Set[int]) -> bool:
+    """Whether the finding is of a run of `second`, passed every gate, is not escalated and scores 7 or more."""
+    return (
+        finding.run_id in second
         and finding.gate_failed == "none"
         and finding.fix_disposition != "escalated"
         and finding.score >= SERIOUS_SCORE
-    ]
+    )
 
 
 def newest_cycle(runs: Sequence[ReviewRun]) -> Sequence[ReviewRun]:
-    """The runs of the newest cycle of stage E: the newest round-1 reviewer run of stage E that finished,
-    and every later run. Without such a run the cycle holds no run. `runs` is ordered oldest first."""
+    """The runs of the newest cycle of stage E: the first round-1 reviewer run of stage E that finished at the head
+    of the newest such run, and every later run. The cycle thus holds each reviewer run of its round 1. Without
+    such a run the cycle holds no run. `runs` is ordered oldest first."""
     starts = [
         index
         for index, run in enumerate(runs)
         if run.review_number == FIRST_ROUND and run.status == "ok" and not run.page and run.role != REUSE_ROLE
     ]
-    return runs[starts[-1] :] if starts else []
+    if not starts:
+        return []
+    head = runs[starts[-1]].head_sha
+    return runs[next(index for index in starts if runs[index].head_sha == head) :]
 
 
 def first_round_head(runs: Sequence[ReviewRun]) -> str | None:
@@ -378,15 +426,19 @@ def first_round_head(runs: Sequence[ReviewRun]) -> str | None:
     return cycle[0].head_sha if cycle else None
 
 
-def second_review_events(
-    places: Sequence[FindingPlace], changed: Mapping[str, Mapping[str, Set[int]]], round_1_head: str
+def second_review_events(  # noqa: PLR0913 -- a bundle of the places and the changed lines would serve this call alone
+    places: Sequence[FindingPlace],
+    smelled: Sequence[ReviewFinding],
+    changed: Mapping[str, Mapping[str, Set[int]]],
+    round_1_head: str,
 ) -> list[SignalEvent]:
     """The event of the signal `second-review`, round 2 of the cycle whose round 1 ran at `round_1_head`: the
-    findings that land on a fix of round 1. `changed` holds, for each round-2 head, the lines of each file that
-    the commits since `round_1_head` changed. The key of the event names `round_1_head`, so that each cycle of
-    stage E holds an event of its own."""
+    serious round-2 findings of `places` that land on a fix of round 1, and the findings of `smelled`, which carry a
+    smell. `changed` holds, for the head of each place, the lines of each file that the commits since
+    `round_1_head` changed. The key of the event names `round_1_head`, so that each cycle of stage E holds an event
+    of its own."""
     landed = [place for place in places if lands_on_fix(place, changed[place.head_sha])]
-    if not landed:
+    if not landed and not smelled:
         return []
     return [
         SignalEvent(
@@ -394,16 +446,26 @@ def second_review_events(
             finding_id=None,
             checkpoint_id=None,
             score=None,
-            line=second_review_line(landed),
+            line=second_review_line(landed, smelled),
             key=second_review_key(round_1_head),
         )
     ]
 
 
-def second_review_line(landed: Sequence[FindingPlace]) -> str:
-    """The event line of the signal `second-review` as one sentence, such as "review round 2 found a finding on a
-    line that a fix of round 1 changed: finding 12, on `src/a.py:10`, with the score 8 of 10". `landed` holds
-    the places of the findings that land on a fix of round 1, each with a file and a line."""
+def second_review_line(landed: Sequence[FindingPlace], smelled: Sequence[ReviewFinding]) -> str:
+    """The event line of the signal `second-review`: one sentence for the findings that land on a fix of round 1,
+    and one for the findings that carry a smell. `landed` holds the places of the findings that land, each with a
+    file and a line, and `smelled` holds the findings that carry a smell."""
+    return ". ".join(
+        sentence for sentence in (_landed_sentence(landed), _smelled_sentence(smelled)) if sentence is not None
+    )
+
+
+def _landed_sentence(landed: Sequence[FindingPlace]) -> str | None:
+    """The sentence of the findings that land on a fix of round 1, such as "review round 2 found a finding on a
+    line that a fix of round 1 changed: finding 12, on `src/a.py:10`, with the score 8 of 10". None without one."""
+    if not landed:
+        return None
     found = "a finding on a line" if len(landed) == 1 else f"{len(landed)} findings on lines"
     named = "; ".join(
         f"finding {place.finding.id}, on `{place.path}:{place.line}`, with the score {place.finding.score} of "
@@ -411,6 +473,19 @@ def second_review_line(landed: Sequence[FindingPlace]) -> str:
         for place in landed
     )
     return f"review round 2 found {found} that a fix of round 1 changed: {named}"
+
+
+def _smelled_sentence(smelled: Sequence[ReviewFinding]) -> str | None:
+    """The sentence of the findings that carry a smell, such as "The triage of stage E recorded a smell on a
+    finding: finding 7, the smells repeat, with the score 8 of 10". None without one."""
+    if not smelled:
+        return None
+    carriers = "a finding" if len(smelled) == 1 else f"{len(smelled)} findings"
+    named = "; ".join(
+        f"finding {finding.id}, the smells {', '.join(finding.smells)}, with the score {finding.score} of {MAX_SCORE}"
+        for finding in smelled
+    )
+    return f"The triage of stage E recorded a smell on {carriers}: {named}"
 
 
 def lands_on_fix(place: FindingPlace, changed: Mapping[str, Set[int]]) -> bool:
