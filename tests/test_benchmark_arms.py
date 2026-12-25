@@ -366,7 +366,7 @@ def test_a_resume_after_a_failed_cap_runs_the_cap_again_and_reads_no_delivery(
 def test_an_ask_counts_again_after_it_left_the_inbox_and_a_failed_answer_is_typed_again(
     fake_docker: Path, tmp_path: Path
 ) -> None:
-    problems = [{"repo": "o/r", "problem": "a read of GitHub failed"}]
+    problems = [{"repo": "o/r", "kind": "board", "problem": "a read of GitHub failed"}]
     failed_read = json.dumps({"tasks": [], "problems": problems})
     # A poll whose problem leaves the ask in the inbox, such as a missing Remote Control link.
     visible = json.dumps({**json.loads(inbox(APPROVAL)), "problems": problems})
@@ -395,7 +395,7 @@ def test_an_ask_counts_again_after_it_left_the_inbox_and_a_failed_answer_is_type
 
 def test_an_ask_that_returns_under_a_problem_of_every_poll_counts_again(fake_docker: Path, tmp_path: Path) -> None:
     problem = inbox_command.REMOTE_CONTROL_PROBLEM.format(session_id="s", error="no file")
-    problems = [{"repo": "o/r", "problem": problem}]
+    problems = [{"repo": "o/r", "kind": "task", "problem": problem}]
     polls = [
         json.dumps({**json.loads(poll), "problems": problems}) for poll in (inbox(APPROVAL), inbox(), inbox(APPROVAL))
     ]
@@ -448,20 +448,30 @@ def test_the_sleep_between_polls_ends_at_the_cap(
     assert 0 < seconds <= left.total_seconds()
 
 
-# A failed read of the session list leaves every task, so an empty list of tasks shows that the
-# decision left the inbox. A failed read of a board can leave out the task, so its ask stays.
+# A failed read of a task's own facts leaves every task, so an empty list of tasks shows that the
+# decision left the inbox. A failed read of a board can leave out the task, so its ask stays. The
+# kind decides, and the words of the problem do not. A problem without a kind, from a released
+# YesMerge before the field, counts as a failed board read.
 @pytest.mark.parametrize(
     ("problem", "stops"),
     [
-        (inbox_command.SESSION_LIST_PROBLEM.format(error="`claude agents --json` exited 1: not logged in"), 2),
-        ("the board of o/r: gh failed", 1),
+        (
+            {
+                "kind": "task",
+                "problem": inbox_command.SESSION_LIST_PROBLEM.format(error="`claude agents --json` exited 1: no login"),
+            },
+            2,
+        ),
+        ({"kind": "task", "problem": "a read of the task that no constant names failed"}, 2),
+        ({"kind": "board", "problem": "the board of o/r: gh failed"}, 1),
+        ({"problem": inbox_command.SESSION_LIST_PROBLEM.format(error="`claude agents --json` exited 1: no login")}, 1),
     ],
-    ids=["session list", "board"],
+    ids=["session list", "new task read", "board", "no kind"],
 )
 def test_an_empty_inbox_under_a_problem_forgets_an_ask_only_when_no_board_failed(  # noqa: PLR0913 -- the fixtures and the two values of a case
-    fake_docker: Path, tmp_path: Path, problem: str, stops: int
+    fake_docker: Path, tmp_path: Path, problem: dict[str, str], stops: int
 ) -> None:
-    problems = [{"repo": "o/r", "problem": problem}]
+    problems = [{"repo": "o/r", **problem}]
     empty = json.dumps({"tasks": [], "problems": problems})
     polls = [json.dumps({**json.loads(inbox(DECISION)), "problems": problems}), empty]
     polls.append(polls[0])
