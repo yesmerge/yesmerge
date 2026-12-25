@@ -1,10 +1,10 @@
-import subprocess
 import xml.etree.ElementTree as ElementTree
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
 import pytest
+from conftest import git
 
 from benchmark import __main__ as benchmark_main
 from benchmark import analysis, measures, report
@@ -159,7 +159,9 @@ def test_a_void_block_leaves_the_analysis_and_the_report_lists_its_hit(
 def test_the_blocks_asked_for_leave_out_an_unfinished_trajectory_of_another_block(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    write_trajectory(tmp_path, trajectory_records(Owner("bare", 1), {})[:-1])
+    unfinished = write_trajectory(tmp_path, trajectory_records(Owner("bare", 1), {})[:-1])
+    with (unfinished / RECORDS_FILE).open("a", encoding="utf-8") as records:
+        records.write('{"arm": "bare", "blo')
     write_trajectory(tmp_path, trajectory_records(Owner("bare", 4), {}))
 
     code, printed = run_report(tmp_path, "--pilot", "--blocks", "4", capsys=capsys)
@@ -310,6 +312,13 @@ def test_the_measures_of_a_trajectory(tmp_path: Path) -> None:
     assert measured.stops == ((TASKS[1], stop),)
     assert measured.tokens == {MODEL: TokenCounts(output=3_000_000)}
 
+    rows = [line.split() for line in report.report([measured], load(TOY_ROADMAP), pilot=True).splitlines()]
+
+    # arm, block, defects, first-pass rate, list price, bug reports, defect steps, active hours, the
+    # stops of each kind, source lines and cognitive complexity
+    assert ["bare", "1", "1", "50%", "60.00", "1", "0", "2.5", "1", "0", "0", "0", "100", "9"] in rows
+    assert ["bare", "1", MODEL, "0", "3,000,000", "0", "0"] in rows
+
 
 @pytest.mark.parametrize(
     ("differences", "p_value"),
@@ -350,41 +359,18 @@ def test_the_first_pass_rate_splits_by_the_size_of_the_change(tmp_path: Path) ->
     )
 
 
-def git(repository: Path, *arguments: str) -> None:
-    subprocess.run(["git", "-C", str(repository), *arguments], check=True, capture_output=True)
-
-
-def commit(repository: Path, subject: str) -> None:
-    git(repository, "add", "--all")
-    git(
-        repository,
-        "-c",
-        "user.name=test",
-        "-c",
-        "user.email=test@example.com",
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "-m",
-        subject,
-    )
-
-
-def test_the_report_lists_each_change_of_the_protocol_after_its_merge(tmp_path: Path) -> None:
-    git(tmp_path, "init", "--quiet")
-    commit(tmp_path, "Seed")
-    protocol = tmp_path / report.PROTOCOL
+def test_the_report_lists_each_change_of_the_protocol_after_its_merge(repository_folder: Path) -> None:
+    protocol = repository_folder / report.PROTOCOL
     protocol.parent.mkdir(parents=True)
-    assert (
-        report.protocol_changes(tmp_path)
-        == f"changes of the protocol after its merge: {report.PROTOCOL} is not merged yet"
-    )
+    unmerged = report.protocol_changes(repository_folder)
     for text, subject in (("first", "Merge pull request #1"), ("second", "Merge pull request #2")):
         protocol.write_text(text, encoding="utf-8")
-        commit(tmp_path, subject)
+        git(repository_folder, "add", "--all")
+        git(repository_folder, "commit", "--quiet", "--message", subject)
 
-    listed = report.protocol_changes(tmp_path).splitlines()
+    listed = report.protocol_changes(repository_folder).splitlines()
 
+    assert unmerged == f"changes of the protocol after its merge: {report.PROTOCOL} is not merged yet"
     assert listed[0] == "changes of the protocol after its merge: 1"
     assert listed[1].endswith(" Merge pull request #2")
 

@@ -14,7 +14,7 @@ from typing import get_args
 from benchmark.analysis import AVOIDED_CLAIM, CLAIMS, PRICE_CLAIM, Block, Result, analysed, price_of_gain
 from benchmark.figure import cost_by_task_figure
 from benchmark.measures import Measures, measures, read_trajectory
-from benchmark.records import RECORDS_FILE, StopKind, read
+from benchmark.records import RECORDS_FILE, Record, StopKind
 from benchmark.roadmap import Roadmap
 from yesmerge.origins import command
 
@@ -37,9 +37,16 @@ def read_measures(results: Path, roadmap: Roadmap, blocks: Sequence[int]) -> lis
     found = [
         measures(read_trajectory(records.parent), roadmap)
         for records in sorted(results.glob(f"*/{RECORDS_FILE}"))
-        if not blocks or read(records)[0].block in blocks
+        if not blocks or _block_of(records) in blocks
     ]
     return sorted(found, key=lambda trajectory: (trajectory.block, _arm_rank(trajectory.arm)))
+
+
+def _block_of(records: Path) -> int:
+    """The block of the first line of the file `records`, read alone, so that a torn last line of a
+    trajectory that still runs cannot refuse the report."""
+    with records.open(encoding="utf-8") as file:
+        return Record.model_validate_json(file.readline()).block
 
 
 def report(chosen: Sequence[Measures], roadmap: Roadmap, pilot: bool) -> str:
