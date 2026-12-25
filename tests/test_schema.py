@@ -101,7 +101,7 @@ COLUMNS_WITHOUT_MODEL: dict[str, set[str]] = {
     },
     "ranked_entries": {"judge_id", "rank", "title", "kind", "untested"},
     "ranked_entry_reports": {"judge_id", "rank", "letter", "place"},
-    "shadow_rankings": {"id"},
+    "shadow_rankings": {"id", "recorded_at"},
 }
 #: The fields of a model of a table's rows that the table does not store.
 FIELDS_WITHOUT_COLUMN: dict[str, set[str]] = {"usage_samples": {"fields", "status"}}

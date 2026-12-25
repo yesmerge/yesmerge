@@ -2059,5 +2059,6 @@ def stored_answer(signal: Signal, event_key: str) -> Challenge:
         report="the report",
         started_at=ANSWERED_AT,
         ended_at=ANSWERED_AT,
+        recorded_at=ANSWERED_AT,
         event_key=event_key,
     )

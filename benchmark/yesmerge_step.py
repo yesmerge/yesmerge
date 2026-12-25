@@ -35,19 +35,19 @@ STOP_PROCESS = "kill -0 {pid} 2>/dev/null || exit 0\n{stop}\ntimeout 60 tail --p
 ISSUE_LIST_LIMIT = 1000
 _USAGE: TypeAdapter[UsageByModel] = TypeAdapter(UsageByModel)
 #: The session and the tokens of each Codex and Gemini run that the cycle database recorded at or
-#: after `{start}` and before `{end}`: each review run of `review_runs`, and each run of the direction
-#: check, answered in `challenges` or `shadow_rankings`, or failed in `failed_challenge_runs`. A review
-#: run counts at its `recorded_at`, and a run of the direction check at its `ended_at`, the time of its
-#: write. The column `usage` holds the tokens of such a run, and stays NULL for a Claude run.
-#: `yesmerge sql` takes no parameters, and the text of `utc_text` holds no quote.
+#: after `{start}` and before `{end}`. The runs are the review runs of `review_runs` and the runs of
+#: the direction check. `challenges` and `shadow_rankings` hold the runs of the direction check that
+#: answered, and `failed_challenge_runs` holds those that failed. Each table writes in `recorded_at`
+#: the time of the write. The column `usage` holds the tokens of a run, and stays NULL for a Claude
+#: run. `yesmerge sql` takes no parameters, and the text of `utc_text` holds no quote.
 CODEX_AND_GEMINI_TOKENS_QUERY = (
     "SELECT session_id, usage FROM ("
-    "SELECT reviewer_session_id AS session_id, usage, recorded_at AS at, 0 AS source, id FROM review_runs "
-    "UNION ALL SELECT session_id, usage, ended_at, 1, id FROM challenges "
-    "UNION ALL SELECT session_id, usage, ended_at, 2, id FROM failed_challenge_runs "
-    "UNION ALL SELECT session_id, usage, ended_at, 3, id FROM shadow_rankings"
-    ") WHERE at >= '{start}' AND at < '{end}' AND usage IS NOT NULL AND session_id IS NOT NULL "
-    "ORDER BY at, source, id"
+    "SELECT reviewer_session_id AS session_id, usage, recorded_at, 0 AS source, id FROM review_runs "
+    "UNION ALL SELECT session_id, usage, recorded_at, 1, id FROM challenges "
+    "UNION ALL SELECT session_id, usage, recorded_at, 2, id FROM failed_challenge_runs "
+    "UNION ALL SELECT session_id, usage, recorded_at, 3, id FROM shadow_rankings"
+    ") WHERE recorded_at >= '{start}' AND recorded_at < '{end}' AND usage IS NOT NULL AND session_id IS NOT NULL "
+    "ORDER BY recorded_at, source, id"
 )
 #: The column names that `yesmerge sql` prints first for `CODEX_AND_GEMINI_TOKENS_QUERY`.
 CODEX_AND_GEMINI_TOKENS_HEADER = "session_id\tusage"

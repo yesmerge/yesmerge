@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from conftest import LATEST_VERSION
-from sample_rows import PARENT_ROWS, T0, T1, VALID_ROWS, insert
+from sample_rows import PARENT_ROWS, RANKED_LIST_PARENT_ROWS, T0, T1, VALID_ROWS, insert
 
 from yesmerge.models import YesMergeError
 from yesmerge.store.complexity import checkpoints_of
@@ -625,3 +625,15 @@ def test_the_migration_of_version_45_keeps_a_chosen_cap_and_leaves_the_values_of
         assert [project_settings(connection, project_id) for project_id in (1, 2)] == [None, None]
         with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
             connection.execute("UPDATE projects SET runner_enabled = 2 WHERE id = 1")
+
+
+def test_a_version_47_run_of_the_direction_check_takes_its_end_as_the_time_of_its_write(temporary_state: Path) -> None:
+    with older_database(temporary_state, 47) as older:
+        for table, parent in (*PARENT_ROWS, *RANKED_LIST_PARENT_ROWS):
+            insert(older, table, parent)
+        for table in ("failed_challenge_runs", "shadow_rankings"):
+            insert(older, table, VALID_ROWS[table])
+    with open_database() as connection:
+        for table in ("challenges", "failed_challenge_runs", "shadow_rankings"):
+            times = connection.execute(f"SELECT DISTINCT ended_at, recorded_at FROM {table}").fetchall()  # noqa: S608
+            assert times == [(T1, T1)]
