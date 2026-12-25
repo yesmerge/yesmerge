@@ -529,13 +529,6 @@ def sign_ins_archive() -> bytes:
     return buffer.getvalue()
 
 
-@pytest.fixture
-def sign_ins_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    path = tmp_path / "benchmark-sign-ins.tar"
-    monkeypatch.setattr(sign_ins, "SIGN_INS_FILE", path)
-    return path
-
-
 def test_the_yesmerge_setup_writes_the_sign_ins_checks_the_reviewers_and_sets_the_project_up(
     fake_docker: Path, tmp_path: Path, sign_ins_file: Path
 ) -> None:
