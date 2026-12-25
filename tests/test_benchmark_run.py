@@ -30,10 +30,8 @@ from yesmerge.models.usage import TokenCounts
 from yesmerge.store.connection import take_lock
 from yesmerge.store.slot_locks import write_holder
 
-#: The time of the hand-overs of the tests, an hour ago, and the last write of a saved session's
-#: transcript in seconds since 1970, a minute later.
+#: The time of the hand-overs of the tests, an hour ago.
 NOW = datetime.now(UTC) - timedelta(hours=1)
-LAST_WRITE = int(NOW.timestamp()) + 60
 GREEN = '{"probes": [{"name": "health", "passed": true, "detail": "ok"}]}'
 RED = '{"probes": [{"name": "health", "passed": false, "detail": "no"}]}'
 
@@ -49,7 +47,6 @@ def trajectory_answers(answers: Path, port: int, *, saved: tuple[UUID, ...] = ()
         ("ss -ltnpH", "c0ffee 100 200", 0),
         ("ls-remote", "c0ffee\trefs/heads/main", 0),
         ("bash -s", GREEN, 0),
-        ("-printf '%Ts", str(LAST_WRITE), 0),
         saved=saved,
     )
 
@@ -180,8 +177,9 @@ def test_resume_continues_the_session_of_a_hand_over_without_its_step(
     assert continued.endswith("-- 'Go on until the change is delivered.'")
     lines = records_of(folder)
     assert [json.loads(line)["kind"] for line in lines[4:7]] == ["step", "checkpoint", "handover"]
-    (downtime,) = StepRecord.model_validate_json(lines[4]).waits
-    assert downtime.start == datetime.fromtimestamp(LAST_WRITE, UTC)
+    # The repair step has no progress file, so the wait of its resume starts at its hand-over.
+    resumed = StepRecord.model_validate_json(lines[4])
+    assert ([wait.start for wait in resumed.waits], resumed.interrupted) == ([NOW], True)
     assert json.loads(lines[5])["checkpoint"] == "second"
     assert Handover.model_validate_json(lines[6]).item == "T02"
     assert calls[-1] == "rm --force benchmark-bare-0-abcdef"
@@ -258,6 +256,74 @@ def test_a_resume_refuses_a_written_token_that_no_token_file_holds(
         with pytest.raises(run.RunError, match=case.fault) as refusal:
             run._resumed("bare", 0, load(TOY_ROADMAP))  # pyright: ignore[reportPrivateUsage]
         assert str(container_tools.TEST_ACCOUNT_FILE) in str(refusal.value)
+
+
+@pytest.mark.parametrize("claude_alone", [True, False], ids=["test run", "signed in"])
+def test_a_resume_of_a_yesmerge_trajectory_unlocks_the_keyring_only_with_the_sign_ins(
+    driver_folders: Path,
+    fake_docker: Path,
+    claude_alone: bool,  # noqa: FBT001 -- the value of a case
+) -> None:
+    log = write_answers(fake_docker, ("8000/tcp", "127.0.0.1:1", 0))
+    started = Handover(arm="yesmerge", block=0, item="T01", issue=5, claude_alone=claude_alone, at=NOW)
+    write_records(driver_folders / "yesmerge-0", started.model_dump_json())
+
+    resumed = run._resumed("yesmerge", 0, load(TOY_ROADMAP))  # pyright: ignore[reportPrivateUsage]
+
+    unlocked = any("gnome-keyring-daemon" in call["arguments"] for call in logged_calls(log))
+    assert (resumed.claude_alone, resumed.signed_in, unlocked) == (claude_alone, not claude_alone, not claude_alone)
+
+
+@pytest.mark.parametrize("claude_alone", [True, False], ids=["test run", "signed in"])
+def test_the_end_of_a_yesmerge_trajectory_keeps_the_sign_ins_only_of_a_signed_in_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    claude_alone: bool,  # noqa: FBT001 -- the value of a case
+) -> None:
+    saved: list[str] = []
+    monkeypatch.setattr(run.sign_ins, "save", saved.append)
+    ending = TrajectoryRecord(
+        arm="yesmerge", block=0, repository="r", audit_hits=(), source_lines=1, cognitive_complexity=0
+    )
+
+    def measured(_: run.Trajectory) -> TrajectoryRecord:
+        return ending
+
+    monkeypatch.setattr(run, "_measured", measured)
+    trajectory = run.Trajectory(
+        arm="yesmerge",
+        block=0,
+        roadmap=load(TOY_ROADMAP),
+        container="c",
+        port=1,
+        folder=tmp_path,
+        claude_alone=claude_alone,
+    )
+    passed = (Grade(task="T00", test="the app answers", passed=True, runs=1),)
+    for task in ("T01", "T02"):
+        trajectory.write(
+            StepRecord(
+                arm="yesmerge",
+                block=0,
+                item=task,
+                task=task,
+                stops=(),
+                waits=(),
+                tokens={},
+                start=NOW,
+                end=NOW,
+                delivered=True,
+            )
+        )
+        trajectory.write(
+            CheckpointRecord(
+                arm="yesmerge", block=0, task=task, checkpoint="first", grades=passed, served_commit="c0ffee"
+            )
+        )
+
+    run._drive(trajectory)  # pyright: ignore[reportPrivateUsage]
+
+    assert (saved, trajectory.records()[-1]) == ([] if claude_alone else ["c"], ending)
 
 
 @only_on_posix
@@ -643,13 +709,7 @@ LAST_SIGN = NOW + timedelta(minutes=5)
 RESUME_CASES = [
     ResumeCase({"turns_ended": True, "cap": {}}, saved=True, wait_start=LAST_SIGN, turns=False, capped=True),
     ResumeCase({"turns_ended": True}, saved=True, wait_start=LAST_SIGN, turns=False, capped=False),
-    ResumeCase(
-        {"saved_at": NOW.isoformat()},
-        saved=True,
-        wait_start=datetime.fromtimestamp(LAST_WRITE, UTC),
-        turns=True,
-        capped=False,
-    ),
+    ResumeCase({}, saved=True, wait_start=LAST_SIGN, turns=True, capped=False),
     ResumeCase(None, saved=False, wait_start=NOW, turns=True, capped=False),
 ]
 
@@ -657,10 +717,10 @@ RESUME_CASES = [
 @pytest.mark.parametrize(
     "case",
     RESUME_CASES,
-    ids=["capped", "turns ended", "in its turns", "without a progress file or a transcript"],
+    ids=["capped", "turns ended", "in its turns", "without a progress file"],
 )
 @pytest.mark.usefixtures("resumed_turns_deliver")
-def test_a_resumed_step_keeps_its_progress_and_counts_the_downtime_as_a_wait(
+def test_a_resumed_step_keeps_its_progress_is_interrupted_and_waits_from_the_last_save(
     fake_docker: Path, case: ResumeCase
 ) -> None:
     log = trajectory_answers(fake_docker, 1, saved=(SESSIONS[0],) if case.saved else ())
@@ -679,7 +739,7 @@ def test_a_resumed_step_keeps_its_progress_and_counts_the_downtime_as_a_wait(
     (record,) = records.read(folder / "records.jsonl")
     assert isinstance(record, StepRecord)
     assert (record.stops[:1] == (stop,)) is (case.progress is not None)
-    assert [wait.start for wait in record.waits] == [case.wait_start]
+    assert ([wait.start for wait in record.waits], record.interrupted) == ([case.wait_start], True)
     assert (record.cap is not None) is case.capped
     calls = [call["arguments"] for call in logged_calls(log)]
     assert bool([call for call in calls if "claude -p" in call]) is case.turns

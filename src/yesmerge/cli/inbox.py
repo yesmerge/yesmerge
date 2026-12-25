@@ -85,12 +85,6 @@ class WaitingTask(FrozenModel):
         return (self.interactive_session or self).remote_control_url
 
 
-#: The problems of a failed read of a task's own facts, which leave every task in the result: the
-#: session list, the body of a task's PR and the Remote Control link of a task's session.
-SESSION_LIST_PROBLEM = "the session list or the process table: no task names its interactive session: {error}"
-PULL_BODY_PROBLEM = "PR #{pr}: the whole ask lacks the body: {error}"
-REMOTE_CONTROL_PROBLEM = "session {session_id}: no Remote Control link: {error}"
-
 #: Whether a failed read can leave out a waiting task: `board` for a failed read of a board, which
 #: can leave out a task, and `task` for a failed read of a task's own facts, which keeps every task.
 ProblemKind = Literal["board", "task"]
@@ -207,7 +201,7 @@ def _seen_processes(boards: Sequence[ProjectBoard]) -> tuple[SeenProcesses, tupl
     try:
         return SeenProcesses.read(timeout), ()
     except YesMergeError as error:
-        problem = SESSION_LIST_PROBLEM.format(error=error)
+        problem = f"the session list or the process table: no task names its interactive session: {error}"
         return SeenProcesses(sessions=(), table=()), tuple(
             InboxProblem(repo=board.project.repo, kind="task", problem=problem) for board in boards
         )
@@ -337,7 +331,7 @@ class _TaskReads:
         try:
             return self._run(board).read(PULL_REQUEST, str(pr)).body
         except YesMergeError as error:
-            problem = PULL_BODY_PROBLEM.format(pr=pr, error=error)
+            problem = f"PR #{pr}: the whole ask lacks the body: {error}"
             self.problems.append(InboxProblem(repo=board.project.repo, kind="task", problem=problem))
             return ""
 
@@ -356,7 +350,7 @@ class _TaskReads:
         try:
             found = claude.remote_control_id(session_id)
         except (YesMergeError, OSError, UnicodeError) as error:
-            problem = REMOTE_CONTROL_PROBLEM.format(session_id=session_id, error=error)
+            problem = f"session {session_id}: no Remote Control link: {error}"
             self.problems.append(InboxProblem(repo=repo, kind="task", problem=problem))
             return None
         return None if found is None else session_link(found).url

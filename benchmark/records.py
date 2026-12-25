@@ -26,13 +26,16 @@ class Record(FrozenModel):
 class Handover(Record):
     """The driver handed out an item. `session_id` names the first session of a session arm, and
     `issue` the backlog issue of the `yesmerge` arm. `head` is the head of the default branch at the
-    hand-over, which a resumed step compares with the head at its end."""
+    hand-over, which a resumed step compares with the head at its end. `claude_alone` marks each
+    hand-over of a test run of the arm `yesmerge` with the Claude reviewer alone, which a resume
+    continues the same way and the report refuses."""
 
     kind: Literal["handover"] = "handover"
     item: str
     session_id: str | None = None
     issue: int | None = None
     head: str | None = None
+    claude_alone: bool = False
     at: datetime
 
 
@@ -73,7 +76,8 @@ class StepRecord(Record):
     the tokens of each model, by the four classes. `cap` is None for a step that ended before the
     step cap. `audit_hits` holds the label of each hit of the audit in the step's transcripts.
     `review` is None for every arm but `bare-review`, and for a step that the cap ended before its
-    review."""
+    review. `interrupted` is true for a step that a resume continued, whose active time can miss
+    the work of the arm while no driver ran."""
 
     kind: Literal["step"] = "step"
     item: str
@@ -87,6 +91,7 @@ class StepRecord(Record):
     cap: Cap | None = None
     audit_hits: tuple[str, ...] = ()
     review: Review | None = None
+    interrupted: bool = False
 
 
 class Grade(FrozenModel):

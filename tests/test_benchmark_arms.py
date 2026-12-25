@@ -24,7 +24,6 @@ from benchmark.records import Cap, Handover, StepRecord
 from benchmark.roadmap import Checks, load
 from benchmark.sign_ins import SignInError
 from benchmark.trajectory import RunError, Trajectory
-from yesmerge.cli import inbox as inbox_command
 from yesmerge.models.usage import TokenCounts
 from yesmerge.project import strict_project_config
 from yesmerge.store.rows import utc_text
@@ -145,45 +144,24 @@ def a_step(trajectory: Trajectory, handover: Handover, progress: steps.Progress 
     return steps.Step(trajectory=trajectory, handover=handover, progress=progress or steps.Progress(saved_at=NOW))
 
 
-def test_a_resume_in_the_review_counts_the_downtime_from_the_last_write_of_the_review(
-    fake_docker: Path, tmp_path: Path
+# A session arm saves its progress at the start of each turn, and the runner of `yesmerge` can work
+# on while no driver runs, so a resume reads no transcript and marks the step interrupted.
+@pytest.mark.parametrize("arm", ["bare-review", "yesmerge"])
+def test_a_resume_marks_the_step_interrupted_and_waits_from_the_last_save(
+    fake_docker: Path, tmp_path: Path, arm: str
 ) -> None:
-    first_write, review_write = (int((NOW + timedelta(minutes=minutes)).timestamp()) for minutes in (5, 20))
-    write_answers(
-        fake_docker,
-        (f"-path '*/{SESSIONS[1]}.jsonl'", str(review_write), 0),
-        ("-printf '%Ts", str(first_write), 0),
-        saved=(SESSIONS[0], SESSIONS[1]),
-    )
-    trajectory = a_trajectory("bare-review", tmp_path / "folder")
-    handover = Handover(arm="bare-review", block=0, item="T01", session_id=str(SESSIONS[0]), head="c0ffee", at=NOW)
-    review = steps.ReviewProgress(pr=7, session_id=str(SESSIONS[1]))
+    log = write_answers(fake_docker, saved=(SESSIONS[0],))
+    trajectory = a_trajectory(arm, tmp_path / "folder")
+    handover = Handover(arm=arm, block=0, item="T01", session_id=str(SESSIONS[0]), issue=5, at=NOW)
+    last_save = NOW + timedelta(minutes=20)
     (trajectory.folder / "steps").mkdir()
-    progress = steps.Progress(review=review, saved_at=NOW)
+    progress = steps.Progress(saved_at=last_save)
     (trajectory.folder / "steps" / "T01.json").write_text(progress.model_dump_json(), encoding="utf-8")
 
     step = steps.opened(trajectory, handover, fresh=False)
 
-    assert [wait.start for wait in step.progress.waits] == [datetime.fromtimestamp(review_write, UTC)]
-
-
-def test_a_resume_of_a_yesmerge_step_counts_the_downtime_from_the_newest_transcript(
-    fake_docker: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def saved(_: Trajectory, session_id: str) -> bool:
-        return session_id == steps.EVERY_SESSION
-
-    monkeypatch.setattr(steps, "saved", saved)
-    newest = int((NOW + timedelta(minutes=30)).timestamp())
-    log = write_answers(fake_docker, ("-printf '%Ts", str(newest), 0))
-    handover = Handover(arm="yesmerge", block=0, item="T01", issue=5, at=NOW)
-
-    step = steps.opened(a_trajectory("yesmerge", tmp_path / "folder"), handover, fresh=False)
-
-    assert [wait.start for wait in step.progress.waits] == [datetime.fromtimestamp(newest, UTC)]
-    (found,) = [call["arguments"] for call in logged_calls(log) if "-printf '%Ts" in call["arguments"]]
-    # The search also reads the transcripts of the subagents, which can work on after their session.
-    assert "-path '*/*.jsonl' -o -path '*/*/subagents/*.jsonl'" in found
+    assert ([wait.start for wait in step.progress.waits], step.progress.interrupted) == ([last_save], True)
+    assert not log.exists()
 
 
 def test_a_resumed_bare_review_step_goes_on_at_the_session_in_work(
@@ -241,19 +219,34 @@ def test_a_missing_skill_set_names_the_task_that_writes_it() -> None:
         arms.load_skill_set()
 
 
-def inbox(*asks: tuple[str, str, int | None], row_pr: int | None = None) -> str:
+#: The kind, the ask, the PR and the time since which it waits of one item of the inbox.
+type Ask = tuple[str, str, int | None, str]
+
+
+def inbox(*asks: Ask, row_pr: int | None = None) -> str:
     """The output of `yesmerge inbox --json` with one row of the issue 5, whose items have the kind,
-    the ask and the PR of `asks`."""
+    the ask, the PR and the time of `asks`."""
     items = [
-        {"item": {"kind": kind, "ask": ask, "branch": "backlog/5", "pr": pr, "text": "Pick a\nname."}, "subject": ""}
-        for kind, ask, pr in asks
+        {
+            "item": {
+                "kind": kind,
+                "ask": ask,
+                "branch": "backlog/5",
+                "pr": pr,
+                "waiting_since": since,
+                "text": "Pick a\nname.",
+            },
+            "subject": "",
+        }
+        for kind, ask, pr, since in asks
     ]
     row = {"branch": "backlog/5", "issue": 5, "pr": row_pr, "asks": items}
     return json.dumps({"tasks": [{"task": "o/r#5", "row": row}], "problems": []})
 
 
-APPROVAL = ("waiting", "Approve the implementation", 9)
-DECISION = ("decision", "Decide", None)
+ASKED_AT = "2026-12-25T10:00:00Z"
+APPROVAL = ("waiting", "Approve the implementation", 9, ASKED_AT)
+DECISION = ("decision", "Decide", None, ASKED_AT)
 
 
 def a_trajectory(arm: str, folder: Path) -> Trajectory:
@@ -365,14 +358,13 @@ def test_a_resume_after_a_failed_cap_runs_the_cap_again_and_reads_no_delivery(
     assert (capped, step.progress.cap, step.progress.delivered) == ([5, 5], Cap(resolved_stage=4), False)
 
 
-def test_an_ask_counts_again_after_it_left_the_inbox_and_a_failed_answer_is_typed_again(
+def test_an_ask_counts_once_while_it_waits_and_again_when_it_waits_from_a_newer_time(
     fake_docker: Path, tmp_path: Path
 ) -> None:
-    problems = [{"repo": "o/r", "kind": "board", "problem": "a read of GitHub failed"}]
+    problems = [{"repo": "o/r", "kind": "board", "problem": "the board of o/r: gh failed"}]
     failed_read = json.dumps({"tasks": [], "problems": problems})
-    # A poll whose problem leaves the ask in the inbox, such as a missing Remote Control link.
-    visible = json.dumps({**json.loads(inbox(APPROVAL)), "problems": problems})
-    polls = [inbox(APPROVAL), failed_read, visible, inbox(), inbox(APPROVAL)]
+    asked_again = ("waiting", "Approve the implementation", 9, "2026-12-25T11:00:00Z")
+    polls = [inbox(APPROVAL), failed_read, inbox(), inbox(APPROVAL), inbox(asked_again)]
     log = write_answers(
         fake_docker,
         ("--answer", "fail typing", 1),
@@ -388,31 +380,11 @@ def test_an_ask_counts_again_after_it_left_the_inbox_and_a_failed_answer_is_type
         scripted.answer()
         counts.append(len(step.progress.stops) - before)
 
+    # The polls that leave the ask out forget nothing, so its return with the same time counts no
+    # stop. Its return from a newer time, after the worker asked again, counts one. Each typing
+    # fails, so each poll that shows an ask types its answer again.
     assert counts == [1, 0, 0, 0, 1]
-    # Each typing fails. The failed read keeps the ask, so the third poll, whose problem leaves the
-    # ask visible, types again and counts no stop. The fourth poll finds no ask, and the fifth types
-    # its return.
     assert len([call for call in logged_calls(log) if "--answer" in call["arguments"]]) == 3
-
-
-def test_an_ask_that_returns_under_a_problem_of_every_poll_counts_again(fake_docker: Path, tmp_path: Path) -> None:
-    problem = inbox_command.REMOTE_CONTROL_PROBLEM.format(session_id="s", error="no file")
-    problems = [{"repo": "o/r", "kind": "task", "problem": problem}]
-    polls = [
-        json.dumps({**json.loads(poll), "problems": problems}) for poll in (inbox(APPROVAL), inbox(), inbox(APPROVAL))
-    ]
-    log = write_answers(
-        fake_docker, ("--answer", "typed", 0), sequences={"yesmerge inbox --json": [(poll, 0) for poll in polls]}
-    )
-    handover = Handover(arm="yesmerge", block=0, item="T01", issue=5, at=NOW)
-    step = a_step(a_trajectory("yesmerge", tmp_path / "folder"), handover)
-    scripted = human.ScriptedHuman(step)
-
-    for _ in polls:
-        scripted.answer()
-
-    assert [stop.kind for stop in step.progress.stops] == ["approval", "approval"]
-    assert len([call for call in logged_calls(log) if "--answer" in call["arguments"]]) == 2
 
 
 @pytest.mark.parametrize(("left", "limits"), [(timedelta(minutes=10), ["9"]), (-timedelta(minutes=1), [])])
@@ -450,47 +422,6 @@ def test_the_sleep_between_polls_ends_at_the_cap(
     assert 0 < seconds <= left.total_seconds()
 
 
-# A failed read of a task's own facts leaves every task, so an empty list of tasks shows that the
-# decision left the inbox. A failed read of a board can leave out the task, so its ask stays. The
-# kind decides, and the words of the problem do not. A problem without a kind, from a released
-# YesMerge before the field, counts as a failed board read.
-@pytest.mark.parametrize(
-    ("problem", "stops"),
-    [
-        (
-            {
-                "kind": "task",
-                "problem": inbox_command.SESSION_LIST_PROBLEM.format(error="`claude agents --json` exited 1: no login"),
-            },
-            2,
-        ),
-        ({"kind": "task", "problem": "a read of the task that no constant names failed"}, 2),
-        ({"kind": "board", "problem": "the board of o/r: gh failed"}, 1),
-        ({"problem": inbox_command.SESSION_LIST_PROBLEM.format(error="`claude agents --json` exited 1: no login")}, 1),
-    ],
-    ids=["session list", "new task read", "board", "no kind"],
-)
-def test_an_empty_inbox_under_a_problem_forgets_an_ask_only_when_no_board_failed(  # noqa: PLR0913 -- the fixtures and the two values of a case
-    fake_docker: Path, tmp_path: Path, problem: dict[str, str], stops: int
-) -> None:
-    problems = [{"repo": "o/r", **problem}]
-    empty = json.dumps({"tasks": [], "problems": problems})
-    polls = [json.dumps({**json.loads(inbox(DECISION)), "problems": problems}), empty]
-    polls.append(polls[0])
-    log = write_answers(
-        fake_docker, ("--answer", "typed", 0), sequences={"yesmerge inbox --json": [(poll, 0) for poll in polls]}
-    )
-    handover = Handover(arm="yesmerge", block=0, item="T01", issue=5, at=NOW)
-    step = a_step(a_trajectory("yesmerge", tmp_path / "folder"), handover)
-    scripted = human.ScriptedHuman(step)
-
-    for _ in polls:
-        scripted.answer()
-
-    assert len(step.progress.stops) == stops
-    assert len([call for call in logged_calls(log) if "--answer" in call["arguments"]]) == stops
-
-
 class AnswerCase(NamedTuple):
     """An item of the inbox, the PR of its row, and the answer that the scripted human types."""
 
@@ -516,7 +447,7 @@ class AnswerCase(NamedTuple):
 )
 def test_the_answer_of_each_kind_of_item(case: AnswerCase) -> None:
     kind, ask, pr = case.item
-    item = human._Item(kind=kind, ask=ask, branch="backlog/5", pr=pr, text="Pick a\nname.")  # pyright: ignore[reportPrivateUsage]
+    item = human._Item(kind=kind, ask=ask, branch="backlog/5", pr=pr, waiting_since=NOW, text="Pick a\nname.")  # pyright: ignore[reportPrivateUsage]
     row = human._Row(branch="backlog/5", issue=case.issue, pr=case.row_pr)  # pyright: ignore[reportPrivateUsage]
 
     assert human._answer_of(row, item) == case.answer  # pyright: ignore[reportPrivateUsage]
@@ -582,6 +513,49 @@ def test_a_yesmerge_run_without_the_sign_ins_starts_no_container(
     assert benchmark_main.main(["run", "--arm", "yesmerge", "--block", "0", "--roadmap", str(TOY_ROADMAP)]) == 1
 
     assert "benchmark-sign-ins.tar is missing: run `uv run python -m benchmark sign-in`" in capsys.readouterr().out
+    assert not log.exists()
+
+
+def test_a_test_run_with_the_claude_reviewer_alone_removes_the_other_reviewers_and_takes_no_sign_in(
+    fake_docker: Path, tmp_path: Path
+) -> None:
+    log = write_answers(
+        fake_docker,
+        ("ls-remote", "c0ffee\trefs/heads/main", 0),
+        ("gh issue list --state all", "[]", 0),
+        ("yesmerge backlog file", '{"number": 5}', 0),
+    )
+    trajectory = dataclasses.replace(a_trajectory("yesmerge", tmp_path / "folder"), claude_alone=True)
+
+    arms.check_needs("yesmerge", trajectory.roadmap, claude_alone=True)
+    arms.prepare(trajectory)
+    handover = arms.hand_over(trajectory, ITEM)
+
+    calls = [call["arguments"] for call in logged_calls(log)]
+    assert arms.REMOVE_OTHER_REVIEWERS in calls[0]
+    assert not [call for call in calls if "gnome-keyring-daemon" in call or "codex exec" in call]
+    assert any("--runner on --backlog on" in call for call in calls)
+    assert (handover.claude_alone, trajectory.signed_in) == (True, False)
+
+
+@pytest.mark.parametrize(
+    ("arm", "flags", "refusal"),
+    [
+        ("bare", [], "--claude-alone is a test run of the arm yesmerge, not of bare"),
+        ("yesmerge", ["--resume"], "--claude-alone starts a new test run: resume without it"),
+    ],
+    ids=["another arm", "a resume"],
+)
+@pytest.mark.usefixtures("driver_folders")
+def test_a_test_run_with_the_claude_reviewer_alone_refuses_another_arm_and_a_resume(  # noqa: PLR0913 -- the fixtures and the three values of a case
+    fake_docker: Path, capsys: pytest.CaptureFixture[str], arm: str, flags: list[str], refusal: str
+) -> None:
+    log = write_answers(fake_docker)
+
+    arguments = ["run", "--arm", arm, "--block", "0", "--roadmap", str(TOY_ROADMAP), "--claude-alone", *flags]
+    assert benchmark_main.main(arguments) == 1
+
+    assert refusal in capsys.readouterr().out
     assert not log.exists()
 
 

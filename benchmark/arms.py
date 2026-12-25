@@ -97,14 +97,18 @@ def load_skill_set() -> SkillSet:
     return SkillSet.model_validate(tomllib.loads(SKILL_SET_FILE.read_text(encoding="utf-8")))
 
 
-def check_needs(arm: str, roadmap: Roadmap) -> None:
+def check_needs(arm: str, roadmap: Roadmap, *, claude_alone: bool) -> None:
     """Raise before the run starts a container when a file that the arm needs is missing: the skill
-    set of `skills`, and the `[checks]` of the roadmap and the sign-ins of `yesmerge`."""
+    set of `skills`, and the `[checks]` of the roadmap and the sign-ins of `yesmerge`. A test run of
+    `yesmerge` with `claude_alone` needs no sign-ins, and every other arm refuses `claude_alone`."""
+    if claude_alone and arm != "yesmerge":
+        raise RunError(f"--claude-alone is a test run of the arm yesmerge, not of {arm}")
     if arm == "skills":
         load_skill_set()
     if arm == "yesmerge":
         _checks_of(roadmap)
-        sign_ins.check_file()
+        if not claude_alone:
+            sign_ins.check_file()
 
 
 def _checks_of(roadmap: Roadmap) -> Checks:
@@ -133,7 +137,15 @@ def hand_over(trajectory: Trajectory, item: Item) -> Handover:
     at = datetime.now(UTC)
     if trajectory.arm == "yesmerge":
         issue = yesmerge_step.issue_of_item(trajectory, item.id) or _filed(trajectory, item)
-        handover = Handover(arm=trajectory.arm, block=trajectory.block, item=item.id, issue=issue, head=head, at=at)
+        handover = Handover(
+            arm=trajectory.arm,
+            block=trajectory.block,
+            item=item.id,
+            issue=issue,
+            head=head,
+            claude_alone=trajectory.claude_alone,
+            at=at,
+        )
     else:
         session_id = str(uuid4())
         handover = Handover(
@@ -296,13 +308,21 @@ def _closed_before_the_cap(step: Step, issue: int) -> bool:
     return bool(printed) and datetime.fromisoformat(printed) <= deadline
 
 
+#: Removes Codex and the Antigravity CLI of a test run with the Claude reviewer alone, so that the
+#: PATH finds neither, as on a machine where *Before you install* of the manual leaves both out.
+REMOVE_OTHER_REVIEWERS = "rm ~/.local/bin/codex ~/.local/bin/agy && ! command -v codex && ! command -v agy"
+
+
 def _set_up_yesmerge(trajectory: Trajectory) -> None:
-    """Sign the reviewers in and check them, install YesMerge as *Install* of the manual says, set
-    the project up with the keys that every project sets, and turn on the runner switch and the
-    backlog switch."""
+    """Sign the reviewers in and check them, or for a test run with the Claude reviewer alone remove
+    the other two. Install YesMerge as *Install* of the manual says, set the project up with the
+    keys that every project sets, and turn on the runner switch and the backlog switch."""
     checks = _checks_of(trajectory.roadmap)
-    sign_ins.write(trajectory.container)
-    sign_ins.check_ready(trajectory.container, trajectory.checkout)
+    if trajectory.claude_alone:
+        trajectory.run(REMOVE_OTHER_REVIEWERS)
+    else:
+        sign_ins.write(trajectory.container)
+        sign_ins.check_ready(trajectory.container, trajectory.checkout)
     driver = human.SCENARIO_DRIVER.read_text(encoding="utf-8")
     trajectory.run(
         f"mkdir -p -m 700 ~/.config/yesmerge && install -m 600 {TOKENS}/{CLAUDE_TOKEN_FILE} ~/.config/yesmerge/worker.env\n"

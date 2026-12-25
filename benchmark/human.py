@@ -9,11 +9,11 @@ interactive session in the primary checkout with `--answer` of `scripts/scenario
 import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from benchmark import container
 from benchmark.step import AskKey, SessionTurns, Step, last_line, stop_line
-from yesmerge.cli.inbox import ProblemKind
 from yesmerge.models import FrozenModel
 
 #: The answer to a `STOP:` line.
@@ -85,6 +85,7 @@ class _Item(FrozenModel):
     ask: str
     branch: str
     pr: int | None
+    waiting_since: datetime
     text: str
 
 
@@ -106,9 +107,6 @@ class _Task(FrozenModel):
 
 class _Problem(FrozenModel):
     repo: str
-    #: A container can run a released YesMerge whose output has no `kind`. Such a problem counts
-    #: as a failed board read, which keeps each ask that the poll does not show.
-    kind: ProblemKind = "board"
     problem: str
 
 
@@ -116,48 +114,37 @@ class _Inbox(FrozenModel):
     tasks: tuple[_Task, ...]
     problems: tuple[_Problem, ...] = ()
 
-    @property
-    def may_hide_a_task(self) -> bool:
-        """Whether a problem is a failed read of a board, which can leave out a waiting task."""
-        return any(problem.kind == "board" for problem in self.problems)
-
 
 @dataclass
 class ScriptedHuman:
     """The answers to the stops of a `yesmerge` step. The step's progress holds in `counted` each
-    ask that got its stop, and in `typed` each ask whose answer a session took. An ask that leaves
-    the inbox leaves both, so that its return after the gate moved counts again."""
+    ask that got its stop, and in `typed` each ask whose answer a session took. The key of an ask
+    holds the time since which it waits, so an ask that returns after the gate moved counts again,
+    and a poll that leaves an ask out, such as after a failed read, forgets nothing."""
 
     step: Step
 
     def answer(self) -> None:
         """Read the inbox once, count a stop for each ask that is new, and type the answer to each
-        ask whose answer no session took yet. A read of the inbox that failed can leave out a waiting
-        task, so a poll with a problem keeps the asks of each task that it does not show."""
+        ask whose answer no session took yet."""
         progress = self.step.progress
         inbox = _Inbox.model_validate_json(self.step.trajectory.run("yesmerge inbox --json"))
         if inbox.problems:
             failed = "; ".join(f"{problem.repo}: {problem.problem}" for problem in inbox.problems)
             print(f"inbox {self.step.handover.item}: a read failed: {failed}", flush=True)
-        answers: dict[AskKey, tuple[str, str]] = {
-            (task.task, ask.item.ask, ask.item.pr): (ask.item.kind, answer)
-            for task in inbox.tasks
-            for ask in task.row.asks
-            if (answer := _answer_of(task.row, ask.item)) is not None
-        }
-        # A task that the poll shows drops each ask that left it, also under a problem.
-        shown = {task.task for task in inbox.tasks}
-        hidden = inbox.may_hide_a_task
-        kept = {key for key in progress.counted | progress.typed if key in answers or (hidden and key[0] not in shown)}
-        progress.counted &= kept
-        progress.typed &= kept
-        for key, (kind, answer) in answers.items():
-            if key not in progress.counted:
-                progress.counted.add(key)
-                self.step.stop("decision" if kind == DECISION_KIND else "approval", f"{key[0]}: {key[1]}")
-            # After the cap, the next test of the cap ends the step, so no answer runs past it.
-            if key not in progress.typed and self.step.remaining_seconds() > 0 and self._type(answer):
-                progress.typed.add(key)
+        for task in inbox.tasks:
+            for ask in task.row.asks:
+                answer = _answer_of(task.row, ask.item)
+                if answer is None:
+                    continue
+                key: AskKey = (task.task, ask.item.ask, ask.item.pr, ask.item.waiting_since)
+                if key not in progress.counted:
+                    progress.counted.add(key)
+                    kind = "decision" if ask.item.kind == DECISION_KIND else "approval"
+                    self.step.stop(kind, f"{task.task}: {ask.item.ask}")
+                # After the cap, the next test of the cap ends the step, so no answer runs past it.
+                if key not in progress.typed and self.step.remaining_seconds() > 0 and self._type(answer):
+                    progress.typed.add(key)
 
     def _type(self, message: str) -> bool:
         """Type `message` into a new interactive session in the primary checkout, and return

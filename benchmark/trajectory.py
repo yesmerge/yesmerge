@@ -37,7 +37,8 @@ class Trajectory:
     """One trajectory: its arm, its block, its roadmap, its container, which also names its
     repository, the host's port of the app, and its folder on the host. `tokens` holds the token
     values that the driver wrote into the container: at a new trajectory the values of the written
-    files, and at a resume the values of the token files of the container and of the host."""
+    files, and at a resume the values of the token files of the container and of the host.
+    `claude_alone` marks a test run of the arm `yesmerge` with the Claude reviewer alone."""
 
     arm: str
     block: int
@@ -46,6 +47,12 @@ class Trajectory:
     port: int
     folder: Path
     tokens: tuple[str, ...] = ()
+    claude_alone: bool = False
+
+    @property
+    def signed_in(self) -> bool:
+        """Whether the container holds the sign-ins of Codex and the Antigravity CLI."""
+        return self.arm == "yesmerge" and not self.claude_alone
 
     @property
     def checkout(self) -> str:
