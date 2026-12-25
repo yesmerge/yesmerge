@@ -135,6 +135,9 @@ def test_the_launcher_runs_the_installed_program_when_path_finds_none(tmp_path: 
 MARKER_AGE_MINUTES = 1
 #: A `sleep` that records its argument in `{slept}` and then runs `{install_end}`, the end of the install.
 SLEEP_PROGRAM = '#!/bin/sh\necho "$1" > "{slept}"\n{install_end}\n'
+#: A `date` that prints 1000 seconds until the `sleep` recorded its argument in `{slept}`, and then one
+#: marker life and a second more.
+LATE_CLOCK = '#!/bin/sh\nif [ -f "{slept}" ]; then echo 1601; else echo 1000; fi\n'
 
 
 def write_install_marker(database: Path, age_minutes: float) -> None:
@@ -159,17 +162,19 @@ def test_while_the_install_marker_stands_every_hook_but_the_guard_does_nothing(t
     assert (launched.returncode, launched.stdout, launched.stderr) == (0, "", "")
 
 
-def sleep_ending_the_install(tmp_path: Path, install_end: str) -> tuple[str, Path]:
+def sleep_ending_the_install(tmp_path: Path, install_end: str, *, clock: str | None = None) -> tuple[str, Path]:
     """A `PATH` whose `sleep` runs `install_end`, a shell command, and the file in which the `sleep`
-    records its argument. The launcher waits only through `sleep`, so the record shows the wait."""
-    folder = tmp_path / "sleep-program"
+    records its argument. The launcher waits only through `sleep`, so the record shows the wait. With
+    `clock`, the `PATH` also holds a `date` program of that text."""
+    folder = tmp_path / "wait-programs"
     folder.mkdir()
     slept = tmp_path / "slept"
-    program = folder / "sleep"
-    program.write_text(
-        SLEEP_PROGRAM.format(slept=slept.as_posix(), install_end=install_end), encoding="utf-8", newline="\n"
-    )
-    program.chmod(0o755)
+    programs = {"sleep": SLEEP_PROGRAM.format(slept=slept.as_posix(), install_end=install_end)}
+    if clock is not None:
+        programs["date"] = clock
+    for name, text in programs.items():
+        (folder / name).write_text(text, encoding="utf-8", newline="\n")
+        (folder / name).chmod(0o755)
     return os.pathsep.join([str(folder), shell_tools_path()]), slept
 
 
@@ -188,6 +193,21 @@ def test_a_guard_call_waits_until_the_install_marker_is_gone_or_stale_and_then_r
     path, slept = sleep_ending_the_install(tmp_path, f'{install_end} "{marker}"')
     machine = Machine(tmp_path, path, tmp_path, database=database if named_database else None)
     launched = launch(machine, "guard", "--plugin")
+    assert (launched.returncode, launched.stdout, launched.stderr) == (0, "installed hook guard --plugin\n", "")
+    assert slept.read_text(encoding="utf-8") == "1\n"
+
+
+def test_a_guard_call_waits_at_most_one_marker_life_for_an_install_that_writes_the_marker_again(
+    tmp_path: Path,
+) -> None:
+    """Without the end of the wait, the call would pass the hook's timeout, and Claude Code would
+    refuse it."""
+    write_program(tmp_path / ".local" / "bin", "installed")
+    marker = (database_of(tmp_path, False).parent / "installing").as_posix()
+    write_install_marker(database_of(tmp_path, False), MARKER_AGE_MINUTES)
+    clock = LATE_CLOCK.format(slept=(tmp_path / "slept").as_posix())
+    path, slept = sleep_ending_the_install(tmp_path, f'touch "{marker}"', clock=clock)
+    launched = launch(Machine(tmp_path, path, tmp_path), "guard", "--plugin")
     assert (launched.returncode, launched.stdout, launched.stderr) == (0, "installed hook guard --plugin\n", "")
     assert slept.read_text(encoding="utf-8") == "1\n"
 

@@ -1,8 +1,10 @@
 """The `yesmerge` program. `yesmerge hook guard` runs before every tool call of every Claude session,
 so the program runs it before any command module loads.
 
-A failure of the guard allows the call and logs the rule `guard-error`. The guard logs a failure
-while it judges a call itself. The program logs a failure to import the guard or to finish its run,
+A failure of the guard that the program catches allows the call and logs the rule `guard-error`. A
+failure that ends the program with another status than 0 and 2, such as a failed import of this
+module, refuses the call, because the plugin's hook sets `onFailure: "block"`. The guard logs a
+failure while it judges a call itself. The program logs a failure to import the guard or to finish its run,
 with the standard library alone, since the YesMerge modules may be what failed to import. A failure
 while a release installs takes the rule `guard-error-during-install` and the level WARNING, which
 the health monitor only counts. During the install, the release installed before may refuse the
@@ -100,37 +102,44 @@ def _write_utf_8() -> None:
 
 
 def _guarded_run(run: GuardRun) -> int:
-    """Report a stale install marker, and run the guard's run `run`. A failure to import the guard or to finish its run is logged, printed as the
-    context that Claude Code shows the session and on standard error, and exits 0 so that the call
-    runs, as `_answer` of `yesmerge.hooks.guard` prints a failure that the guard caught. A failure to
-    write the log line joins the printed failure."""
-    if stale_install_marker(datetime.now(UTC)):
-        _report_the_stale_marker()
+    """Report a stale install marker, and run the guard's run `run`. A failure to import the guard or
+    to finish its run is logged, printed as the context that Claude Code shows the session and on
+    standard error, and exits 0 so that the call runs, as `_answer` of `yesmerge.hooks.guard` prints a
+    failure that the guard caught. A failure to write the log line joins the printed failure."""
+    _report_a_stale_marker()
     try:
         from yesmerge.hooks.guard import guard
 
         return guard(run)
     except Exception as error:  # noqa: BLE001 - any failure allows the call
-        reason = _error_text(error)
-        try:
-            append_guard_error(datetime.now(UTC), reason)
-        except Exception as log_error:  # noqa: BLE001 - the session still learns both failures
-            reason += f"; the guard log was not written: {_error_text(log_error)}"
-        failure = f"yesmerge hook guard failed and allowed the call: {reason}"
+        failure = f"yesmerge hook guard failed and allowed the call: {_logged_failure(_error_text(error))}"
         print(failure, file=sys.stderr)
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": failure}}))
         return 0
 
 
-def _report_the_stale_marker() -> None:
-    """Log the stale install marker, as `report_stale_marker` of `yesmerge.hooks.stale_marker` says. A
-    failure of the report joins the guard log, and leaves the guard to judge the call."""
+def _report_a_stale_marker() -> None:
+    """Log a stale install marker, as `report_stale_marker` of `yesmerge.hooks.stale_marker` says. A
+    failure of the check or of the report is logged and printed on standard error, and leaves the
+    guard to judge the call."""
     try:
+        if not stale_install_marker(datetime.now(UTC)):
+            return
         from yesmerge.hooks.stale_marker import report_stale_marker
 
         report_stale_marker(datetime.now(UTC))
     except Exception as error:  # noqa: BLE001 - the guard still judges the call
-        append_guard_error(datetime.now(UTC), f"the report of a stale install marker failed: {_error_text(error)}")
+        reason = f"the report of a stale install marker failed: {_error_text(error)}"
+        print(f"yesmerge: {_logged_failure(reason)}", file=sys.stderr)
+
+
+def _logged_failure(reason: str) -> str:
+    """`reason` after its write to the guard log, with the failure of the write when the write failed."""
+    try:
+        append_guard_error(datetime.now(UTC), reason)
+    except Exception as log_error:  # noqa: BLE001 - the session still learns both failures
+        return f"{reason}; the guard log was not written: {_error_text(log_error)}"
+    return reason
 
 
 def _error_text(error: Exception) -> str:

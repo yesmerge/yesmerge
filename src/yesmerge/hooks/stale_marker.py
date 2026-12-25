@@ -36,12 +36,16 @@ class StaleMarkerLine(BaseModel):
 
 def report_stale_marker(at: datetime) -> None:
     """Write the ERROR line of the install marker, at `at`, unless an earlier run wrote the line of the
-    marker's last write. The claim of that write lets one run write the line."""
+    marker's last write. The claim of that write lets one run write the line. A marker that an install
+    removed or wrote again since the caller's check gets no line."""
     marker = install_marker()
-    written = datetime.fromtimestamp(marker.stat().st_mtime, UTC)
-    if not claimed("stale-marker", f"{written.timestamp():.0f}"):
+    try:
+        written = datetime.fromtimestamp(marker.stat().st_mtime, UTC)
+    except FileNotFoundError:
         return
     age = round((at - written).total_seconds())
+    if age < INSTALL_MARKER_SECONDS or not claimed("stale-marker", f"{written.timestamp():.0f}"):
+        return
     error = (
         f"the install marker {marker} stood for {age} s, longer than its life of {INSTALL_MARKER_SECONDS} s; "
         f"{_newest_deploy(written, at)}"

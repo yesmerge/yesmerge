@@ -17,10 +17,11 @@
 # While an install of the program runs, the launcher runs no program, and every hook but `guard` exits 0.
 # A guard call reads the install marker again each second, and runs the guard once the install has
 # ended. An install runs while the file `installing` beside the database changed within the last
-# MARKER_LIFE_MINUTES, so the wait ends within MARKER_LIFE_MINUTES. The guard's `timeout` in `hooks.json`
-# holds the wait and the guard's run. Its `onFailure: "block"` makes Claude Code refuse a call whose hook
-# timed out or failed to start, which Claude Code would otherwise run. The guard logs a marker that
-# outlived its life, as `yesmerge.hooks.stale_marker` says.
+# MARKER_LIFE_MINUTES. An install writes the marker again at some steps, so the wait also ends
+# MARKER_LIFE_MINUTES after the call. The guard's `timeout` in `hooks.json` holds the wait and the
+# guard's run. Its `onFailure: "block"` makes Claude Code refuse a call whose hook timed out, failed to
+# start or exited with a status other than 0 and 2, which Claude Code would otherwise run. The guard
+# logs a marker that outlived its life, as `yesmerge.hooks.stale_marker` says.
 # The database lies in the folder of `YESMERGE_DB` when the variable is set, and in
 # `~/.local/state/yesmerge` otherwise. Both the upgrade of `yesmerge upgrade` and the deploy of
 # `scripts/release.py` write that file. uv rewrites the files of the program during the install.
@@ -63,7 +64,8 @@ if install_runs; then
     if [ "${1-}" != "guard" ]; then
         exit 0
     fi
-    while install_runs; do
+    deadline=$(($(date +%s) + MARKER_LIFE_MINUTES * 60))
+    while install_runs && [ "$(date +%s)" -lt "$deadline" ]; do
         sleep 1
     done
 fi

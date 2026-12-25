@@ -105,7 +105,7 @@ changes. To install now, say "upgrade now": the calls of open sessions then wait
 | S11 | `yesmerge upgrade --later` writes a snooze of 7 days, and `yesmerge upgrade --later <days>` a snooze of that whole number of days, at least 1. |
 | S12 | `yesmerge upgrade <version>` records the yes. On macOS and Linux it installs the version at once, as section 3.5 says, and prints the outcome with the link of the release notes. On native Windows it registers the one-time sign-in task of section 3.6 and prints when the install runs. `--now` on Windows starts the task at once. |
 | S13 | Before the agent runs `yesmerge upgrade <version>`, it tells the human what happens next, with the text of section 3.4 for the platform. |
-| S14 | While the install marker stands, the hook launcher holds each guard call until the marker is gone or older than its life, and then runs the guard. Each other hook exits 0. Issue #453 replaced the refusal "YesMerge is updating; retry in a minute" with this wait. |
+| S14 | While the install marker stands, the hook launcher holds each guard call until the marker is gone or older than its life, for at most that life, and then runs the guard. Each other hook exits 0. Issue #453 replaced the refusal "YesMerge is updating; retry in a minute" with this wait. |
 | S15 | The first interactive session after the Windows upgrade shows its outcome once: the old and the new version and the link of the release notes, or the failure and its fix. |
 | S16 | Only one install of the program runs on a machine at a time: an upgrade, a deploy of `scripts/release.py` or an install of `yesmerge service`. No upgrade installs a version older than the installed one, except the rollback of a failed install. |
 | S17 | When the program is missing and no install marker stands, the hook launcher's line names `uv tool install --python 3.14 yesmerge==<the plugin's version>`. |
@@ -371,7 +371,7 @@ Before the launcher looks for the program, it tests whether the file `installing
 folder of the database and changed within the last 10 minutes, with `find -mmin -10`. The folder is
 the folder of `YESMERGE_DB` when the variable is set, and otherwise the default folder of the
 database. While the marker stands, a guard call reads the marker again each second, and runs the
-guard when the marker is gone or older than 10 minutes. Every other hook exits 0. An agent's
+guard when the marker is gone or older than 10 minutes, or 10 minutes after the call. Every other hook exits 0. An agent's
 `yesmerge` Bash command passes the guard first, so it waits too. The deploy of `scripts/release.py`
 writes the same marker, so a session on the maintainer's machine waits during a deploy too.
 

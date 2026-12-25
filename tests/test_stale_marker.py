@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from yesmerge import entry
+from yesmerge.hooks.stale_marker import report_stale_marker
 from yesmerge.store.logs import append_log_line
 from yesmerge.store.tool_runs import TOOL_RUNS_LOG, ToolRunLine
 
@@ -143,3 +144,36 @@ def test_a_failed_report_joins_the_guard_log_and_the_guard_still_judges_the_call
     (line,) = log_lines(temporary_state, "guard")
     assert (line["level"], line["rule"]) == ("ERROR", "guard-error")
     assert str(line["reason"]).startswith("the report of a stale install marker failed: ModuleNotFoundError: ")
+
+
+def test_a_failed_report_whose_log_line_fails_too_still_leaves_the_guard_to_judge_the_call(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Such as a stale marker beside a logs folder that takes no write."""
+    write_install_marker(STALE_AGE_SECONDS)
+    monkeypatch.setitem(sys.modules, "yesmerge.hooks.stale_marker", None)
+    monkeypatch.setattr("yesmerge.hooks.guard.guard", refusing_guard)
+    monkeypatch.setattr(entry, "append_guard_error", failing_log_write)
+
+    assert run_guard(monkeypatch, tmp_path) == REFUSED_STATUS
+
+    error = capsys.readouterr().err
+    assert error.startswith("yesmerge: the report of a stale install marker failed: ModuleNotFoundError: ")
+    assert error.endswith("; the guard log was not written: OSError: no space left on device\n")
+
+
+def failing_log_write(_at: datetime, _reason: str) -> None:
+    raise OSError("no space left on device")
+
+
+@pytest.mark.parametrize("marker_age_seconds", [None, 5], ids=["removed", "written-again"])
+def test_a_marker_that_an_install_removed_or_wrote_again_since_the_check_gets_no_line(
+    temporary_state: Path, marker_age_seconds: int | None
+) -> None:
+    """The guard's run checks the marker before it imports the report."""
+    if marker_age_seconds is not None:
+        write_install_marker(marker_age_seconds)
+
+    report_stale_marker(datetime.now(UTC))
+
+    assert log_lines(temporary_state, "hooks") == []
