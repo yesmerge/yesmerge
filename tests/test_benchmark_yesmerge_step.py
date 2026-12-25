@@ -73,21 +73,29 @@ class CapCase(NamedTuple):
     cap: Cap
 
 
-#: The first words of each command of the cap that the tests compare.
-CAP_COMMANDS = (
-    "yesmerge project set",
-    "yesmerge deliveries",
-    "yesmerge resolve",
-    "yesmerge backlog drop",
-    "gh pr close",
-    "gh issue close",
-)
+def cap_replies(case: CapCase) -> tuple[tuple[str, str, int], ...]:
+    """The answers of the container to the reads of the cap of issue 7 in `case`."""
+    return (
+        ("gh repo view", REPOSITORY, 0),
+        ("gh pr list --head backlog/7", json.dumps(case.pulls), 0),
+        ("yesmerge deliveries --json", json.dumps({"deliveries": case.deliveries}), 0),
+        ("claude agents --json", json.dumps(SESSIONS), 0),
+        ("--label human-action", json.dumps(HUMAN_ACTIONS), 0),
+    )
 
 
 def cap_acts(log: Path) -> list[str]:
-    """The commands of the cap that the driver ran, in their order, without the cap's reason."""
+    """The `yesmerge` and the closing commands that the driver ran from the start of the cap, the
+    runner switch off, to its end, the switch on, in their order, without the cap's reason."""
     scripts = [call["arguments"].rsplit("\n", 1)[-1] for call in logged_calls(log)]
-    return [script.removesuffix(f" {REASON}") for script in scripts if script.startswith(CAP_COMMANDS)]
+    acts = [
+        script.removesuffix(f" {REASON}")
+        for script in scripts
+        if script.startswith(("yesmerge", "gh pr close", "gh issue close"))
+    ]
+    start = next(index for index, act in enumerate(acts) if act.endswith("--runner off"))
+    end = next(index for index, act in enumerate(acts) if act.endswith("--runner on"))
+    return acts[start : end + 1]
 
 
 def expected_acts(case: CapCase) -> list[str]:
@@ -159,11 +167,7 @@ THREE_MOMENT_IDS = ("before its pull request", "with an open pull request", "aft
 def test_the_cap_of_a_yesmerge_item_ends_its_delivery_or_drops_its_issue(fake_docker: Path, case: CapCase) -> None:
     log = write_answers(
         fake_docker,
-        ("gh repo view", REPOSITORY, 0),
-        ("gh pr list --head backlog/7", json.dumps(case.pulls), 0),
-        ("yesmerge deliveries --json", json.dumps({"deliveries": case.deliveries}), 0),
-        ("claude agents --json", json.dumps(SESSIONS), 0),
-        ("--label human-action", json.dumps(HUMAN_ACTIONS), 0),
+        *cap_replies(case),
     )
 
     cap = cap_item(trajectory(TOY_ROADMAP), 7)
@@ -205,9 +209,9 @@ def resumed_trajectory(*written: Record) -> Path:
 
 
 def resumed_answers(answers: Path, port: int, *replies: tuple[str, str, int]) -> Path:
-    """The answers of the rest of a resumed `yesmerge` trajectory after `replies`: the driver files
-    each new item as issue `FILED_ISSUE`, and each issue closes at the start of the test, inside the
-    step cap of each new item."""
+    """The answers of a resumed `yesmerge` trajectory: first `replies`, such as the open issue 7 of the
+    cap test, then the answers of the rest. The driver files each new item as issue `FILED_ISSUE`.
+    Every other issue closed at the start of the test, inside the step cap of each new item."""
     closed_at = datetime.now(UTC).isoformat()
     return write_answers(
         answers,
@@ -248,11 +252,7 @@ def test_a_resumed_yesmerge_trajectory_ends_an_item_past_its_cap_and_goes_on(
         fake_docker,
         seed_app,
         ("gh issue view 7", "", 0),
-        ("gh repo view", REPOSITORY, 0),
-        ("gh pr list --head backlog/7", json.dumps(case.pulls), 0),
-        ("yesmerge deliveries --json", json.dumps({"deliveries": case.deliveries}), 0),
-        ("claude agents --json", json.dumps(SESSIONS), 0),
-        ("--label human-action", json.dumps(HUMAN_ACTIONS), 0),
+        *cap_replies(case),
     )
 
     assert resume() == 0
