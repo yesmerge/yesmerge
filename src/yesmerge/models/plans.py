@@ -14,7 +14,7 @@ class ShortTask(FrozenModel):
     id: str
     title: str
     start_after: tuple[str, ...] = ()
-    #: The task's build in net source lines, tests excluded. None when the plan gives none.
+    #: The task's build in net code lines, tests excluded. None when the plan gives none.
     forecast: NonNegativeInt | None = None
     #: The files that the task changes, which the Where line of its sub-issue names. Empty when the
     #: plan names none.

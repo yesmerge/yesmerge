@@ -266,8 +266,8 @@ Parent issues and plans:
 - The checkup issue, the backlog issue titled `Checkup of the project`, holds the human's picks of a
   checkup as its sub-issues. Its title sends its worker to the skill `project-checkup`, through the
   prompt `worker/checkup_issue.md`.
-- The Forecast line of a sub-issue, `**Forecast:** <count> net source lines`, holds the forecast
-  size of the task, which the direction check reads.
+- The Forecast line of a sub-issue, `**Forecast:** <count> code lines`, holds the forecast
+  size of the task in code lines, which the direction check reads.
 
 Database tables, by group:
 
@@ -373,7 +373,8 @@ in place of a new job.
      tokens of each work item. The job check of a pass of this job logs to the log `runner-errors` each
      job of this list that the scheduler has not loaded, each job without a running process whose last
      run failed, an always-on job without a running process, and a backup job that wrote no copy
-     for two days.
+     for two days. While the install marker of a release stands, the job check logs nothing,
+     because the install pauses the jobs.
   3. When a worker fails on its sign-in token, the pass holds back the launches of every project
      until the sign-in check of the workers passes. The pass then stops the background host of the
      Claude CLI and keeps its sessions, because a worker gets the environment of the host, not of its

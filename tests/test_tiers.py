@@ -506,6 +506,7 @@ def test_a_contradiction_at_auto_is_posted_and_printed_and_a_list_item_still_mov
     ((number, body),) = fake_github.comments
     assert (number, body.splitlines()[0]) == (7, "**Tier kept**, trigger `contradiction`")
     assert "PR #5 chose the opposite" in body
+    assert "yesmerge tier demote" not in body, "`yesmerge challenge pr` posts the same note"
     assert main(["tier", "demote", "7", "--trigger", "list-item", "--reason", "a UI change"]) == 0
     assert tiers(database, "feature")[-1] == ("human", "list-item", "a UI change")
 
@@ -855,6 +856,14 @@ def test_the_moving_answer_is_the_answer_id_of_a_challenger_reason(reason: str, 
             "change",
             'the small-change check answered not small, answer 68, list item 8: "the process documents"',
         ),
+        ("contradiction", "keep", "the challenger answered keep this choice, answer 68"),
+        ("contradiction", "change-rewrite", "the challenger answered take the other choice, answer 68"),
+        (
+            "contradiction",
+            "change",
+            'the challenger answered ask the human, answer 68, list item 9: "a disagreement between two sources that '
+            'survives verification"',
+        ),
     ],
 )
 def test_the_answer_reason_names_the_run_and_its_words_and_the_moving_answer_reads_it(
@@ -866,6 +875,10 @@ def test_the_answer_reason_names_the_run_and_its_words_and_the_moving_answer_rea
 
 def test_a_reason_of_the_small_change_check_quotes_item_8_as_a_tier_line_does() -> None:
     assert quoted_item(answer_reason_words("protected-change", "change", 68), BUILT_IN_LIST) == BUILT_IN_LIST.item(8)
+
+
+def test_a_reason_of_ask_the_human_at_contradiction_quotes_item_9_as_a_tier_line_does() -> None:
+    assert quoted_item(answer_reason_words("contradiction", "change", 68), BUILT_IN_LIST) == BUILT_IN_LIST.item(9)
 
 
 def test_the_comment_of_the_cycle_standard_says_that_an_own_item_does_not_match() -> None:

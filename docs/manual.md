@@ -2121,7 +2121,8 @@ review_round checkpoint needs a clean worktree, and a rerun at the same head mea
 The kind `baseline` records nothing and only prints a notice, for a `[setup]` step that still passes
 it. A checkpoint prints
 the head's delta, the forecast note when the issue of a `backlog/<n>` branch holds a Forecast line,
-and the alarms, which never block anything. When the newest feature row raised the source cognitive
+and the alarms, which never block anything. The forecast note compares the forecast with the net
+code lines of the head: the lines that hold code, outside a comment and a docstring. When the newest feature row raised the source cognitive
 complexity by 10 or more, the checkpoint prints `high-risk PR`, and `yesmerge review launch` then
 lets round 2 run on an accepted finding of round 1 of any score. Each row keeps the totals of each changed Python file
 at the merge base and at the head, and the net lines that the files other than Python gained since
@@ -2243,9 +2244,9 @@ project whose repository holds the current folder. The table `challenges` holds 
 run that answered.
 
 A signal is a measured event that can show that something is wrong in a pull request or in a file,
-such as three failed fixes of one failure. The `direction-check` skill owns the signals. Seven
+such as three failed fixes of one failure. The `direction-check` skill owns the signals. Eight
 signals fire on one PR: `escalation`, `forecast`, `failed-fixes`, `second-review`, `complexity`,
-`review-fixes` and `protected-change`. Three signals fire on one file: `sequence`, `same-cause` and `repeated-problems`.
+`review-fixes`, `protected-change` and `contradiction`. Three signals fire on one file: `sequence`, `same-cause` and `repeated-problems`.
 The `direction-check` skill says when each signal fires: *The signals* for a signal on a PR, and
 *The direction check of a file* for a signal on a file. `PullRequestSignal` and `FileSignal` of `src/yesmerge/models/challenges.py` list the signals.
 
@@ -2257,11 +2258,15 @@ a backlog issue with the labels `direction` and `backlog` that names one file. W
 issue is open, the runner starts no other backlog issue whose Where line names the file, and writes
 a `throttled` launch note on each such issue.
 
-- `yesmerge challenge pr <n> --signal <name> [--finding <id>] [--reason <line>]` starts the challenger
-  of one PR, posts its report as one comment on the PR, stores the answer and prints it. At the
-  signal `escalation`, the option `--finding` names the escalated finding. At the signal
-  `failed-fixes`, and only there, the option `--reason` names the failure and its failing boundary,
-  as *The third failed fix* of the cycle standard says.
+- `yesmerge challenge pr <n> --signal <name> [--finding <id>] [--reason <line>] [--other <pr>]` starts
+  the challenger of one PR, posts its report as one comment on the PR, stores the answer and prints
+  it. At the signal `escalation`, the option `--finding` names the escalated finding. At the signal
+  `failed-fixes`, the option `--reason` names the failure and its failing boundary, as *The third
+  failed fix* of the cycle standard says. At the signal `contradiction`, the option `--other` names
+  the PR of another session in the same repository, open or merged, that makes the opposite choice
+  on a decision of the PR, and the option `--reason` names the decision and the two choices. The
+  command refuses `--reason` at every other signal, and `--other` at every signal but
+  `contradiction`.
   At every other signal, the prompt of the challenger holds the line of the event. The answers that the PR already
   holds stop no run. After two failed runs it moves the PR to the human, posts the logs and exits 1. When both runs exited with an error, such as a refused connection, the command starts two more runs. A Cloudflare block and an expired login start no more runs, because a further run repeats them. When every run exited with an error, the command prints the cause. The PR then keeps its tier. The gate prints the command again for an event without an answer, and a later call can run the challenger again. The stored answer `keep`,
   `keep, apply the fix`, `keep, leave the fix out` or `change, rewrite` keeps the tier. When the
@@ -2274,6 +2279,15 @@ a `throttled` launch note on each such issue.
   `not small`. The table `challenges` stores them as `keep` and `change`. A `not small` demotes a
   tier-auto PR with the trigger `list-item` on item 8 of the tier-human list, so that a yes on an
   issue that covers item 8 covers the PR.
+  At the signal `contradiction`, the command reads the other PR before any run. It refuses the PR
+  itself, a number under which the repository holds no PR, and a PR that closed without a merge. The material of the run adds
+  `pull_request.md`, the title and the body of the PR, and `other.md` and `other.patch`, the text, the
+  state and the diff of the other PR. The challenger answers `keep this choice`, `take the other
+  choice` or `ask the human`, and the table `challenges` stores them as `keep`, `change-rewrite` and
+  `change`. `ask the human` demotes a tier-auto PR with the trigger `list-item` on item 9 of the
+  tier-human list. Each other answer moves a tier-auto PR with the trigger `contradiction`, which
+  keeps the tier while `[tiers.human] contradictions` is at `auto`. A tier-human PR keeps its tier at
+  every answer.
 - `yesmerge challenge file <issue>` starts the challenger of the file of a direction issue, posts
   its report on the issue, stores the answer, and prints the answer, the cause and the fate of each
   waiting issue.

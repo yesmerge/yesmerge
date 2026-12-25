@@ -16,6 +16,7 @@ from yesmerge.domain.complexity import Ladder, ladders_at_each_checkpoint
 from yesmerge.domain.direction import (
     ANY_SIZE_ITEM,
     PROTECTED_CHANGE,
+    SIGNALS_WITHOUT_EVENT,
     FilePaths,
     FindingPlace,
     HunkLines,
@@ -23,6 +24,7 @@ from yesmerge.domain.direction import (
     ProtectedMeasure,
     ReportAnswer,
     ReportRefusedError,
+    SignalOptions,
     answer_words,
     challenge_command,
     challenged_signal,
@@ -79,6 +81,9 @@ def report(*lines: str) -> str:
         ("escalation", "ANSWER: change", "change"),
         ("second-review", "ANSWER: change, rewrite", "change-rewrite"),
         ("second-review", "ANSWER: keep", "keep"),
+        ("contradiction", "ANSWER: Keep this choice", "keep"),
+        ("contradiction", "ANSWER: take the other choice", "change-rewrite"),
+        ("contradiction", "- `ANSWER: ask the human`", "change"),
     ],
 )
 def test_each_answer_is_read_to_its_answer(signal: PullRequestSignal, line: str, answer: Answer) -> None:
@@ -131,8 +136,21 @@ def test_the_small_change_check_stores_small_as_keep_and_not_small_as_change_wit
         ("second-review", "change-rewrite", "change, rewrite", "the challenger"),
         ("complexity", "change", "change", "the challenger"),
         (None, "keep", "keep", "the challenger"),
+        ("contradiction", "keep", "keep this choice", "the challenger"),
+        ("contradiction", "change-rewrite", "take the other choice", "the challenger"),
+        ("contradiction", "change", "ask the human", "the challenger"),
     ],
-    ids=["small", "not small", "apply the fix", "rewrite", "change", "a run on a file"],
+    ids=[
+        "small",
+        "not small",
+        "apply the fix",
+        "rewrite",
+        "change",
+        "a run on a file",
+        "keep this choice",
+        "take the other choice",
+        "ask the human",
+    ],
 )
 def test_the_words_of_a_stored_answer_and_the_name_of_the_run_follow_the_signal(  # noqa: PLR0913 -- the four values of a case
     signal: Signal | None, answer: Answer, words: str, name: str
@@ -299,8 +317,18 @@ def test_an_outside_file_that_no_where_line_reads_stays_as_named(tmp_path: Path)
         ("protected-change", ("ANSWER: not small",), "no ITEM: line"),
         ("protected-change", ("ANSWER: not small", "ITEM: 3"), "'3', which is neither 8 nor none"),
         ("protected-change", ("ANSWER: small", "ITEM: 8"), "item 8 beside the answer keep"),
-        ("protected-change", ("ANSWER: keep", "ITEM: none"), "'keep', which is neither small nor not small"),
-        ("protected-change", ("ANSWER: change", "ITEM: none"), "'change', which is neither small nor not small"),
+        ("protected-change", ("ANSWER: keep", "ITEM: none"), "'keep', which is none of small, not small"),
+        ("protected-change", ("ANSWER: change", "ITEM: none"), "'change', which is none of small, not small"),
+        (
+            "contradiction",
+            ("ANSWER: change", "OUTSIDE: none"),
+            "'change', which is none of keep this choice, take the other choice, ask the human",
+        ),
+        (
+            "contradiction",
+            ("ANSWER: take the other choice", "OUTSIDE: none", "CAUSE: none"),
+            "the answer change-rewrite names no cause",
+        ),
         ("complexity", ("ANSWER: change", "OUTSIDE: none", "CAUSE: the tests"), "'the tests', which is no cause"),
         ("escalation", ("ANSWER: change", "OUTSIDE: none", "CAUSE: none"), "the answer change names no cause"),
     ],
@@ -320,6 +348,8 @@ def test_an_outside_file_that_no_where_line_reads_stays_as_named(tmp_path: Path)
         "the-item-beside-a-small",
         "keep-at-protected-change",
         "change-at-protected-change",
+        "change-at-contradiction",
+        "no-cause-beside-take-the-other-choice",
         "an-unknown-cause",
         "no-cause-beside-a-change",
     ],
@@ -342,6 +372,8 @@ def test_a_report_without_a_cause_line_is_refused() -> None:
         ("failed-fixes", "keep", None, "change"),
         ("failed-fixes", "change", None, "change"),
         ("complexity", "keep", None, "keep"),
+        ("contradiction", "keep", None, "keep"),
+        ("contradiction", "change-rewrite", None, "change-rewrite"),
         ("escalation", "keep-fix", 10, "keep-fix"),
         ("escalation", "keep-without-fix", 8, "keep-without-fix"),
         ("escalation", "keep-without-fix", 9, "change"),
@@ -355,28 +387,54 @@ def test_the_record_keeps_change_at_failed_fixes_and_where_a_high_score_stays_un
     assert stored_answer(signal, answer, score) == stored
 
 
+#: The refusal of a `--reason` that does not fit the signal.
+REASON_REFUSAL = "--reason .* at the signal failed-fixes, and the decision and the two choices at the signal contradiction, and only there"
+#: The refusal of an `--other` that does not fit the signal.
+OTHER_REFUSAL = "--other <pr> names the pull request of another session .* at the signal contradiction, and only there"
+
+
 @pytest.mark.parametrize(
-    ("signal", "finding", "reason", "refusal"),
+    ("signal", "options", "refusal"),
     [
-        ("sequence", None, None, "sequence is a signal on a file"),
-        ("forecast", 4, None, "--finding <id> names the escalated finding"),
-        ("escalation", None, None, "--finding <id> names the escalated finding"),
-        ("failed-fixes", 4, "the failure", "--finding <id> names the escalated finding"),
-        ("failed-fixes", None, None, "--reason .* at the signal failed-fixes, and only there"),
-        ("forecast", None, "the counts", "at every other signal the command takes the line of the event"),
+        ("sequence", SignalOptions(finding=None, reason=None, other=None), "sequence is a signal on a file"),
+        ("forecast", SignalOptions(finding=4, reason=None, other=None), "--finding <id> names the escalated finding"),
+        ("escalation", SignalOptions(finding=None, reason=None, other=None), "--finding <id> names the escalated"),
+        ("failed-fixes", SignalOptions(finding=4, reason="the failure", other=None), "--finding <id> names the"),
+        ("failed-fixes", SignalOptions(finding=None, reason=None, other=None), REASON_REFUSAL),
+        ("forecast", SignalOptions(finding=None, reason="the counts", other=None), "at every other signal the command"),
+        ("contradiction", SignalOptions(finding=None, reason="the choices", other=None), OTHER_REFUSAL),
+        ("contradiction", SignalOptions(finding=None, reason=None, other=94), REASON_REFUSAL),
+        ("failed-fixes", SignalOptions(finding=None, reason="the failure", other=94), OTHER_REFUSAL),
+        ("second-review", SignalOptions(finding=None, reason=None, other=94), OTHER_REFUSAL),
+    ],
+    ids=[
+        "a-signal-on-a-file",
+        "a-finding-at-forecast",
+        "no-finding-at-escalation",
+        "a-finding-at-failed-fixes",
+        "no-reason-at-failed-fixes",
+        "a-reason-at-forecast",
+        "no-other-at-contradiction",
+        "no-reason-at-contradiction",
+        "an-other-at-failed-fixes",
+        "an-other-at-second-review",
     ],
 )
-def test_the_command_refuses_a_signal_on_a_file_and_a_finding_or_a_reason_that_does_not_fit(  # noqa: PLR0913
-    signal: Signal, finding: int | None, reason: str | None, refusal: str
+def test_the_command_refuses_a_signal_on_a_file_and_an_option_that_does_not_fit(
+    signal: Signal, options: SignalOptions, refusal: str
 ) -> None:
     with pytest.raises(YesMergeError, match=refusal):
-        challenged_signal(signal, finding, reason)
+        challenged_signal(signal, options)
 
 
 @pytest.mark.parametrize("signal", get_args(PullRequestSignal))
 def test_the_command_takes_every_signal_on_a_pull_request(signal: PullRequestSignal) -> None:
-    reason = "the failure" if signal == "failed-fixes" else None
-    assert challenged_signal(signal, 4 if signal == "escalation" else None, reason) == signal
+    options = SignalOptions(
+        finding=4 if signal == "escalation" else None,
+        reason="the failure" if signal in SIGNALS_WITHOUT_EVENT else None,
+        other=94 if signal == "contradiction" else None,
+    )
+    assert challenged_signal(signal, options) == signal
 
 
 def finding(identifier: int, disposition: FixDisposition, score: int = 8) -> ReviewFinding:
@@ -426,14 +484,16 @@ def test_the_escalated_findings_of_one_dedup_key_make_one_event() -> None:
 
 
 #: The source totals at the merge base of every row of `checkpoint`.
-BASE_TOTALS = FileTotals(cognitive=0, lines=100)
+BASE_TOTALS = FileTotals(cognitive=0, lines=100, code_lines=100)
 
 
 def checkpoint(  # noqa: PLR0913
     identifier: int, kind: CheckpointKind, cognitive: int, *, lines: int = 100, label: str = ""
 ) -> ComplexityCheckpoint:
-    """A row whose one source file carries the change from `BASE_TOTALS` to `cognitive` and `lines`."""
-    per_file = {"src/app.py": FileChange(base=BASE_TOTALS, head=FileTotals(cognitive=cognitive, lines=lines))}
+    """A row whose one source file carries the change from `BASE_TOTALS` to `cognitive` and `lines`,
+    each of them a code line."""
+    head = FileTotals(cognitive=cognitive, lines=lines, code_lines=lines)
+    per_file = {"src/app.py": FileChange(base=BASE_TOTALS, head=head)}
     return ComplexityCheckpoint(
         id=identifier,
         work_item_id=1,
@@ -465,9 +525,7 @@ def test_forecast_fires_once_at_the_first_checkpoint_that_reaches_the_multiple_o
     ]
     (event,) = forecast_events(ladders(rows), 30, 2)
     assert (event.signal, event.checkpoint_id, event.finding_id) == ("forecast", 3, None)
-    assert (
-        event.line == "checkpoint 3, feature at 00000003: forecast 30 source lines, built +60 (2.00x) — at or above 2x"
-    )
+    assert event.line == "checkpoint 3, feature at 00000003: forecast 30 code lines, built +60 (2.00x) — at or above 2x"
     assert forecast_events(ladders(rows[:2]), 31, 2) == []
 
 
@@ -724,12 +782,13 @@ DIRECTION_SKILL = Path(__file__).parent.parent / "src" / "yesmerge" / "skills" /
 
 def test_the_skill_names_each_signal_in_its_part_and_in_order() -> None:
     """The table *The signals* of the skill holds one row of each signal of `PullRequestSignal` but
-    `protected-change`, whose rule the paragraph **Demotion.** of the cycle standard holds. The opening
-    of the part of a file holds one bullet of each signal of `FileSignal`. Each comes in order, so that a
-    new signal fails here until the skill names it."""
+    `protected-change`, whose rule the paragraph **Demotion.** of the cycle standard holds, and but
+    `contradiction`, whose row task T2 of the plan contradiction-challenger, issue #456, adds. The
+    opening of the part of a file holds one bullet of each signal of `FileSignal`. Each comes in order,
+    so that a new signal fails here until the skill names it."""
     on_a_pull_request, on_a_file = DIRECTION_SKILL.read_text().split("\n# The direction check of a file\n", 1)
     table = on_a_pull_request.split("\n## The signals\n", 1)[1].split("\n## ", 1)[0]
     opening_of_a_file = on_a_file.split("\n## ", 1)[0]
-    signals = [signal for signal in get_args(PullRequestSignal) if signal != PROTECTED_CHANGE]
+    signals = [signal for signal in get_args(PullRequestSignal) if signal not in {PROTECTED_CHANGE, "contradiction"}]
     assert re.findall(r"^\| `([a-z-]+)` \|", table, re.MULTILINE) == signals
     assert re.findall(r"^- `([a-z-]+)`: ", opening_of_a_file, re.MULTILINE) == list(get_args(FileSignal))

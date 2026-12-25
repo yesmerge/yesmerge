@@ -13,9 +13,17 @@ from yesmerge.models import FrozenModel
 from yesmerge.models.usage import UsageByModel
 
 #: The signals on one pull request: the six signals of the direction check, in order, then the
-#: signal `protected-change`, a tier-auto markdown change to a protected path.
+#: signal `protected-change`, a tier-auto markdown change to a protected path, then the signal
+#: `contradiction`, a pull request of another session that makes the opposite choice on a decision.
 PullRequestSignal = Literal[
-    "escalation", "forecast", "failed-fixes", "second-review", "complexity", "review-fixes", "protected-change"
+    "escalation",
+    "forecast",
+    "failed-fixes",
+    "second-review",
+    "complexity",
+    "review-fixes",
+    "protected-change",
+    "contradiction",
 ]
 #: The signals on one file, in order.
 FileSignal = Literal["sequence", "same-cause", "repeated-problems"]
@@ -70,7 +78,7 @@ class ChallengeSubject(FrozenModel):
     path: str | None
     issue: int | None
     #: The key of the event that a run of the kind `pr` answers, such as `finding:12`, and None at the
-    #: signal `failed-fixes` and for a run of another kind.
+    #: signals `failed-fixes` and `contradiction` and for a run of another kind.
     event_key: str | None = None
 
 
