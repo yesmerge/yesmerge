@@ -476,6 +476,30 @@ def test_a_step_at_the_cap_closes_each_open_pull_request(fake_docker: Path, tmp_
     assert any(run.CLOSE_OPEN_PULL_REQUESTS in call["arguments"] for call in logged_calls(log))
 
 
+def test_a_step_records_each_transcript_that_holds_a_token_value_of_the_container(
+    fake_docker: Path, tmp_path: Path
+) -> None:
+    # The fake Docker writes the session id into the copied transcript, so the id stands in for a
+    # token that the session printed. The token of the Claude file is in no transcript.
+    write_answers(
+        fake_docker,
+        ("claude -p", "", 124),
+        (f"cat {container.TOKENS}/test-account.env", f"GH_TOKEN={SESSIONS[0]}\nOTHER=", 0),
+        (f"cat {container.TOKENS}/claude.env", 'CLAUDE_CODE_OAUTH_TOKEN="claude-secret"', 0),
+    )
+    folder = tmp_path / "trajectory"
+    folder.mkdir()
+    trajectory = run.Trajectory(arm="bare", block=0, roadmap=load(TOY_ROADMAP), container="c", port=1, folder=folder)
+    started = Handover(arm="bare", block=0, item="T01", session_id=str(SESSIONS[0]), at=NOW - run.STEP_CAP)
+
+    run._session_step(feedback.roadmap_item(trajectory.roadmap, 1), run._session_run(trajectory, started, fresh=True))  # pyright: ignore[reportPrivateUsage]
+
+    (record,) = records.read(folder / "records.jsonl")
+    assert isinstance(record, StepRecord)
+    assert record.token_hits == {f"-home-yesmerge-test-repository/{SESSIONS[0]}.jsonl": ("token 1 of the container",)}
+    assert record.audit_hits == ()
+
+
 def write_roadmap(folder: Path, tasks: str) -> Path:
     """A roadmap folder with the canary `canary-string` and the tasks of the TOML text `tasks`."""
     folder.mkdir()

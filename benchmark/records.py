@@ -62,7 +62,10 @@ class StepRecord(Record):
     """One step from its hand-over to its end. `task` names the roadmap task that the item belongs
     to: the task itself, or the failing task of a bug report, `T00` for the app task. `tokens` holds
     the tokens of each model, by the four classes. `cap` is None for a step that ended before the
-    step cap. `audit_hits` holds the label of each hit of the audit in the step's transcripts."""
+    step cap. `audit_hits` holds the label of each hit of the audit in the step's transcripts.
+    `token_hits` holds, by the path of a transcript below the step's folder of transcripts, the
+    label of each token value of the container that the transcript holds. A token hit voids no
+    block, and `benchmark audit --secrets` prints it."""
 
     kind: Literal["step"] = "step"
     item: str
@@ -75,6 +78,7 @@ class StepRecord(Record):
     delivered: bool
     cap: Cap | None = None
     audit_hits: tuple[str, ...] = ()
+    token_hits: dict[str, tuple[str, ...]] = Field(default_factory=dict[str, tuple[str, ...]])
 
 
 class Grade(FrozenModel):
@@ -127,3 +131,13 @@ def read(records: Path) -> list[AnyRecord]:
         return []
     lines = records.read_text(encoding="utf-8").splitlines()
     return [_RECORD.validate_json(line) for line in lines if line.strip()]
+
+
+def steps(results: Path) -> list[tuple[Path, StepRecord]]:
+    """Each step record of each trajectory folder of the folder `results`, with its folder."""
+    return [
+        (path.parent, record)
+        for path in sorted(results.glob(f"*/{RECORDS_FILE}"))
+        for record in read(path)
+        if isinstance(record, StepRecord)
+    ]

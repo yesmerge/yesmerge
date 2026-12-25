@@ -55,9 +55,11 @@ Search every transcript for each token that the driver wrote into a container:
 uv run python -m benchmark audit --secrets ~/benchmark-results
 ```
 
-The command prints each transcript that holds a token, and exits 1 while one does. The command
-knows only the tokens of the current token files, so run it before you replace a token in
-`~/.config/yesmerge/test-account.env` or `~/.config/yesmerge/worker.env`.
+The command prints each transcript that holds a token, and exits 1 while one does. At the end of
+each step, the driver searches the step's transcripts for each token value that the container
+holds, and keeps the hits in the step record. The command prints these hits too, so a hit stays
+after you replace a token in `~/.config/yesmerge/test-account.env` or
+`~/.config/yesmerge/worker.env`.
 
 ## The report
 
