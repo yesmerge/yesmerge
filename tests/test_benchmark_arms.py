@@ -24,6 +24,7 @@ from benchmark.records import Cap, Handover, StepRecord
 from benchmark.roadmap import Checks, load
 from benchmark.sign_ins import SignInError
 from benchmark.trajectory import RunError, Trajectory
+from yesmerge.cli import inbox as inbox_command
 from yesmerge.project import strict_project_config
 
 GREEN = '{"probes": [{"name": "health", "passed": true, "detail": "ok"}]}'
@@ -148,8 +149,8 @@ def test_a_resume_in_the_review_counts_the_downtime_from_the_last_write_of_the_r
     first_write, review_write = (int((NOW + timedelta(minutes=minutes)).timestamp()) for minutes in (5, 20))
     write_answers(
         fake_docker,
-        (f"{SESSIONS[1]}.jsonl | sort", str(review_write), 0),
-        ("stat --format %Y", str(first_write), 0),
+        (f"-path '*/{SESSIONS[1]}.jsonl'", str(review_write), 0),
+        ("-printf '%Ts", str(first_write), 0),
         saved=(SESSIONS[0], SESSIONS[1]),
     )
     trajectory = a_trajectory("bare-review", tmp_path / "folder")
@@ -172,14 +173,15 @@ def test_a_resume_of_a_yesmerge_step_counts_the_downtime_from_the_newest_transcr
 
     monkeypatch.setattr(steps, "saved", saved)
     newest = int((NOW + timedelta(minutes=30)).timestamp())
-    log = write_answers(fake_docker, ("stat --format %Y", str(newest), 0))
+    log = write_answers(fake_docker, ("-printf '%Ts", str(newest), 0))
     handover = Handover(arm="yesmerge", block=0, item="T01", issue=5, at=NOW)
 
     step = steps.opened(a_trajectory("yesmerge", tmp_path / "folder"), handover, fresh=False)
 
     assert [wait.start for wait in step.progress.waits] == [datetime.fromtimestamp(newest, UTC)]
-    (stat,) = [call["arguments"] for call in logged_calls(log) if "stat --format" in call["arguments"]]
-    assert "/.claude/projects/*/*.jsonl" in stat
+    (found,) = [call["arguments"] for call in logged_calls(log) if "-printf '%Ts" in call["arguments"]]
+    # The search also reads the transcripts of the subagents, which can work on after their session.
+    assert "-path '*/*.jsonl' -o -path '*/*/subagents/*.jsonl'" in found
 
 
 def test_a_resumed_bare_review_step_goes_on_at_the_session_in_work(
@@ -392,7 +394,8 @@ def test_an_ask_counts_again_after_it_left_the_inbox_and_a_failed_answer_is_type
 
 
 def test_an_ask_that_returns_under_a_problem_of_every_poll_counts_again(fake_docker: Path, tmp_path: Path) -> None:
-    problems = [{"repo": "o/r", "problem": "session s: no Remote Control link"}]
+    problem = inbox_command.REMOTE_CONTROL_PROBLEM.format(session_id="s", error="no file")
+    problems = [{"repo": "o/r", "problem": problem}]
     polls = [
         json.dumps({**json.loads(poll), "problems": problems}) for poll in (inbox(APPROVAL), inbox(), inbox(APPROVAL))
     ]
@@ -408,6 +411,72 @@ def test_an_ask_that_returns_under_a_problem_of_every_poll_counts_again(fake_doc
 
     assert [stop.kind for stop in step.progress.stops] == ["approval", "approval"]
     assert len([call for call in logged_calls(log) if "--answer" in call["arguments"]]) == 2
+
+
+@pytest.mark.parametrize(("left", "limits"), [(timedelta(minutes=10), ["9"]), (-timedelta(minutes=1), [])])
+def test_a_typed_answer_waits_no_longer_than_the_time_left_in_the_cap(  # noqa: PLR0913 -- the fixtures and the two values of a case
+    fake_docker: Path, tmp_path: Path, left: timedelta, limits: list[str]
+) -> None:
+    log = write_answers(fake_docker, ("yesmerge inbox --json", inbox(APPROVAL), 0), ("--answer", "typed", 0))
+    handover = Handover(arm="yesmerge", block=0, item="T01", issue=5, at=datetime.now(UTC) - steps.STEP_CAP + left)
+    step = a_step(a_trajectory("yesmerge", tmp_path / "folder"), handover)
+
+    human.ScriptedHuman(step).answer()
+
+    typed = [call["arguments"] for call in logged_calls(log) if "--answer" in call["arguments"]]
+    assert [call.rsplit("--limit ", 1)[1] for call in typed] == limits
+
+
+def test_the_sleep_between_polls_ends_at_the_cap(
+    fake_docker: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slept: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        raise StopIteration
+
+    monkeypatch.setattr(arms, "sleep", sleep)
+    write_answers(fake_docker, ("gh issue view 5", "", 0), ("yesmerge inbox --json", inbox(), 0))
+    left = timedelta(seconds=30)
+    handover = Handover(arm="yesmerge", block=0, item="T01", issue=5, at=datetime.now(UTC) - steps.STEP_CAP + left)
+
+    with pytest.raises(StopIteration):
+        arms.work(a_step(a_trajectory("yesmerge", tmp_path / "folder"), handover), ITEM)
+
+    (seconds,) = slept
+    assert 0 < seconds <= left.total_seconds()
+
+
+# A failed read of the session list leaves every task, so an empty list of tasks shows that the
+# decision left the inbox. A failed read of a board can leave out the task, so its ask stays.
+@pytest.mark.parametrize(
+    ("problem", "stops"),
+    [
+        (inbox_command.SESSION_LIST_PROBLEM.format(error="`claude agents --json` exited 1: not logged in"), 2),
+        ("the board of o/r: gh failed", 1),
+    ],
+    ids=["session list", "board"],
+)
+def test_an_empty_inbox_under_a_problem_forgets_an_ask_only_when_no_board_failed(  # noqa: PLR0913 -- the fixtures and the two values of a case
+    fake_docker: Path, tmp_path: Path, problem: str, stops: int
+) -> None:
+    problems = [{"repo": "o/r", "problem": problem}]
+    empty = json.dumps({"tasks": [], "problems": problems})
+    polls = [json.dumps({**json.loads(inbox(DECISION)), "problems": problems}), empty]
+    polls.append(polls[0])
+    log = write_answers(
+        fake_docker, ("--answer", "typed", 0), sequences={"yesmerge inbox --json": [(poll, 0) for poll in polls]}
+    )
+    handover = Handover(arm="yesmerge", block=0, item="T01", issue=5, at=NOW)
+    step = a_step(a_trajectory("yesmerge", tmp_path / "folder"), handover)
+    scripted = human.ScriptedHuman(step)
+
+    for _ in polls:
+        scripted.answer()
+
+    assert len(step.progress.stops) == stops
+    assert len([call for call in logged_calls(log) if "--answer" in call["arguments"]]) == stops
 
 
 class AnswerCase(NamedTuple):

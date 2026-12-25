@@ -196,11 +196,19 @@ def saved(trajectory: Trajectory, session_id: str) -> bool:
     return printed == "SAVED"
 
 
+#: Prints the newest time of a write, in seconds since 1970, of the transcript of the session
+#: `{session}` and of the transcripts of its subagents, which can work on after the session's own last
+#: write.
+LAST_WRITE = (
+    "find {projects} \\( -path '*/{session}.jsonl' -o -path '*/{session}/subagents/*.jsonl' \\) -printf '%Ts\\n'"
+    " | sort -n | tail -n 1"
+)
+
+
 def _last_write(trajectory: Trajectory, session_id: str) -> datetime:
-    """The time of the last write of the session's transcript in the container."""
-    printed = container.checked_run(
-        trajectory.container, f"stat --format %Y {HOME}/.claude/projects/*/{session_id}.jsonl | sort -n | tail -n 1"
-    )
+    """The time of the last write of the session's transcripts in the container."""
+    script = LAST_WRITE.format(projects=f"{HOME}/.claude/projects", session=session_id)
+    printed = container.checked_run(trajectory.container, script)
     return datetime.fromtimestamp(int(printed.strip()), UTC)
 
 

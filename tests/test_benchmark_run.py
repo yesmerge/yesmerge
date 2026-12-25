@@ -48,7 +48,7 @@ def trajectory_answers(answers: Path, port: int, *, saved: tuple[UUID, ...] = ()
         ("ss -ltnpH", "c0ffee 100 200", 0),
         ("ls-remote", "c0ffee\trefs/heads/main", 0),
         ("bash -s", GREEN, 0),
-        ("stat --format %Y", str(LAST_WRITE), 0),
+        ("-printf '%Ts", str(LAST_WRITE), 0),
         saved=saved,
     )
 

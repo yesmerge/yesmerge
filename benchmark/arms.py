@@ -277,7 +277,7 @@ def _issue_closed_or_capped(step: Step) -> None:
         else:
             answers.answer()
             step.save()
-            sleep(human.POLL_SECONDS)
+            sleep(min(human.POLL_SECONDS, max(0.0, step.remaining_seconds())))
     if step.progress.cap is None:
         step.progress.delivered = True
     else:
