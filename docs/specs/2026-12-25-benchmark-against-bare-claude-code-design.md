@@ -540,9 +540,11 @@ its block and its kind.
 
 - **Tokens**: The driver copies the transcripts of a step out of the container, and reads the
   Claude tokens of every arm from them with the reader of `src/yesmerge/origins/transcripts.py`.
-  For `yesmerge`, it adds the tokens of the Codex and Gemini runs from `review_runs` of the
-  container's cycle database. It writes the step record after that. The report prints the four
-  token classes beside the list price, because a plan and the API bill them differently.
+  For `yesmerge`, it adds the tokens of the Codex and Gemini runs from the container's cycle
+  database: the review runs of `review_runs`, and the runs of the direction check of `challenges`,
+  `shadow_rankings` and `failed_challenge_runs`. It writes the step record after that. The report
+  prints the four token classes beside the list price, because a plan and the API bill them
+  differently.
 - **By size of change**: The roadmap folder holds the file count of upstream's change for each
   task. The report splits the first-pass rate by that count: 1 or 2 files against 3 or more. The
   outside test of spec tools used this split. The split leaves out the app task.

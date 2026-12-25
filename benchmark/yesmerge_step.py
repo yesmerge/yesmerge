@@ -1,6 +1,6 @@
 """The three parts of a step of the arm `yesmerge` that run apart from the arm's hand-over: the cap
 of the step, the lookup of an item's issue on a resume, and the tokens of the step's Codex and
-Gemini reviews. Each runs its commands in the primary checkout of the trajectory's container."""
+Gemini runs. Each runs its commands in the primary checkout of the trajectory's container."""
 
 import json
 import re
@@ -34,15 +34,23 @@ STOP_PROCESS = "kill -0 {pid} 2>/dev/null || exit 0\n{stop}\ntimeout 60 tail --p
 #: The most issues that one list of the repository reads.
 ISSUE_LIST_LIMIT = 1000
 _USAGE: TypeAdapter[UsageByModel] = TypeAdapter(UsageByModel)
-#: The reviewer session and the tokens of each review run recorded at or after `{start}` and before
-#: `{end}`, whose column `usage` holds tokens. `yesmerge review record` writes the column for a Codex
-#: or a Gemini run. `yesmerge sql` takes no parameters, and the text of `utc_text` holds no quote.
-REVIEW_TOKENS_QUERY = (
-    "SELECT reviewer_session_id, usage FROM review_runs WHERE recorded_at >= '{start}' AND recorded_at < '{end}' "
-    "AND usage IS NOT NULL ORDER BY recorded_at, id"
+#: The session and the tokens of each Codex and Gemini run that the cycle database recorded at or
+#: after `{start}` and before `{end}`: each review run of `review_runs`, and each run of the direction
+#: check, answered in `challenges` or `shadow_rankings`, or failed in `failed_challenge_runs`. A review
+#: run counts at its `recorded_at`, and a run of the direction check at its `ended_at`, the time of its
+#: write. The column `usage` holds the tokens of such a run, and stays NULL for a Claude run.
+#: `yesmerge sql` takes no parameters, and the text of `utc_text` holds no quote.
+CODEX_AND_GEMINI_TOKENS_QUERY = (
+    "SELECT session_id, usage FROM ("
+    "SELECT reviewer_session_id AS session_id, usage, recorded_at AS at, 0 AS source, id FROM review_runs "
+    "UNION ALL SELECT session_id, usage, ended_at, 1, id FROM challenges "
+    "UNION ALL SELECT session_id, usage, ended_at, 2, id FROM failed_challenge_runs "
+    "UNION ALL SELECT session_id, usage, ended_at, 3, id FROM shadow_rankings"
+    ") WHERE at >= '{start}' AND at < '{end}' AND usage IS NOT NULL AND session_id IS NOT NULL "
+    "ORDER BY at, source, id"
 )
-#: The column names that `yesmerge sql` prints first for `REVIEW_TOKENS_QUERY`.
-REVIEW_TOKENS_HEADER = "reviewer_session_id\tusage"
+#: The column names that `yesmerge sql` prints first for `CODEX_AND_GEMINI_TOKENS_QUERY`.
+CODEX_AND_GEMINI_TOKENS_HEADER = "session_id\tusage"
 
 
 class _PullRequest(FrozenModel):
@@ -161,21 +169,22 @@ def issue_of_item(trajectory: Trajectory, item: str) -> int | None:
     )
 
 
-def review_tokens(trajectory: Trajectory, start: datetime, end: datetime) -> UsageByModel:
-    """The tokens of the Codex and Gemini review runs recorded from `start` up to `end`, which
-    `yesmerge sql` reads from `review_runs` of the container's cycle database. The window takes the
-    reviews of every issue that the step's worker filed too, as `step_tokens` of `benchmark.run`
-    takes every Claude session of the window. The time of its record puts each run into one step
-    only, and `_record` of `benchmark.run` starts each window at the end of the one before. The column `usage` of a run holds the tokens of its whole reviewer session, so each session
-    counts once, with its newest run. A Claude reviewer leaves the column empty, and the step's
-    transcripts count its tokens."""
-    query = REVIEW_TOKENS_QUERY.format(start=utc_text(start), end=utc_text(end))
+def codex_and_gemini_tokens(trajectory: Trajectory, start: datetime, end: datetime) -> UsageByModel:
+    """The tokens of the Codex and Gemini runs recorded from `start` up to `end`, the review runs and
+    the runs of the direction check, answered or failed. `yesmerge sql` reads them from the
+    container's cycle database. The window takes the runs of every issue that the step's worker filed
+    too, as `step_tokens` of `benchmark.run` takes every Claude session of the window. The time of its
+    record puts each run into one step only, and `_record` of `benchmark.run` starts each window at
+    the end of the one before. The column `usage` of a run holds the tokens of its whole session, so
+    each session counts once, with its newest run. A Claude run leaves the column empty, and the
+    step's transcripts count its tokens."""
+    query = CODEX_AND_GEMINI_TOKENS_QUERY.format(start=utc_text(start), end=utc_text(end))
     printed = container.checked_run(
         trajectory.container, f"yesmerge sql --readonly {shlex.quote(query)}", trajectory.checkout
     )
     header, *rows = printed.splitlines()
-    if header != REVIEW_TOKENS_HEADER:
-        raise RunError(f"yesmerge sql printed the columns {header!r} in place of {REVIEW_TOKENS_HEADER!r}")
+    if header != CODEX_AND_GEMINI_TOKENS_HEADER:
+        raise RunError(f"yesmerge sql printed the columns {header!r} in place of {CODEX_AND_GEMINI_TOKENS_HEADER!r}")
     sessions = dict(row.split("\t") for row in rows)
     return summed_usage(_USAGE.validate_json(usage) for usage in sessions.values())
 
