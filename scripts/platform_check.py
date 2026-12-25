@@ -140,8 +140,8 @@ POLL_SECONDS = 1.0
 MARKER_POLL_SECONDS = 0.2
 #: The words of `yesmerge upgrade` when it refuses the yes of a process that UAC elevated.
 ELEVATED_REFUSAL = "runs as an elevated administrator"
-#: The line of the plugin's launcher on a guard call while the install marker stands.
-UPDATING_LINE = "YesMerge is updating; retry in a minute"
+#: The start of the refusal of the plugin's launcher on a guard call when an install outlasts its wait.
+UPDATING_LINE = "YesMerge is updating: the install marker"
 
 
 class Case(NamedTuple):
@@ -764,19 +764,20 @@ def ended_case(name: str, process: subprocess.Popen[str], seconds: float) -> Cas
 
 
 def updating_case(entries: Sequence[HookEntry], project: Path, ended: Callable[[], bool]) -> Case:
-    """Wait until the install marker stands or `ended` says that the upgrade ended. While the marker
-    stands, the plugin's guard must refuse an allowed call with `UPDATING_LINE`."""
+    """Wait until the install marker stands or `ended` says that the upgrade ended. The plugin's guard
+    must wait out the install that stands at the call: after the install, it allows an allowed call,
+    and when the marker still stands, it refuses the call with `UPDATING_LINE`."""
     name = "guard while updating"
     polled(lambda: installing(datetime.now(UTC)) or ended(), UPGRADE_WAIT_SECONDS, MARKER_POLL_SECONDS)
     if not installing(datetime.now(UTC)):
         return Case(name, False, f"the install marker {install_marker()} did not stand during the upgrade")
-    sample = Sample(name, "PreToolUse", "Bash", bash_call("ls"), "block")
+    sample = Sample(name, "PreToolUse", "Bash", bash_call("ls"), "allow")
     hook_input = json.dumps({**common_fields(sample, project), **sample.fields}).encode()
     runs = [run_hook(entry, hook_input, project) for entry in entries if reaches(entry, sample)]
-    # A marker that the install removed during the run lets the guard allow the call.
-    if not installing(datetime.now(UTC)):
-        return Case(name, False, f"the install marker {install_marker()} went away during the guard's run")
-    passed = any(run.status == BLOCK_STATUS and UPDATING_LINE in run.stderr for run in runs)
+    if installing(datetime.now(UTC)):
+        passed = any(run.status == BLOCK_STATUS and UPDATING_LINE in run.stderr for run in runs)
+    else:
+        passed = bool(runs) and all(run.status == 0 for run in runs)
     return Case(name, passed, "; ".join(run_text(run) for run in runs) or f"no hook entry of {TOOL_NAME} runs")
 
 

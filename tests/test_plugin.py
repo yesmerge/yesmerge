@@ -6,6 +6,8 @@ import json
 import os
 import re
 import subprocess
+import threading
+import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -14,6 +16,7 @@ from programs import shell_script_command, shell_tools_path
 
 from yesmerge.cli.standards import PACKAGE_SKILLS, output_styles_in
 from yesmerge.domain.guard import HOOK_TIMEOUT_SECONDS, guard_matcher
+from yesmerge.entry import INSTALL_MARKER_SECONDS
 
 PLUGIN = Path(__file__).parents[1] / "plugin"
 LAUNCHER = PLUGIN / "hooks" / "yesmerge-hook"
@@ -46,12 +49,24 @@ def test_each_output_style_of_the_plugin_equals_the_text_of_the_standards() -> N
     assert found == expected, "run `uv run python scripts/write_plugin_styles.py` and commit the files"
 
 
-def test_the_guard_hook_runs_on_the_matcher_of_windows_and_the_timeout_of_the_guard_s_entry() -> None:
+def launcher_setting(name: str) -> int:
+    """The number that the launcher sets in its variable `name`."""
+    (value,) = re.findall(rf"^{name}=(\d+)$", LAUNCHER.read_text(encoding="utf-8"), flags=re.MULTILINE)
+    return int(value)
+
+
+def test_the_guard_hook_runs_on_the_matcher_of_windows_and_waits_for_an_install_and_the_guard() -> None:
     """The one `hooks.json` serves every platform, so it holds the matcher of Windows, which adds the
-    PowerShell tool that only Windows offers."""
+    PowerShell tool that only Windows offers. Claude Code runs a call whose hook passed its timeout, so
+    the timeout holds the launcher's wait for an install and the timeout of the guard's entry."""
     (entry,) = HOOKS["PreToolUse"]
     (hook,) = entry["hooks"]
-    assert (entry["matcher"], hook["timeout"]) == (guard_matcher("windows"), HOOK_TIMEOUT_SECONDS)
+    timeout = HOOK_TIMEOUT_SECONDS + launcher_setting("INSTALL_WAIT_SECONDS")
+    assert (entry["matcher"], hook["timeout"]) == (guard_matcher("windows"), timeout)
+
+
+def test_the_launcher_counts_the_install_marker_for_its_life_in_the_program() -> None:
+    assert launcher_setting("MARKER_LIFE_MINUTES") * 60 == INSTALL_MARKER_SECONDS
 
 
 def test_each_hook_command_starts_at_the_plugin_root_and_holds_no_other_variable() -> None:
@@ -117,8 +132,20 @@ def test_the_launcher_runs_the_installed_program_when_path_finds_none(tmp_path: 
     assert (launched.returncode, launched.stdout) == (0, "installed hook session-end\n")
 
 
-#: The line of a guard call while an install of the program runs.
-UPDATING_LINE = "YesMerge is updating; retry in a minute\n"
+#: The refusal of a guard call after the wait for an install, with the age of the marker.
+UPDATING_LINE = re.compile(
+    r"YesMerge is updating: the install marker .+installing has stood for (\d+) s\. The install ends "
+    r"without the human, and the marker counts no more 10 minutes after the start of the install\. "
+    r"Retry the call in a minute\.\n"
+)
+#: The age of the install marker at the start of a test whose install runs.
+MARKER_AGE_MINUTES = 1
+#: The wait of the launcher copy that waits one second for an install.
+SHORT_WAIT_SECONDS = 1
+#: When the install of a test ends, after the start of the guard call.
+INSTALL_END_SECONDS = 1.5
+#: How much longer than its wait a launcher may run, such as in a slow Git Bash on Windows.
+SLOW_SHELL_SECONDS = 10
 
 
 def write_install_marker(database: Path, age_minutes: float) -> None:
@@ -130,17 +157,53 @@ def write_install_marker(database: Path, age_minutes: float) -> None:
     os.utime(marker, (changed, changed))
 
 
-@pytest.mark.parametrize(("hook", "status", "stderr"), [("guard", 2, UPDATING_LINE), ("session-start", 0, "")])
+def database_of(tmp_path: Path, named_database: bool) -> Path:
+    """The database that `YESMERGE_DB` names, or else the default one."""
+    return tmp_path / "other" / "yesmerge.db" if named_database else tmp_path / ".local/state/yesmerge/yesmerge.db"
+
+
+@pytest.mark.parametrize("hook", ["stop", "session-start", "session-end", "message-display"])
+def test_while_the_install_marker_stands_every_hook_but_the_guard_does_nothing(tmp_path: Path, hook: str) -> None:
+    write_program(tmp_path / ".local" / "bin", "installed")
+    write_install_marker(database_of(tmp_path, False), MARKER_AGE_MINUTES)
+    launched = launch(Machine(tmp_path, shell_tools_path(), tmp_path), hook, "--plugin")
+    assert (launched.returncode, launched.stdout, launched.stderr) == (0, "", "")
+
+
 @pytest.mark.parametrize("named_database", [False, True])
-def test_while_the_install_marker_stands_the_guard_refuses_and_every_other_hook_does_nothing(  # noqa: PLR0913 -- the fixture and the cases
-    tmp_path: Path, hook: str, status: int, stderr: str, named_database: bool
+def test_a_guard_call_waits_for_the_end_of_the_install_and_then_runs_the_guard(
+    tmp_path: Path, named_database: bool
 ) -> None:
     write_program(tmp_path / ".local" / "bin", "installed")
-    database = tmp_path / "other" / "yesmerge.db" if named_database else tmp_path / ".local/state/yesmerge/yesmerge.db"
-    write_install_marker(database, 1)
+    database = database_of(tmp_path, named_database)
+    write_install_marker(database, MARKER_AGE_MINUTES)
     machine = Machine(tmp_path, shell_tools_path(), tmp_path, database=database if named_database else None)
-    launched = launch(machine, hook, "--plugin")
-    assert (launched.returncode, launched.stdout, launched.stderr) == (status, "", stderr)
+    install_end = threading.Timer(INSTALL_END_SECONDS, (database.parent / "installing").unlink)
+    started = time.monotonic()
+    install_end.start()
+    launched = launch(machine, "guard", "--plugin")
+    assert (launched.returncode, launched.stdout, launched.stderr) == (0, "installed hook guard --plugin\n", "")
+    assert time.monotonic() - started >= INSTALL_END_SECONDS
+
+
+def test_a_guard_call_refuses_with_the_marker_s_age_when_the_install_outlasts_the_wait(tmp_path: Path) -> None:
+    """A copy of the launcher waits `SHORT_WAIT_SECONDS`, so that the test passes the wait quickly."""
+    launcher = tmp_path / "plugin" / "hooks" / LAUNCHER.name
+    launcher.parent.mkdir(parents=True)
+    text = LAUNCHER.read_text(encoding="utf-8")
+    launcher.write_text(
+        re.sub(r"^INSTALL_WAIT_SECONDS=\d+$", f"INSTALL_WAIT_SECONDS={SHORT_WAIT_SECONDS}", text, flags=re.MULTILINE),
+        encoding="utf-8",
+        newline="\n",
+    )
+    write_program(tmp_path / ".local" / "bin", "installed")
+    write_install_marker(database_of(tmp_path, False), MARKER_AGE_MINUTES)
+    launched = launch(Machine(tmp_path, shell_tools_path(), tmp_path), "guard", "--plugin", launcher=launcher)
+    assert (launched.returncode, launched.stdout) == (2, "")
+    refusal = UPDATING_LINE.fullmatch(launched.stderr)
+    assert refusal is not None, launched.stderr
+    shortest_age = MARKER_AGE_MINUTES * 60 + SHORT_WAIT_SECONDS
+    assert shortest_age <= int(refusal[1]) <= shortest_age + SLOW_SHELL_SECONDS
 
 
 def test_an_install_marker_older_than_ten_minutes_counts_no_more(tmp_path: Path) -> None:
