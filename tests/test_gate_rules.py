@@ -258,12 +258,13 @@ def facts_never_read() -> gate.CheckpointFacts:
     raise AssertionError("the facts were read")
 
 
-def checkpoint_facts(  # noqa: PLR0913 -- one model of the five would only repeat CheckpointFacts
+def checkpoint_facts(  # noqa: PLR0913 -- one model of the six would only repeat CheckpointFacts
     files: Sequence[ChangedFile] = (changed("src/app.py"),),
     checkpoints: Sequence[ComplexityCheckpoint] = MEASURED,
     diff: str = "",
     merge_base: str | None = BASE,
     binary_files_at_human: bool = True,
+    measures_complexity: bool = True,
 ) -> gate.CheckpointFacts:
     return gate.CheckpointFacts(
         files=files,
@@ -273,6 +274,7 @@ def checkpoint_facts(  # noqa: PLR0913 -- one model of the five would only repea
         head=HEAD,
         merge_base=never_read if merge_base is None else lambda: merge_base,
         binary_files_at_human=binary_files_at_human,
+        measures_complexity=measures_complexity,
     )
 
 
@@ -300,6 +302,13 @@ def checkpoint_facts(  # noqa: PLR0913 -- one model of the five would only repea
         (("auto", "auto"), partial(checkpoint_facts, merge_base="e" * 40), failed(
             "the branch has taken the default branch since its checkpoint; run the checkpoint again"
         )),
+        (("auto", "auto"), partial(checkpoint_facts, checkpoints=(), merge_base=None, measures_complexity=False), passed(
+            gate.NO_COMPLEXITY_DETAIL
+        )),
+        (("auto", "auto"), partial(checkpoint_facts, diff=BINARY_DIFF, measures_complexity=False), failed(
+            "a binary file at tier auto, which has no line count: logo.png; run: yesmerge tier demote <pr> "
+            "--trigger list-item --reason 'list item 11: \"a binary file\"'"
+        )),
     ],
     ids=[
         "tier-human",
@@ -311,6 +320,8 @@ def checkpoint_facts(  # noqa: PLR0913 -- one model of the five would only repea
         "old-head",
         "no-row",
         "stale-base",
+        "no-complexity-table",
+        "binary-without-a-complexity-table",
     ],
 )  # fmt: skip
 def test_the_checkpoint_of_a_tier_auto_pr(

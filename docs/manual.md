@@ -2120,6 +2120,9 @@ check `checkpoint` without a measure, so the tier-auto budget, the size smell an
 rule do not measure it. `yesmerge doctor --project .` prints a warning while the checkout holds no
 Python file, because then no PR of the project gets a measure.
 
+A project whose `yesmerge.toml` has no `[complexity]` table measures no PR either. Its PRs pass the
+check `checkpoint` without a checkpoint, and `yesmerge evidence run` records none.
+
 Every delta is taken from the merge base of the branch with the default branch of `origin`, which
 the command fetches first. A checkpoint measures each changed Python file at that merge base and at
 the head, so a merge of the default branch moves the base of the next checkpoint. A feature or
