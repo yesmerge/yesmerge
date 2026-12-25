@@ -329,6 +329,89 @@ def python_repository(tmp_path: Path, make_repository: MakeRepository) -> tuple[
     return repository, git(repository, "rev-parse", "HEAD")
 
 
+def test_a_discard_reverts_each_change_removes_each_untracked_file_and_keeps_the_ignored_ones(
+    python_repository: tuple[Path, str],
+) -> None:
+    repository, commit = python_repository
+    (repository / "app" / "edited.py").write_text("edited = 2\n", encoding="utf-8")
+    git(repository, "rm", "--cached", "--quiet", "app/edited.py")
+    git(repository, "rm", "--quiet", "app/gone.py")
+    git(repository, "mv", "app/moved.py", "app/renamed.py")
+    (repository / "app" / "kept.py").write_text("kept = 2\n", encoding="utf-8")
+    git(repository, "add", "app/kept.py")
+    (repository / "app" / "kept.py").write_text("kept = 1\n", encoding="utf-8")
+    (repository / "app" / "staged.py").write_text("staged = 1\n", encoding="utf-8")
+    git(repository, "add", "app/staged.py")
+    (repository / "notes").mkdir()
+    (repository / "notes" / "draft.md").write_text("draft\n", encoding="utf-8")
+    (repository / "build").mkdir()
+    (repository / "build" / "generated.py").write_text("generated = 1\n", encoding="utf-8")
+    assert sorted(origin_git.discard_changes(repository, CALL_TIMEOUT)) == [
+        "app/edited.py",
+        "app/gone.py",
+        "app/kept.py",
+        "app/moved.py",
+        "app/renamed.py",
+        "app/staged.py",
+        "notes/draft.md",
+    ]
+    assert origin_git.is_clean(repository, CALL_TIMEOUT)
+    assert git(repository, "rev-parse", "HEAD") == commit
+    assert (repository / "app" / "edited.py").read_text(encoding="utf-8") == "edited = 1\n"
+    assert not (repository / "notes").exists()
+    assert (repository / "build" / "generated.py").exists()
+
+
+def _a_new_folder(repository: Path) -> Path:
+    return repository / "clone"
+
+
+def _the_path_of_a_deleted_tracked_file(repository: Path) -> Path:
+    (repository / "app" / "moved.py").unlink()
+    return repository / "app" / "moved.py"
+
+
+def _a_folder_whose_ignore_rule_the_worker_removed(repository: Path) -> Path:
+    """`HEAD` ignores `build/`, and the worker's edit of `.gitignore` removes that rule."""
+    (repository / ".gitignore").write_text("", encoding="utf-8")
+    return repository / "build"
+
+
+@pytest.mark.parametrize(
+    "place",
+    [_a_new_folder, _the_path_of_a_deleted_tracked_file, _a_folder_whose_ignore_rule_the_worker_removed],
+    ids=["new-folder", "deleted-tracked-file", "removed-ignore-rule"],
+)
+def test_a_discard_keeps_a_nested_repository_with_its_commit_and_every_edit(
+    python_repository: tuple[Path, str], place: Callable[[Path], Path]
+) -> None:
+    """A worker cloned a repository into the worktree and committed in it."""
+    repository, _ = python_repository
+    (repository / "app" / "edited.py").write_text("edited = 2\n", encoding="utf-8")
+    nested = place(repository)
+    git(repository, "init", "--quiet", str(nested))
+    (nested / "work.txt").write_text("work\n", encoding="utf-8")
+    git(nested, "add", "work.txt")
+    git(nested, "-c", "user.name=worker", "-c", "user.email=worker@example.com", "commit", "--quiet", "-m", "work")
+    with pytest.raises(YesMergeError, match="holds the nested repository .*, so the discard keeps every edit"):
+        origin_git.discard_changes(repository, CALL_TIMEOUT)
+    assert git(nested, "log", "--format=%s") == "work"
+    assert (repository / "app" / "edited.py").read_text(encoding="utf-8") == "edited = 2\n"
+
+
+def test_a_discard_keeps_a_file_that_only_the_discarded_ignore_rule_ignores_and_raises(
+    python_repository: tuple[Path, str],
+) -> None:
+    """The worker's edit of `.gitignore` ignores `scratch/`, which the rule of `HEAD` does not."""
+    repository, _ = python_repository
+    (repository / ".gitignore").write_text("build/\nscratch/\n", encoding="utf-8")
+    (repository / "scratch").mkdir()
+    (repository / "scratch" / "kept.txt").write_text("kept\n", encoding="utf-8")
+    with pytest.raises(YesMergeError, match="still has changed or untracked files after the discard"):
+        origin_git.discard_changes(repository, CALL_TIMEOUT)
+    assert (repository / "scratch" / "kept.txt").exists()
+
+
 def test_the_python_files_and_the_changed_ones_count_untracked_files_and_skip_ignored_ones_and_dated_records(
     python_repository: tuple[Path, str],
 ) -> None:
