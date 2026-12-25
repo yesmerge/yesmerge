@@ -34,6 +34,12 @@ SESSIONS = [
         "startedAt": 0,
     },
 ]
+#: The open human-action issues: issue 12 for a command of #9, issue 13 for a command of #90, and issue 14.
+HUMAN_ACTIONS = [
+    {"number": 12, "body": '**Why:** Run it.\n\n**Source:** command 1 of the section "After the merge" of #9\n'},
+    {"number": 13, "body": '**Why:** Run it.\n\n**Source:** command 1 of the section "After the merge" of #90\n'},
+    {"number": 14, "body": "**Why:** Sign in.\n\n**Source:** the session of PR #9\n"},
+]
 
 
 @pytest.fixture
@@ -77,18 +83,21 @@ class CapCase(NamedTuple):
                 {"pr": 9, "stage": 0, "closed_at": "2027-01-04T08:00:00+00:00", "note": CAP_REASON},
                 {"pr": 9, "stage": 3, "closed_at": "2027-01-04T09:00:00+00:00", "note": CAP_REASON},
             ],
-            ["gh issue close 7"],
+            ["yesmerge backlog drop 12", "gh issue close 7"],
             Cap(resolved_stage=3),
         ),
         CapCase(
             [{"number": 9, "state": "OPEN"}],
             [{"pr": 9, "stage": 0, "closed_at": "2027-01-04T09:00:00+00:00", "note": CAP_REASON}],
-            ["gh pr close 9", "yesmerge backlog drop 7"],
+            ["yesmerge backlog drop 12", "gh pr close 9", "yesmerge backlog drop 7"],
             Cap(resolved_stage=0),
         ),
         CapCase(
             [{"number": 9, "state": "OPEN"}],
-            [{"pr": 9, "stage": 0, "closed_at": "2027-01-04T09:00:00+00:00", "note": "the probe failed"}],
+            [
+                {"pr": 9, "stage": 0, "closed_at": "2027-01-04T08:00:00+00:00", "note": CAP_REASON},
+                {"pr": 9, "stage": 0, "closed_at": "2027-01-04T09:00:00+00:00", "note": "the probe failed"},
+            ],
             ["gh pr close 9", "yesmerge backlog drop 7"],
             Cap(),
         ),
@@ -100,7 +109,7 @@ class CapCase(NamedTuple):
         "in a delivery before its merge",
         "on a resume after its merge",
         "on a resume of a delivery before its merge",
-        "on a resume after a delivery that another reason closed",
+        "on a resume after a newer delivery that another reason closed",
     ],
 )
 def test_the_cap_of_a_yesmerge_item_ends_its_delivery_or_drops_its_issue(fake_docker: Path, case: CapCase) -> None:
@@ -110,7 +119,7 @@ def test_the_cap_of_a_yesmerge_item_ends_its_delivery_or_drops_its_issue(fake_do
         ("gh pr list --head backlog/7", json.dumps(case.pulls), 0),
         ("yesmerge deliveries --json", json.dumps({"deliveries": case.deliveries}), 0),
         ("claude agents --json", json.dumps(SESSIONS), 0),
-        sequences={"--label human-action": [("[]", 0), ('[{"number": 12}]', 0)]},
+        ("--label human-action", json.dumps(HUMAN_ACTIONS), 0),
     )
 
     cap = cap_item(trajectory(TOY_ROADMAP), 7)
