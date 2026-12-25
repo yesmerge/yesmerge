@@ -6,8 +6,6 @@ import json
 import os
 import re
 import subprocess
-import threading
-import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -55,14 +53,15 @@ def launcher_setting(name: str) -> int:
     return int(value)
 
 
-def test_the_guard_hook_runs_on_the_matcher_of_windows_and_waits_for_an_install_and_the_guard() -> None:
+def test_the_guard_hook_runs_on_the_matcher_of_windows_and_waits_out_an_install_and_the_guard() -> None:
     """The one `hooks.json` serves every platform, so it holds the matcher of Windows, which adds the
-    PowerShell tool that only Windows offers. Claude Code runs a call whose hook passed its timeout, so
-    the timeout holds the launcher's wait for an install and the timeout of the guard's entry."""
+    PowerShell tool that only Windows offers. The launcher waits for an install for up to the marker's
+    life, so the timeout holds that life and the timeout of the guard's entry. A call whose hook timed
+    out or failed runs unless the hook blocks on a failure."""
     (entry,) = HOOKS["PreToolUse"]
     (hook,) = entry["hooks"]
-    timeout = HOOK_TIMEOUT_SECONDS + launcher_setting("INSTALL_WAIT_SECONDS")
-    assert (entry["matcher"], hook["timeout"]) == (guard_matcher("windows"), timeout)
+    assert (entry["matcher"], hook["onFailure"]) == (guard_matcher("windows"), "block")
+    assert hook["timeout"] >= INSTALL_MARKER_SECONDS + HOOK_TIMEOUT_SECONDS
 
 
 def test_the_launcher_counts_the_install_marker_for_its_life_in_the_program() -> None:
@@ -132,20 +131,10 @@ def test_the_launcher_runs_the_installed_program_when_path_finds_none(tmp_path: 
     assert (launched.returncode, launched.stdout) == (0, "installed hook session-end\n")
 
 
-#: The refusal of a guard call after the wait for an install, with the age of the marker.
-UPDATING_LINE = re.compile(
-    r"YesMerge is updating: the install marker .+installing has stood for (\d+) s\. The install ends "
-    r"without the human, and the marker counts no more 10 minutes after the start of the install\. "
-    r"Retry the call in a minute\.\n"
-)
 #: The age of the install marker at the start of a test whose install runs.
 MARKER_AGE_MINUTES = 1
-#: The wait of the launcher copy that waits one second for an install.
-SHORT_WAIT_SECONDS = 1
-#: When the install of a test ends, after the start of the guard call.
-INSTALL_END_SECONDS = 1.5
-#: How much longer than its wait a launcher may run, such as in a slow Git Bash on Windows.
-SLOW_SHELL_SECONDS = 10
+#: A `sleep` that records its argument in `{slept}` and then runs `{install_end}`, the end of the install.
+SLEEP_PROGRAM = '#!/bin/sh\necho "$1" > "{slept}"\n{install_end}\n'
 
 
 def write_install_marker(database: Path, age_minutes: float) -> None:
@@ -170,40 +159,37 @@ def test_while_the_install_marker_stands_every_hook_but_the_guard_does_nothing(t
     assert (launched.returncode, launched.stdout, launched.stderr) == (0, "", "")
 
 
-@pytest.mark.parametrize("named_database", [False, True])
-def test_a_guard_call_waits_for_the_end_of_the_install_and_then_runs_the_guard(
-    tmp_path: Path, named_database: bool
+def sleep_ending_the_install(tmp_path: Path, install_end: str) -> tuple[str, Path]:
+    """A `PATH` whose `sleep` runs `install_end`, a shell command, and the file in which the `sleep`
+    records its argument. The launcher waits only through `sleep`, so the record shows the wait."""
+    folder = tmp_path / "sleep-program"
+    folder.mkdir()
+    slept = tmp_path / "slept"
+    program = folder / "sleep"
+    program.write_text(
+        SLEEP_PROGRAM.format(slept=slept.as_posix(), install_end=install_end), encoding="utf-8", newline="\n"
+    )
+    program.chmod(0o755)
+    return os.pathsep.join([str(folder), shell_tools_path()]), slept
+
+
+@pytest.mark.parametrize(
+    ("named_database", "install_end"),
+    [(False, "rm -f"), (True, "rm -f"), (False, "touch -t 200001010000")],
+    ids=["marker-removed", "marker-removed-beside-a-named-database", "marker-older-than-its-life"],
+)
+def test_a_guard_call_waits_until_the_install_marker_is_gone_or_stale_and_then_runs_the_guard(
+    tmp_path: Path, named_database: bool, install_end: str
 ) -> None:
     write_program(tmp_path / ".local" / "bin", "installed")
     database = database_of(tmp_path, named_database)
     write_install_marker(database, MARKER_AGE_MINUTES)
-    machine = Machine(tmp_path, shell_tools_path(), tmp_path, database=database if named_database else None)
-    install_end = threading.Timer(INSTALL_END_SECONDS, (database.parent / "installing").unlink)
-    started = time.monotonic()
-    install_end.start()
+    marker = (database.parent / "installing").as_posix()
+    path, slept = sleep_ending_the_install(tmp_path, f'{install_end} "{marker}"')
+    machine = Machine(tmp_path, path, tmp_path, database=database if named_database else None)
     launched = launch(machine, "guard", "--plugin")
     assert (launched.returncode, launched.stdout, launched.stderr) == (0, "installed hook guard --plugin\n", "")
-    assert time.monotonic() - started >= INSTALL_END_SECONDS
-
-
-def test_a_guard_call_refuses_with_the_marker_s_age_when_the_install_outlasts_the_wait(tmp_path: Path) -> None:
-    """A copy of the launcher waits `SHORT_WAIT_SECONDS`, so that the test passes the wait quickly."""
-    launcher = tmp_path / "plugin" / "hooks" / LAUNCHER.name
-    launcher.parent.mkdir(parents=True)
-    text = LAUNCHER.read_text(encoding="utf-8")
-    launcher.write_text(
-        re.sub(r"^INSTALL_WAIT_SECONDS=\d+$", f"INSTALL_WAIT_SECONDS={SHORT_WAIT_SECONDS}", text, flags=re.MULTILINE),
-        encoding="utf-8",
-        newline="\n",
-    )
-    write_program(tmp_path / ".local" / "bin", "installed")
-    write_install_marker(database_of(tmp_path, False), MARKER_AGE_MINUTES)
-    launched = launch(Machine(tmp_path, shell_tools_path(), tmp_path), "guard", "--plugin", launcher=launcher)
-    assert (launched.returncode, launched.stdout) == (2, "")
-    refusal = UPDATING_LINE.fullmatch(launched.stderr)
-    assert refusal is not None, launched.stderr
-    shortest_age = MARKER_AGE_MINUTES * 60 + SHORT_WAIT_SECONDS
-    assert shortest_age <= int(refusal[1]) <= shortest_age + SLOW_SHELL_SECONDS
+    assert slept.read_text(encoding="utf-8") == "1\n"
 
 
 def test_an_install_marker_older_than_ten_minutes_counts_no_more(tmp_path: Path) -> None:

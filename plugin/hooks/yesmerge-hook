@@ -15,12 +15,12 @@
 # Claude Code shows and ignores.
 #
 # While an install of the program runs, the launcher runs no program, and every hook but `guard` exits 0.
-# A guard call reads the install marker again each second, for up to INSTALL_WAIT_SECONDS, and runs the
-# guard once the install has ended. When the install still runs after the wait, the guard call prints
-# how long the marker has stood on standard error, and exits 2. Claude Code runs a call whose hook
-# passed its `timeout`, so the guard's `timeout` in `hooks.json` holds the wait and the guard's run.
-# An install runs while the file `installing` beside the database changed within the last
-# MARKER_LIFE_MINUTES.
+# A guard call reads the install marker again each second, and runs the guard once the install has
+# ended. An install runs while the file `installing` beside the database changed within the last
+# MARKER_LIFE_MINUTES, so the wait ends within MARKER_LIFE_MINUTES. The guard's `timeout` in `hooks.json`
+# holds the wait and the guard's run. Its `onFailure: "block"` makes Claude Code refuse a call whose hook
+# timed out or failed to start, which Claude Code would otherwise run. The guard logs a marker that
+# outlived its life, as `yesmerge.hooks.stale_marker` says.
 # The database lies in the folder of `YESMERGE_DB` when the variable is set, and in
 # `~/.local/state/yesmerge` otherwise. Both the upgrade of `yesmerge upgrade` and the deploy of
 # `scripts/release.py` write that file. uv rewrites the files of the program during the install.
@@ -48,8 +48,6 @@ has_project_file() {
     return 1
 }
 
-# The longest wait of a guard call for the end of an install.
-INSTALL_WAIT_SECONDS=120
 # The age at which the install marker counts no more, `INSTALL_MARKER_SECONDS` of `yesmerge.entry`.
 MARKER_LIFE_MINUTES=10
 
@@ -65,17 +63,7 @@ if install_runs; then
     if [ "${1-}" != "guard" ]; then
         exit 0
     fi
-    deadline=$(($(date +%s) + INSTALL_WAIT_SECONDS))
     while install_runs; do
-        now=$(date +%s)
-        if [ "$now" -ge "$deadline" ]; then
-            # A `date` without `-r`, such as on BusyBox, leaves the wait as the shortest age.
-            written=$(date -r "$marker" +%s 2> /dev/null) || written=$((now - INSTALL_WAIT_SECONDS))
-            echo "YesMerge is updating: the install marker $marker has stood for $((now - written)) s." \
-                "The install ends without the human, and the marker counts no more $MARKER_LIFE_MINUTES minutes after" \
-                "the start of the install. Retry the call in a minute." >&2
-            exit 2
-        fi
         sleep 1
     done
 fi

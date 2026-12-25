@@ -217,9 +217,9 @@ plugin can fail until the upgrade.
 keeps each add-on of the tool. While it installs, it holds the lock of `yesmerge service install`,
 pauses the scheduled jobs and holds the install marker `installing` beside the database. While the
 marker stands, the plugin's guard holds each call until the install ends, and then judges the call.
-After 120 seconds of the wait, the guard refuses the call with the line "YesMerge is updating", which
-names how long the marker has stood. Every other hook of the plugin does nothing while the marker
-stands. A marker older than 10 minutes counts no more. When `yesmerge standards install` or a probe of the new release fails, the upgrade installs
+Every other hook of the plugin does nothing while the marker stands. A marker older than 10 minutes
+counts no more: the guard then judges the call, and logs the marker once at ERROR in the hook log,
+for the runner's health step. When `yesmerge standards install` or a probe of the new release fails, the upgrade installs
 the release before again. Each upgrade appends its outcome to the hook log.
 
 On native Windows, a running process of YesMerge holds the files of the tool, so

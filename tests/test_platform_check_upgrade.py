@@ -722,32 +722,17 @@ def test_main_runs_the_phase_upgrade_on_the_project(
     assert capsys.readouterr().out == "pass upgrade: ok\n"
 
 
-#: A fake guard that allows the call at once.
-ALLOWING_GUARD = "import sys\nsys.exit(0)\n"
-#: A fake guard that refuses the call as the launcher does after its wait for an install.
-REFUSING_GUARD = (
-    "import sys\nprint('YesMerge is updating: the install marker x has stood for 120 s.', file=sys.stderr)\n"
-    "sys.exit(2)\n"
-)
-
-
-@pytest.mark.parametrize(
-    ("guard", "passed"),
-    [(ALLOWING_GUARD, False), (REFUSING_GUARD, True), ("import sys\nsys.exit(2)\n", False)],
-    ids=["allowed-during-the-install", "refused-after-the-wait", "refused-without-the-line"],
-)
-def test_a_guard_run_that_ends_while_the_marker_stands_passes_only_with_the_refusal_after_the_wait(  # noqa: PLR0913 -- the fixtures and the cases
-    database_folder: Path, tmp_path: Path, guard: str, passed: bool
-) -> None:
-    """A guard that allows the call while the install runs waited for no install."""
-    (database_folder / "installing").touch()
+def test_a_guard_run_that_ends_while_the_marker_stands_fails_the_case(database_folder: Path, tmp_path: Path) -> None:
+    """A guard that answers while the install runs waited for no install."""
+    marker = database_folder / "installing"
+    marker.touch()
     hook = tmp_path / "guard.py"
-    hook.write_text(guard, encoding="utf-8")
+    hook.write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
     entries = [HookEntry("PreToolUse", "Bash", {"command": sys.executable, "args": [str(hook)]}, None)]
 
     case = platform_check.updating_case(entries, tmp_path, lambda: False)
 
-    assert (case.name, case.passed) == ("guard while updating", passed)
+    assert case == Case("guard while updating", False, f"the guard's run ended while the install marker {marker} stood")
 
 
 @pytest.mark.parametrize(("status", "passed"), [(0, True), (2, False)])

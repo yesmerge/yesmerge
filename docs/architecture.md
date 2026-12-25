@@ -93,7 +93,8 @@ standard, a skill or a prompt gives to `--label`.
   `yesmerge upgrade <version>` installs it with the install of `src/yesmerge/origins/uv_tool.py`.
   That install also serves the deploy of `scripts/release.py`. It pauses each loaded job with
   `paused` of the job's scheduler. The plugin's launcher, `plugin/hooks/yesmerge-hook`, holds each
-  guard call for up to 120 seconds while the install marker `installing` stands beside the database. On native Windows,
+  guard call while the install marker `installing` stands beside the database. The guard logs a
+  marker older than its life once, at ERROR, in `src/yesmerge/hooks/stale_marker.py`. On native Windows,
   `yesmerge upgrade <version>` registers the one-time task `\YesMerge\upgrade` of
   `src/yesmerge/origins/task_scheduler.py`, which runs the install at the next sign-in from uv's
   cache, with `--from-cache`.

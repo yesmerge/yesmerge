@@ -23,8 +23,9 @@ from yesmerge.store.logs import HOOK_LOG, append_log_line
 STATE_FILE_NAME = "upgrade.json"
 #: The steps that a claim lets one session start take: the start of the daily check of the newest
 #: release, the offer of that release or the reminder of a Windows upgrade, and the outcome of a
-#: Windows upgrade.
-ClaimedStep = Literal["check", "offer", "outcome"]
+#: Windows upgrade. The claim of `stale-marker` lets one guard run log a stale install marker, and
+#: holds the time of the marker's last write in place of a day.
+ClaimedStep = Literal["check", "offer", "outcome", "stale-marker"]
 #: The step at which a pin resumes: the removal of the marketplace, its add at the program's tag, or
 #: the install of the plugin at each recorded scope.
 PinStep = Literal["remove", "add", "install"]

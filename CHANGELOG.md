@@ -21,8 +21,7 @@ as the notes of the GitHub release.
   release notes, when the program comes from PyPI. Answer "upgrade", "later", which stops the
   question for 7 days, or "later <days>". On macOS and Linux, `yesmerge upgrade <the version>` installs the release
   at once, keeps the add-ons of the tool, pauses the scheduled jobs, and moves the plugin to the new
-  release. While an install runs, the plugin's guard holds each call until the install ends, for up
-  to 120 seconds. On native Windows, the upgrade runs at your next Windows sign-in, or at once
+  release. While an install runs, the plugin's guard holds each call until the install ends. On native Windows, the upgrade runs at your next Windows sign-in, or at once
   after "upgrade now", and the next session that you open tells you its outcome.
 - `[release] steps` of `yesmerge.toml` opts a project into the weekly release. From Sunday 06:00,
   the runner pass files one issue a week with the label `release`, whose worker releases the project

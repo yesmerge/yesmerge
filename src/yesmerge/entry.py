@@ -100,10 +100,12 @@ def _write_utf_8() -> None:
 
 
 def _guarded_run(run: GuardRun) -> int:
-    """Run the guard's run `run`. A failure to import the guard or to finish its run is logged, printed as the
+    """Report a stale install marker, and run the guard's run `run`. A failure to import the guard or to finish its run is logged, printed as the
     context that Claude Code shows the session and on standard error, and exits 0 so that the call
     runs, as `_answer` of `yesmerge.hooks.guard` prints a failure that the guard caught. A failure to
     write the log line joins the printed failure."""
+    if stale_install_marker(datetime.now(UTC)):
+        _report_the_stale_marker()
     try:
         from yesmerge.hooks.guard import guard
 
@@ -118,6 +120,17 @@ def _guarded_run(run: GuardRun) -> int:
         print(failure, file=sys.stderr)
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": failure}}))
         return 0
+
+
+def _report_the_stale_marker() -> None:
+    """Log the stale install marker, as `report_stale_marker` of `yesmerge.hooks.stale_marker` says. A
+    failure of the report joins the guard log, and leaves the guard to judge the call."""
+    try:
+        from yesmerge.hooks.stale_marker import report_stale_marker
+
+        report_stale_marker(datetime.now(UTC))
+    except Exception as error:  # noqa: BLE001 - the guard still judges the call
+        append_guard_error(datetime.now(UTC), f"the report of a stale install marker failed: {_error_text(error)}")
 
 
 def _error_text(error: Exception) -> str:
@@ -156,11 +169,23 @@ def install_marker() -> Path:
 
 def installing(at: datetime) -> bool:
     """Whether the install marker stands, written less than `INSTALL_MARKER_SECONDS` before `at`."""
+    age = _marker_age(at)
+    return age is not None and age < INSTALL_MARKER_SECONDS
+
+
+def stale_install_marker(at: datetime) -> bool:
+    """Whether the install marker stands, written `INSTALL_MARKER_SECONDS` or more before `at`."""
+    age = _marker_age(at)
+    return age is not None and age >= INSTALL_MARKER_SECONDS
+
+
+def _marker_age(at: datetime) -> float | None:
+    """The seconds from the last write of the install marker to `at`, or None without a marker."""
     try:
         written = install_marker().stat().st_mtime
     except FileNotFoundError:
-        return False
-    return at.timestamp() - written < INSTALL_MARKER_SECONDS
+        return None
+    return at.timestamp() - written
 
 
 def _database_path() -> Path:
