@@ -321,11 +321,11 @@ def test_main_adds_a_removal_without_the_docker_program_to_the_failed_cases_of_t
     fake_docker: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     write_answers(fake_docker, ("platform_check.py before", "fail a: no\nfail b: no", 1))
-    steps = linux_scenario.run_steps
+    real_run_steps = linux_scenario.run_steps
 
     def steps_then_no_docker(container: str, files: dict[str, str], with_b: bool) -> int:
         """Run the real steps, then take the Docker program away before the removal of the container."""
-        failed = steps(container, files, with_b)
+        failed = real_run_steps(container, files, with_b)
         monkeypatch.setattr(container_tools, "DOCKER", (str(fake_docker.parent / "no-docker"),))
         return failed
 
