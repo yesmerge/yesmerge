@@ -49,8 +49,8 @@ from yesmerge.store.tier_changes import add_tier_change, tier_changes_of, tier_c
 #: The cause of the human's `yesmerge tier set`.
 SET_CAUSE = "set by the human"
 _STATES = TypeAdapter(list[TierState])
-#: The PR comment of a contradiction that moves no tier: its title, and the note after the reason. The
-#: note names no command, because `yesmerge tier demote` and `yesmerge challenge pr` both post it.
+#: The PR comment of a contradiction that moves no tier: its title, and the note after the reason.
+#: `yesmerge challenge pr` posts it, after an answer of the challenger at the signal `contradiction`.
 KEPT_TITLE = f"**Tier kept**, trigger `{CONTRADICTION_TRIGGER}`"
 KEPT_NOTE = (
     "`[tiers.human] contradictions` is at `auto`, so a contradiction with a PR of another session moves no tier."

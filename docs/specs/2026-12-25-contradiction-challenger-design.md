@@ -191,8 +191,8 @@ changes the PR and lets it merge. At `change-rewrite`, `_act` prints the verdict
 
 | Answer | Tier at `contradictions = "auto"` | Tier at `contradictions = "human"` | The agent's row in the skill |
 |---|---|---|---|
-| `keep this choice` | kept | human, trigger `contradiction` | file one backlog issue with `--after <pr> <n>`, for a merged other PR only when the verdict names a place; record the choice under **Decisions I made**, in the place that the cycle standard gives for the PR's tier; continue |
-| `take the other choice` | kept | human, trigger `contradiction` | change the PR as the verdict says; run the tests of the touched files; record the choice under **Decisions I made**, in the place that the cycle standard gives for the PR's tier; continue |
+| `keep this choice` | kept | human, trigger `contradiction` | file one backlog issue with `--after <pr> <n>`, for a merged other PR only when the verdict names a place; record the choice under **Decisions I made** in the PR body, at either tier, so that `other.md` of a later challenger holds the settlement; continue |
+| `take the other choice` | kept | human, trigger `contradiction` | change the PR as the verdict says; run the tests of the touched files; record the choice under **Decisions I made** in the PR body, at either tier, so that `other.md` of a later challenger holds the settlement; continue |
 | `ask the human` | human, list item 9 | human, list item 9 | write the decision brief of a direction check; stop |
 
 For S8, the command calls `tier.move` with the trigger `contradiction` on a tier-auto PR, and

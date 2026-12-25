@@ -637,7 +637,7 @@ command that starts the check for such an edit of any size, a `yesmerge challeng
 **Demotion.** When, during the work, the diff of a PR at tier auto comes to match an item at
 `human` of the tier-human list, run `yesmerge tier demote <pr> --trigger list-item --reason "<why>"`,
 without asking. Write the item in the reason as the tier line writes it, `list item N: "<the item>"`.
-The command moves the PR to tier human, or prints why the PR keeps its tier. A command also
+The command moves the PR to tier human. A command also
 demotes a PR on its own, such as `yesmerge challenge pr`, or `yesmerge complexity checkpoint`, which
 measures the PR after each round of the review. After each demotion, keep the tier line as the PR
 opened with it, because the gate's check `intake_line` compares the line with the PR's first tier.
