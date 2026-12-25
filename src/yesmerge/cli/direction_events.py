@@ -104,13 +104,13 @@ class PullRequestRecords:
 
 
 def events_of_signal(records: PullRequestRecords, signal: PullRequestSignal) -> list[SignalEvent]:
-    """The events of the signal on the work item's pull request. The signal `failed-fixes` has none. A finding of the
-    stored runs of the page review raises no event."""
+    """The events of the signal on the work item's pull request. The signals `failed-fixes` and `contradiction` have
+    none. A finding of the stored runs of the page review raises no event."""
     connection, item, config = records.connection, records.item, records.config
     match signal:
         case "escalation":
             return escalation_events(stage_e_findings_of_work_item(connection, item.id))
-        case "failed-fixes":
+        case "failed-fixes" | "contradiction":
             return []
         case "second-review":
             return _second_review_events(records)

@@ -43,6 +43,7 @@ from yesmerge.domain.direction import (
     MERGING_ANSWERS,
     ExitCause,
     SignalEvent,
+    answer_words,
     read_answer,
 )
 from yesmerge.domain.model_roles import EFFORT_OF_ROLE, MODEL_OF_ROLE, ModelRole
@@ -58,7 +59,7 @@ from yesmerge.models.challenges import (
     second_review_key,
 )
 from yesmerge.models.complexity import CheckpointKind
-from yesmerge.models.github import Comment, DiffComment, IssueReference, PullRequestComments
+from yesmerge.models.github import Comment, DiffComment, IssueReference, PullRequestComments, PullRequestState
 from yesmerge.models.reviews import FixDisposition, NewReviewFinding, NewReviewRun
 from yesmerge.models.tier_changes import Tier
 from yesmerge.models.usage import TokenCounts
@@ -481,7 +482,7 @@ def test_the_diff_comes_from_github_or_from_local_git_when_github_refuses_it(  #
     fake_github.add(PR, BRANCH, "OPEN")
     fake_github.diff_too_large, fake_github.merge_base, fake_github.head_sha = too_large, "base1", "head1"
     case = dataclasses.replace(prompt_case(None, ProjectConfig()), timeout=CALL_TIMEOUT)
-    assert (challenge.pull_request_diff(case), fake_github.compared) == (diff, compared)
+    assert (challenge.pull_request_diff(case, PR), fake_github.compared) == (diff, compared)
 
 
 def test_the_requirement_of_a_backlog_branch_holds_the_parent_issue(
@@ -1187,8 +1188,11 @@ def test_the_settings_file_of_a_run_lets_the_challenger_read_the_state_of_an_iss
     )
 
 
-def prompt_case(event: SignalEvent | None, config: ProjectConfig) -> challenge.ChallengeCase:
-    """The case of a sample pull request whose prompt reads `event` and `config`."""
+def prompt_case(
+    event: SignalEvent | None, config: ProjectConfig, signal: PullRequestSignal = "failed-fixes"
+) -> challenge.ChallengeCase:
+    """The case of a sample pull request whose prompt reads `event` and `config`, at the signal of the
+    event, or at `signal`, a signal without an event, when the case has no event."""
     return challenge.ChallengeCase(
         project=Project(id=1, repo="acme/widget", primary_checkout=Path("<checkout>")),
         config=config,
@@ -1196,7 +1200,7 @@ def prompt_case(event: SignalEvent | None, config: ProjectConfig) -> challenge.C
         work_item_id=1,
         branch="feature",
         tier="auto",
-        signal="escalation" if event is None else event.signal,
+        signal=signal if event is None else event.signal,
         event=event,
         protected_texts={},
         timeout=10,
@@ -1295,7 +1299,7 @@ def test_the_prompt_holds_only_the_paragraph_of_its_own_signal(tmp_path: Path, s
     assert [other for other in PULL_REQUEST_PROMPT_SIGNALS if opening_words(other) in prompt] == [signal]
 
 
-@pytest.mark.parametrize("signal", PULL_REQUEST_PROMPT_SIGNALS)
+@pytest.mark.parametrize("signal", [signal for signal in PULL_REQUEST_PROMPT_SIGNALS if signal != "contradiction"])
 def test_each_answer_that_the_prompt_names_fits_its_signal(tmp_path: Path, signal: PullRequestSignal) -> None:
     """The answer line of every prompt once gave `keep, apply the fix` as its example, and a
     challenger at the signal `complexity` copied it, so the code refused the report."""
@@ -1306,6 +1310,24 @@ def test_each_answer_that_the_prompt_names_fits_its_signal(tmp_path: Path, signa
     assert named
     for text in named:
         read_answer(f"## Verdict\n\nANSWER: {text}\nOUTSIDE: none\nCAUSE: code", signal, tmp_path)
+
+
+@pytest.mark.parametrize("answer", ["keep", "change-rewrite", "change"])
+def test_the_prompt_at_contradiction_names_each_answer_of_the_signal_and_its_material(
+    tmp_path: Path, answer: Answer
+) -> None:
+    """The challenger at the signal `contradiction` answers in the words of the signal, which the
+    command reads, and reads the files of the contradiction that the material holds."""
+    request = challenge.PullRequestChallenge(
+        pr=PR, signal="contradiction", reason="the choices", finding=None, other=94
+    )
+    prompt = challenge.pull_request_prompt(request, prompt_case(None, ProjectConfig(), "contradiction"), tmp_path)
+    words = answer_words("contradiction", answer)
+    assert f"`{words}`" in prompt
+    assert "which names the decision and the two choices: the choices\n" in prompt
+    assert all(f"`{name}`" in prompt for name in ("pull_request.md", "other.md", "other.patch"))
+    read = read_answer(f"## Verdict\n\nANSWER: {words}\nOUTSIDE: none\nCAUSE: code", "contradiction", tmp_path)
+    assert read.answer == answer
 
 
 def challenge_run(role: ModelRole, checkout: Path) -> headless_runs.ChallengeRun:
@@ -2218,3 +2240,185 @@ def test_a_failed_post_is_printed_and_returns_false(
     fake_github.writes_fail = True
     assert not headless_runs.post_comment("o/r", 7, "z" * (2 * github.COMMENT_LENGTH_LIMIT), 1.0)
     assert capsys.readouterr().err == "the comment on #7 was not posted: `gh api` exited 1: HTTP 502\n"
+
+
+#: The pull request of another session that a contradiction of `PR` names.
+OTHER = 94
+#: The decision and the two choices of a sample contradiction.
+CONTRADICTION_REASON = "#94 makes every review round wait for the evidence; this PR lets round 2 start without it"
+#: Each answer of the challenger at the signal `contradiction`, with the answer that the table `challenges` stores.
+CONTRADICTION_ANSWERS: dict[str, Answer] = {
+    "keep this choice": "keep",
+    "take the other choice": "change-rewrite",
+    "ask the human": "change",
+}
+
+
+def challenge_contradiction(monkeypatch: pytest.MonkeyPatch, runs: StartedRuns, other: int = OTHER) -> int:
+    """Run `yesmerge challenge pr` at the signal `contradiction` on `PR` and the PR `other`."""
+    monkeypatch.setattr(command, "run_to_log", runs)
+    named = ["--other", str(other), "--reason", CONTRADICTION_REASON]
+    return main(["challenge", "pr", str(PR), "--signal", "contradiction", *named])
+
+
+def set_contradictions(value: str) -> None:
+    """Set `[tiers.human] contradictions` of the project's `yesmerge.toml` to `value`."""
+    settings = Path.cwd() / "yesmerge.toml"
+    text = settings.read_text(encoding="utf-8")
+    settings.write_text(f'{text}[tiers.human]\ncontradictions = "{value}"\n', encoding="utf-8")
+
+
+def tier_reasons(database: sqlite3.Connection) -> list[tuple[str, str, str]]:
+    return database.execute("SELECT tier, cause, reason FROM tier_changes ORDER BY at, id").fetchall()
+
+
+@pytest.mark.parametrize("tier", ["auto", "human"])
+@pytest.mark.parametrize("switch", ["auto", "human"])
+@pytest.mark.parametrize("words", list(CONTRADICTION_ANSWERS))
+def test_the_challenger_settles_a_contradiction_and_the_answer_moves_the_tier_by_the_switch(  # noqa: PLR0913 -- four fixtures and the three values of a case
+    database: sqlite3.Connection,
+    fake_github: FakeGithub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    words: str,
+    switch: str,
+    tier: Tier,
+) -> None:
+    """`ask the human` moves a tier-auto PR on item 9 at both values of the switch. Each other answer
+    moves a tier-auto PR with the trigger `contradiction`, which the switch keeps at `auto`. A
+    tier-human PR keeps its tier at every answer."""
+    work_item(database, fake_github, tier)
+    fake_github.add(OTHER, "backlog/90", "MERGED")
+    set_contradictions(switch)
+    stored_as = CONTRADICTION_ANSWERS[words]
+    assert challenge_contradiction(monkeypatch, FakeRuns(answered(words))) == 0
+    (answer_id,) = [row[0] for row in database.execute("SELECT id FROM challenges")]
+    assert rows(database) == [("contradiction", stored_as, None)]
+    printed = capsys.readouterr().out
+    assert printed.splitlines()[-1] == challenge.next_step("contradiction", stored_as)
+    assert printed.splitlines()[-1].startswith(f"Invoke the `direction-check` skill, and act on the row `{words}` ")
+    assert (challenge.CHOICE_HEADING in printed) == (stored_as == "change-rewrite")
+    assert challenger_comments(fake_github)[0].splitlines()[0].endswith(f"answer `{words}`")
+    moved = tier == "auto" and (stored_as == "change" or switch == "human")
+    trigger = "list-item" if stored_as == "change" else "contradiction"
+    newest = tier_reasons(database)[-1]
+    if moved:
+        assert (newest[0], newest[1], moving_answer(newest[2])) == ("human", trigger, answer_id)
+    else:
+        assert newest == (tier, "criterion 1: a bug with a confirmed cause" if tier == "auto" else "list: secrets", "")
+    assert fake_github.labels[PR] == [f"tier:{'human' if moved else tier}"]
+    kept = tier == "auto" and not moved
+    assert ("PR #7 keeps its tier: `[tiers.human] contradictions` is at `auto`." in printed) == kept
+    assert (f"PR #{PR} is tier human already and keeps its tier" in printed) == (tier == "human")
+
+
+def test_ask_the_human_at_contradiction_quotes_item_9_for_the_gate(
+    database: sqlite3.Connection, fake_github: FakeGithub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work_item(database, fake_github)
+    fake_github.add(OTHER, "backlog/90", "OPEN")
+    assert challenge_contradiction(monkeypatch, FakeRuns(answered("ask the human"))) == 0
+    reason = tier_reasons(database)[-1][2]
+    assert reason.endswith(', list item 9: "a disagreement between two sources that survives verification"')
+
+
+@pytest.mark.parametrize(
+    ("other", "refusal"),
+    [(PR, f"--other names PR #{PR} itself"), (OTHER, f"--other names #{OTHER}, which is no PR of acme/widget")],
+    ids=["the-pr-itself", "no-pr"],
+)
+def test_a_contradiction_with_the_pr_itself_or_with_no_pr_is_refused_before_any_run(  # noqa: PLR0913 -- four fixtures and the two values of a case
+    database: sqlite3.Connection,
+    fake_github: FakeGithub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    other: int,
+    refusal: str,
+) -> None:
+    work_item(database, fake_github)
+    fake_github.gone_pull_requests.add(OTHER)
+    runs = FakeRuns()
+    assert challenge_contradiction(monkeypatch, runs, other) == 1
+    assert refusal in capsys.readouterr().err
+    assert (runs.commands, fake_github.comments, rows(database)) == ([], [], [])
+
+
+def test_a_failed_read_of_the_other_pr_stops_the_command_before_any_run(
+    database: sqlite3.Connection, fake_github: FakeGithub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work_item(database, fake_github)
+    fake_github.add(OTHER, "backlog/90", "OPEN")
+    fake_github.failing_pull_requests.add(OTHER)
+    runs = FakeRuns()
+    assert challenge_contradiction(monkeypatch, runs) == 1
+    assert (runs.commands, rows(database), tier_causes(database)[-1][0]) == ([], [], "auto")
+
+
+def numbered_diff(repo: str, number: int, timeout: float) -> str:
+    """A diff that names its pull request, as `github.diff` gives a diff."""
+    return f"the diff of #{number}\n"
+
+
+@pytest.mark.parametrize(
+    ("state", "line"), [("MERGED", "State: merged at "), ("OPEN", "State: open\n"), ("CLOSED", "State: closed")]
+)
+def test_the_material_of_a_contradiction_holds_both_pull_requests_on_a_backlog_branch(  # noqa: PLR0913 -- three fixtures and the two values of a case
+    database: sqlite3.Connection,
+    fake_github: FakeGithub,
+    monkeypatch: pytest.MonkeyPatch,
+    state: PullRequestState,
+    line: str,
+) -> None:
+    fake_github.issues[41] = ("The task", "the task's body")
+    work_item(database, fake_github, branch="backlog/41")
+    fake_github.bodies[PR] = "**Decisions I made**\n- round 2 starts without the evidence"
+    fake_github.add(OTHER, "backlog/90", state)
+    fake_github.titles[OTHER] = "Wait for the evidence"
+    fake_github.bodies[OTHER] = "every round waits for the evidence"
+    monkeypatch.setattr(github, "diff", numbered_diff)
+    names = ("requirement.md", "pull_request.md", "other.md", "other.patch", "diff.patch")
+    runs = MaterialReadingRuns(answered("keep this choice"), names=names)
+    assert challenge_contradiction(monkeypatch, runs) == 0
+    assert runs.seen["requirement.md"].startswith("# Backlog issue #41 by acme (OWNER): The task")
+    assert runs.seen["pull_request.md"] == (
+        f"# Pull request #{PR} by acme (OWNER): PR {PR}\n\n**Decisions I made**\n- round 2 starts without the evidence\n"
+    )
+    other = runs.seen["other.md"]
+    assert other.startswith(f"# Pull request #{OTHER} by acme (OWNER): Wait for the evidence\n\n{line}")
+    assert other.endswith("\n\nevery round waits for the evidence\n")
+    assert (runs.seen["diff.patch"], runs.seen["other.patch"]) == (f"the diff of #{PR}\n", f"the diff of #{OTHER}\n")
+    assert (Path.cwd() / ".git" / headless_runs.LOGS_FOLDER_NAME / f"pr-{PR}-contradiction-other-{OTHER}").is_dir()
+
+
+def test_two_failed_runs_at_contradiction_go_to_the_human_and_exited_runs_keep_the_tier(  # noqa: PLR0913 -- four fixtures
+    database: sqlite3.Connection,
+    fake_github: FakeGithub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The runs fail as at every other signal: a refused answer, such as `change`, and a report
+    without its lines fail, and the PR moves with the trigger `challenge`."""
+    work_item(database, fake_github)
+    fake_github.add(OTHER, "backlog/90", "MERGED")
+    exited = FakeRuns(*[(1, "Error: connection refused")] * 4)
+    assert challenge_contradiction(monkeypatch, exited) == 1
+    assert capsys.readouterr().out.splitlines()[-1] == challenge.next_step_of_row(challenge.EXITED_RUNS)
+    assert tier_causes(database)[-1][0] == "auto"
+    failed = FakeRuns(answered("change"), (0, "a report without its lines"))
+    assert challenge_contradiction(monkeypatch, failed) == 1
+    assert capsys.readouterr().out.splitlines()[-1] == challenge.next_step_of_row(challenge.FAILED_RUNS)
+    assert rows(database) == []
+    assert tier_causes(database)[-1] == ("human", "challenge")
+
+
+def test_a_second_call_on_the_same_other_pr_stores_a_second_answer(
+    database: sqlite3.Connection, fake_github: FakeGithub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The answer row holds no event key, so a second decision against the same PR gets a run of its own."""
+    work_item(database, fake_github)
+    fake_github.add(OTHER, "backlog/90", "MERGED")
+    set_contradictions("auto")
+    runs = FakeRuns(answered("keep this choice"), answered("take the other choice"))
+    assert challenge_contradiction(monkeypatch, runs) == 0
+    assert challenge_contradiction(monkeypatch, runs) == 0
+    assert rows(database) == [("contradiction", "keep", None), ("contradiction", "change-rewrite", None)]
