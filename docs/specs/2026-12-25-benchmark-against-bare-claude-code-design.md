@@ -418,7 +418,7 @@ The upstream project is a public app that the worker of task T5 picks by these c
   documents for a machine without a browser. It prints no token.
 - **A test run**: `benchmark run --claude-alone` starts a `yesmerge` trajectory without the two
   sign-ins. The driver removes Codex and the Antigravity CLI from the container, so the Claude
-  reviewer runs alone, as *Prerequisites* of `docs/manual.md` allows. Each hand-over record marks
+  reviewer runs alone, as *Before you install* of `docs/manual.md` allows. Each hand-over record marks
   such a run, and `benchmark report` refuses it, so the pilot and the full run keep both reviewers.
 - **The readiness check**: Before the first hand-over of every trajectory, the driver runs its
   own copies of `./deploy` and `./verify` on the seed. It refuses to start when the app does not

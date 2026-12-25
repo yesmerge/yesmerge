@@ -538,16 +538,24 @@ def test_a_test_run_with_the_claude_reviewer_alone_removes_the_other_reviewers_a
     assert (handover.claude_alone, trajectory.signed_in) == (True, False)
 
 
+@pytest.mark.parametrize(
+    ("arm", "flags", "refusal"),
+    [
+        ("bare", [], "--claude-alone is a test run of the arm yesmerge, not of bare"),
+        ("yesmerge", ["--resume"], "--claude-alone starts a new test run: resume without it"),
+    ],
+    ids=["another arm", "a resume"],
+)
 @pytest.mark.usefixtures("driver_folders")
-def test_a_test_run_with_the_claude_reviewer_alone_refuses_another_arm(
-    fake_docker: Path, capsys: pytest.CaptureFixture[str]
+def test_a_test_run_with_the_claude_reviewer_alone_refuses_another_arm_and_a_resume(  # noqa: PLR0913 -- the fixtures and the three values of a case
+    fake_docker: Path, capsys: pytest.CaptureFixture[str], arm: str, flags: list[str], refusal: str
 ) -> None:
     log = write_answers(fake_docker)
 
-    arguments = ["run", "--arm", "bare", "--block", "0", "--roadmap", str(TOY_ROADMAP), "--claude-alone"]
+    arguments = ["run", "--arm", arm, "--block", "0", "--roadmap", str(TOY_ROADMAP), "--claude-alone", *flags]
     assert benchmark_main.main(arguments) == 1
 
-    assert "--claude-alone is a test run of the arm yesmerge, not of bare" in capsys.readouterr().out
+    assert refusal in capsys.readouterr().out
     assert not log.exists()
 
 

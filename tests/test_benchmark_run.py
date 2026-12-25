@@ -258,6 +258,22 @@ def test_a_resume_refuses_a_written_token_that_no_token_file_holds(
         assert str(container_tools.TEST_ACCOUNT_FILE) in str(refusal.value)
 
 
+@pytest.mark.parametrize("claude_alone", [True, False], ids=["test run", "signed in"])
+def test_a_resume_of_a_yesmerge_trajectory_unlocks_the_keyring_only_with_the_sign_ins(
+    driver_folders: Path,
+    fake_docker: Path,
+    claude_alone: bool,  # noqa: FBT001 -- the value of a case
+) -> None:
+    log = write_answers(fake_docker, ("8000/tcp", "127.0.0.1:1", 0))
+    started = Handover(arm="yesmerge", block=0, item="T01", issue=5, claude_alone=claude_alone, at=NOW)
+    write_records(driver_folders / "yesmerge-0", started.model_dump_json())
+
+    resumed = run._resumed("yesmerge", 0, load(TOY_ROADMAP))  # pyright: ignore[reportPrivateUsage]
+
+    unlocked = any("gnome-keyring-daemon" in call["arguments"] for call in logged_calls(log))
+    assert (resumed.claude_alone, resumed.signed_in, unlocked) == (claude_alone, not claude_alone, not claude_alone)
+
+
 @only_on_posix
 def test_a_second_run_on_the_same_trajectory_exits_with_the_holder(driver_folders: Path) -> None:
     folder = driver_folders / "bare-0"

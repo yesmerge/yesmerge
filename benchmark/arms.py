@@ -309,7 +309,7 @@ def _closed_before_the_cap(step: Step, issue: int) -> bool:
 
 
 #: Removes Codex and the Antigravity CLI of a test run with the Claude reviewer alone, so that the
-#: PATH finds neither, as on a machine where *Prerequisites* of the manual leaves both out.
+#: PATH finds neither, as on a machine where *Before you install* of the manual leaves both out.
 REMOVE_OTHER_REVIEWERS = "rm ~/.local/bin/codex ~/.local/bin/agy && ! command -v codex && ! command -v agy"
 
 

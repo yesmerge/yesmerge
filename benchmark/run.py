@@ -97,7 +97,10 @@ class PilotLimitError(RunError):
 def run_trajectory(arm: str, block: int, roadmap: Roadmap, *, resume: bool, claude_alone: bool = False) -> Path:  # noqa: PLR0913 -- a bundle of the arm, the block and the roadmap would serve only this call
     """Run one trajectory of `arm` in `block` over `roadmap`, or with `resume` continue the stopped
     one, and return its folder. `claude_alone` starts a test run of `yesmerge` with the Claude
-    reviewer alone, and a resume reads it from the hand-over records. A failure keeps the container."""
+    reviewer alone, and a resume reads it from the hand-over records, so `resume` refuses it. A
+    failure keeps the container."""
+    if resume and claude_alone:
+        raise RunError("--claude-alone starts a new test run: resume without it, from the hand-over records")
     folder = trajectory_folder(arm, block)
     folder.mkdir(parents=True, exist_ok=True)
     with _locked(folder):
