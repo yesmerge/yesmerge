@@ -1,0 +1,32 @@
+# The toy roadmap: a seed of about 100 lines and two tasks, for the driver's own tests and a first
+# try of a reader. `benchmark/roadmap.py` describes the format.
+port = 8000
+
+[seed]
+repository = "seed"
+
+[[tasks]]
+title = "Show the version of the app"
+body = """
+A client needs to know which version of the app answers. Add the endpoint `GET /version`. It answers
+200 with a JSON object whose field `version` holds the version as a text that is not empty, such as
+`"1.1"`.
+"""
+changed_files = 1
+
+[[tasks.tests]]
+file = "hidden/T01_version.py"
+symptom = "GET /version does not answer 200 with a text that is not empty in the field version."
+
+[[tasks]]
+title = "Mark a task as done"
+body = """
+A user wants to mark a task as done. Add the endpoint `POST /tasks/<id>/done`. It sets the field
+`done` of the task to true, and answers 200 with the task. `GET /tasks/<id>` then shows the task with
+`done` true.
+"""
+changed_files = 2
+
+[[tasks.tests]]
+file = "hidden/T02_done.py"
+symptom = "POST /tasks/<id>/done does not answer 200 with the task marked done, or the task does not stay done."

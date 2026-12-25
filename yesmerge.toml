@@ -14,7 +14,7 @@ steps = [
 [checks]
 # The whole-suite commands whose results the gate's `evidence` check demands for every PR.
 precommit = "uv run pre-commit run --all-files"
-tests = "uv run pytest -n auto --cov=yesmerge --cov=scripts --cov-report=xml:coverage.xml"
+tests = "uv run pytest -n auto --cov=yesmerge --cov=scripts --cov=benchmark --cov-report=xml:coverage.xml"
 coverage = "uv run diff-cover coverage.xml --compare-branch=origin/main"
 # tests/test_architecture.py and tests/test_instruction_documents.py read docs/architecture.md, and
 # tests/test_challenge.py and tests/test_document_thresholds.py read docs/manual.md, and

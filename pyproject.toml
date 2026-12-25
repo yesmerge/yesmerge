@@ -116,14 +116,17 @@ exclude = ["**/.*", "**/__pycache__", "build", "dist"]
 # The sample project of `yesmerge sample create` holds its own package `tasklist`, which its tests import.
 extraPaths = ["tests", "scripts", "src/yesmerge/project/templates/sample/src"]
 # The tests of scenario C's Python part import its module, which the stored project python-no-tests holds.
+# The seed of the benchmark's toy roadmap is an app of its own, whose test imports its module `app`.
 executionEnvironments = [
     { root = "tests/existing_projects/mixed-scenario/api", extraPaths = ["tests/existing_projects/python-no-tests"] },
+    { root = "benchmark/toy_roadmap/seed" },
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# `tests` holds the plugin `clean_environment`, which pytest loads before the conftest.
-pythonpath = ["scripts", "tests"]
+# `tests` holds the plugin `clean_environment`, which pytest loads before the conftest. The top folder
+# holds the package `benchmark`, which the wheel leaves out.
+pythonpath = [".", "scripts", "tests"]
 strict_markers = true
 addopts = "-q -p clean_environment -m 'not contract'"
 markers = ["contract: runs an origin module against this machine's live system; run with `-m contract`"]

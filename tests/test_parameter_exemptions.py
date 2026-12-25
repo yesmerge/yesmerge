@@ -17,7 +17,7 @@ import pytest
 
 TOP = Path(__file__).parent.parent
 #: The folders whose Python files ruff checks.
-CHECKED_FOLDERS = ("src", "tests", "scripts")
+CHECKED_FOLDERS = ("src", "tests", "scripts", "benchmark")
 EXEMPTIONS = Path(__file__).parent / "parameter_exemptions.txt"
 #: A `noqa` comment with its codes, which ruff lets commas or spaces separate, and the text after the codes.
 NOQA = re.compile(r"#\s*noqa:\s*(?P<codes>[A-Z]+\d+(?:[\s,]+[A-Z]+\d+)*)(?P<after>.*)$")
