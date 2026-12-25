@@ -66,9 +66,11 @@ CLAIMS = (
 
 @dataclass(frozen=True)
 class Result:
-    """The analysis of one claim. `interval` is None when a resample makes the statistic unbounded."""
+    """The analysis of one claim: the difference of each block of `blocks`, in their order.
+    `interval` is None when a resample makes the statistic unbounded."""
 
     claim: Claim
+    blocks: tuple[int, ...]
     differences: tuple[float, ...]
     mean: float
     interval: tuple[float, float] | None
@@ -79,22 +81,16 @@ class Result:
         return self.mean > 0 and self.p_value <= SIGNIFICANCE
 
 
-def differences(claim: Claim, blocks: Sequence[Block]) -> tuple[float, ...]:
-    """The difference of each block that holds both arms of `claim`."""
-    return tuple(
-        claim.difference(block[claim.other], block[YESMERGE])
-        for block in blocks
-        if {claim.other, YESMERGE} <= block.keys()
-    )
-
-
 def analysed(claim: Claim, blocks: Sequence[Block]) -> Result | None:
-    """The analysis of `claim` over `blocks`, or None when no block holds both of its arms."""
-    found = differences(claim, blocks)
-    if not found:
+    """The analysis of `claim` over the blocks of `blocks` that hold both of its arms, or None when
+    no block holds both."""
+    paired = [block for block in blocks if {claim.other, YESMERGE} <= block.keys()]
+    if not paired:
         return None
+    found = tuple(claim.difference(block[claim.other], block[YESMERGE]) for block in paired)
     return Result(
         claim=claim,
+        blocks=tuple(block[YESMERGE].block for block in paired),
         differences=found,
         mean=statistics.fmean(found),
         interval=bootstrap_interval(len(found), lambda picks: statistics.fmean(found[pick] for pick in picks)),

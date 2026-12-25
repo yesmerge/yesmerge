@@ -1,3 +1,4 @@
+import subprocess
 import xml.etree.ElementTree as ElementTree
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -6,7 +7,7 @@ from typing import NamedTuple
 import pytest
 
 from benchmark import __main__ as benchmark_main
-from benchmark import analysis, measures
+from benchmark import analysis, measures, report
 from benchmark.records import (
     RECORDS_FILE,
     AnyRecord,
@@ -122,10 +123,10 @@ def test_the_report_of_six_blocks_finds_that_yesmerge_avoids_defects(
 
     assert code == 0
     assert (
-        "H1 avoided defects, bare minus yesmerge, paired by block: 1.00 [1.00, 1.00], sign-flip p 0.031 over 6 blocks: holds"
-        in printed
+        "H1 avoided defects, bare minus yesmerge, by block 1: 1.00, 2: 1.00, 3: 1.00, 4: 1.00, 5: 1.00, 6: 1.00;"
+        " mean 1.00 [1.00, 1.00], sign-flip p 0.031 over 6 blocks: holds" in printed
     )
-    assert "H2 extra list price, yesmerge minus bare, paired by block: -20.00" in printed
+    assert "H2 extra list price, yesmerge minus bare, by block 1: -20.00," in printed
     assert "H3 avoided defects, bare-review minus yesmerge: no block holds both arms" in printed
     assert "list price per avoided production defect: -20.00 [-20.00, -20.00]" in printed
     assert "The analysis applies no correction over the five claims." in printed
@@ -153,6 +154,18 @@ def test_a_void_block_leaves_the_analysis_and_the_report_lists_its_hit(
     assert code == 0
     assert "void blocks: 1\nblock 1, bare: the canary" in printed
     assert "H1 avoided defects, bare minus yesmerge: no block holds both arms" in printed
+
+
+def test_the_blocks_asked_for_leave_out_an_unfinished_trajectory_of_another_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_trajectory(tmp_path, trajectory_records(Owner("bare", 1), {})[:-1])
+    write_trajectory(tmp_path, trajectory_records(Owner("bare", 4), {}))
+
+    code, printed = run_report(tmp_path, "--pilot", "--blocks", "4", capsys=capsys)
+
+    assert code == 0
+    assert printed.splitlines()[1].split()[:2] == ["bare", "1"]
 
 
 def test_a_folder_without_the_blocks_asked_for_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -313,10 +326,67 @@ def test_the_sign_flip_test_gives_the_two_sided_p_value(differences: tuple[float
 
 def test_the_price_of_a_gain_is_unbounded_when_a_resample_avoids_no_defect() -> None:
     claim = analysis.CLAIMS[0]
-    avoided = analysis.Result(claim=claim, differences=(2.0, 0.0, 1.0), mean=1.0, interval=None, p_value=0.25)
-    extra = analysis.Result(claim=claim, differences=(10.0, 10.0, 10.0), mean=10.0, interval=None, p_value=0.25)
+    avoided = analysis.Result(
+        claim=claim, blocks=(1, 2, 3), differences=(2.0, 0.0, 1.0), mean=1.0, interval=None, p_value=0.25
+    )
+    extra = analysis.Result(
+        claim=claim, blocks=(1, 2, 3), differences=(10.0, 10.0, 10.0), mean=10.0, interval=None, p_value=0.25
+    )
 
     assert analysis.price_of_gain(avoided, extra) == (10.0, None)
+
+
+def test_the_first_pass_rate_splits_by_the_size_of_the_change(tmp_path: Path) -> None:
+    """Task T02 changes 3 files, and fails its first checkpoint in `FAILED_RECORDS`."""
+    toy = load(TOY_ROADMAP)
+    roadmap = toy.model_copy(update={"tasks": (toy.tasks[0], toy.tasks[1].model_copy(update={"changed_files": 3}))})
+    measured = measures.measures(measures.read_trajectory(write_trajectory(tmp_path, FAILED_RECORDS)), roadmap)
+
+    printed = report.report([measured], roadmap, pilot=True)
+
+    assert (
+        "arm   first-pass rate, below 3 files  3 or more files\nbare                            100%               0%"
+        in printed
+    )
+
+
+def git(repository: Path, *arguments: str) -> None:
+    subprocess.run(["git", "-C", str(repository), *arguments], check=True, capture_output=True)
+
+
+def commit(repository: Path, subject: str) -> None:
+    git(repository, "add", "--all")
+    git(
+        repository,
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        subject,
+    )
+
+
+def test_the_report_lists_each_change_of_the_protocol_after_its_merge(tmp_path: Path) -> None:
+    git(tmp_path, "init", "--quiet")
+    commit(tmp_path, "Seed")
+    protocol = tmp_path / report.PROTOCOL
+    protocol.parent.mkdir(parents=True)
+    assert (
+        report.protocol_changes(tmp_path)
+        == f"changes of the protocol after its merge: {report.PROTOCOL} is not merged yet"
+    )
+    for text, subject in (("first", "Merge pull request #1"), ("second", "Merge pull request #2")):
+        protocol.write_text(text, encoding="utf-8")
+        commit(tmp_path, subject)
+
+    listed = report.protocol_changes(tmp_path).splitlines()
+
+    assert listed[0] == "changes of the protocol after its merge: 1"
+    assert listed[1].endswith(" Merge pull request #2")
 
 
 def test_the_later_gain_compares_the_second_half_of_the_roadmap_with_the_first(tmp_path: Path) -> None:

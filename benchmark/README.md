@@ -39,7 +39,8 @@ uv run python -m benchmark report ~/benchmark-results --roadmap benchmark/toy_ro
 The command reads `records.jsonl` of each folder of `~/benchmark-results`, and prints the measures
 of each arm and of each trajectory. It also prints, for each claim, the difference of each block
 paired by block: its mean, a bootstrap interval over the blocks and the p value of the sign-flip
-test. It writes the figure of the cost by task into `~/benchmark-results/cost-by-task.svg`.
+test. It lists each commit of the checkout that changed `docs/benchmark/protocol.md` after its
+merge, and writes the figure of the cost by task into `~/benchmark-results/cost-by-task.svg`.
 
 - `--blocks <block> ...` reads only the named blocks, such as the blocks of the full run without
   those of the pilot.

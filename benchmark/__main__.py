@@ -17,7 +17,7 @@ from benchmark import report
 from benchmark.container import ContainerError
 from benchmark.measures import ReportError
 from benchmark.roadmap import RoadmapError, load
-from benchmark.run import ARMS, RunError, run_trajectory
+from benchmark.run import ARMS, REPOSITORY, RunError, run_trajectory
 from yesmerge.models import YesMergeError
 
 
@@ -57,7 +57,8 @@ def _report(options: argparse.Namespace) -> None:
         raise ReportError(f"{results} holds no trajectory of the blocks asked for")
     figure = results / report.FIGURE_FILE
     figure.write_text(report.figure(chosen), encoding="utf-8")
-    print(report.report(chosen, roadmap, options.pilot), end="", flush=True)
+    print(report.report(chosen, roadmap, options.pilot), flush=True)
+    print(report.protocol_changes(REPOSITORY), end="\n\n", flush=True)
     print(f"figure: {figure}", flush=True)
 
 

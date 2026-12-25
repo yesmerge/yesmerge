@@ -9,31 +9,37 @@ import statistics
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import get_args
 
 from benchmark.analysis import AVOIDED_CLAIM, CLAIMS, PRICE_CLAIM, Block, Result, analysed, price_of_gain
 from benchmark.figure import cost_by_task_figure
 from benchmark.measures import Measures, measures, read_trajectory
-from benchmark.records import RECORDS_FILE
+from benchmark.records import RECORDS_FILE, StopKind, read
 from benchmark.roadmap import Roadmap
-from yesmerge.domain.pricing import summed_usage
+from yesmerge.origins import command
 
 #: The file of the figure, in the results folder.
 FIGURE_FILE = "cost-by-task.svg"
 #: A roadmap task of this many changed files or more counts as a large change.
 LARGE_CHANGE_FILES = 3
 ARM_ORDER = ("bare", "bare-review", "skills", "yesmerge")
+STOP_KINDS: tuple[StopKind, ...] = get_args(StopKind)
+#: The protocol document, relative to the checkout, whose changes after its merge the report lists.
+PROTOCOL = "docs/benchmark/protocol.md"
+#: How long the read of the protocol's history may take.
+GIT_SECONDS = 60
 
 
 def read_measures(results: Path, roadmap: Roadmap, blocks: Sequence[int]) -> list[Measures]:
     """The measures of each trajectory in a folder of `results`, by block and arm. `blocks` names the
-    blocks to read, every block when empty."""
+    blocks to read, every block when empty. The block of a folder is the block of its first record,
+    so a folder of another block cannot refuse the report."""
     found = [
-        measures(read_trajectory(records.parent), roadmap) for records in sorted(results.glob(f"*/{RECORDS_FILE}"))
+        measures(read_trajectory(records.parent), roadmap)
+        for records in sorted(results.glob(f"*/{RECORDS_FILE}"))
+        if not blocks or read(records)[0].block in blocks
     ]
-    return sorted(
-        (trajectory for trajectory in found if not blocks or trajectory.block in blocks),
-        key=lambda trajectory: (trajectory.block, _arm_rank(trajectory.arm)),
-    )
+    return sorted(found, key=lambda trajectory: (trajectory.block, _arm_rank(trajectory.arm)))
 
 
 def report(chosen: Sequence[Measures], roadmap: Roadmap, pilot: bool) -> str:
@@ -45,7 +51,7 @@ def report(chosen: Sequence[Measures], roadmap: Roadmap, pilot: bool) -> str:
         _arm_table(by_arm),
         _no_claim() if pilot else _claims(counted),
         _trajectory_table(chosen),
-        _tokens(by_arm),
+        _tokens(chosen),
         _first_pass_by_size(by_arm, roadmap),
         _stops(chosen),
         _void_list(chosen, void),
@@ -133,8 +139,11 @@ def _claim_line(name: str, statement: str, result: Result | None) -> str:
     if result is None:
         return f"{name} {statement}: no block holds both arms"
     verdict = "holds" if result.holds else "the benchmark did not show the claim"
+    by_block = ", ".join(
+        f"{block}: {value:.2f}" for block, value in zip(result.blocks, result.differences, strict=True)
+    )
     return (
-        f"{name} {statement}, paired by block: {result.mean:.2f} {_interval(result.interval)},"
+        f"{name} {statement}, by block {by_block}; mean {result.mean:.2f} {_interval(result.interval)},"
         f" sign-flip p {result.p_value:.3f} over {len(result.differences)} blocks: {verdict}"
     )
 
@@ -151,11 +160,12 @@ def _trajectory_table(chosen: Sequence[Measures]) -> str:
         "arm",
         "block",
         "defects",
+        "first-pass rate",
         "list price",
         "bug reports",
         "defect steps",
         "active hours",
-        "stops",
+        *(f"{kind} stops" for kind in STOP_KINDS),
         "source lines",
         "cognitive complexity",
     )
@@ -164,12 +174,13 @@ def _trajectory_table(chosen: Sequence[Measures]) -> str:
             one.arm,
             str(one.block),
             str(sum(one.defects)),
+            f"{_first_pass_rate(one):.0%}",
             f"{one.list_price:.2f}",
             str(one.bug_reports),
             str(one.defect_steps),
             f"{one.active_hours:.1f}",
-            str(len(one.stops)),
-            str(one.source_lines or "-"),
+            *(str(sum(1 for _, stop in one.stops if stop.kind == kind)) for kind in STOP_KINDS),
+            "-" if one.source_lines is None else str(one.source_lines),
             str(one.cognitive_complexity),
         )
         for one in chosen
@@ -177,22 +188,27 @@ def _trajectory_table(chosen: Sequence[Measures]) -> str:
     return _table(header, rows)
 
 
-def _tokens(by_arm: dict[str, list[Measures]]) -> str:
-    """The tokens of every trajectory of each arm, by model and class."""
-    header = ("arm", "model", "input", "output", "cache write", "cache read")
+def _tokens(chosen: Sequence[Measures]) -> str:
+    """The tokens of each trajectory, by model and class."""
+    header = ("arm", "block", "model", "input", "output", "cache write", "cache read")
     rows = [
-        (arm, model, *(f"{count:,}" for count in (counts.input, counts.output, counts.cache_write, counts.cache_read)))
-        for arm, trajectories in by_arm.items()
-        for model, counts in sorted(summed_usage(one.tokens for one in trajectories).items())
+        (
+            one.arm,
+            str(one.block),
+            model,
+            *(f"{count:,}" for count in (counts.input, counts.output, counts.cache_write, counts.cache_read)),
+        )
+        for one in chosen
+        for model, counts in sorted(one.tokens.items())
     ]
-    return _table(header, rows, names=2)
+    return _table(header, rows, names=3)
 
 
 def _first_pass_by_size(by_arm: dict[str, list[Measures]], roadmap: Roadmap) -> str:
     """The first-pass rate of each arm over the small changes and over the large changes."""
     small = [index for index, task in enumerate(roadmap.tasks) if task.changed_files < LARGE_CHANGE_FILES]
     large = [index for index, task in enumerate(roadmap.tasks) if task.changed_files >= LARGE_CHANGE_FILES]
-    header = ("arm", "first-pass rate, 1 or 2 files", "3 or more files")
+    header = ("arm", f"first-pass rate, below {LARGE_CHANGE_FILES} files", f"{LARGE_CHANGE_FILES} or more files")
     rows = [
         (
             arm,
@@ -226,3 +242,13 @@ def _void_list(chosen: Sequence[Measures], void: set[int]) -> str:
 
 def _mean_costs(trajectories: Sequence[Measures]) -> list[float]:
     return [statistics.fmean(costs) for costs in zip(*(one.cost_by_task for one in trajectories), strict=True)]
+
+
+def protocol_changes(repository: Path) -> str:
+    """The commits of the first-parent history of `repository` that changed the protocol after the
+    commit that added it, such as the merge of each pull request."""
+    log = ["git", "-C", str(repository), "log", "--first-parent", "--reverse", "--format=%h %s", "--", PROTOCOL]
+    commits = command.run(log, GIT_SECONDS).splitlines()
+    if not commits:
+        return f"changes of the protocol after its merge: {PROTOCOL} is not merged yet"
+    return "\n".join([f"changes of the protocol after its merge: {len(commits) - 1}", *commits[1:]])
