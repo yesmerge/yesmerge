@@ -996,7 +996,7 @@ def test_lines_prints_the_lines_per_code_line_of_the_python_source_outside_the_t
     checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """`main` holds 18 lines of code in three source files. An untracked file adds 7 lines, 2 of them
-    code. The 5 lines of `tests/test_app.py` stay out."""
+    code. The 4 lines of `tests/test_app.py` stay out."""
     documented = '"""A module."""\n\n# A comment.\ndef g():\n    """The docstring\n    of g."""\n    return 1\n'
     (checkout / "app" / "documented.py").write_text(documented)
     assert run("lines") == 0

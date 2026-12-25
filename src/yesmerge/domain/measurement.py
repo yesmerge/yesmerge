@@ -136,9 +136,11 @@ def line_split(sources: Mapping[str, bytes]) -> LineSplit:
     among them that hold code, as `code_line_count` counts them. Python's own rules decode each file."""
     lines = code_lines = 0
     for path, source in sources.items():
-        _parsed_source(path, source)
+        try:
+            code_lines += code_line_count(importlib.util.decode_source(source))
+        except (SyntaxError, ValueError) as error:
+            raise YesMergeError(f"{path} does not parse: {error}") from error
         lines += _line_count(source)
-        code_lines += code_line_count(importlib.util.decode_source(source))
     return LineSplit(lines=lines, code_lines=code_lines)
 
 
@@ -193,23 +195,18 @@ def _file_totals(cognitive: int, cyclomatic: int, counts: Counter[str] | None) -
     )
 
 
-def _parsed_source(path: str, source: bytes) -> ast.Module:
-    """The syntax tree of one source file. `ast` reads the bytes, so it applies the encoding rules
-    Python itself applies to a source file."""
-    try:
-        return ast.parse(source)
-    except SyntaxError as error:
-        raise YesMergeError(f"{path} does not parse: {error}") from error
-
-
 def _line_count(source: bytes) -> int:
     """The lines of one file, with a last line that lacks its newline."""
     return source.count(b"\n") + (1 if source and not source.endswith(b"\n") else 0)
 
 
 def _source_counts(path: str, source: bytes) -> Counter[str]:
-    """The lines, functions, classes and parameters of one source file."""
-    tree = _parsed_source(path, source)
+    """The lines, functions, classes and parameters of one source file. `ast` reads the bytes, so it
+    applies the encoding rules Python itself applies to a source file."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError as error:
+        raise YesMergeError(f"{path} does not parse: {error}") from error
     counts = Counter[str](lines=_line_count(source))
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef):
