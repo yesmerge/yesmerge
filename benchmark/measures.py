@@ -56,7 +56,8 @@ class Measures:
     defect_steps: int
     active_hours: float
     stops: tuple[tuple[str, Stop], ...]
-    #: The list price of each roadmap task with the repair steps that the driver filed after it.
+    #: The list price of each roadmap task with the repair steps of its bug reports. The repair steps
+    #: of the app task belong to no roadmap task, so only `list_price` holds them.
     cost_by_task: tuple[float, ...]
     source_lines: int | None
     cognitive_complexity: int
@@ -98,7 +99,7 @@ def states_after(checkpoints: Sequence[CheckpointRecord], folder: Path) -> list[
                 f"{folder}: the {checkpoint.checkpoint} checkpoint of {checkpoint.task} grades no app task"
             )
         if not graded[APP_TASK]:
-            graded = {task: states[task] for task in graded if task in states} | {APP_TASK: False}
+            graded = states | {APP_TASK: False}
         states = graded
         after.append(states)
     return after

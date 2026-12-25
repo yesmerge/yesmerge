@@ -81,7 +81,7 @@ def trajectory_records(
         failed = failing.get(task, set())
         records.append(checkpoint(task, failed, owner))
         if failed:
-            records.extend(step(bug_report_id(task, failed_task), task, owner) for failed_task in sorted(failed))
+            records.extend(step(bug_report_id(task, failed_task), failed_task, owner) for failed_task in sorted(failed))
             records.append(checkpoint(task, set(), owner).model_copy(update={"checkpoint": "second"}))
     records.append(
         TrajectoryRecord(
@@ -254,6 +254,11 @@ def states(*graded: dict[str, bool]) -> list[CheckpointRecord]:
             ),
             [0, 1, 0, 1],
         ),
+        # A checkpoint that grades only the app task, while the app does not answer, keeps the other states.
+        (
+            states({APP_TASK: True, "T01": False}, {APP_TASK: False}, {APP_TASK: True, "T01": True, "T02": False}),
+            [1, 1, 1],
+        ),
         # A task without a grade left the grading, and gives no defect.
         (states({APP_TASK: True, "T01": False}, {APP_TASK: True, "T02": True}), [1, 0]),
     ],
@@ -286,7 +291,7 @@ def test_the_measures_of_a_trajectory(tmp_path: Path) -> None:
     assert measured.first_pass == (True, False)
     assert measured.defect_steps == 0
     assert measured.bug_reports == 1
-    assert measured.cost_by_task == (STEP_PRICE, 2 * STEP_PRICE)
+    assert measured.cost_by_task == (2 * STEP_PRICE, STEP_PRICE)
     assert measured.list_price == 3 * STEP_PRICE
     assert measured.active_hours == 2.5
     assert measured.stops == ((TASKS[1], stop),)

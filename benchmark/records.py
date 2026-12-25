@@ -51,8 +51,8 @@ class Wait(FrozenModel):
 
 class StepRecord(Record):
     """One step from its hand-over to its end. `task` names the roadmap task that the item belongs
-    to: the task itself, or for a bug report the roadmap task after which the driver filed it, such
-    as `T07` for `T07-B03`. `tokens` holds the tokens of each model, by the four classes."""
+    to: the task itself, or the failing task of a bug report, `T00` for the app task. `tokens` holds
+    the tokens of each model, by the four classes."""
 
     kind: Literal["step"] = "step"
     item: str
