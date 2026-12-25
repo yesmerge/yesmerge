@@ -26,7 +26,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from benchmark import container, grader
-from benchmark.container import HOME, TOKENS, ContainerError
+from benchmark.container import HOME, TOKENS
 from benchmark.records import (
     RECORDS_FILE,
     AnyRecord,
@@ -60,8 +60,18 @@ IMAGE_FOLDER = Path(__file__).parent / "image"
 TEST_ACCOUNT_FILE = Path.home() / ".config" / "yesmerge" / "test-account.env"
 WORKER_FILE = Path.home() / ".config" / "yesmerge" / "worker.env"
 CLAUDE_TOKEN_KEY = "CLAUDE_CODE_OAUTH_TOKEN="
+#: The names of the two token files in the folder `TOKENS` of the container.
+TEST_ACCOUNT_TOKEN_FILE = "test-account.env"
+CLAUDE_TOKEN_FILE = "claude.env"
 #: The settings file of the sessions in the container: the settings of a YesMerge worker.
 SESSION_SETTINGS = Path(TOKENS) / "settings.json"
+#: The place of the file of project facts in the seed. Claude Code loads each file of `.claude/rules/` into
+#: every session of the folder, so the arm reads the facts with no word of the prompt, which the design spec fixes.
+FACTS_PATH = f".claude/rules/{FACTS_FILE}"
+#: The window of the token count of a step. Each step has a session of its own, so the count takes every
+#: response of the session, also when the container's clock differs from the host's clock.
+FIRST_TIME = datetime.min.replace(tzinfo=UTC)
+LAST_TIME = datetime.max.replace(tzinfo=UTC)
 #: The arms that this driver runs.
 ARMS = ("bare",)
 #: The prompt of the arm `bare`, of *Examples* of the design spec.
@@ -98,10 +108,6 @@ class _VerifyOutput(FrozenModel):
     probes: tuple[Probe, ...]
 
 
-class _ResultLine(FrozenModel):
-    result: str | None = None
-
-
 @dataclass(frozen=True)
 class Trajectory:
     """One trajectory: its arm, its block, its roadmap, its container, which also names its
@@ -134,7 +140,7 @@ def run_trajectory(arm: str, block: int, roadmap: Roadmap) -> Path:
         raise RunError(f"{folder} already holds the records of a trajectory")
     files = token_files()
     for image, image_folder in ((BASE_IMAGE, BASE_IMAGE_FOLDER), (container.IMAGE, IMAGE_FOLDER)):
-        _build(image, image_folder)
+        container.build(image, image_folder)
     name = f"benchmark-{arm}-{block}-{''.join(random.choices(string.ascii_lowercase, k=RANDOM_LETTERS))}"
     try:
         port = container.start(name, roadmap.port)
@@ -159,19 +165,21 @@ def token_files() -> dict[str, str]:
     token_line = next((line for line in lines if line.startswith(CLAUDE_TOKEN_KEY)), None)
     if token_line is None:
         raise RunError(f"{WORKER_FILE} holds no line {CLAUDE_TOKEN_KEY}")
-    return {"test-account.env": TEST_ACCOUNT_FILE.read_text(encoding="utf-8"), "claude.env": f"{token_line}\n"}
+    return {
+        TEST_ACCOUNT_TOKEN_FILE: TEST_ACCOUNT_FILE.read_text(encoding="utf-8"),
+        CLAUDE_TOKEN_FILE: f"{token_line}\n",
+    }
 
 
-def _build(image: str, folder: Path) -> None:
-    done = subprocess.run(
-        [*container.DOCKER, "image", "build", "--quiet", "--tag", image, str(folder)],
-        capture_output=True,
-        text=True,
-        errors="replace",
-        check=False,
-    )
+def _git(*arguments: str) -> str:
+    """Run one git command on the host, and return its output. A failure raises `RunError`."""
+    try:
+        done = subprocess.run(["git", *arguments], capture_output=True, text=True, errors="replace", check=False)
+    except OSError as error:
+        raise RunError(f"git {arguments[0]} could not start: {error}") from error
     if done.returncode != 0:
-        raise ContainerError(f"fail image {image}: exit {done.returncode}: {container.last_lines(done.stderr)}")
+        raise RunError(f"git {arguments[0]} exit {done.returncode}: {container.last_lines(done.stderr)}")
+    return done.stdout
 
 
 def _prepare(trajectory: Trajectory, files: dict[str, str]) -> None:
@@ -182,7 +190,8 @@ def _prepare(trajectory: Trajectory, files: dict[str, str]) -> None:
     settings = SETTINGS_FILE.read_text(encoding="utf-8")
     container.checked_run(name, f"cat > {SESSION_SETTINGS}", stdin=settings)
     container.checked_run(
-        name, f"sed -n 's/^GH_TOKEN=//p' {TOKENS}/test-account.env | gh auth login --with-token\ngh auth setup-git"
+        name,
+        f"sed -n 's/^GH_TOKEN=//p' {TOKENS}/{TEST_ACCOUNT_TOKEN_FILE} | gh auth login --with-token\ngh auth setup-git",
     )
     archive = base64.b64encode(seed_archive(trajectory.roadmap)).decode()
     create = (
@@ -209,7 +218,7 @@ def seed_archive(roadmap: Roadmap) -> bytes:
         tree = _seed_tree(roadmap, Path(scratch))
         for path in sorted(tree.iterdir()):
             archive.add(path, arcname=path.name, filter=_kept)
-        for name, source in ((FACTS_FILE, roadmap.facts), (DEPLOY_FILE, roadmap.deploy), (VERIFY_FILE, roadmap.verify)):
+        for name, source in ((FACTS_PATH, roadmap.facts), (DEPLOY_FILE, roadmap.deploy), (VERIFY_FILE, roadmap.verify)):
             archive.add(source, arcname=name)
         risks = risks_text().encode()
         entry = tarfile.TarInfo("RISKS.md")
@@ -228,8 +237,8 @@ def _seed_tree(roadmap: Roadmap, scratch: Path) -> Path:
     if roadmap.seed.commit is None:
         return roadmap.folder / roadmap.seed.repository
     clone = scratch / "seed"
-    subprocess.run(["git", "clone", "--quiet", roadmap.seed.repository, str(clone)], check=True)
-    subprocess.run(["git", "-C", str(clone), "checkout", "--quiet", roadmap.seed.commit], check=True)
+    _git("clone", "--quiet", roadmap.seed.repository, str(clone))
+    _git("-C", str(clone), "checkout", "--quiet", roadmap.seed.commit)
     shutil.rmtree(clone / ".git")
     return clone
 
@@ -286,7 +295,7 @@ def _step(trajectory: Trajectory, number: int, task: Task) -> None:
             task=item,
             stops=tuple(stops),
             waits=(),
-            tokens=usage_by_model(session_id, start, end, projects_root=transcripts),
+            tokens=usage_by_model(session_id, FIRST_TIME, LAST_TIME, projects_root=transcripts),
             start=start,
             end=end,
             delivered=delivered,
@@ -320,16 +329,14 @@ def resumed(command: list[str]) -> list[str]:
 def stop_line(printed: str) -> str | None:
     """The risk that the last line of the session's result names after `STOP:`, or None when the
     result ends without a `STOP:` line."""
-    line = claude.result_line(printed)
-    text = None if line is None else _ResultLine.model_validate_json(line).result
-    last = (text or "").strip().splitlines()[-1:] or [""]
+    last = claude.printed_text(printed).strip().splitlines()[-1:] or [""]
     return last[0].removeprefix(STOP_PREFIX).strip() if last[0].startswith(STOP_PREFIX) else None
 
 
 def _session(trajectory: Trajectory, command: list[str]) -> str:
     """Run one turn of a Claude session in the arm's checkout, with the Claude token, and return
     what it printed."""
-    script = f"set -a && . {TOKENS}/claude.env && set +a\n{shlex.join(command)}"
+    script = f"set -a && . {TOKENS}/{CLAUDE_TOKEN_FILE} && set +a\n{shlex.join(command)}"
     done = container.run(trajectory.container, script, trajectory.checkout)
     if done.returncode != 0:
         raise RunError(f"the session failed: exit {done.returncode}: {container.last_lines(done.stderr + done.stdout)}")
@@ -361,13 +368,13 @@ def _measured(trajectory: Trajectory) -> TrajectoryRecord:
     )
     tree = trajectory.folder / "last-tree"
     container.copy_out(trajectory.container, clone, tree)
-    listed = subprocess.run(["git", "-C", str(tree), "ls-files", "*.py"], capture_output=True, text=True, check=True)
+    listed = _git("-C", str(tree), "ls-files", "*.py")
     meters = Meters(
         section=ComplexitySection(ruff="uv run ruff", complexipy="uv run complexipy"),
         test_paths=ProjectSection().test_paths,
         folder=REPOSITORY,
     )
-    totals = measure(tree, listed.stdout.split(), meters).totals
+    totals = measure(tree, listed.split(), meters).totals
     return TrajectoryRecord(
         arm=trajectory.arm,
         block=trajectory.block,

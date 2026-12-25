@@ -6,8 +6,15 @@ port=8000
 pid_file="$HOME/.toy-app.pid"
 git fetch --quiet origin main
 git checkout --quiet --detach "${YESMERGE_MERGE_SHA:-origin/main}"
+# The old process must free the port before the new one binds it, or the probe below would reach the old code.
 if [ -f "$pid_file" ]; then
-  kill "$(cat "$pid_file")" 2> /dev/null || true
+  old_pid="$(cat "$pid_file")"
+  kill "$old_pid" 2> /dev/null || true
+  for _ in $(seq 1 50); do
+    kill -0 "$old_pid" 2> /dev/null || break
+    sleep 0.1
+  done
+  kill -9 "$old_pid" 2> /dev/null || true
   rm -f "$pid_file"
 fi
 PORT="$port" setsid nohup python3 app.py > "$HOME/.toy-app.log" 2>&1 < /dev/null &

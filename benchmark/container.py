@@ -64,6 +64,11 @@ def last_lines(output: str) -> str:
     return " | ".join(lines[-QUOTED_LINES:]) or "no output"
 
 
+def build(image: str, folder: Path) -> None:
+    """Build the image `image` from the Dockerfile of `folder`."""
+    _checked(f"image {image}", "image", "build", "--quiet", "--tag", image, str(folder))
+
+
 def start(container: str, port: int) -> int:
     """Start the container `container`, wait for its systemd, and return the port of the host to
     which Docker publishes the app's port `port`, on the host's loopback address only."""
@@ -85,7 +90,7 @@ def run(container: str, script: str, folder: str = HOME, stdin: str | None = Non
     return _docker("exec", *arguments, stdin=stdin)
 
 
-def checked_run(container: str, script: str, folder: str = HOME, stdin: str | None = None) -> str:  # noqa: PLR0913 -- the options of `run`
+def checked_run(container: str, script: str, folder: str = HOME, stdin: str | None = None) -> str:  # noqa: PLR0913 -- a bundle of the folder and the input would serve only `run` and this function
     """`run`, which returns the output, and raises `ContainerError` with the last lines when the
     script fails."""
     done = run(container, script, folder, stdin)

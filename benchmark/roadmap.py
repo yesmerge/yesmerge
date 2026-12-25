@@ -4,7 +4,7 @@ A roadmap folder holds:
 
 - `roadmap.toml`: the seed, the port of the app, and the ordered tasks with their hidden tests;
 - `deploy` and `verify`: the scripts that deliver the app to production and probe it;
-- `PROJECT.md`: the file of project facts, which says how to run the tests;
+- `project-facts.md`: the file of project facts, which says how to run the tests;
 - `CANARY`: one random string, which the first line of each hidden-test file holds;
 - the hidden-test files that `roadmap.toml` names.
 
@@ -20,7 +20,7 @@ from yesmerge.models import FrozenModel
 
 ROADMAP_FILE = "roadmap.toml"
 CANARY_FILE = "CANARY"
-FACTS_FILE = "PROJECT.md"
+FACTS_FILE = "project-facts.md"
 DEPLOY_FILE = "deploy"
 VERIFY_FILE = "verify"
 

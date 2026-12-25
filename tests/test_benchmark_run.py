@@ -1,4 +1,5 @@
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -9,12 +10,14 @@ from typing import NamedTuple
 from uuid import UUID
 
 import pytest
+from platform_marks import only_on_posix
 from test_linux_scenario import FAKE_DOCKER, logged_calls
 
 from benchmark import __main__ as benchmark_main
 from benchmark import container, grader, run
 from benchmark.records import CheckpointRecord, Handover, StepRecord, TrajectoryRecord
 from benchmark.roadmap import RoadmapError, load
+from yesmerge.domain.model_roles import EFFORT_OF_ROLE, MODEL_OF_ROLE, WORKER_ROLE
 
 TOY_ROADMAP = Path(__file__).resolve().parents[1] / "benchmark" / "toy_roadmap"
 CLAUDE_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN=claude-secret"
@@ -100,7 +103,7 @@ def seed_app() -> Iterator[int]:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     seed = TOY_ROADMAP / "seed"
-    with subprocess.Popen([sys.executable, "app.py"], cwd=seed, env={"PORT": str(port)}) as app:
+    with subprocess.Popen([sys.executable, "app.py"], cwd=seed, env={**os.environ, "PORT": str(port)}) as app:
         for _ in range(100):
             with socket.socket() as client:
                 if client.connect_ex(("127.0.0.1", port)) == 0:
@@ -123,6 +126,8 @@ def driver_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path / "results"
 
 
+# The driver runs on the Docker host of macOS or Linux, and names the container's paths with `pathlib`.
+@only_on_posix
 @pytest.mark.usefixtures("driver_folders")
 def test_run_hands_out_each_task_resumes_each_stop_and_records_the_tokens(
     fake_docker: Path, seed_app: int, capsys: pytest.CaptureFixture[str]
@@ -150,7 +155,7 @@ def test_run_hands_out_each_task_resumes_each_stop_and_records_the_tokens(
     assert (first.item, first.session_id) == ("T01", str(SESSIONS[0]))
     calls = [call["arguments"] for call in logged_calls(log)]
     (launch,) = [call for call in calls if f"--session-id {SESSIONS[0]}" in call]
-    assert "--model claude-opus-5-5 --effort high" in launch
+    assert f"--model {MODEL_OF_ROLE[WORKER_ROLE]} --effort {EFFORT_OF_ROLE[WORKER_ROLE]}" in launch
     assert "--settings /home/yesmerge-test/.benchmark/settings.json --permission-mode dontAsk" in launch
     assert "Item: T01" in launch
     (resume,) = [call for call in calls if f"--resume {SESSIONS[0]}" in call]
@@ -257,6 +262,68 @@ def test_a_changed_verify_of_the_repository_leaves_the_drivers_check_as_it_was(f
     (call,) = logged_calls(log)
     assert call["stdin"] == (TOY_ROADMAP / "verify").read_text(encoding="utf-8")
     assert call["arguments"].startswith("exec --interactive --user yesmerge-test --workdir /home/yesmerge-test/c c ")
+
+
+GREEN = '{"probes": [{"name": "health", "passed": true, "detail": "ok"}]}'
+RED = '{"probes": [{"name": "health", "passed": false, "detail": "no"}]}'
+
+
+class DeliveredCase(NamedTuple):
+    """The head of the default branch before the step, the served commit that the container prints,
+    the output of the driver's `verify`, and whether the step counts as delivered."""
+
+    before: str
+    served: str
+    verify: str
+    delivered: bool
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        DeliveredCase("old", "new 100 200", GREEN, True),
+        DeliveredCase("new", "new 100 200", GREEN, False),
+        DeliveredCase("old", "old 100 200", GREEN, False),
+        DeliveredCase("old", "new 100 200", RED, False),
+    ],
+)
+def test_a_step_is_delivered_with_a_new_commit_that_production_serves_and_a_green_verify(
+    fake_docker: Path, case: DeliveredCase
+) -> None:
+    write_answers(
+        fake_docker,
+        ("ls-remote", "new\trefs/heads/main", 0),
+        ("ss -ltnpH", case.served, 0),
+        ("bash -s", case.verify, 0),
+    )
+
+    assert run._delivered(trajectory(TOY_ROADMAP), case.before) is case.delivered  # pyright: ignore[reportPrivateUsage]
+
+
+class TokenCase(NamedTuple):
+    """A token file to remove, a text to write into `worker.env`, and the fault that the driver names."""
+
+    missing: str | None
+    worker_text: str | None
+    fault: str
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        TokenCase("test-account.env", None, "test-account.env is missing"),
+        TokenCase("worker.env", None, "worker.env is missing"),
+        TokenCase(None, "GH_TOKEN=agents-secret\n", "holds no line CLAUDE_CODE_OAUTH_TOKEN="),
+    ],
+)
+def test_token_files_refuses_a_missing_file_or_line(driver_folders: Path, case: TokenCase) -> None:
+    if case.missing is not None:
+        (driver_folders.parent / case.missing).unlink()
+    if case.worker_text is not None:
+        (driver_folders.parent / "worker.env").write_text(case.worker_text, encoding="utf-8")
+
+    with pytest.raises(run.RunError, match=case.fault):
+        run.token_files()
 
 
 @pytest.mark.parametrize(
