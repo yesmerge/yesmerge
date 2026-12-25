@@ -8,12 +8,20 @@ from datetime import UTC, datetime
 from pydantic import BaseModel
 
 from yesmerge.entry import INSTALL_MARKER_SECONDS, install_marker
-from yesmerge.store.logs import HOOK_LOG, append_log_line, parsed_between
-from yesmerge.store.tool_runs import TOOL_RUNS_LOG, LoggedToolRun
+from yesmerge.store.logs import HOOK_LOG, LoggedLine, append_log_line, parsed_between
+from yesmerge.store.tool_runs import TOOL_RUNS_LOG
 from yesmerge.store.upgrade_state import claimed
 
 #: The purpose of the line of the log of tool runs that a deploy step of `[deliver]` writes at its end.
 DEPLOY_PURPOSE = "the step deploy"
+
+
+class _ToolRun(LoggedLine):
+    """A line of the log of tool runs as the report reads it: its purpose and its message, such as
+    "`bash` for the step deploy of PR #449 exited 0 after 17 s"."""
+
+    purpose: str | None
+    message: str
 
 
 class StaleMarkerLine(BaseModel):
@@ -44,10 +52,9 @@ def report_stale_marker(at: datetime) -> None:
 def _newest_deploy(written: datetime, at: datetime) -> str:
     """The newest deploy step that the log of tool runs holds from the marker's last write `written` to
     `at`. A line that does not parse is left out, because the health step files it on its own."""
-    runs, _unparsed = parsed_between(TOOL_RUNS_LOG, LoggedToolRun, written, at)
+    runs, _unparsed = parsed_between(TOOL_RUNS_LOG, _ToolRun, written, at)
     deploys = [run for run in runs if run.purpose == DEPLOY_PURPOSE]
     if not deploys:
         return "no deploy step ended after the marker's last write, so a signal killed the install, or it still runs"
     newest = deploys[-1]
-    duration = "" if newest.duration_s is None else f" after {newest.duration_s:.0f} s"
-    return f"the newest deploy step, of PR #{newest.pr}, ended at {newest.at:%Y-%m-%d %H:%M:%S %Z}{duration}"
+    return f"the newest deploy step ended at {newest.at:%Y-%m-%d %H:%M:%S %Z}: {newest.message}"

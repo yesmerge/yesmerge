@@ -89,8 +89,8 @@ def test_a_stale_marker_gets_one_error_line_with_its_age_and_the_newest_deploy_s
     assert STALE_AGE_SECONDS <= int(str(line["age_s"])) <= STALE_AGE_SECONDS + 5
     assert line["error"] == (
         f"the install marker {marker} stood for {line['age_s']} s, longer than its life of "
-        f"{entry.INSTALL_MARKER_SECONDS} s; the newest deploy step, of PR #{DEPLOYED_PR}, ended at "
-        f"{deploy_end:%Y-%m-%d %H:%M:%S} UTC after 17 s"
+        f"{entry.INSTALL_MARKER_SECONDS} s; the newest deploy step ended at {deploy_end:%Y-%m-%d %H:%M:%S} UTC: "
+        f"`bash` for the step deploy of PR #{DEPLOYED_PR} exited 0 after 17 s"
     )
 
 
