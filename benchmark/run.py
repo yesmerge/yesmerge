@@ -309,7 +309,8 @@ def _check_digests(folder: Path, tokens: Iterable[str]) -> None:
         if not known.issuperset(digests):
             raise RunError(
                 f"a token of {file} that the driver wrote into the container is in no token file of the "
-                f"container or of the host: put the token back into {hosts[file]}, and resume again"
+                f"container or of the host: put the token back into {hosts[file]}, and resume again. Once the "
+                "resume runs, the new token can go back into the file"
             )
 
 
