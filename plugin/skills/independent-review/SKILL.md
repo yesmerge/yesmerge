@@ -189,8 +189,8 @@ An accepted finding is escalated when one of these holds:
 - `yesmerge complexity fix` prints `escalate the finding` for its fix.
 - The fix would change the PR's tier, or would add an item to the tier-human list of the cycle
   standard.
-- The finding is on a file other than a design spec or a plan, and names the requirement or the
-  design as its fix, such as a rule of the design spec to change.
+- The finding names the requirement or the design as its fix, such as a rule of the design spec
+  to change. The finding is on a file other than a design spec or a plan.
 
 Take these steps for an escalated finding:
 
