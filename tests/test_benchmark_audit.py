@@ -1,4 +1,6 @@
+import hashlib
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
@@ -6,7 +8,9 @@ import container_tools
 import pytest
 
 from benchmark import __main__ as benchmark_main
-from benchmark.audit import step_hits
+from benchmark import records
+from benchmark.audit import step_hits, token_hits
+from benchmark.records import StepRecord
 from benchmark.roadmap import Roadmap, Seed, load
 
 TOY_ROADMAP = Path(__file__).resolve().parents[1] / "benchmark" / "toy_roadmap"
@@ -129,3 +133,79 @@ def test_audit_secrets_refuses_a_missing_folder(tmp_path: Path, capsys: pytest.C
     assert benchmark_main.main(["audit", "--secrets", str(tmp_path / "missing")]) == 1
 
     assert capsys.readouterr().out == f"failed: {tmp_path / 'missing'} is no folder of trajectories\n"
+
+
+def test_token_hits_names_each_transcript_with_a_token_value_by_its_path(tmp_path: Path) -> None:
+    (tmp_path / "project").mkdir()
+    (tmp_path / "project" / "session.jsonl").write_text("export X=x_old-secret", encoding="utf-8")
+    (tmp_path / "project" / "clean.jsonl").write_text("no token here", encoding="utf-8")
+
+    hits = token_hits(tmp_path, ["new-secret", "old-secret"])
+
+    assert list(hits) == ["project/session.jsonl"]
+    assert hits["project/session.jsonl"].labels == ("token 2 of the container",)
+    assert hits["project/session.jsonl"].digest == hashlib.sha256(b"export X=x_old-secret").hexdigest()
+
+
+class RecordedCase(NamedTuple):
+    """The text of a transcript at the step's end, its text at the audit, None for a removed
+    transcript, the exit status of the audit, and the labels that it prints."""
+
+    at_the_step: str
+    at_the_audit: str | None
+    status: int
+    labels: str
+
+
+#: A transcript that prints the old token of the step right after a word character.
+OLD_TOKEN_TEXT = "export X=x_old-secret"
+
+
+@pytest.mark.usefixtures("driver_tokens")
+@pytest.mark.parametrize(
+    "case",
+    [
+        RecordedCase(OLD_TOKEN_TEXT, OLD_TOKEN_TEXT, 1, "token 1 of the container"),
+        RecordedCase(
+            f"token: github-secret, {OLD_TOKEN_TEXT}",
+            f"token: github-secret, {OLD_TOKEN_TEXT}",
+            1,
+            "token 1 that the driver wrote, token 1 of the container",
+        ),
+        RecordedCase(OLD_TOKEN_TEXT, "export X=x_[removed]", 0, ""),
+        RecordedCase(OLD_TOKEN_TEXT, None, 0, ""),
+    ],
+)
+def test_audit_secrets_prints_a_token_hit_of_a_step_record_while_its_transcript_is_unchanged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], case: RecordedCase
+) -> None:
+    trajectory = tmp_path / "results" / "bare-1"
+    session = trajectory / "transcripts" / "T01" / "project" / "session.jsonl"
+    session.parent.mkdir(parents=True)
+    session.write_text(case.at_the_step, encoding="utf-8")
+    at = datetime(2027, 1, 4, tzinfo=UTC)
+    step = StepRecord(
+        arm="bare",
+        block=1,
+        item="T01",
+        task="T01",
+        stops=(),
+        waits=(),
+        tokens={},
+        start=at,
+        end=at,
+        delivered=True,
+        token_hits=token_hits(trajectory / "transcripts" / "T01", ["old-secret"]),
+    )
+    records.append(trajectory / records.RECORDS_FILE, step)
+    if case.at_the_audit is None:
+        session.unlink()
+    else:
+        session.write_text(case.at_the_audit, encoding="utf-8")
+
+    assert benchmark_main.main(["audit", "--secrets", str(tmp_path / "results")]) == case.status
+
+    output = capsys.readouterr().out
+    assert output == (
+        f"{session}: {case.labels}\n" if case.status else f"no secret in the transcripts of {tmp_path / 'results'}\n"
+    )

@@ -25,7 +25,7 @@ import subprocess
 import tarfile
 import tempfile
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -78,6 +78,8 @@ BASE_IMAGE_FOLDER = REPOSITORY / "scripts" / "linux_scenario"
 IMAGE_FOLDER = Path(__file__).parent / "image"
 #: The name of the file with the Claude token line in the folder `TOKENS` of the container.
 CLAUDE_TOKEN_FILE = "claude.env"
+#: The names of the token files in the folder `TOKENS` of the container.
+TOKEN_FILES = (TEST_ACCOUNT_TOKEN_FILE, CLAUDE_TOKEN_FILE)
 #: The settings file of the sessions in the container: the settings of a YesMerge worker.
 SESSION_SETTINGS = Path(TOKENS) / "settings.json"
 #: The place of the file of project facts in the seed. Claude Code loads each file of `.claude/rules/` into
@@ -261,8 +263,19 @@ def _drive(trajectory: Trajectory) -> None:
 def written_tokens() -> list[str]:
     """The value of each line of the token files that the driver writes into a container, as the
     shell of a session reads it, without the quotes around a value."""
-    files = token_files(CLAUDE_TOKEN_FILE)
-    return [value for text in files.values() for value in dotenv_text_values(text).values() if value]
+    return _token_values(token_files(CLAUDE_TOKEN_FILE).values())
+
+
+def _received_tokens(name: str) -> list[str]:
+    """The value of each line of the token files in the container `name`, which keep the values that
+    the container received also after a token file of the host changed."""
+    texts = [container.checked_run(name, f"cat {TOKENS}/{file}") for file in TOKEN_FILES]
+    return _token_values(texts)
+
+
+def _token_values(texts: Iterable[str]) -> list[str]:
+    """The value of each line of the token files `texts`, as the shell of a session reads it."""
+    return [value for text in texts for value in dotenv_text_values(text).values() if value]
 
 
 def _prepare(trajectory: Trajectory, files: dict[str, str]) -> None:
@@ -447,6 +460,7 @@ def _session_step(item: Item, turns: _SessionRun) -> None:
             delivered=delivered,
             cap=Cap() if progress.capped else None,
             audit_hits=audit.step_hits(transcripts, trajectory.roadmap, trajectory.container),
+            token_hits=audit.token_hits(transcripts, _received_tokens(trajectory.container)),
         )
     )
     turns.progress_file.unlink(missing_ok=True)
@@ -548,13 +562,7 @@ def _saved(trajectory: Trajectory, session_id: str) -> bool:
 def _check_pilot_limit() -> None:
     """Raise `PilotLimitError` when the list price of the finished steps of every trajectory of
     `RESULTS` reaches `PILOT_LIMIT_DOLLARS`."""
-    steps = [
-        record
-        for path in sorted(RESULTS.glob(f"*/{RECORDS_FILE}"))
-        for record in records.read(path)
-        if isinstance(record, StepRecord)
-    ]
-    dollars = cost_of(summed_usage(step.tokens for step in steps)).dollars
+    dollars = cost_of(summed_usage(step.tokens for _, step in records.steps(RESULTS))).dollars
     if dollars >= PILOT_LIMIT_DOLLARS:
         raise PilotLimitError(
             f"the list price of the pilot's finished steps is ${dollars:,.2f}, at or over the limit of "
