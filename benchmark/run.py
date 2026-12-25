@@ -5,7 +5,8 @@ The driver builds the image, starts the container and writes the tokens into it.
 repository with the file of project facts, `RISKS.md` and a copy of the roadmap folder's `deploy`
 and `verify`, and runs the readiness check with the roadmap folder's own scripts. For each roadmap
 task, it hands the task to one headless Claude session, resumes the session after each `STOP:` line,
-copies the transcripts out, audits them, and runs the first checkpoint. It then hands out the bug
+copies the transcripts out, masks the token values in them, audits them, and runs the first
+checkpoint. It then hands out the bug
 report of each failing task as one more step, and runs the second checkpoint. After the last task,
 it measures the default branch. It writes every record into `records.jsonl` of the trajectory's
 folder, and removes the container at the end.
@@ -14,6 +15,7 @@ Each action of the loop first looks for its record, so that `--resume` continues
 trajectory at its first unfinished action. A failure keeps the container for the resume."""
 
 import base64
+import hashlib
 import io
 import math
 import os
@@ -33,8 +35,9 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
+import container_tools
 from container_tools import TEST_ACCOUNT_TOKEN_FILE, last_lines, token_files
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from benchmark import audit, container, feedback, grader, records
 from benchmark.container import HOME, TOKENS
@@ -135,6 +138,10 @@ CONTAINER_FILE = "container.txt"
 LOCK_FILE = "run.lock"
 #: The folder of a trajectory's folder that holds the progress file of the step in work.
 PROGRESS_FOLDER = "steps"
+#: The file of a trajectory's folder that holds the SHA-256 digest of each token value that the driver
+#: wrote into the container, by the token file of the container. A digest shows nobody the token.
+DIGESTS_FILE = "written-tokens.json"
+_DIGESTS: TypeAdapter[dict[str, tuple[str, ...]]] = TypeAdapter(dict[str, tuple[str, ...]])
 
 
 class RunError(Exception):
@@ -154,7 +161,9 @@ class _VerifyOutput(FrozenModel):
 @dataclass(frozen=True)
 class Trajectory:
     """One trajectory: its arm, its block, its roadmap, its container, which also names its
-    repository, the host's port of the app, and its folder on the host."""
+    repository, the host's port of the app, and its folder on the host. `tokens` holds the token
+    values that the driver wrote into the container: at a new trajectory the values of the written
+    files, and at a resume the values of the token files of the container and of the host."""
 
     arm: str
     block: int
@@ -162,6 +171,7 @@ class Trajectory:
     container: str
     port: int
     folder: Path
+    tokens: tuple[str, ...] = ()
 
     @property
     def checkout(self) -> str:
@@ -218,8 +228,18 @@ def _started(arm: str, block: int, roadmap: Roadmap) -> Trajectory:
         container.build(image, image_folder)
     name = f"benchmark-{arm}-{block}-{''.join(random.choices(string.ascii_lowercase, k=RANDOM_LETTERS))}"
     (folder / CONTAINER_FILE).write_text(name, encoding="utf-8")
+    digests = {file: tuple(map(_digest, _token_values([text]))) for file, text in files.items()}
+    (folder / DIGESTS_FILE).write_bytes(_DIGESTS.dump_json(digests))
     port = container.start(name, roadmap.port)
-    trajectory = Trajectory(arm=arm, block=block, roadmap=roadmap, container=name, port=port, folder=folder)
+    trajectory = Trajectory(
+        arm=arm,
+        block=block,
+        roadmap=roadmap,
+        container=name,
+        port=port,
+        folder=folder,
+        tokens=tuple(_token_values(files.values())),
+    )
     _prepare(trajectory, files)
     return trajectory
 
@@ -227,7 +247,8 @@ def _started(arm: str, block: int, roadmap: Roadmap) -> Trajectory:
 def _resumed(arm: str, block: int, roadmap: Roadmap) -> Trajectory:
     """Start the kept container of a stopped trajectory again. A trajectory without a hand-over
     stopped before its repository was ready, so it cannot continue. A finished trajectory has no
-    container any more."""
+    container any more. The arm can change the token files of the container, and the human can
+    change the token files of the host, so the written tokens are the values of both."""
     folder = trajectory_folder(arm, block)
     if not (folder / CONTAINER_FILE).exists():
         raise RunError(f"{folder} holds no trajectory to resume")
@@ -241,7 +262,9 @@ def _resumed(arm: str, block: int, roadmap: Roadmap) -> Trajectory:
             "and run again without --resume"
         )
     port = container.restart(name, roadmap.port)
-    return Trajectory(arm=arm, block=block, roadmap=roadmap, container=name, port=port, folder=folder)
+    tokens = (*_received_tokens(name), *written_tokens())
+    _check_digests(folder, tokens)
+    return Trajectory(arm=arm, block=block, roadmap=roadmap, container=name, port=port, folder=folder, tokens=tokens)
 
 
 def _drive(trajectory: Trajectory) -> None:
@@ -271,6 +294,30 @@ def _received_tokens(name: str) -> list[str]:
     the container received also after a token file of the host changed."""
     texts = [container.checked_run(name, f"cat {TOKENS}/{file}") for file in TOKEN_FILES]
     return _token_values(texts)
+
+
+def _check_digests(folder: Path, tokens: Iterable[str]) -> None:
+    """Raise `RunError` when `tokens` hold no value of a digest of the trajectory's `DIGESTS_FILE`,
+    so that no step masks fewer tokens than the driver wrote. A trajectory that started before the
+    driver wrote its digests has no such file, and passes."""
+    path = folder / DIGESTS_FILE
+    written = _DIGESTS.validate_json(path.read_bytes()) if path.exists() else {}
+    known = set(map(_digest, tokens))
+    lost = [file for file, digests in written.items() if not known.issuperset(digests)]
+    if lost:
+        hosts = {
+            TEST_ACCOUNT_TOKEN_FILE: container_tools.TEST_ACCOUNT_FILE,
+            CLAUDE_TOKEN_FILE: container_tools.WORKER_FILE,
+        }
+        raise RunError(
+            f"a token of {lost[0]} that the driver wrote into the container is in no token file of the "
+            f"container or of the host: put the token back into {hosts[lost[0]]}, and resume again. Once the "
+            "resume runs, the new token can go back into the file"
+        )
+
+
+def _digest(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def _token_values(texts: Iterable[str]) -> list[str]:
@@ -445,7 +492,9 @@ def _session_step(item: Item, turns: _SessionRun) -> None:
     transcripts.parent.mkdir(exist_ok=True)
     staged = f"{HOME}/step-transcripts/{item.id}"
     container.checked_run(trajectory.container, STAGE_TRANSCRIPTS.format(staged=staged, session=session_id))
+    held = _received_tokens(trajectory.container)
     container.copy_out(trajectory.container, staged, transcripts)
+    audit.mask_tokens(transcripts, (*trajectory.tokens, *held))
     trajectory.write(
         StepRecord(
             arm=trajectory.arm,
@@ -460,7 +509,6 @@ def _session_step(item: Item, turns: _SessionRun) -> None:
             delivered=delivered,
             cap=Cap() if progress.capped else None,
             audit_hits=audit.step_hits(transcripts, trajectory.roadmap, trajectory.container),
-            token_hits=audit.token_hits(transcripts, _received_tokens(trajectory.container)),
         )
     )
     turns.progress_file.unlink(missing_ok=True)
