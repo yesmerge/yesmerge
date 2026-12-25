@@ -6,6 +6,9 @@ import json
 import os
 import re
 import subprocess
+import sys
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -81,10 +84,10 @@ def test_the_launcher_reads_no_variable_that_the_plugin_directory_takes_for_a_cr
     assert re.findall(r"\$\{?PWD\b", LAUNCHER.read_text(encoding="utf-8")) == []
 
 
-def write_program(folder: Path, name: str) -> None:
+def write_program(folder: Path, name: str, text: str = ECHO_PROGRAM) -> None:
     folder.mkdir(parents=True)
     program = folder / "yesmerge"
-    program.write_text(ECHO_PROGRAM.format(name=name), encoding="utf-8", newline="\n")
+    program.write_text(text.format(name=name), encoding="utf-8", newline="\n")
     program.chmod(0o755)
 
 
@@ -133,6 +136,14 @@ def test_the_launcher_runs_the_installed_program_when_path_finds_none(tmp_path: 
 
 #: The age of the install marker at the start of a test whose install runs.
 MARKER_AGE_MINUTES = 1
+#: A program that prints whether a fresh install marker `{marker}` stands, and then its arguments.
+MARKER_PROGRAM = (
+    '#!/bin/sh\nif [ -n "$(find "{marker}" -mmin -10 2> /dev/null)" ]; then echo "during the install"; fi\n'
+    'echo "{{name}} $*"\n'
+)
+#: When the install of a test ends, after the start of the launcher. A launcher that runs the program
+#: at once runs it well before.
+INSTALL_END_SECONDS = 2.0
 #: A `sleep` that records its argument in `{slept}` and then runs `{install_end}`, the end of the install.
 SLEEP_PROGRAM = '#!/bin/sh\necho "$1" > "{slept}"\n{install_end}\n'
 #: The time of the fake `date` at the call, in seconds.
@@ -163,41 +174,53 @@ def test_while_the_install_marker_stands_every_hook_but_the_guard_does_nothing(t
     assert (launched.returncode, launched.stdout, launched.stderr) == (0, "", "")
 
 
-def sleep_ending_the_install(tmp_path: Path, install_end: str, *, clock: str | None = None) -> tuple[str, Path]:
-    """A `PATH` whose `sleep` runs `install_end`, a shell command, and the file in which the `sleep`
-    records its argument. The launcher waits only through `sleep`, so the record shows the wait. With
-    `clock`, the `PATH` also holds a `date` program of that text."""
+def sleep_ending_the_install(tmp_path: Path, install_end: str, clock: str) -> tuple[str, Path]:
+    """A `PATH` whose `sleep` runs `install_end`, a shell command, and whose `date` is `clock`, with
+    the file in which the `sleep` records its argument."""
     folder = tmp_path / "wait-programs"
     folder.mkdir()
     slept = tmp_path / "slept"
-    programs = {"sleep": SLEEP_PROGRAM.format(slept=slept.as_posix(), install_end=install_end)}
-    if clock is not None:
-        programs["date"] = clock
+    programs = {"sleep": SLEEP_PROGRAM.format(slept=slept.as_posix(), install_end=install_end), "date": clock}
     for name, text in programs.items():
         (folder / name).write_text(text, encoding="utf-8", newline="\n")
         (folder / name).chmod(0o755)
     return os.pathsep.join([str(folder), shell_tools_path()]), slept
 
 
+def removed(marker: Path) -> None:
+    marker.unlink()
+
+
+def aged(marker: Path) -> None:
+    """Make `marker` older than its life."""
+    changed = marker.stat().st_mtime - INSTALL_MARKER_SECONDS
+    os.utime(marker, (changed, changed))
+
+
 @pytest.mark.parametrize(
     ("named_database", "install_end"),
-    [(False, "rm -f"), (True, "rm -f"), (False, "touch -t 200001010000")],
+    [(False, removed), (True, removed), (False, aged)],
     ids=["marker-removed", "marker-removed-beside-a-named-database", "marker-older-than-its-life"],
 )
 def test_a_guard_call_waits_until_the_install_marker_is_gone_or_stale_and_then_runs_the_guard(
-    tmp_path: Path, named_database: bool, install_end: str
+    tmp_path: Path, named_database: bool, install_end: Callable[[Path], None]
 ) -> None:
-    write_program(tmp_path / ".local" / "bin", "installed")
+    """The program prints whether a fresh marker stood when the launcher ran it."""
     database = database_of(tmp_path, named_database)
+    marker = database.parent / "installing"
+    write_program(tmp_path / ".local" / "bin", "installed", MARKER_PROGRAM.format(marker=marker.as_posix()))
     write_install_marker(database, MARKER_AGE_MINUTES)
-    marker = (database.parent / "installing").as_posix()
-    path, slept = sleep_ending_the_install(tmp_path, f'{install_end} "{marker}"')
-    machine = Machine(tmp_path, path, tmp_path, database=database if named_database else None)
-    launched = launch(machine, "guard", "--plugin")
+    machine = Machine(tmp_path, shell_tools_path(), tmp_path, database=database if named_database else None)
+    install = threading.Timer(INSTALL_END_SECONDS, install_end, [marker])
+    install.start()
+    try:
+        launched = launch(machine, "guard", "--plugin")
+    finally:
+        install.join()
     assert (launched.returncode, launched.stdout, launched.stderr) == (0, "installed hook guard --plugin\n", "")
-    assert slept.read_text(encoding="utf-8") == "1\n"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Git Bash puts its own `date` and `sleep` before the PATH")
 def test_a_guard_call_waits_at_most_one_marker_life_for_an_install_that_writes_the_marker_again(
     tmp_path: Path,
 ) -> None:
@@ -208,7 +231,7 @@ def test_a_guard_call_waits_at_most_one_marker_life_for_an_install_that_writes_t
     write_install_marker(database_of(tmp_path, False), MARKER_AGE_MINUTES)
     late = CLOCK_START + INSTALL_MARKER_SECONDS + 1
     clock = LATE_CLOCK.format(slept=(tmp_path / "slept").as_posix(), start=CLOCK_START, late=late)
-    path, slept = sleep_ending_the_install(tmp_path, f'touch "{marker}"', clock=clock)
+    path, slept = sleep_ending_the_install(tmp_path, f'touch "{marker}"', clock)
     launched = launch(Machine(tmp_path, path, tmp_path), "guard", "--plugin")
     assert (launched.returncode, launched.stdout, launched.stderr) == (0, "installed hook guard --plugin\n", "")
     assert slept.read_text(encoding="utf-8") == "1\n"
