@@ -58,14 +58,21 @@ class Cap(FrozenModel):
     resolved_stage: int | None = None
 
 
+class TokenHit(FrozenModel):
+    """The labels of the token values of the container that one transcript of a step holds, and the
+    SHA-256 digest of the transcript at the step's end."""
+
+    labels: tuple[str, ...]
+    digest: str
+
+
 class StepRecord(Record):
     """One step from its hand-over to its end. `task` names the roadmap task that the item belongs
     to: the task itself, or the failing task of a bug report, `T00` for the app task. `tokens` holds
     the tokens of each model, by the four classes. `cap` is None for a step that ended before the
     step cap. `audit_hits` holds the label of each hit of the audit in the step's transcripts.
-    `token_hits` holds, by the path of a transcript below the step's folder of transcripts, the
-    label of each token value of the container that the transcript holds. A token hit voids no
-    block, and `benchmark audit --secrets` prints it."""
+    `token_hits` holds the token hit of each transcript that holds a token value of the container,
+    by the transcript's path below the step's folder of transcripts. A token hit voids no block."""
 
     kind: Literal["step"] = "step"
     item: str
@@ -78,7 +85,7 @@ class StepRecord(Record):
     delivered: bool
     cap: Cap | None = None
     audit_hits: tuple[str, ...] = ()
-    token_hits: dict[str, tuple[str, ...]] = Field(default_factory=dict[str, tuple[str, ...]])
+    token_hits: dict[str, TokenHit] = Field(default_factory=dict[str, TokenHit])
 
 
 class Grade(FrozenModel):

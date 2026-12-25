@@ -496,7 +496,8 @@ def test_a_step_records_each_transcript_that_holds_a_token_value_of_the_containe
 
     (record,) = records.read(folder / "records.jsonl")
     assert isinstance(record, StepRecord)
-    assert record.token_hits == {f"-home-yesmerge-test-repository/{SESSIONS[0]}.jsonl": ("token 1 of the container",)}
+    ((path, hit),) = record.token_hits.items()
+    assert (path, hit.labels) == (f"-home-yesmerge-test-repository/{SESSIONS[0]}.jsonl", ("token 1 of the container",))
     assert record.audit_hits == ()
 
 

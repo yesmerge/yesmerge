@@ -9,6 +9,7 @@ these token hits in the step record. Before the publication, `benchmark audit --
 every transcript for each token of the current token files, and prints its hits with the token hits
 of the step records."""
 
+import hashlib
 import re
 from collections.abc import Sequence
 from pathlib import Path
@@ -16,6 +17,7 @@ from pathlib import Path
 from pydantic import BaseModel, ValidationError
 
 from benchmark import records
+from benchmark.records import TokenHit
 from benchmark.roadmap import Roadmap
 from yesmerge.config.private_text import LeakTerm, found_labels, found_secrets
 
@@ -100,30 +102,32 @@ def _tool_calls(text: str) -> list[str]:
     return calls
 
 
-def token_hits(transcripts: Path, tokens: Sequence[str]) -> dict[str, tuple[str, ...]]:
-    """The label of each value of `tokens` that a file below the folder `transcripts` holds, by the
-    file's path below the folder. A file that holds no value of `tokens` has no entry."""
+def token_hits(transcripts: Path, tokens: Sequence[str]) -> dict[str, TokenHit]:
+    """The token hit of each file below the folder `transcripts` that holds a value of `tokens`, by
+    the file's path below the folder."""
     terms = [LeakTerm(f"token {number} of the container", token) for number, token in enumerate(tokens, start=1)]
-    hits: dict[str, tuple[str, ...]] = {}
+    hits: dict[str, TokenHit] = {}
     for path in _files(transcripts):
         if labels := found_labels([_text(path)], terms):
-            hits[path.relative_to(transcripts).as_posix()] = labels
+            hits[path.relative_to(transcripts).as_posix()] = TokenHit(labels=labels, digest=_digest(path))
     return hits
 
 
 def secret_hits(results: Path, tokens: Sequence[str]) -> list[str]:
-    """One line for each transcript below the folder `results` that holds a secret: its path and the
-    labels of `found_secrets`, of each value of `tokens` that it holds, and of the token hits that
-    its step record holds. A step record keeps its token hits also after a token file changed."""
+    """One line for each transcript below the folder `results` that holds a secret, with its path
+    and the labels of its secrets. The labels come from `found_secrets`, from the values of `tokens`,
+    and from the token hit of its step record. A token hit counts while the transcript keeps its
+    digest, also after a token file changed."""
     terms = [LeakTerm(f"token {number} that the driver wrote", token) for number, token in enumerate(tokens, start=1)]
     labels: dict[Path, tuple[str, ...]] = {}
     for path in sorted(file for file in results.glob("*/transcripts/**/*") if file.is_file()):
         texts = [_text(path)]
         labels[path] = (*found_secrets(texts), *found_labels(texts, terms))
     for folder, step in records.steps(results):
-        for name, recorded in step.token_hits.items():
+        for name, hit in step.token_hits.items():
             path = folder / "transcripts" / step.item / name
-            labels[path] = (*labels.get(path, ()), *recorded)
+            if path.is_file() and _digest(path) == hit.digest:
+                labels[path] = (*labels.get(path, ()), *hit.labels)
     return [f"{path}: {', '.join(found)}" for path, found in sorted(labels.items()) if found]
 
 
@@ -133,6 +137,10 @@ def _texts(folder: Path) -> list[str]:
 
 def _files(folder: Path) -> list[Path]:
     return [path for path in sorted(folder.rglob("*")) if path.is_file()]
+
+
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _text(path: Path) -> str:

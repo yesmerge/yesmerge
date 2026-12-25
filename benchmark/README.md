@@ -59,7 +59,8 @@ The command prints each transcript that holds a token, and exits 1 while one doe
 each step, the driver searches the step's transcripts for each token value that the container
 holds, and keeps the hits in the step record. The command prints these hits too, so a hit stays
 after you replace a token in `~/.config/yesmerge/test-account.env` or
-`~/.config/yesmerge/worker.env`.
+`~/.config/yesmerge/worker.env`. A hit of a step record ends when you change or remove its
+transcript, such as when you remove the token from the transcript.
 
 ## The report
 
