@@ -25,7 +25,7 @@ tasks:
     title: Send the agent to the challenger on a contradiction, in place of yesmerge tier demote
     start_after: [T1]
     forecast: 10
-    where: [src/yesmerge/cli/tier.py, src/yesmerge/cli/parser.py, tests/test_tiers.py, plugin/skills/direction-check/SKILL.md, src/yesmerge/standards/cycle-standards.md, docs/manual.md]
+    where: [src/yesmerge/cli/tier.py, src/yesmerge/cli/parser.py, tests/test_tiers.py, tests/test_challenge.py, plugin/skills/direction-check/SKILL.md, src/yesmerge/standards/cycle-standards.md, docs/manual.md]
 ```
 
 ## Task 1

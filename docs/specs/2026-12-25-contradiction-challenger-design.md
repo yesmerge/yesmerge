@@ -21,7 +21,8 @@ A challenger run reads both PRs and settles the contradiction.
 - The agent runs `yesmerge challenge pr <pr> --signal contradiction --other <the other PR> --reason
   "<the decision and the two choices>"`, in place of `yesmerge tier demote --trigger contradiction`.
 - At `keep this choice`, the agent files one backlog issue that aligns the other PR's code. For a
-  merged other PR, only when the verdict names a place that still holds the other choice.
+  merged other PR, the agent files the issue only when the verdict names a place that still holds
+  the other choice.
 - At `take the other choice`, the agent changes this PR to the other PR's choice.
 - At `ask the human`, the PR moves to tier human on item 9, "a disagreement between two sources
   that survives verification", and the agent writes a decision brief. Two failed runs also move
@@ -105,9 +106,9 @@ Invoke the `direction-check` skill, and act on the row `ask the human` of *Act o
 | S7 | At `ask the human`, the command moves a tier-auto PR to tier human with the trigger `list-item`, on item 9, at both values of the switch. |
 | S8 | At `keep this choice` and `take the other choice`, the command moves a tier-auto PR with the trigger `contradiction`. The switch then keeps the tier at `auto`, and moves it at `human`. |
 | S9 | When the runs fail as `two runs of the challenger failed:` says, the command moves a tier-auto PR to tier human with the trigger `challenge`. When every run exits with an error, as `every run of the challenger exited with an error:` says, the command keeps the tier. Both cases act as at every other signal. |
-| S10 | `yesmerge tier demote --trigger contradiction` refuses, and prints the `yesmerge challenge pr` command with `--other`. The refusal stands in the command's entry, before `tier.move`, so that the challenger's call of `tier.move` with the trigger `contradiction` still works. |
-| S11 | The skill `direction-check` gives one row for each of the three answers, and a paragraph of the cycle standard of its own sends the agent to the new command at either tier. |
-| S12 | The signal paragraph tells the challenger to follow a settlement that `other.md` already records under **Decisions I made**, unless the report shows that the settlement is wrong. |
+| S10 | `yesmerge tier demote --trigger contradiction` refuses, and prints the `yesmerge challenge pr` command with `--other`. The refusal stands in the command's entry, before `tier.move`, so that the call of `tier.move` by `yesmerge challenge pr` with the trigger `contradiction` still works. |
+| S11 | The skill `direction-check` gives one row for each of the three answers, and a paragraph of the cycle standard of its own sends the agent to the new command at either tier. The test of the printed rows in `tests/test_challenge.py` covers the three answers of the signal `contradiction`. |
+| S12 | The signal paragraph tells the challenger to follow a settlement that `other.md` already records under **Decisions I made**, unless the material shows that the settlement is wrong. |
 | S13 | The agent runs the command on a PR at either tier. On a tier-human PR, the command moves no tier at any answer, and prints that the PR is at tier human already, as `_to_human` does. |
 
 ### 2. Parts
@@ -195,7 +196,9 @@ changes the PR and lets it merge. At `change-rewrite`, `_act` prints the verdict
 | `ask the human` | human, list item 9 | human, list item 9 | write the decision brief of a direction check; stop |
 
 For S8, the command calls `tier.move` with the trigger `contradiction` on a tier-auto PR, and
-`tier.move` reads the switch as today. The kept comment of `tier.move` then names no command, since
+`tier.move` reads the switch as today. The command builds the reason as `_demote_on_answer` does:
+`CHALLENGE_REASON_PREFIX`, then `answer_reason_words` with the id of the stored answer. So
+`moving_answer` finds the answer, such as for the board. The kept comment of `tier.move` then names no command, since
 two commands call it. On a tier-human PR, the command makes no call, because `move_refusal`
 refuses a demotion to the tier that the PR holds. For S7, the command calls `_to_human` with `LIST_ITEM_TRIGGER`, as at the signal `protected-change`. The reason
 ends with `list item 9: "a disagreement between two sources that survives verification"`. Item 9 has
@@ -261,6 +264,6 @@ module, table or service.
 
 ### 5. Terms
 
-- contradiction: a case where a PR of another session, open or merged, makes the opposite choice on
-  a decision of this PR.
+- contradiction: a PR of another session, open or merged, that makes the opposite choice on a
+  decision of this PR.
 - the switch: `[tiers.human] contradictions` of `yesmerge.toml` or of the machine config.
