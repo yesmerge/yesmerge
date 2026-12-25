@@ -1,12 +1,11 @@
-"""`yesmerge complexity checkpoint|fix|delta|report|summary|lines`: the complexity measurements of a
-work item, and the lines of the worktree's Python source per code line. `checkpoint` and `fix` fetch
-the default branch of `origin`, measure the worktree of the current folder from the merge base of
-its branch with that default branch, and write to the open work item of the branch. `delta`,
-`report` and `summary` read the stored rows of the work item of a PR, at the merge base of its
-newest feature or review_round row, and fetch no branch. `lines` reads no work item and fetches no
-branch. A feature or review_round checkpoint of a work item with a PR, and `summary`, bring the PR's
-complexity summary comment on GitHub up to date. A feature or review_round checkpoint runs the
-challenger on each event of the direction check that holds no answer, such as a tier-auto PR's markdown change to a protected path
+"""`yesmerge complexity checkpoint|fix|delta|report|summary`: the complexity measurements of a work
+item. `checkpoint` and `fix` fetch the default branch of `origin`, measure the worktree of the
+current folder from the merge base of its branch with that default branch, and write to the open
+work item of the branch. `delta`, `report` and `summary` read the stored rows of the work item of a
+PR, at the merge base of its newest feature or review_round row, and fetch no branch. A feature or
+review_round checkpoint of a work item with a PR, and `summary`, bring the PR's complexity summary
+comment on GitHub up to date. A feature or review_round checkpoint runs the challenger on each
+event of the direction check that holds no answer, such as a tier-auto PR's markdown change to a protected path
 over the limits of a small change. The same checkpoint of a tier-auto PR demotes the PR when no
 small change covers one of its protected changes. The same checkpoint of a tier-human PR prints the
 tier check, which compares the tier with what the PR changes. A feature or review_round checkpoint
@@ -46,7 +45,7 @@ from yesmerge.domain.complexity import (
     simplification_pass_line,
     stage_e_rerun_lines,
 )
-from yesmerge.domain.measurement import EMPTY_MEASUREMENT, file_changes, is_test_path, line_split
+from yesmerge.domain.measurement import EMPTY_MEASUREMENT, file_changes
 from yesmerge.models import FrozenModel, YesMergeError
 from yesmerge.models.complexity import (
     GATE_KINDS,
@@ -251,22 +250,6 @@ def summary(pr: int) -> int:
     refreshed = refresh_complexity_summary(pr)
     print(refreshed.summary)
     print(refreshed.changes, file=sys.stderr)
-    return 0
-
-
-def lines() -> int:
-    """Print the lines of the worktree's Python source files, the lines among them that hold code, and
-    the lines per code line. A writer of a size forecast multiplies a count of code lines by the
-    ratio, so that the forecast counts the docstrings, the comments and the blank lines too."""
-    timeout = load_machine_config().call_timeout_seconds
-    tree = git.top_folder(Path.cwd(), timeout)
-    test_paths = load_project_config(git.primary_checkout(tree, timeout)).test_paths
-    sources = [path for path in git.python_files(tree, timeout) if not is_test_path(path, test_paths)]
-    split = line_split({path: (tree / path).read_bytes() for path in sources})
-    print(
-        f"{split.lines} lines in {len(sources)} Python source files, {split.code_lines} of them code: "
-        f"{split.lines_per_code_line:.2f} lines per code line"
-    )
     return 0
 
 

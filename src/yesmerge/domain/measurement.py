@@ -1,6 +1,5 @@
 """The measurement of one tree: the arguments YesMerge gives ruff and complexipy, the parser of
-their output, the size counts of a source file, the lines of source files that hold code, and the
-split of source files from test files."""
+their output, the size counts of a source file, and the split of source files from test files."""
 
 import ast
 import importlib.util
@@ -116,34 +115,6 @@ def parse_measurement(outputs: ToolOutputs, test_paths: Sequence[str]) -> Measur
     return Measurement(totals=totals, per_file=per_file)
 
 
-class LineSplit(FrozenModel):
-    """The lines of a set of source files, and how many of them hold code."""
-
-    lines: int
-    code_lines: int
-
-    @property
-    def lines_per_code_line(self) -> float:
-        """The lines of the files for each line of code, which counts the docstrings, the comments
-        and the blank lines at the density that the files hold them."""
-        if self.code_lines == 0:
-            raise YesMergeError("the source files hold no line of code, so they give no lines per code line")
-        return self.lines / self.code_lines
-
-
-def line_split(sources: Mapping[str, bytes]) -> LineSplit:
-    """The lines of the source files, counted as a checkpoint counts the source lines, and the lines
-    among them that hold code, as `code_line_count` counts them. Python's own rules decode each file."""
-    lines = code_lines = 0
-    for path, source in sources.items():
-        try:
-            code_lines += code_line_count(importlib.util.decode_source(source))
-        except (SyntaxError, ValueError, LookupError) as error:
-            raise YesMergeError(f"{path} does not parse: {error}") from error
-        lines += _line_count(source)
-    return LineSplit(lines=lines, code_lines=code_lines)
-
-
 def file_changes(
     base: Mapping[str, FileTotals], head: Mapping[str, FileTotals], changed: Iterable[str]
 ) -> dict[str, FileChange]:
@@ -189,25 +160,24 @@ def _file_totals(cognitive: int, cyclomatic: int, counts: Counter[str] | None) -
         cognitive=cognitive,
         cyclomatic=cyclomatic,
         lines=counts["lines"],
+        code_lines=counts["code_lines"],
         functions=counts["functions"],
         classes=counts["classes"],
         parameters=counts["parameters"],
     )
 
 
-def _line_count(source: bytes) -> int:
-    """The lines of one file, with a last line that lacks its newline."""
-    return source.count(b"\n") + (1 if source and not source.endswith(b"\n") else 0)
-
-
 def _source_counts(path: str, source: bytes) -> Counter[str]:
-    """The lines, functions, classes and parameters of one source file. `ast` reads the bytes, so it
-    applies the encoding rules Python itself applies to a source file."""
+    """The lines, the code lines, functions, classes and parameters of one source file. `ast` reads
+    the bytes, and `decode_source` decodes them for the count of code lines, so both apply the
+    encoding rules Python itself applies to a source file."""
     try:
         tree = ast.parse(source)
-    except SyntaxError as error:
+        code_lines = code_line_count(importlib.util.decode_source(source))
+    except (SyntaxError, ValueError, LookupError) as error:
         raise YesMergeError(f"{path} does not parse: {error}") from error
-    counts = Counter[str](lines=_line_count(source))
+    lines = source.count(b"\n") + (1 if source and not source.endswith(b"\n") else 0)
+    counts = Counter[str](lines=lines, code_lines=code_lines)
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef):
             counts["classes"] += 1

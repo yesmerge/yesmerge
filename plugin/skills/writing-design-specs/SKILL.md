@@ -95,7 +95,7 @@ in these sections and this order, each under a heading of its name.
 | **Proposal** | the goal in one opening sentence, then at most seven bullets of what changes. Put first the bullets of what the human sees, does, pays for or approves, such as a new paid service. |
 | **Architecture** | one diagram of the components and how data moves between them, or one sentence that names the components |
 | **New parts** | one line per part that the table *Parts* marks as added: its name, its job, the existing part closest to the job, and why that part cannot do the job. One line per existing part that the design reuses in place of a new part that the agreed direction names: its name, and the new part that it replaces. |
-| **Size** | one line with the number of tasks, the sum of the net source lines of the tasks, and each new table or service, taken from *Size forecast* of the agent part |
+| **Size** | one line with the number of tasks, the sum of the net code lines of the tasks, and each new table or service, taken from *Size forecast* of the agent part |
 | **Mockup** | what the human sees after the change, only for a change to a GUI, such as a page of the dashboard |
 | **Examples** | what the human types, reads or sets, such as a command and its output, a config block or a message to the human, each in a code block. Write *Examples* only when the spec PR meets a condition of *The stop for the human*. |
 | **Questions** | each question of the agreed direction, and each other open question that only the human can answer. Give each question your recommendation and your confidence in one word of this list: unlikely, likely, very likely, almost certain |
@@ -142,7 +142,7 @@ sections and this order.
 | 1. **Requirements** | one table with the columns *Id* and *Requirement*, one behaviour per row |
 | 2. **Parts** | one table of the parts that the design reuses, replaces, removes or adds, with one row per part: the part, what the design does with the part, and why |
 | 3. **Design** | the components and how data moves between them, and each decision with its reason and its trade-off |
-| 4. **Size forecast** | the net source lines of each task of the plan, such as −150 for a task that removes code, and each module, table and service that the design adds, such as a new `.py` file or a new server |
+| 4. **Size forecast** | the net code lines of each task of the plan, such as −150 for a task that removes code, and each module, table and service that the design adds, such as a new `.py` file or a new server |
 | 5. **Terms** | one line per term, in the form `<term>: <definition>` |
 
 - **Requirement id**: Give each requirement an id that starts with `S`, such as `S1`.
@@ -155,11 +155,7 @@ sections and this order.
 - **Line frequency**: For each new or changed line for a reader, say how often the code writes the
   line in normal operation, such as once at each deploy. Such a line is a log line, a notice or an
   issue, for example.
-- **Forecast count**: Forecast the code lines of each task first. A code line is a line that holds
-  code, outside a comment and a docstring. Then run `yesmerge complexity lines` in the worktree, and
-  multiply the count by the lines per code line that the command prints. Write the product in
-  *Size forecast*. When a task changes no code line, or the command finds no line of code, forecast
-  the task's net source lines directly.
+- **Forecast count**: Count in *Size forecast* only the code lines that a task adds or removes.
 - **Terms of the spec**: Write *Terms* only when two or more sections of the design spec use a term,
   such as the name that the design gives a new table.
 
@@ -210,7 +206,7 @@ tasks:
 - **Start after**: In the `start_after` of each task, name each other task that adds a result that
   this task reads or builds on, such as a new file, a command, a table or a rule. Leave out of
   `start_after` a task whose only link to this task is that both change the same files.
-- **Forecast**: Give a task the `forecast` in net source lines that *Size forecast* of the agent
+- **Forecast**: Give a task the `forecast` in net code lines that *Size forecast* of the agent
   part gives the task. Leave `forecast` out when the section gives the task no count, or a count
   below zero.
 - **Where**: In the `where` of each task, name only the files that the task changes. The runner
@@ -249,7 +245,7 @@ kind. As a reviewer, check the row *Reinvented part* only when you are the reuse
 | Change line without a change | a line of *Changed since we agreed* for a change that the head does not show |
 | Change line without a reason | a line of *Changed since we agreed* whose reason names no fact of the agent part, such as a requirement or a part of the code |
 | Agent part and head disagree | an agent part or a plan that contradicts the head, or that adds a behaviour that the human sees, does, pays for or approves and that *Proposal* does not state |
-| Missing forecast | a *Size forecast* that leaves out the net source lines of a task, or a module, a table or a service that the design adds |
+| Missing forecast | a *Size forecast* that leaves out the net code lines of a task, or a module, a table or a service that the design adds |
 | Missing failure path | a step of the design that breaks the rule **Failure path** |
 | Missing two runs at once | a step of the design that breaks the rule **Two runs at once** |
 | Missing line frequency | a line of the design that breaks the rule **Line frequency** |
@@ -278,9 +274,9 @@ kind. As a reviewer, check the row *Reinvented part* only when you are the reuse
   `## The agreed direction`, in the body of the spec PR's issue.
 - part: a component, a table, a config key, a label, a scheduled job, an agent run, a command or a
   threshold.
-- net source lines: the lines that a change adds to the `.py` files outside the test files, minus
-  the lines that the change removes from them. Every line counts, also a docstring, a comment and a
-  blank line.
+- net code lines: the code lines that a change adds to the `.py` files outside the test files,
+  minus the code lines that the change removes from them. A code line holds code, outside a comment
+  and a docstring.
 - the reuse reviewer: the run that `--spec-pr` adds to round 1, which asks of each part that a
   design adds whether an existing part serves the job.
 - stage: one of the parts A to G of the development cycle, such as stage E, the independent review.

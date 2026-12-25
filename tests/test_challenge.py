@@ -1735,13 +1735,13 @@ def test_an_act_that_raises_after_a_failed_post_still_leaves_the_command_that_re
     assert printed.index("did not reach") < printed.index("the read of the closed direction issues failed")
 
 
-#: The backlog issue whose Forecast line forecasts 10 source lines, and its branch.
+#: The backlog issue whose Forecast line forecasts 10 code lines, and its branch.
 FORECAST_ISSUE = 30
 FORECAST_BRANCH = f"backlog/{FORECAST_ISSUE}"
 
 
 def overrun_forecast(database: sqlite3.Connection, fake_github: FakeGithub, work_item_id: int) -> int:
-    """The issue `FORECAST_ISSUE`, whose Forecast line forecasts 10 source lines, and checkpoints that
+    """The issue `FORECAST_ISSUE`, whose Forecast line forecasts 10 code lines, and checkpoints that
     built 100. Return the id of the feature checkpoint, the event of the signal `forecast`."""
     body = item_body(ItemText(why="why", where="a.py", source="task T1", forecast=10))
     fake_github.issues[FORECAST_ISSUE] = ("the task", body)
@@ -1762,7 +1762,7 @@ def test_forecast_stores_its_checkpoint_demotes_on_change_and_refuses_a_second_c
     assert [event.key for event in unanswered_events(records, REVIEW_RECORD_SIGNALS)] == [f"checkpoint:{feature}"]
     runs = FakeRuns(answered("change"))
     assert challenge_pr(monkeypatch, runs, "forecast") == 0
-    assert "forecast 10 source lines, built +100" in runs.commands[0][-1]
+    assert "forecast 10 code lines, built +100" in runs.commands[0][-1]
     assert "gave this reason" not in runs.commands[0][-1]
     assert database.execute("SELECT signal, answer, event_key FROM challenges").fetchall() == [
         ("forecast", "change", f"checkpoint:{feature}")

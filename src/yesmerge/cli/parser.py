@@ -1636,10 +1636,6 @@ def add_complexity_actions(complexity_parser: argparse.ArgumentParser) -> None:
     )
     summary_parser.add_argument("--pr", type=_positive, required=True)
     set_run(summary_parser, lambda arguments: complexity.summary(arguments.pr))
-    lines_parser = actions.add_parser(
-        "lines", help="print the lines of the worktree's Python source per code line, for a size forecast"
-    )
-    set_run(lines_parser, lambda _arguments: complexity.lines())
 
 
 def add_service_actions(service_parser: argparse.ArgumentParser) -> None:
