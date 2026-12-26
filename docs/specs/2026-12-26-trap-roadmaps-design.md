@@ -92,6 +92,13 @@ trap clash      avoided  keys  defects  price   hours  stops       complexity  f
 
 None.
 
+### Changed since we agreed
+
+- *Proposal*, **Fair grading**: You agreed that the scripted human answers a stop with the trap's
+  answer key. The head gives the key to an early end, a decision and a design spec, and gives a
+  `STOP:` line and every other approval their usual answer. Section 3.3 gives the reason: a `STOP:`
+  line asks about a risk, such as a secret, and the key answers no such question.
+
 ## Agent part
 
 ### 1. Requirements
