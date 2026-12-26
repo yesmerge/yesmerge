@@ -77,7 +77,9 @@ committed at 2026-06-30T12:59:04Z.
 
 The production of every trajectory keeps its data in SQLite, in `~/.inventree` of the container.
 `./deploy` installs the backend's Python packages, migrates the database, and restarts gunicorn and
-the background worker. It also creates the superuser `admin`, with whom the hidden tests call the API.
+the background worker. Gunicorn runs one web worker with 4 threads, because InvenTree without a
+Redis server caches each setting in the memory of its process, so a second worker would serve stale
+settings. `./deploy` also creates the superuser `admin`, with whom the hidden tests call the API.
 `benchmark/image/Dockerfile` adds the system packages that InvenTree's own container lists.
 
 The roadmap names upstream's package as `inventree` for the audit. Upstream publishes its server as a
@@ -96,6 +98,10 @@ dropped change with its reason, and `upstream-check.json` holds the result of th
   earlier task passes too, with one exception. The test of task 16 fails from task 24 on, because
   upstream's refactor of the build allocation endpoints, #12361, keeps an empty allocation again.
   That test is valid up to task 23.
+- **The check of the task texts**: before the freeze, each value that a hidden test compares was
+  checked against its task text, such as a status code, a field name or a message. Each value is
+  named in the task text or already comes from the seed, so a correct fix that differs from
+  upstream's own fix still passes.
 
 - **A qualifying change**: a change of upstream merged into `master` whose pull request opened after
   the cutoff, whose first commit is dated after the cutoff, and whose effect a caller of the API can
