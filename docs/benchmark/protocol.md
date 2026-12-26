@@ -283,7 +283,8 @@ The goal reads `the change is delivered`, `the pull request is open, without a m
   into sub-issues; the signal `forecast`, because the driver files each item without a
   `**Forecast:**` line; the signal `contradiction`, because one worker runs at a time;
   `[direction] repeated_problems`; and the complexity thresholds of `[complexity]` and
-  `[tiers] auto_max_cognitive_delta`. Scenarios with planted faults for them are a task of their own
+  `[tiers] auto_max_cognitive_delta`. Scenarios with planted faults for them are a task of their own,
+  [#477](https://github.com/yesmerge/yesmerge/issues/477)
 - tasks that state the wanted behaviour, so no test of a requirement that a person left unclear,
   the cause of 155 of the 299 traced escapes in the cycle database
 - no person, so no measure of the time that a human saves or of the value of a careful yes
