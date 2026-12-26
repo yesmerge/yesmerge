@@ -13,7 +13,7 @@ from pathlib import Path
 from container_tools import last_lines
 from pydantic import BaseModel, Field
 
-from benchmark import container
+from benchmark import audit, container
 from benchmark.container import HOME
 from benchmark.records import Cap, Handover, Stop, StopKind, Wait
 from benchmark.trajectory import CLAUDE_TOKEN_LINE, RunError, Trajectory
@@ -69,6 +69,7 @@ class Progress(BaseModel):
     counted: set[AskKey] = Field(default_factory=set[AskKey])
     typed: set[AskKey] = Field(default_factory=set[AskKey])
     interrupted: bool = False
+    session_hits: list[str] = Field(default_factory=list[str])
     saved_at: datetime
 
 
@@ -141,10 +142,12 @@ def new_session(session_id: str) -> claude.HeadlessSession:
 
 @dataclass
 class SessionTurns:
-    """The turns of one session of a step."""
+    """The turns of one session of a step. `plugins` holds the plugins that the arm brings, which the
+    audit of the session's start record allows."""
 
     step: Step
     session: claude.HeadlessSession
+    plugins: frozenset[str] = frozenset()
 
     def saved(self) -> bool:
         return saved(self.step.trajectory, self.session.session_id)
@@ -165,6 +168,7 @@ class SessionTurns:
                 command = resumed(command)
             started_at = datetime.now(UTC)
             done = session_turn(step.trajectory, command, math.ceil(remaining))
+            step.progress.session_hits.extend(audit.session_hits(done.stdout, self.plugins))
             if done.returncode in TIMEOUT_STATUSES and step.remaining_seconds() <= 0:
                 return None
             if _refused_for_the_usage_limit(done.stdout, started_at):

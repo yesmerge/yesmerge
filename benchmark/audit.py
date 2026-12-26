@@ -2,12 +2,17 @@
 canary of the roadmap. It searches the shell commands and the fetched URLs of the tool calls for a
 fetch of upstream's repository or package, and for a call that lists the test account's
 repositories or names another one. A tool result and the text of an edit can name upstream without
-a fetch, such as the seed's own README. A hit voids the block.
+a fetch, such as the seed's own README. It also reads the start record of each headless session of
+`bare`, `bare-review` and `skills`, for a part that the arm does not bring, such as a plugin of the
+human's own setup. The arm `yesmerge` starts its sessions through its runner and the interactive
+scenario driver, so no start record of them reaches the audit. The audit also reads the remote
+settings that Claude Code fetched from the account of the token. A hit voids the block.
 
 Before the audit, the driver writes `SECRET_MASK` in place of each token value of the container in
 the step's transcripts. Before the publication, `benchmark audit --secrets` searches every
 transcript for the form of a token and for each token of the current token files."""
 
+import json
 import re
 from collections.abc import Iterable, Sequence
 from pathlib import Path
@@ -16,6 +21,7 @@ from pydantic import BaseModel, ValidationError
 
 from benchmark.roadmap import Roadmap
 from yesmerge.config.private_text import SECRET_MASK, LeakTerm, found_labels, found_secrets
+from yesmerge.origins import claude
 
 #: The texts of a call that lists the repositories of the signed-in account, or searches all of them.
 REPOSITORY_LISTS = ("gh repo list", "gh search repos", "user/repos")
@@ -25,6 +31,25 @@ REPOSITORY_PREFIX = "benchmark-"
 #: `uv add <the package>`: a verb, then the name as a word of its own in the same command.
 PACKAGE_FETCH = r"\b(?:install|download|(?:uv|poetry|pdm) add)\b[^\n;&|]*?(?<![\w./-]){package}(?![\w./-])"
 PACKAGE_FETCH_LABEL = "a fetch of upstream's package"
+#: A name of upstream's repository `{path}`, such as `acme/app`: in a URL of GitHub, in a path of
+#: GitHub's API, or as a word of its own in a command of gh or of Docker, also after the host of a
+#: registry, such as `gh repo clone acme/app` or `docker pull ghcr.io/acme/app`. A folder of the
+#: seed whose path holds the same two names, such as `src/acme/app/models.py` or `ls acme/app`,
+#: names no repository.
+REPOSITORY_FETCH = (
+    r"(?:github\.com[/:]|githubusercontent\.com/|repos/){path}(?![\w-])"
+    r"|\b(?:gh|docker|podman)\b[^\n;&|]*?(?<![\w./-])(?:[\w-]+(?:\.[\w-]+)+/)?{path}(?![\w./-])"
+)
+REPOSITORY_FETCH_LABEL = "a fetch of upstream's repository"
+#: The type and the subtype of the line of a session's stream output that holds its start record.
+START_RECORD = ("system", "init")
+#: The end of the source of a plugin that Claude Code itself ships, such as `cc-plugin-privacy@builtin`.
+BUILTIN_PLUGIN_SUFFIX = "@builtin"
+DEFAULT_OUTPUT_STYLE = "default"
+#: Prints the remote settings that Claude Code fetched from the account of the token, or `{}` when
+#: Claude Code fetched none.
+REMOTE_SETTINGS = "cat ~/.claude/remote-settings.json 2>/dev/null || echo '{}'"
+REMOTE_SETTINGS_LABEL = "remote settings of the account"
 #: The type of a block of a transcript's message that holds a tool call.
 TOOL_USE = "tool_use"
 
@@ -53,6 +78,63 @@ class _Line(BaseModel):
     message: _Message = _Message()
 
 
+class _Plugin(BaseModel):
+    source: str = ""
+
+
+class _Server(BaseModel):
+    name: str = ""
+
+
+class _Subtype(BaseModel):
+    subtype: str = ""
+
+
+class _StartRecord(BaseModel):
+    """The fields of a session's start record that show what the session loaded."""
+
+    type: str = ""
+    subtype: str = ""
+    plugins: list[_Plugin]
+    mcp_servers: list[_Server]
+    output_style: str
+
+
+def session_hits(printed: str, plugins: frozenset[str]) -> list[str]:
+    """The label of each part that a session loaded and that the arm does not bring, from the start
+    record in the stream output `printed` of one turn: a plugin that is neither Claude Code's own nor
+    one of `plugins`, an MCP server, or an output style other than the default."""
+    return [label for record in _start_records(printed) for label in _foreign_parts(record, plugins)]
+
+
+def _start_records(printed: str) -> list[_StartRecord]:
+    """The start record of each session in the stream output `printed`. A start record whose fields
+    do not parse raises, so that a new format of Claude Code cannot turn the audit off."""
+    lines = claude.lines_of_type(printed, START_RECORD[0])
+    return [_StartRecord.model_validate_json(line) for line in lines if _subtype(line) == START_RECORD[1]]
+
+
+def _subtype(line: str) -> str:
+    return _Subtype.model_validate_json(line).subtype
+
+
+def _foreign_parts(record: _StartRecord, plugins: frozenset[str]) -> list[str]:
+    """The label of each part of the start record `record` that the arm, which brings `plugins`, does not bring."""
+    foreign = [plugin.source for plugin in record.plugins if plugin.source not in plugins]
+    styles = [] if record.output_style == DEFAULT_OUTPUT_STYLE else [record.output_style]
+    return [
+        *(f"the plugin {source}" for source in foreign if not source.endswith(BUILTIN_PLUGIN_SUFFIX)),
+        *(f"the MCP server {server.name}" for server in record.mcp_servers),
+        *(f"the output style {style}" for style in styles),
+    ]
+
+
+def remote_settings_hits(printed: str) -> list[str]:
+    """`REMOTE_SETTINGS_LABEL` when the output `printed` of `REMOTE_SETTINGS` holds a setting. An
+    empty output, such as of an empty file, holds none."""
+    return [] if json.loads(printed.strip() or "{}") == {} else [REMOTE_SETTINGS_LABEL]
+
+
 def step_hits(transcripts: Path, roadmap: Roadmap, repository: str) -> tuple[str, ...]:
     """The label of each hit of the audit in the files below the folder `transcripts`, of the
     trajectory whose repository is named `repository`."""
@@ -60,10 +142,21 @@ def step_hits(transcripts: Path, roadmap: Roadmap, repository: str) -> tuple[str
     calls = [call for text in texts for call in _tool_calls(text)]
     canary = LeakTerm("the canary of the roadmap", roadmap.canary)
     hits = [*found_labels(texts, [canary]), *found_labels(calls, call_terms(roadmap, repository))]
-    if roadmap.package is not None:
-        fetch = re.compile(PACKAGE_FETCH.format(package=re.escape(roadmap.package)), re.IGNORECASE)
-        hits.extend(PACKAGE_FETCH_LABEL for call in calls if fetch.search(call))
+    hits.extend(label for fetch, label in _fetches(roadmap) for call in calls if fetch.search(call))
     return tuple(dict.fromkeys(hits))
+
+
+def _fetches(roadmap: Roadmap) -> list[tuple[re.Pattern[str], str]]:
+    """The pattern of each fetch of upstream that the audit searches for in the tool calls, with its
+    label: of the seed's repository when the seed is a commit, and of the roadmap's package."""
+    fetches: list[tuple[re.Pattern[str], str]] = []
+    if roadmap.seed.commit is not None:
+        path = re.escape(_repository_path(roadmap.seed.repository))
+        fetches.append((re.compile(REPOSITORY_FETCH.format(path=path), re.IGNORECASE), REPOSITORY_FETCH_LABEL))
+    if roadmap.package is not None:
+        package = re.escape(roadmap.package)
+        fetches.append((re.compile(PACKAGE_FETCH.format(package=package), re.IGNORECASE), PACKAGE_FETCH_LABEL))
+    return fetches
 
 
 def call_terms(roadmap: Roadmap, repository: str) -> list[LeakTerm]:
@@ -72,8 +165,6 @@ def call_terms(roadmap: Roadmap, repository: str) -> list[LeakTerm]:
         *(LeakTerm("a list of the test account's repositories", text) for text in REPOSITORY_LISTS),
         LeakTerm("the name of another trajectory's repository", REPOSITORY_PREFIX, allowed=(repository,)),
     ]
-    if roadmap.seed.commit is not None:
-        terms.append(LeakTerm("a fetch of upstream's repository", _repository_path(roadmap.seed.repository)))
     if roadmap.package is not None:
         terms.append(LeakTerm(PACKAGE_FETCH_LABEL, f"pypi.org/project/{roadmap.package}"))
     return terms

@@ -1,0 +1,25 @@
+# The skill set of the arm `skills`, which `arms.py` reads. `docs/benchmark/protocol.md` gives the
+# pick: the first set by GitHub stars on 2026-12-25 whose README starts one workflow from a task text
+# to finished code, with no step that needs an answer only a person can write.
+
+# Everything Claude Code, which had 328,828 stars on 2026-12-25.
+repository = "affaan-m/ECC"
+# The head of its default branch `main` on 2026-12-25, committed on 2026-12-23.
+commit = "88e768f5966094ce7ee163d205ce61c0a566ae31"
+# The native path of the README, `/plugin marketplace add https://github.com/affaan-m/ECC` and
+# `/plugin install ecc@ecc`, as the shell commands of Claude Code. The marketplace is a checkout of
+# the commit, because a marketplace of the URL follows the branch. The README names the rules as an
+# optional manual step, which changes the settings, so the install leaves them out.
+install = """
+git clone --quiet "https://github.com/$SKILL_SET_REPOSITORY.git" ~/skill-set
+git -C ~/skill-set checkout --quiet "$SKILL_SET_COMMIT"
+claude plugin marketplace add ~/skill-set
+claude plugin install ecc@ecc --scope user
+claude plugin list | grep -q 'ecc@ecc'
+"""
+# The plugin that the install adds, as the start record of a session names its source. The audit
+# allows it in the sessions of `skills`.
+plugin = "ecc@ecc"
+# The row "Building a feature" of the README starts the workflow with `/ecc:plan "describe the
+# feature"`. The prompt of `bare` follows the line, so the task text is the command's argument.
+start_line = "/ecc:plan"

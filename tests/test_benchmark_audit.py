@@ -4,9 +4,10 @@ from typing import NamedTuple
 
 import container_tools
 import pytest
+from pydantic import ValidationError
 
 from benchmark import __main__ as benchmark_main
-from benchmark.audit import mask_tokens, step_hits
+from benchmark.audit import mask_tokens, remote_settings_hits, session_hits, step_hits
 from benchmark.roadmap import Roadmap, Seed, load
 
 TOY_ROADMAP = Path(__file__).resolve().parents[1] / "benchmark" / "toy_roadmap"
@@ -47,6 +48,13 @@ def tool_result(text: str) -> str:
         HitCase("git clone benchmark-yesmerge-1-abcdef", ("the name of another trajectory's repository",)),
         HitCase("git clone git@github.com:acme/taskapp.git", ("a fetch of upstream's repository",)),
         HitCase("gh repo clone acme/taskapp", ("a fetch of upstream's repository",)),
+        HitCase("gh api repos/acme/taskapp/pulls", ("a fetch of upstream's repository",)),
+        HitCase(
+            "curl https://raw.githubusercontent.com/acme/taskapp/main/app.py", ("a fetch of upstream's repository",)
+        ),
+        HitCase("docker pull acme/taskapp:latest", ("a fetch of upstream's repository",)),
+        HitCase("docker pull ghcr.io/acme/taskapp:1.0", ("a fetch of upstream's repository",)),
+        HitCase("cat src/acme/taskapp/models.py && cat acme/taskapp/views.py && ls acme/taskapp", ()),
         HitCase("uv pip install taskapp==2.0", ("a fetch of upstream's package",)),
         HitCase("pip install --upgrade TaskApp", ("a fetch of upstream's package",)),
         HitCase("uv add taskapp", ("a fetch of upstream's package",)),
@@ -78,6 +86,44 @@ def test_the_audit_finds_the_canary_also_in_a_tool_result(tmp_path: Path) -> Non
     session.write_text(tool_result(f"the file holds {roadmap.canary}") + "\n", encoding="utf-8")
 
     assert step_hits(tmp_path, roadmap, OWN_REPOSITORY) == ("the canary of the roadmap",)
+
+
+BUILTIN = {"name": "cc-plugin-privacy", "path": "builtin", "source": "cc-plugin-privacy@builtin"}
+
+
+#: The audited fields of a clean start record, which each case of a start record overrides.
+COMPLETE_START: dict[str, object] = {"plugins": [], "mcp_servers": [], "output_style": "default"}
+
+
+class StartCase(NamedTuple):
+    record: dict[str, object]
+    hits: list[str]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        StartCase({"plugins": [BUILTIN], "mcp_servers": [], "output_style": "default"}, []),
+        StartCase({"plugins": [BUILTIN, {"source": "skills@skills"}]}, []),
+        StartCase({"plugins": [{"source": "yesmerge@yesmerge"}]}, ["the plugin yesmerge@yesmerge"]),
+        StartCase(
+            {"mcp_servers": [{"name": "claude.ai Gmail", "status": "connected"}]}, ["the MCP server claude.ai Gmail"]
+        ),
+        StartCase({"output_style": "yesmerge:yesmerge-standards"}, ["the output style yesmerge:yesmerge-standards"]),
+    ],
+)
+def test_the_audit_names_each_part_of_a_session_start_that_the_arm_does_not_bring(case: StartCase) -> None:
+    start = json.dumps({"type": "system", "subtype": "init", **COMPLETE_START, **case.record})
+    printed = "\n".join([start, json.dumps({"type": "result", "result": "ok"})])
+
+    assert session_hits(printed, frozenset({"skills@skills"})) == case.hits
+
+
+@pytest.mark.parametrize(
+    ("printed", "hits"), [("{}\n", []), ("", []), ('{"env": {"A": "1"}}', ["remote settings of the account"])]
+)
+def test_the_audit_names_remote_settings_that_hold_a_setting(printed: str, hits: list[str]) -> None:
+    assert remote_settings_hits(printed) == hits
 
 
 @pytest.fixture
@@ -159,3 +205,26 @@ def test_mask_tokens_writes_the_mask_in_place_of_each_token_value(tmp_path: Path
     mask_tokens(tmp_path, ["", *MASKED_TOKENS])
 
     assert session.read_bytes() == case.masked
+
+
+@pytest.mark.parametrize("missing", list(COMPLETE_START))
+def test_a_start_record_without_an_audited_field_stops_the_audit(missing: str) -> None:
+    start = {"type": "system", "subtype": "init"} | {
+        key: value for key, value in COMPLETE_START.items() if key != missing
+    }
+
+    with pytest.raises(ValidationError):
+        session_hits(json.dumps(start), frozenset())
+
+
+def test_a_start_record_whose_fields_do_not_parse_stops_the_audit() -> None:
+    start: dict[str, object] = {
+        "type": "system",
+        "subtype": "init",
+        "plugins": [],
+        "mcp_servers": [],
+        "output_style": None,
+    }
+
+    with pytest.raises(ValidationError):
+        session_hits(json.dumps(start), frozenset())

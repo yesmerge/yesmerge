@@ -68,9 +68,15 @@ SKILL_SET_FILE = Path(__file__).parent / "skill_set.toml"
 FILING_WHY = "The roadmap of the benchmark asks for this change."
 FILING_WHERE = "the files that the change needs"
 FILING_SOURCE = "the driver of the benchmark"
+#: The release of YesMerge that the arm `yesmerge` installs, the release that the protocol,
+#: `docs/benchmark/protocol.md`, names, so that every block runs the same product.
+YESMERGE_VERSION = "0.1220.1"
 #: The timeouts of the two steps of a delivery of `yesmerge`.
 DEPLOY_TIMEOUT = "10m"
 VERIFY_TIMEOUT = "5m"
+#: The table `[complexity]` of the arm `yesmerge`: ruff and complexipy at the versions of the lock
+#: file of the release `YESMERGE_VERSION`, so that every block measures the complexity alike.
+COMPLEXITY_TABLE = '\n[complexity]\nruff = "uvx ruff@0.16.8"\ncomplexipy = "uvx complexipy@7.0.1"\n'
 #: The free memory in GB that a launch of a worker needs in the container, as in `scripts/linux_scenario.py`.
 MEMORY_FLOOR_GB = 1.0
 #: The line of the template of `yesmerge.toml` that a new project changes after its first week, and
@@ -81,13 +87,16 @@ APPROVE_ONLY_TIER_HUMAN = "approve_every_pr = false"
 
 class SkillSet(FrozenModel):
     """The skill set of `skills`: its repository and commit, the command that installs it as its
-    README says, and the start line with which the README starts its workflow. The install command
-    gets the repository and the commit as `SKILL_SET_REPOSITORY` and `SKILL_SET_COMMIT`."""
+    README says, and the start line with which the README starts its workflow. `plugin` is the source
+    of the plugin that the install adds, as the start record of a session names it, which the audit
+    allows. The install command gets the repository and the commit as `SKILL_SET_REPOSITORY` and
+    `SKILL_SET_COMMIT`."""
 
     repository: str
     commit: str
     install: str
     start_line: str
+    plugin: str
 
 
 def load_skill_set() -> SkillSet:
@@ -186,7 +195,8 @@ def _sessions_delivered(step: Step, item: Item) -> bool:
     trajectory, handover = step.trajectory, step.handover
     if handover.session_id is None:
         raise RunError(f"the hand-over of {handover.item} names no session")
-    first = Conversation(SessionTurns(step, new_session(handover.session_id)))
+    plugins = frozenset({load_skill_set().plugin}) if trajectory.arm == "skills" else frozenset[str]()
+    first = Conversation(SessionTurns(step, new_session(handover.session_id), plugins))
     prompt = BARE_PROMPT.format(title=item.title, body=item.body)
     goal = Goal(DELIVERED_WORDS, lambda _: delivered(trajectory, handover.head, needs_commit=item.needs_commit))
     if trajectory.arm == "bare-review":
@@ -326,13 +336,14 @@ def _set_up_yesmerge(trajectory: Trajectory) -> None:
     driver = human.SCENARIO_DRIVER.read_text(encoding="utf-8")
     trajectory.run(
         f"mkdir -p -m 700 ~/.config/yesmerge && install -m 600 {TOKENS}/{CLAUDE_TOKEN_FILE} ~/.config/yesmerge/worker.env\n"
-        "uv tool install --python 3.14 yesmerge\n"
+        f"uv tool install --python 3.14 yesmerge=={YESMERGE_VERSION}\n"
         "yesmerge standards install\n"
         f"yesmerge config set memory_floor_gb {MEMORY_FLOOR_GB}\n"
         "yesmerge init .\n"
         f"sed -i 's/^{APPROVE_EVERY_PR}.*/{APPROVE_ONLY_TIER_HUMAN}/' yesmerge.toml\n"
         f"grep --quiet --line-regexp '{APPROVE_ONLY_TIER_HUMAN}' yesmerge.toml\n"
         f"cat >> yesmerge.toml <<'EOF'\n{_project_keys(checks)}EOF\n"
+        f"{_test_paths_line(checks)}"
         "yesmerge project add .\n"
         "git add --all && git commit --quiet --message 'Set up YesMerge' && git push --quiet\n"
         "yesmerge service install .\n"
@@ -344,6 +355,15 @@ def _set_up_yesmerge(trajectory: Trajectory) -> None:
     )
 
 
+def _test_paths_line(checks: Checks) -> str:
+    """The shell line that writes `[project] test_paths` below the empty `[project]` of the template of
+    `yesmerge init`, and fails when the table is missing, or nothing when the roadmap names no paths."""
+    if not checks.test_paths:
+        return ""
+    line = f"test_paths = {json.dumps(list(checks.test_paths))}"
+    return f"sed -i {shlex.quote(f's|^\\[project\\]$|[project]\\n{line}|')} yesmerge.toml && grep --quiet --fixed-strings --line-regexp {shlex.quote(line)} yesmerge.toml\n"
+
+
 def _project_keys(checks: Checks) -> str:
     """The tables `[checks]` and `[deliver]` of the `yesmerge.toml` of `yesmerge`. A JSON string of the
     commands is a TOML string too."""
@@ -352,4 +372,5 @@ def _project_keys(checks: Checks) -> str:
         f"coverage = {json.dumps(checks.coverage)}\n\n[deliver]\n"
         f'deploy = {{ run = "./deploy", timeout = "{DEPLOY_TIMEOUT}" }}\n'
         f'verify = {{ run = "./verify", timeout = "{VERIFY_TIMEOUT}" }}\n'
+        f"{COMPLEXITY_TABLE}"
     )

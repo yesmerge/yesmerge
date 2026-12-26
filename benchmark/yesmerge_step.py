@@ -31,6 +31,9 @@ FILED_COMMAND_SOURCE = r'command \d+ of the section "After the merge" of #{pr}'
 #: Runs `{stop}` while the process `{pid}` of the container runs, then waits until the process ends,
 #: and fails when it still runs after 60 seconds.
 STOP_PROCESS = "kill -0 {pid} 2>/dev/null || exit 0\n{stop}\ntimeout 60 tail --pid={pid} -f /dev/null"
+#: Prints the number and the state of each sub-issue of the issue `{issue}`, as a JSON list. `gh api`
+#: fills `{{owner}}` and `{{repo}}` from the repository of the current folder.
+SUB_ISSUES = "gh api 'repos/{{owner}}/{{repo}}/issues/{issue}/sub_issues?per_page=100' --jq '[.[] | {{number, state}}]'"
 #: The most issues that one list of the repository reads.
 ISSUE_LIST_LIMIT = 1000
 _USAGE: TypeAdapter[UsageByModel] = TypeAdapter(UsageByModel)
@@ -58,6 +61,11 @@ class _PullRequest(FrozenModel):
     state: str
 
 
+class _SubIssue(FrozenModel):
+    number: int
+    state: str
+
+
 class _Delivery(FrozenModel):
     pr: int
     stage: int
@@ -77,32 +85,65 @@ class _Issue(FrozenModel):
 
 
 def cap_item(trajectory: Trajectory, issue: int) -> Cap:
-    """End the item of the backlog issue `issue` at the step cap. Turn the
-    runner switch off, and stop the worker. End the delivery of the item's PR that `_capped_delivery`
-    picks, as `_end` does. An item whose PR did not merge, also one with a delivery before its merge,
-    gets its open PR closed and its issue dropped. Turn the switch on again at the end, also after a
-    failure."""
+    """End the item of the backlog issue `issue` at the step cap. The item is the issue with each of
+    its sub-issues at any depth, so that a split item ends whole. Turn the runner switch off, and stop
+    the worker of each issue. End the delivery of the item's PRs that `_capped_delivery` picks, as
+    `_end` does. When that delivery merged, close the issue of its PR. Close every other open PR of
+    the item, and drop every other open issue, sub-issues before their parent. Turn the switch on
+    again at the end, also after a failure."""
     name, checkout = trajectory.container, trajectory.checkout
     repository = container.checked_run(name, "gh repo view --json nameWithOwner --jq .nameWithOwner", checkout).strip()
     container.checked_run(name, f"yesmerge project set {repository} --runner off", checkout)
     try:
-        branch = WORKER_BRANCH.format(issue=issue)
-        _stop_worker(trajectory, branch)
-        pulls = _read(_PullRequest, trajectory, f"gh pr list --head {branch} --state all --json number,state")
-        numbers = {pull.number for pull in pulls}
-        delivery = _capped_delivery(trajectory, numbers)
-        if delivery is not None:
-            _end(trajectory, delivery)
-        if delivery is not None and delivery.stage >= DeliveryStep.MERGED:
-            container.checked_run(name, f"gh issue close {issue}", checkout)
-            return Cap(resolved_stage=delivery.stage)
-        for pull in pulls:
-            if pull.state == "OPEN":
-                container.checked_run(name, f"gh pr close {pull.number}", checkout)
-        _drop(trajectory, issue)
-        return Cap(resolved_stage=None if delivery is None else delivery.stage)
+        return _end_item(trajectory, issue, _sub_issues(trajectory, issue))
     finally:
         container.checked_run(name, f"yesmerge project set {repository} --runner on", checkout)
+
+
+def _end_item(trajectory: Trajectory, issue: int, sub_issues: list[_SubIssue]) -> Cap:
+    """End the item of the issue `issue` and of its `sub_issues`, as `cap_item` says, while the
+    runner switch is off. The PRs of a closed sub-issue count too, because a resume of the cap finds
+    the sub-issue that an earlier run of the cap closed."""
+    issues = [*(sub_issue.number for sub_issue in sub_issues if sub_issue.state == "open"), issue]
+    for number in issues:
+        _stop_worker(trajectory, WORKER_BRANCH.format(issue=number))
+    pulls = _item_pulls(trajectory, [*(sub_issue.number for sub_issue in sub_issues), issue])
+    delivery = _capped_delivery(trajectory, set(pulls))
+    if delivery is not None:
+        _end(trajectory, delivery)
+    merged = delivery is not None and delivery.stage >= DeliveryStep.MERGED
+    delivered = pulls[delivery.pr][0] if merged and delivery is not None else None
+    for pull, (_, state) in pulls.items():
+        if state == "OPEN":
+            container.checked_run(trajectory.container, f"gh pr close {pull}", trajectory.checkout)
+    for number in issues:
+        if number == delivered:
+            container.checked_run(trajectory.container, f"gh issue close {number}", trajectory.checkout)
+        else:
+            _drop(trajectory, number)
+    return Cap(resolved_stage=None if delivery is None else delivery.stage)
+
+
+def _item_pulls(trajectory: Trajectory, issues: list[int]) -> dict[int, tuple[int, str]]:
+    """The issue and the state of each PR of the worker branches of `issues`, by the PR's number."""
+    return {
+        pull.number: (number, pull.state)
+        for number in issues
+        for pull in _read(
+            _PullRequest,
+            trajectory,
+            f"gh pr list --head {WORKER_BRANCH.format(issue=number)} --state all --json number,state",
+        )
+    }
+
+
+def _sub_issues(trajectory: Trajectory, issue: int) -> list[_SubIssue]:
+    """Every sub-issue of the issue `issue` at any depth, open or closed, each after its own
+    sub-issues. A closed sub-issue can hold an open one."""
+    found: list[_SubIssue] = []
+    for sub_issue in _read(_SubIssue, trajectory, SUB_ISSUES.format(issue=issue)):
+        found.extend([*_sub_issues(trajectory, sub_issue.number), sub_issue])
+    return found
 
 
 def _capped_delivery(trajectory: Trajectory, numbers: set[int]) -> _Delivery | None:

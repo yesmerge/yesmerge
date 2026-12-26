@@ -17,8 +17,8 @@ deployed app. `arms.py` sets up and runs the four arms `bare`, `bare-review`, `s
 The driver writes both tokens into the container through the input of `docker exec`, and prints
 neither.
 
-The arm `skills` also needs `skill_set.toml`, which names the skill set, its commit, its install
-command and its start line. Task T5 of the plan writes the file.
+The arm `skills` reads the skill set from `skill_set.toml`: its repository, its commit, its install
+command, its start line, and the source of the plugin that the install adds, which the audit allows. `docs/benchmark/protocol.md` gives the pick of the set.
 
 The arm `yesmerge` also needs the sign-ins of Codex and the Antigravity CLI, which its reviewers
 run. Take them once, in a terminal of your own:
@@ -77,6 +77,34 @@ so that a resume keeps them. The time from the last write of that file to the re
 wait. Without the file, the wait starts at the hand-over. The step record marks the step as
 interrupted, because the arm can work on while no driver runs, and the report lists each interrupted
 step. A second run on the same trajectory exits with the process that holds it.
+
+## One block
+
+A block is one trajectory of each arm, started together, so that a change on the vendor's side
+reaches all four alike. Before a block, remove each connector and each remote setting of the
+account of the token. The audit voids a block when a headless session of `bare`, `bare-review` or
+`skills` loads an MCP server, a plugin or an output style that its arm does not bring. It also voids
+the block when the account holds a remote setting, which the driver reads after each step of every
+arm. Build the images once, as `benchmark run` does:
+
+```bash
+docker image build --tag yesmerge-linux-scenario scripts/linux_scenario
+docker image build --tag yesmerge-benchmark benchmark/image
+```
+
+Then start the four trajectories of block 1 side by side, each in a terminal of its own:
+
+```bash
+uv run python -m benchmark run --arm bare --block 1 --roadmap ~/benchmark-roadmap
+uv run python -m benchmark run --arm bare-review --block 1 --roadmap ~/benchmark-roadmap
+uv run python -m benchmark run --arm skills --block 1 --roadmap ~/benchmark-roadmap
+uv run python -m benchmark run --arm yesmerge --block 1 --roadmap ~/benchmark-roadmap
+```
+
+`~/benchmark-roadmap` is a checkout of the roadmap repository at the commit that
+`docs/benchmark/protocol.md` names. The repository stays private until the full run ends, and
+becomes public after it. `docs/benchmark/protocol.md` fixes the seed, the skill set, each prompt and
+the versions of the runs.
 
 ## Before the publication
 

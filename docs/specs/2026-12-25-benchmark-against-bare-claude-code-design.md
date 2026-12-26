@@ -268,8 +268,9 @@ The sources of the numbers that this design uses:
   T5 ran the seed's tests for condition 5 of section 3.4. `precommit` and `coverage` get the seed's
   own command where upstream documents one, and `none` otherwise, which is a valid setup of
   YesMerge. The protocol names each value and its source. It sets
-  `approve_every_pr = false`, because the template asks for that after the first week. It changes
-  no other key. It files no checkup issue, because a checkup ends in a pick of the human.
+  `approve_every_pr = false`, because the template asks for that after the first week. It also
+  sets `[complexity]` to the tool versions of the pinned release, and `[project] test_paths` to the
+  seed's test files, as the human approved on #414. It changes no other key. It files no checkup issue, because a checkup ends in a pick of the human.
 - **Trade-off**: A reader can still say that a better prompt would lift `bare` or `skills`. The
   protocol PR invites comments on the prompts and on the setup of the skill set. A change that such
   a comment brings is a commit of the protocol PR, before the first block.

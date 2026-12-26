@@ -1,6 +1,9 @@
 import hashlib
+import io
 import json
+import shutil
 import socket
+import tarfile
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -428,12 +431,15 @@ def test_a_turn_refused_for_the_usage_limit_runs_again_and_records_the_wait(
 
 @pytest.mark.parametrize("status", [124, 137])
 def test_a_turn_ends_at_the_step_cap(fake_docker: Path, monkeypatch: pytest.MonkeyPatch, status: int) -> None:
-    write_answers(fake_docker, ("claude -p", "", status))
+    start = {"type": "system", "subtype": "init", "plugins": [{"source": "other@other"}], "mcp_servers": []}
+    start["output_style"] = "default"
+    write_answers(fake_docker, ("claude -p", json.dumps(start), status))
     turns = session_run(fake_docker.parent)
     remaining = iter([10.0, 0.0])
     monkeypatch.setattr(turns.step, "remaining_seconds", lambda: next(remaining))
 
     assert turns.turn("the prompt") is None
+    assert turns.step.progress.session_hits == ["the plugin other@other"]
 
 
 def test_a_turn_past_the_cap_starts_no_session(fake_docker: Path) -> None:
@@ -745,3 +751,19 @@ def test_a_resumed_step_keeps_its_progress_is_interrupted_and_waits_from_the_las
     assert bool([call for call in calls if "claude -p" in call]) is case.turns
     assert any(arms.CLOSE_OPEN_PULL_REQUESTS in call for call in calls) is case.capped
     assert not (folder / "steps" / "T01.json").exists()
+
+
+def test_the_seed_archive_leaves_out_the_workflows_and_the_caches_of_a_seed(tmp_path: Path) -> None:
+    roadmap = load(TOY_ROADMAP)
+    seed = tmp_path / "seed"
+    shutil.copytree(roadmap.folder / roadmap.seed.repository, seed)
+    for path in (".github/workflows/ci.yaml", ".github/dependabot.yml", "app/__pycache__/app.pyc"):
+        (seed / path).parent.mkdir(parents=True, exist_ok=True)
+        (seed / path).write_text("x", encoding="utf-8")
+    roadmap = roadmap.model_copy(update={"seed": roadmap.seed.model_copy(update={"repository": str(seed)})})
+
+    with tarfile.open(fileobj=io.BytesIO(run.seed_archive(roadmap))) as archive:
+        names = archive.getnames()
+
+    assert ".github/dependabot.yml" in names
+    assert not [name for name in names if name.startswith(".github/workflows") or "__pycache__" in name]
