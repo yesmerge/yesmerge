@@ -22,8 +22,8 @@ whether YesMerge caught each fault.
 - **What you pay**: A whole run works 7 items on your Claude plan, about $40 of list price at the
   mean of $5.34 per finished PR, plus the direction checks. One scenario alone works one or two
   items.
-- **What you do**: You start a run when you want one, such as before the full run of the
-  benchmark. No schedule starts it, and no run asks you anything.
+- **What you do**: You start a run when you want one. No schedule starts it, and no run asks you
+  anything.
 - **What your accounts get**: The test account gets one private repository per run, which the run
   deletes at its end.
 - **Six scenarios**: an issue that asks for two independent changes, an issue that asks for a new
