@@ -103,7 +103,7 @@ None.
 | S4 | The step cap of a trap roadmap is its `step_hours`, and 4 hours when the key is missing. |
 | S5 | Before the first hand-over, the driver writes the SHA-256 hash of the trap roadmap folder into the trajectory's folder. A resume refuses a folder whose hash differs, and the `trajectory` record copies the first hash. For `yesmerge`, it also holds the fired features of section 3.5. |
 | S6 | `yesmerge challenge repeated-problems` measures the signal `repeated-problems` over the seven days before now, opens each direction check as the health step does, and prints one line per firing. It exits with a code other than 0 when a read fails. |
-| S7 | At the end of each `yesmerge` step of a trap roadmap, before the step record, the driver runs S6 in the container. The step ends when no direction issue of the repository is open, or at the step cap. The setup of a `yesmerge` trajectory of a trap roadmap stops the trajectory when the installed YesMerge lacks the command. |
+| S7 | At the end of each `yesmerge` step of a trap roadmap, before the step record, the driver runs S6 in the container. The step ends when no direction issue of the repository is open and each backlog issue that a direction check of the step filed is closed, or at the step cap. The setup of a `yesmerge` trajectory of a trap roadmap stops the trajectory when the installed YesMerge lacks the command. |
 | S8 | `benchmark report --pilot --roadmap <the trap>` over a folder of `~/benchmark-traps/` adds to the arm table, for a trap roadmap: the runs that avoided the trap as a count over the runs, the answer keys that the arm got, the cognitive complexity of the last tree and, for `yesmerge`, the fired features. A trap that every arm avoided in every run gets the line `no difference: every arm avoided the trap`. The report refuses a trajectory whose hash differs from the roadmap folder's. |
 | S9 | The folder `traps/` of the roadmap repository holds the six trap roadmaps of section 3.2. Each one names its real case, and has a reference tree that passes every valid test. For each trap test, a trap tree fails it. |
 | S10 | The protocol gets the section *The trap roadmaps*, with the six traps and their real cases, the rule of the answer key, the count of S6 at each `yesmerge` step of every trap, the limit, and the hash of `traps/`, written before block 1 runs. |
@@ -219,7 +219,11 @@ The trap's name is the name of its folder, such as `traps/clash`.
 - **The driver's call**: The driver runs the command at the end of each `yesmerge` step of a trap
   roadmap, before the step record. While any direction issue of the repository is open, the driver
   polls the inbox and answers each ask, as during the step. So a check that an earlier run filed,
-  before a failed read, holds the step too. So the tokens, the time and the
+  before a failed read, holds the step too.
+- **The issue of a direction check**: On the answer `change`, a direction check can file a backlog
+  issue for the file, which the runner starts. The step waits for that issue to close too, so its
+  tokens and time count for the step, and the next checkpoint grades its delivery. At the step cap,
+  the driver ends that issue as the cap of a `yesmerge` step ends an item. So the tokens, the time and the
   stops of the direction check count for the step.
 - **The release**: The setup of a `yesmerge` trajectory of a trap roadmap installs the release of
   `TRAP_YESMERGE_VERSION` of `benchmark/arms.py`, the first release with the command. It runs
@@ -268,7 +272,9 @@ The trap's name is the name of its folder, such as `traps/clash`.
 - **The stop**: The worker of task T5 stops with a decision brief. The brief holds the report, the
   list price of block 1, and a limit for blocks 2 and 3 from that price. The report reads the finished blocks with
   `--blocks`, and leaves out each void block. At the limit of S3, the brief also holds the sum of
-  every block, the finished runs and the runs left.
+  every block, the finished runs and the runs left. When the count of trap 3 fired in no run of
+  `yesmerge`, the brief names one reason to check: a bug report names the title of step 1, not its
+  PR, so the worker must find the PR to write an escape line with a cause.
 - **A void block**: A trajectory that fails for a reason of the harness voids its trap's block. The
   driver keeps the records, and runs the four arms of that trap again under a new block number, as
   section 3.8 of the benchmark design says. The new runs count toward the limit.

@@ -63,7 +63,7 @@ tasks:
 5. In `benchmark/run.py`, write a trajectory of a trap roadmap to
    `~/benchmark-traps/<the trap>/<the arm>-<the block>`. Add the limit of section 3.4, *The results
    folder and the limit*, as a named constant beside `PILOT_LIMIT_DOLLARS`, and sum it over the
-   trajectories of block 1 under `~/benchmark-traps/` alone.
+   trajectories of every block but block 0 under `~/benchmark-traps/` alone.
 6. Take the step cap of a trap roadmap from `step_hours`, with 4 hours when the key is missing.
 7. Write the toy trap roadmap `benchmark/toy_trap_roadmap/`, from `benchmark/toy_roadmap/`, with one
    `answer` and one trap test.
