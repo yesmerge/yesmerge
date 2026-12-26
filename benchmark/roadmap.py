@@ -64,11 +64,13 @@ class Seed(FrozenModel):
 class Checks(FrozenModel):
     """The commands that the arm `yesmerge` writes into `[checks]` of its `yesmerge.toml`: the
     command with which the seed's tests ran in the container, and the seed's own lint and coverage
-    commands, or `none` where upstream documents none."""
+    commands, or `none` where upstream documents none. `test_paths` holds the glob patterns of the
+    seed's test files, which the arm writes into `[project] test_paths`."""
 
     precommit: str
     tests: str
     coverage: str
+    test_paths: tuple[str, ...] = ()
 
 
 class _RoadmapFile(FrozenModel):

@@ -79,12 +79,15 @@ class CapCase(NamedTuple):
     deliveries: list[dict[str, object]]
     commands: list[str]
     cap: Cap
+    sub_issues: tuple[tuple[str, str, int], ...] = ()
 
 
 def cap_replies(case: CapCase) -> tuple[tuple[str, str, int], ...]:
     """The answers of the container to the reads of the cap of issue 7 in `case`."""
     return (
         ("gh repo view", REPOSITORY, 0),
+        *case.sub_issues,
+        ("issues/7/sub_issues", "[]", 0),
         ("gh pr list --head backlog/7", json.dumps(case.pulls), 0),
         ("yesmerge deliveries --json", json.dumps({"deliveries": case.deliveries}), 0),
         ("claude agents --json", json.dumps(SESSIONS), 0),
@@ -134,6 +137,23 @@ THREE_MOMENT_IDS = ("before its pull request", "with an open pull request", "aft
     [
         *THREE_MOMENTS,
         CapCase(
+            [],
+            [{"pr": 21, "stage": 4, "closed_at": "2027-01-04T09:00:00+00:00", "note": CAP_REASON}],
+            ["gh pr close 22", "yesmerge backlog drop 31", "gh issue close 20", "yesmerge backlog drop 7"],
+            Cap(resolved_stage=4),
+            (
+                (
+                    "issues/7/sub_issues",
+                    json.dumps([{"number": 20, "state": "open"}, {"number": 19, "state": "closed"}]),
+                    0,
+                ),
+                ("issues/20/sub_issues", json.dumps([{"number": 31, "state": "open"}]), 0),
+                ("issues/31/sub_issues", "[]", 0),
+                ("gh pr list --head backlog/20", json.dumps([{"number": 21, "state": "MERGED"}]), 0),
+                ("gh pr list --head backlog/31", json.dumps([{"number": 22, "state": "OPEN"}]), 0),
+            ),
+        ),
+        CapCase(
             [{"number": 9, "state": "OPEN"}],
             [{"pr": 9, "stage": 0, "closed_at": None}],
             ["yesmerge resolve 9", "yesmerge backlog drop 12", "gh pr close 9", "yesmerge backlog drop 7"],
@@ -166,6 +186,7 @@ THREE_MOMENT_IDS = ("before its pull request", "with an open pull request", "aft
     ],
     ids=[
         *THREE_MOMENT_IDS,
+        "of a split item whose sub-issue merged",
         "in a delivery before its merge",
         "on a resume after its merge",
         "on a resume of a delivery before its merge",

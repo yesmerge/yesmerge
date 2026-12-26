@@ -575,17 +575,32 @@ def test_the_keys_of_the_setup_make_a_valid_yesmerge_toml_from_the_template(tmp_
         arms.APPROVE_ONLY_TIER_HUMAN if line.startswith(arms.APPROVE_EVERY_PR) else line
         for line in template.splitlines()
     ]
-    checks = Checks(precommit="none", tests='python3 -m unittest -k "a b"', coverage="none")
+    checks = Checks(
+        precommit="none",
+        tests='python3 -m unittest -k "a b"',
+        coverage="none",
+        test_paths=("**/test_*.py", "**/tests.py"),
+    )
+    test_paths = f"test_paths = {json.dumps(list(checks.test_paths))}"
+    assert test_paths in arms._test_paths_line(checks)  # pyright: ignore[reportPrivateUsage]
+    changed = [f"[project]\n{test_paths}" if line == "[project]" else line for line in changed]
     (tmp_path / ".git").mkdir()
     (tmp_path / "yesmerge.toml").write_text("\n".join(changed) + arms._project_keys(checks), encoding="utf-8")  # pyright: ignore[reportPrivateUsage]
 
     config = strict_project_config(tmp_path)
 
+    assert config.project.test_paths == ["**/test_*.py", "**/tests.py"]
+    assert config.complexity is not None
+    assert config.complexity.complexipy == "uvx complexipy@7.0.1"
     assert config.tiers.approve_every_pr is False
     assert config.checks is not None
     assert config.checks.tests == 'python3 -m unittest -k "a b"'
     assert config.deliver.deploy is not None
     assert config.deliver.deploy.run == "./deploy"
+
+
+def test_a_roadmap_without_test_paths_writes_no_test_paths_line() -> None:
+    assert arms._test_paths_line(Checks(precommit="none", tests="t", coverage="none")) == ""  # pyright: ignore[reportPrivateUsage]
 
 
 def test_the_sign_in_command_checks_the_sign_ins_and_then_keeps_them(fake_docker: Path, sign_ins_file: Path) -> None:

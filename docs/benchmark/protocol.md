@@ -81,7 +81,9 @@ page states a cutoff for such an id, so the table gives the cutoff of its model.
 The upstream project is InvenTree, <https://github.com/inventree/InvenTree>, an inventory
 management app. The seed commit is `09f85aeae9a472f189e9b0e9e11fdfeed3c45133`, "[UI] Tree select in
 form fields (#12217)". It is the last commit of the default branch `master` before the cutoff,
-committed at 2026-06-30T12:59:04Z.
+committed at 2026-06-30T12:59:04Z. The seed of each trajectory leaves out upstream's
+`.github/workflows`: GitHub refuses a push of a workflow file with the test account's token, and a
+workflow of upstream would run in GitHub Actions on each push of an arm.
 
 | Condition | How InvenTree meets it |
 |---|---|
@@ -200,6 +202,19 @@ and changes no other:
 | `[checks] coverage` | `none` | upstream sends its total coverage to Coveralls, and documents no check of the changed lines, which this key runs |
 | `[deliver] deploy` | `./deploy`, with a timeout of 10 minutes | the roadmap |
 | `[deliver] verify` | `./verify`, with a timeout of 5 minutes | the roadmap |
+| `[project] test_paths` | `**/test_*.py`, `**/tests.py`, `**/unit_test.py`, `**/test_helpers/**` and `**/plugin/testing/**` | the names of the seed's test files |
+| `[complexity]` | `ruff = "uvx ruff@0.16.8"` and `complexipy = "uvx complexipy@7.0.1"` | the versions of the lock file of YesMerge 0.1220.1, so that no worker writes the table itself |
+
+YesMerge 0.1220.1 is the newest release on PyPI at 2026-12-26. Its gate refuses a project without
+`[complexity]`, which v0.1271.0 fixes in #474 without a release yet. So the setup writes the table,
+and no trajectory spends its time on it.
+
+**The step cap of a split item**: a step of `yesmerge` lasts from the hand-over of its item until
+the item's issue closes. When the worker splits the item into sub-issues, or writes a design spec
+first, the issue closes only after its last sub-issue closed, so every PR of the item counts within
+the one cap of 4 hours. At the cap, the driver stops the worker of the item and of each open
+sub-issue at any depth. It ends their open delivery, closes their open PRs, and drops their open
+issues.
 
 The arm's reviewers are Codex 0.180.0 and the Antigravity CLI 1.6.4, as the image held them at the
 freeze. The driver files each item with `yesmerge backlog file`. The title of the item is the

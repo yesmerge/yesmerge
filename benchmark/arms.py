@@ -74,6 +74,9 @@ YESMERGE_VERSION = "0.1220.1"
 #: The timeouts of the two steps of a delivery of `yesmerge`.
 DEPLOY_TIMEOUT = "10m"
 VERIFY_TIMEOUT = "5m"
+#: The table `[complexity]` of the arm `yesmerge`: ruff and complexipy at the versions of the lock
+#: file of the release `YESMERGE_VERSION`, so that every block measures the complexity alike.
+COMPLEXITY_TABLE = '\n[complexity]\nruff = "uvx ruff@0.16.8"\ncomplexipy = "uvx complexipy@7.0.1"\n'
 #: The free memory in GB that a launch of a worker needs in the container, as in `scripts/linux_scenario.py`.
 MEMORY_FLOOR_GB = 1.0
 #: The line of the template of `yesmerge.toml` that a new project changes after its first week, and
@@ -338,6 +341,7 @@ def _set_up_yesmerge(trajectory: Trajectory) -> None:
         f"sed -i 's/^{APPROVE_EVERY_PR}.*/{APPROVE_ONLY_TIER_HUMAN}/' yesmerge.toml\n"
         f"grep --quiet --line-regexp '{APPROVE_ONLY_TIER_HUMAN}' yesmerge.toml\n"
         f"cat >> yesmerge.toml <<'EOF'\n{_project_keys(checks)}EOF\n"
+        f"{_test_paths_line(checks)}"
         "yesmerge project add .\n"
         "git add --all && git commit --quiet --message 'Set up YesMerge' && git push --quiet\n"
         "yesmerge service install .\n"
@@ -349,6 +353,15 @@ def _set_up_yesmerge(trajectory: Trajectory) -> None:
     )
 
 
+def _test_paths_line(checks: Checks) -> str:
+    """The shell line that writes `[project] test_paths` below the empty `[project]` of the template of
+    `yesmerge init`, and fails when the table is missing, or nothing when the roadmap names no paths."""
+    if not checks.test_paths:
+        return ""
+    line = f"test_paths = {json.dumps(list(checks.test_paths))}"
+    return f"sed -i {shlex.quote(f's|^\\[project\\]$|[project]\\n{line}|')} yesmerge.toml && grep --quiet --fixed-strings --line-regexp {shlex.quote(line)} yesmerge.toml\n"
+
+
 def _project_keys(checks: Checks) -> str:
     """The tables `[checks]` and `[deliver]` of the `yesmerge.toml` of `yesmerge`. A JSON string of the
     commands is a TOML string too."""
@@ -357,4 +370,5 @@ def _project_keys(checks: Checks) -> str:
         f"coverage = {json.dumps(checks.coverage)}\n\n[deliver]\n"
         f'deploy = {{ run = "./deploy", timeout = "{DEPLOY_TIMEOUT}" }}\n'
         f'verify = {{ run = "./verify", timeout = "{VERIFY_TIMEOUT}" }}\n'
+        f"{COMPLEXITY_TABLE}"
     )
