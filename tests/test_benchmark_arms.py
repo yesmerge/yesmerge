@@ -501,32 +501,34 @@ def test_a_session_gets_the_answer_key_at_an_early_end_and_not_after_a_stop_line
     assert [stop.words for stop in step.progress.stops] == [case.answer]
 
 
-def user_line(text: str, at: datetime, *, meta: bool = False) -> str:
-    """A transcript line of a message that a session took."""
-    return json.dumps({"type": "user", "timestamp": at.isoformat(), "isMeta": meta, "message": {"content": text}})
+def user_line(content: object, at: datetime, *, meta: bool = False) -> str:
+    """A transcript line of a message that a session took, whose content is `content`."""
+    line = {"type": "user", "uuid": str(content), "timestamp": at.isoformat(), "isMeta": meta}
+    return json.dumps({**line, "message": {"content": content}})
 
 
-def test_a_stop_keeps_its_words_once_only_when_a_transcript_took_them_after_the_hand_over(tmp_path: Path) -> None:
+def test_a_stop_keeps_its_words_once_only_when_a_transcript_took_them_whole_after_the_hand_over(
+    tmp_path: Path,
+) -> None:
     session = tmp_path / "-home-yesmerge-test-repository" / f"{SESSIONS[0]}.jsonl"
     session.parent.mkdir()
-    earlier = NOW - timedelta(minutes=5)
+    keyed = f"{KEY} Take your recommended option."
     lines = [
-        user_line("Yes, go on.", earlier),
+        user_line("Yes, go on.", NOW - timedelta(minutes=5)),
         user_line("Go on until the change is delivered.", NOW, meta=True),
-        user_line(f"{KEY} Take your recommended option.", NOW),
-        user_line(f"{KEY} Take your recommended option.", NOW + timedelta(minutes=1)),
-        json.dumps(
-            {"type": "user", "timestamp": NOW.isoformat(), "message": {"content": [{"type": "text", "text": "PR #9"}]}}
-        ),
-        json.dumps({"type": "assistant", "timestamp": NOW.isoformat(), "message": {"content": []}}),
+        user_line(keyed, NOW),
+        user_line(f"{keyed}\n<system-reminder>a notice</system-reminder>", NOW + timedelta(minutes=1)),
+        user_line([{"type": "text", "text": "PR #9"}], NOW),
+        json.dumps({"type": "assistant", "uuid": "a", "timestamp": NOW.isoformat(), "message": {"content": []}}),
     ]
     session.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
-    asked = ["Yes, go on.", "Go on until the change is delivered.", f"{KEY} Take your recommended option.", "PR #9"]
+    # The usual answer to an early end is a part of the keyed answer, which alone went in.
+    asked = ["Yes, go on.", "Go on until the change is delivered.", keyed, "PR #9", "Take your recommended option."]
     stops = [Stop(kind="question", named="a question", at=NOW, words=words) for words in asked]
 
     typed = human.typed_stops([*stops, Stop(kind="risk", named="spend", at=NOW)], tmp_path, NOW)
 
-    assert [stop.words for stop in typed] == [None, None, f"{KEY} Take your recommended option.", "PR #9", None]
+    assert [stop.words for stop in typed] == [None, None, keyed, "PR #9", None, None]
 
 
 def sign_ins_archive() -> bytes:
