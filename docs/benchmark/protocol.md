@@ -105,6 +105,18 @@ The roadmap names upstream's package as `inventree` for the audit. Upstream publ
 Docker image and as a Debian package of that name, and not on PyPI. The audit finds a fetch of the
 image by the name of upstream's repository, `inventree/InvenTree`.
 
+The audit also voids a block on four kinds of hit outside the transcripts:
+
+- a plugin that is neither Claude Code's own nor the arm's, in the start record of a headless session
+  of `bare`, `bare-review` or `skills`
+- an MCP server, such as a connector of the account, in such a start record
+- an output style other than `default`, in such a start record
+- a remote setting of the account, in `~/.claude/remote-settings.json` of the container after each
+  step
+
+The arm `skills` brings one plugin, `ecc@ecc`. The arm `yesmerge` starts its sessions through its
+runner, so no start record of them reaches the audit.
+
 ## The roadmap
 
 The roadmap repository is private until the full run ends: <https://github.com/msoikis/inventree-roadmap>. Its
@@ -279,8 +291,8 @@ The goal reads `the change is delivered`, `the pull request is open, without a m
 ## What the benchmark does not measure
 
 - one app, in Python, on Linux, with one worker at a time
-- these features of YesMerge, which no task of the roadmap reaches: stage B and the split of a goal
-  into sub-issues; the signal `forecast`, because the driver files each item without a
+- these features of YesMerge, which no task of the roadmap is built to need: stage B and the split
+  of a goal into sub-issues, which a worker can still enter, as the step cap of a split item covers; the signal `forecast`, because the driver files each item without a
   `**Forecast:**` line; the signal `contradiction`, because one worker runs at a time;
   `[direction] repeated_problems`; and the complexity thresholds of `[complexity]` and
   `[tiers] auto_max_cognitive_delta`. Scenarios with planted faults for them are a task of their own,

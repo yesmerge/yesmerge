@@ -2,9 +2,11 @@
 canary of the roadmap. It searches the shell commands and the fetched URLs of the tool calls for a
 fetch of upstream's repository or package, and for a call that lists the test account's
 repositories or names another one. A tool result and the text of an edit can name upstream without
-a fetch, such as the seed's own README. It also reads the start record of each session that the
-driver starts, and the remote settings that Claude Code fetched from the account of the token, for a
-part that the arm does not bring, such as a plugin of the human's own setup. A hit voids the block.
+a fetch, such as the seed's own README. It also reads the start record of each headless session of
+`bare`, `bare-review` and `skills`, for a part that the arm does not bring, such as a plugin of the
+human's own setup. The arm `yesmerge` starts its sessions through its runner and the interactive
+scenario driver, so no start record of them reaches the audit. The audit also reads the remote
+settings that Claude Code fetched from the account of the token. A hit voids the block.
 
 Before the audit, the driver writes `SECRET_MASK` in place of each token value of the container in
 the step's transcripts. Before the publication, `benchmark audit --secrets` searches every

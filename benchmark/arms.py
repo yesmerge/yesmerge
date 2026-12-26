@@ -87,8 +87,10 @@ APPROVE_ONLY_TIER_HUMAN = "approve_every_pr = false"
 
 class SkillSet(FrozenModel):
     """The skill set of `skills`: its repository and commit, the command that installs it as its
-    README says, and the start line with which the README starts its workflow. The install command
-    gets the repository and the commit as `SKILL_SET_REPOSITORY` and `SKILL_SET_COMMIT`."""
+    README says, and the start line with which the README starts its workflow. `plugin` is the source
+    of the plugin that the install adds, as the start record of a session names it, which the audit
+    allows. The install command gets the repository and the commit as `SKILL_SET_REPOSITORY` and
+    `SKILL_SET_COMMIT`."""
 
     repository: str
     commit: str

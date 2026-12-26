@@ -18,7 +18,7 @@ The driver writes both tokens into the container through the input of `docker ex
 neither.
 
 The arm `skills` reads the skill set from `skill_set.toml`: its repository, its commit, its install
-command and its start line. `docs/benchmark/protocol.md` gives the pick of the set.
+command, its start line, and the source of the plugin that the install adds, which the audit allows. `docs/benchmark/protocol.md` gives the pick of the set.
 
 The arm `yesmerge` also needs the sign-ins of Codex and the Antigravity CLI, which its reviewers
 run. Take them once, in a terminal of your own:
@@ -81,7 +81,9 @@ step. A second run on the same trajectory exits with the process that holds it.
 ## One block
 
 A block is one trajectory of each arm, started together, so that a change on the vendor's side
-reaches all four alike. Build the images once, as `benchmark run` does:
+reaches all four alike. Before a block, remove each connector and each remote setting of the
+account of the token. The audit voids a block when a session loads an MCP server, a plugin or an
+output style that its arm does not bring, or when the account holds a remote setting. Build the images once, as `benchmark run` does:
 
 ```bash
 docker image build --tag yesmerge-linux-scenario scripts/linux_scenario
