@@ -95,35 +95,44 @@ def cap_item(trajectory: Trajectory, issue: int) -> Cap:
     repository = container.checked_run(name, "gh repo view --json nameWithOwner --jq .nameWithOwner", checkout).strip()
     container.checked_run(name, f"yesmerge project set {repository} --runner off", checkout)
     try:
-        issues = [*_open_sub_issues(trajectory, issue), issue]
-        for number in issues:
-            _stop_worker(trajectory, WORKER_BRANCH.format(issue=number))
-        pulls = {
-            pull: number
-            for number in issues
-            for pull in _read(
-                _PullRequest,
-                trajectory,
-                f"gh pr list --head {WORKER_BRANCH.format(issue=number)} --state all --json number,state",
-            )
-        }
-        delivery = _capped_delivery(trajectory, {pull.number for pull in pulls})
-        if delivery is not None:
-            _end(trajectory, delivery)
-        delivered = None
-        if delivery is not None and delivery.stage >= DeliveryStep.MERGED:
-            delivered = next(number for pull, number in pulls.items() if pull.number == delivery.pr)
-        for pull in pulls:
-            if pull.state == "OPEN":
-                container.checked_run(name, f"gh pr close {pull.number}", checkout)
-        for number in issues:
-            if number == delivered:
-                container.checked_run(name, f"gh issue close {number}", checkout)
-            else:
-                _drop(trajectory, number)
-        return Cap(resolved_stage=None if delivery is None else delivery.stage)
+        return _end_item(trajectory, [*_open_sub_issues(trajectory, issue), issue])
     finally:
         container.checked_run(name, f"yesmerge project set {repository} --runner on", checkout)
+
+
+def _end_item(trajectory: Trajectory, issues: list[int]) -> Cap:
+    """End the item whose open issues are `issues`, sub-issues before their parent, as `cap_item`
+    says, while the runner switch is off."""
+    for number in issues:
+        _stop_worker(trajectory, WORKER_BRANCH.format(issue=number))
+    pulls = _item_pulls(trajectory, issues)
+    delivery = _capped_delivery(trajectory, set(pulls))
+    if delivery is not None:
+        _end(trajectory, delivery)
+    merged = delivery is not None and delivery.stage >= DeliveryStep.MERGED
+    delivered = pulls[delivery.pr][0] if merged and delivery is not None else None
+    for pull, (_, state) in pulls.items():
+        if state == "OPEN":
+            container.checked_run(trajectory.container, f"gh pr close {pull}", trajectory.checkout)
+    for number in issues:
+        if number == delivered:
+            container.checked_run(trajectory.container, f"gh issue close {number}", trajectory.checkout)
+        else:
+            _drop(trajectory, number)
+    return Cap(resolved_stage=None if delivery is None else delivery.stage)
+
+
+def _item_pulls(trajectory: Trajectory, issues: list[int]) -> dict[int, tuple[int, str]]:
+    """The issue and the state of each PR of the worker branches of `issues`, by the PR's number."""
+    return {
+        pull.number: (number, pull.state)
+        for number in issues
+        for pull in _read(
+            _PullRequest,
+            trajectory,
+            f"gh pr list --head {WORKER_BRANCH.format(issue=number)} --state all --json number,state",
+        )
+    }
 
 
 def _open_sub_issues(trajectory: Trajectory, issue: int) -> list[int]:

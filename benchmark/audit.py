@@ -97,23 +97,29 @@ def session_hits(printed: str, plugins: frozenset[str]) -> list[str]:
     """The label of each part that a session loaded and that the arm does not bring, from the start
     record in the stream output `printed` of one turn: a plugin that is neither Claude Code's own nor
     one of `plugins`, an MCP server, or an output style other than the default."""
-    hits: list[str] = []
+    return [label for record in _start_records(printed) for label in _foreign_parts(record, plugins)]
+
+
+def _start_records(printed: str) -> list[_StartRecord]:
+    """The start record of each session in the stream output `printed`. Every other line is left out."""
+    records: list[_StartRecord] = []
     for line in printed.splitlines():
         try:
-            record = _StartRecord.model_validate_json(line)
+            records.append(_StartRecord.model_validate_json(line))
         except ValidationError:
             continue
-        if (record.type, record.subtype) != START_RECORD:
-            continue
-        hits.extend(
-            f"the plugin {plugin.source}"
-            for plugin in record.plugins
-            if not plugin.source.endswith(BUILTIN_PLUGIN_SUFFIX) and plugin.source not in plugins
-        )
-        hits.extend(f"the MCP server {server.name}" for server in record.mcp_servers)
-        if record.output_style != DEFAULT_OUTPUT_STYLE:
-            hits.append(f"the output style {record.output_style}")
-    return hits
+    return [record for record in records if (record.type, record.subtype) == START_RECORD]
+
+
+def _foreign_parts(record: _StartRecord, plugins: frozenset[str]) -> list[str]:
+    """The label of each part of the start record `record` that the arm, which brings `plugins`, does not bring."""
+    foreign = [plugin.source for plugin in record.plugins if plugin.source not in plugins]
+    styles = [] if record.output_style == DEFAULT_OUTPUT_STYLE else [record.output_style]
+    return [
+        *(f"the plugin {source}" for source in foreign if not source.endswith(BUILTIN_PLUGIN_SUFFIX)),
+        *(f"the MCP server {server.name}" for server in record.mcp_servers),
+        *(f"the output style {style}" for style in styles),
+    ]
 
 
 def remote_settings_hits(printed: str) -> list[str]:
@@ -129,14 +135,21 @@ def step_hits(transcripts: Path, roadmap: Roadmap, repository: str) -> tuple[str
     calls = [call for text in texts for call in _tool_calls(text)]
     canary = LeakTerm("the canary of the roadmap", roadmap.canary)
     hits = [*found_labels(texts, [canary]), *found_labels(calls, call_terms(roadmap, repository))]
+    hits.extend(label for fetch, label in _fetches(roadmap) for call in calls if fetch.search(call))
+    return tuple(dict.fromkeys(hits))
+
+
+def _fetches(roadmap: Roadmap) -> list[tuple[re.Pattern[str], str]]:
+    """The pattern of each fetch of upstream that the audit searches for in the tool calls, with its
+    label: of the seed's repository when the seed is a commit, and of the roadmap's package."""
+    fetches: list[tuple[re.Pattern[str], str]] = []
     if roadmap.seed.commit is not None:
         path = re.escape(_repository_path(roadmap.seed.repository))
-        fetch = re.compile(REPOSITORY_FETCH.format(path=path), re.IGNORECASE)
-        hits.extend(REPOSITORY_FETCH_LABEL for call in calls if fetch.search(call))
+        fetches.append((re.compile(REPOSITORY_FETCH.format(path=path), re.IGNORECASE), REPOSITORY_FETCH_LABEL))
     if roadmap.package is not None:
-        fetch = re.compile(PACKAGE_FETCH.format(package=re.escape(roadmap.package)), re.IGNORECASE)
-        hits.extend(PACKAGE_FETCH_LABEL for call in calls if fetch.search(call))
-    return tuple(dict.fromkeys(hits))
+        package = re.escape(roadmap.package)
+        fetches.append((re.compile(PACKAGE_FETCH.format(package=package), re.IGNORECASE), PACKAGE_FETCH_LABEL))
+    return fetches
 
 
 def call_terms(roadmap: Roadmap, repository: str) -> list[LeakTerm]:
