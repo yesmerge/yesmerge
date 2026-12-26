@@ -246,8 +246,9 @@ and no trajectory spends its time on it.
 
 The driver's reads of the container's cycle database read only the tables and columns of
 YesMerge 0.1220.1, whose schema ends at migration 0045. So a step counts the tokens of a run of
-the direction check by the run's end, because the release writes no time of the run's row. A run
-that ends inside a step and whose row YesMerge writes after the step's end counts in no step. A
+the direction check by the run's `ended_at`. The release keeps no time of the write of the row, as
+`recorded_at` of later releases does. A run that ends inside a step, and whose row YesMerge writes
+after the driver's read of the cycle database at the step's end, counts in no step. A
 defect of the review is one dedup key of one PR, because the release links no two findings of one
 defect.
 
