@@ -374,7 +374,11 @@ def _record(step: Step, item: Item) -> None:
             end=end,
             delivered=progress.delivered,
             cap=progress.cap,
-            audit_hits=audit.step_hits(transcripts, trajectory.roadmap, trajectory.container),
+            audit_hits=(
+                *audit.step_hits(transcripts, trajectory.roadmap, trajectory.container),
+                *dict.fromkeys(progress.session_hits),
+                *audit.remote_settings_hits(container.checked_run(trajectory.container, audit.REMOTE_SETTINGS)),
+            ),
             review=arms.review_of(step),
             interrupted=progress.interrupted,
         )

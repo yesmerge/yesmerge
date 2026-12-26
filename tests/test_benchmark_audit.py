@@ -6,7 +6,7 @@ import container_tools
 import pytest
 
 from benchmark import __main__ as benchmark_main
-from benchmark.audit import mask_tokens, step_hits
+from benchmark.audit import mask_tokens, remote_settings_hits, session_hits, step_hits
 from benchmark.roadmap import Roadmap, Seed, load
 
 TOY_ROADMAP = Path(__file__).resolve().parents[1] / "benchmark" / "toy_roadmap"
@@ -85,6 +85,40 @@ def test_the_audit_finds_the_canary_also_in_a_tool_result(tmp_path: Path) -> Non
     session.write_text(tool_result(f"the file holds {roadmap.canary}") + "\n", encoding="utf-8")
 
     assert step_hits(tmp_path, roadmap, OWN_REPOSITORY) == ("the canary of the roadmap",)
+
+
+BUILTIN = {"name": "cc-plugin-privacy", "path": "builtin", "source": "cc-plugin-privacy@builtin"}
+
+
+class StartCase(NamedTuple):
+    record: dict[str, object]
+    hits: list[str]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        StartCase({"plugins": [BUILTIN], "mcp_servers": [], "output_style": "default"}, []),
+        StartCase({"plugins": [BUILTIN, {"source": "skills@skills"}]}, []),
+        StartCase({"plugins": [{"source": "yesmerge@yesmerge"}]}, ["the plugin yesmerge@yesmerge"]),
+        StartCase(
+            {"mcp_servers": [{"name": "claude.ai Gmail", "status": "connected"}]}, ["the MCP server claude.ai Gmail"]
+        ),
+        StartCase({"output_style": "yesmerge:yesmerge-standards"}, ["the output style yesmerge:yesmerge-standards"]),
+    ],
+)
+def test_the_audit_names_each_part_of_a_session_start_that_the_arm_does_not_bring(case: StartCase) -> None:
+    start = json.dumps({"type": "system", "subtype": "init", **case.record})
+    printed = "\n".join([start, json.dumps({"type": "result", "result": "ok"})])
+
+    assert session_hits(printed, frozenset({"skills@skills"})) == case.hits
+
+
+@pytest.mark.parametrize(
+    ("printed", "hits"), [("{}\n", []), ("", []), ('{"env": {"A": "1"}}', ["remote settings of the account"])]
+)
+def test_the_audit_names_remote_settings_that_hold_a_setting(printed: str, hits: list[str]) -> None:
+    assert remote_settings_hits(printed) == hits
 
 
 @pytest.fixture

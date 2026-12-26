@@ -91,6 +91,7 @@ class SkillSet(FrozenModel):
     commit: str
     install: str
     start_line: str
+    plugin: str
 
 
 def load_skill_set() -> SkillSet:
@@ -189,7 +190,8 @@ def _sessions_delivered(step: Step, item: Item) -> bool:
     trajectory, handover = step.trajectory, step.handover
     if handover.session_id is None:
         raise RunError(f"the hand-over of {handover.item} names no session")
-    first = Conversation(SessionTurns(step, new_session(handover.session_id)))
+    plugins = frozenset({load_skill_set().plugin}) if trajectory.arm == "skills" else frozenset[str]()
+    first = Conversation(SessionTurns(step, new_session(handover.session_id), plugins))
     prompt = BARE_PROMPT.format(title=item.title, body=item.body)
     goal = Goal(DELIVERED_WORDS, lambda _: delivered(trajectory, handover.head, needs_commit=item.needs_commit))
     if trajectory.arm == "bare-review":

@@ -17,6 +17,9 @@ claude plugin marketplace add ~/skill-set
 claude plugin install ecc@ecc --scope user
 claude plugin list | grep -q 'ecc@ecc'
 """
+# The plugin that the install adds, as the start record of a session names its source. The audit
+# allows it in the sessions of `skills`.
+plugin = "ecc@ecc"
 # The row "Building a feature" of the README starts the workflow with `/ecc:plan "describe the
 # feature"`. The prompt of `bare` follows the line, so the task text is the command's argument.
 start_line = "/ecc:plan"

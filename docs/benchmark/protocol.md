@@ -40,6 +40,23 @@ The task texts and the hidden tests are still ours. The selection rule removes t
 tasks to ask. The check on upstream shows that one tree, upstream's, passes every valid test at each
 task. It does not show that an arm can reach such a tree from the task texts alone.
 
+## The calibration run
+
+Before block 1 of the pilot, one trajectory of `bare` runs over the roadmap as block 0. Block 0
+tests no claim, and the report of the pilot reads only blocks 1 to 3, with `--blocks 1 2 3`. The
+list price of block 0 counts toward the limit of the pilot, $2,850, because the driver sums every
+trajectory of `~/benchmark-results`.
+
+The rule of block 0 was fixed before block 0 ran:
+
+1. Count the production defects of `bare` in block 0, as the table of measures in section 3.7 of
+   the design counts them.
+2. At fewer than 8, make the grading stricter: each behaviour that a task text states gets one
+   assertion of a hidden test, and the check on upstream runs again. The stricter tests were
+   written before block 0 ended, without the failures of `bare`, and no task is picked or dropped
+   by those failures.
+3. At 8 or more, keep the hidden tests as they are.
+
 ## The cutoff
 
 The cutoff is the latest training cutoff that a vendor states for a model of any arm. Each vendor
@@ -247,6 +264,11 @@ The goal reads `the change is delivered`, `the pull request is open, without a m
 ## What the benchmark does not measure
 
 - one app, in Python, on Linux, with one worker at a time
+- these features of YesMerge, which no task of the roadmap reaches: stage B and the split of a goal
+  into sub-issues; the signal `forecast`, because the driver files each item without a
+  `**Forecast:**` line; the signal `contradiction`, because one worker runs at a time;
+  `[direction] repeated_problems`; and the complexity thresholds of `[complexity]` and
+  `[tiers] auto_max_cognitive_delta`. Scenarios with planted faults for them are a task of their own
 - tasks that state the wanted behaviour, so no test of a requirement that a person left unclear,
   the cause of 155 of the 299 traced escapes in the cycle database
 - no person, so no measure of the time that a human saves or of the value of a careful yes

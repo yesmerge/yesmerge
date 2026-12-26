@@ -34,6 +34,7 @@ repository = "https://github.com/example/skills"
 commit = "0123abc"
 install = "claude plugin install skills"
 start_line = "/skills:build"
+plugin = "skills@skills"
 """
 
 

@@ -2,12 +2,15 @@
 canary of the roadmap. It searches the shell commands and the fetched URLs of the tool calls for a
 fetch of upstream's repository or package, and for a call that lists the test account's
 repositories or names another one. A tool result and the text of an edit can name upstream without
-a fetch, such as the seed's own README. A hit voids the block.
+a fetch, such as the seed's own README. It also reads the start record of each session that the
+driver starts, and the remote settings that Claude Code fetched from the account of the token, for a
+part that the arm does not bring, such as a plugin of the human's own setup. A hit voids the block.
 
 Before the audit, the driver writes `SECRET_MASK` in place of each token value of the container in
 the step's transcripts. Before the publication, `benchmark audit --secrets` searches every
 transcript for the form of a token and for each token of the current token files."""
 
+import json
 import re
 from collections.abc import Iterable, Sequence
 from pathlib import Path
@@ -35,6 +38,15 @@ REPOSITORY_FETCH = (
     r"|\b(?:gh|docker|podman)\b[^\n;&|]*?(?<![\w./-])(?:[\w-]+(?:\.[\w-]+)+/)?{path}(?![\w./-])"
 )
 REPOSITORY_FETCH_LABEL = "a fetch of upstream's repository"
+#: The type and the subtype of the line of a session's stream output that holds its start record.
+START_RECORD = ("system", "init")
+#: The end of the source of a plugin that Claude Code itself ships, such as `cc-plugin-privacy@builtin`.
+BUILTIN_PLUGIN_SUFFIX = "@builtin"
+DEFAULT_OUTPUT_STYLE = "default"
+#: Prints the remote settings that Claude Code fetched from the account of the token, or `{}` when
+#: Claude Code fetched none.
+REMOTE_SETTINGS = "cat ~/.claude/remote-settings.json 2>/dev/null || echo '{}'"
+REMOTE_SETTINGS_LABEL = "remote settings of the account"
 #: The type of a block of a transcript's message that holds a tool call.
 TOOL_USE = "tool_use"
 
@@ -61,6 +73,53 @@ class _Line(BaseModel):
     text holds a text in place of the list, and no tool call."""
 
     message: _Message = _Message()
+
+
+class _Plugin(BaseModel):
+    source: str = ""
+
+
+class _Server(BaseModel):
+    name: str = ""
+
+
+class _StartRecord(BaseModel):
+    """The fields of a session's start record that show what the session loaded."""
+
+    type: str = ""
+    subtype: str = ""
+    plugins: list[_Plugin] = []
+    mcp_servers: list[_Server] = []
+    output_style: str = DEFAULT_OUTPUT_STYLE
+
+
+def session_hits(printed: str, plugins: frozenset[str]) -> list[str]:
+    """The label of each part that a session loaded and that the arm does not bring, from the start
+    record in the stream output `printed` of one turn: a plugin that is neither Claude Code's own nor
+    one of `plugins`, an MCP server, or an output style other than the default."""
+    hits: list[str] = []
+    for line in printed.splitlines():
+        try:
+            record = _StartRecord.model_validate_json(line)
+        except ValidationError:
+            continue
+        if (record.type, record.subtype) != START_RECORD:
+            continue
+        hits.extend(
+            f"the plugin {plugin.source}"
+            for plugin in record.plugins
+            if not plugin.source.endswith(BUILTIN_PLUGIN_SUFFIX) and plugin.source not in plugins
+        )
+        hits.extend(f"the MCP server {server.name}" for server in record.mcp_servers)
+        if record.output_style != DEFAULT_OUTPUT_STYLE:
+            hits.append(f"the output style {record.output_style}")
+    return hits
+
+
+def remote_settings_hits(printed: str) -> list[str]:
+    """`REMOTE_SETTINGS_LABEL` when the output `printed` of `REMOTE_SETTINGS` holds a setting. An
+    empty output, such as of an empty file, holds none."""
+    return [] if json.loads(printed.strip() or "{}") == {} else [REMOTE_SETTINGS_LABEL]
 
 
 def step_hits(transcripts: Path, roadmap: Roadmap, repository: str) -> tuple[str, ...]:
