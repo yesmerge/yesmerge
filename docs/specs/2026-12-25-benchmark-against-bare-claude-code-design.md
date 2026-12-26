@@ -544,13 +544,17 @@ its block and its kind.
 | stops | the count of stops by kind, and the list of the stops by task |
 | cost by task | the list price of each roadmap task with its repair steps, against the task's number |
 | the last tree | the two numbers of the `trajectory` record |
-| catches | for `yesmerge`, the count of each catch of the cycle in the container's cycle database, by stage and by signal: a failed check of stage D; a fixed defect of stage B or stage E, which counts once per PR however many findings of the defect `same_defect_as` and the dedup key join; a merged delivery that `yesmerge resolve` closed for a reason other than the step cap; and each answer of a direction check of a PR or a file |
+| catches | for `yesmerge`, the count of each catch of the cycle in the container's cycle database, by stage and by signal: a failed check of stage D; a fixed defect of stage B or stage E, which is one dedup key of one PR and counts once however many of its findings the worker fixed, because the pinned release 0.1220.1 holds no `same_defect_as`; a merged delivery that `yesmerge resolve` closed for a reason other than the step cap; and each answer of a direction check of a PR or a file |
 
 - **Tokens**: The driver copies the transcripts of a step out of the container, and reads the
   Claude tokens of every arm from them with the reader of `src/yesmerge/origins/transcripts.py`.
   For `yesmerge`, it adds the tokens of the Codex and Gemini runs from the container's cycle
-  database: the review runs of `review_runs`, and the runs of the direction check of `challenges`,
-  `shadow_rankings` and `failed_challenge_runs`. It writes the step record after that. The report
+  database: the review runs of `review_runs`, and the runs of the direction check of `challenges`
+  and `failed_challenge_runs`. A review run counts in the step whose window holds its
+  `recorded_at`, and a run of the direction check in the step whose window holds its `ended_at`,
+  because the pinned release 0.1220.1 holds no `recorded_at` in those two tables. A run of the
+  direction check whose row YesMerge writes after the driver's read counts in no step, so the list
+  price can miss its tokens. It writes the step record after that. The report
   prints the four token classes beside the list price, because a plan and the API bill them
   differently.
 - **By size of change**: The roadmap folder holds the file count of upstream's change for each
