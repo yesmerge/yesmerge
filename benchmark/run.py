@@ -57,8 +57,10 @@ from yesmerge.workers import SETTINGS_FILE
 REPOSITORY = Path(__file__).resolve().parents[1]
 #: The folder that holds one folder per trajectory of a roadmap that is no trap roadmap.
 RESULTS = Path.home() / "benchmark-results"
-#: The folder that holds one folder per trap roadmap, which holds one folder per trajectory.
+#: The folder that holds one folder per trap roadmap, which holds one folder per trajectory, and the
+#: pattern of the trajectories' folders below it.
 TRAPS = Path.home() / "benchmark-traps"
+TRAP_TRAJECTORIES = "*/*"
 #: The image of the Linux scenario, from which the benchmark's image starts, and its folder.
 BASE_IMAGE = "yesmerge-linux-scenario"
 BASE_IMAGE_FOLDER = REPOSITORY / "scripts" / "linux_scenario"
@@ -433,14 +435,16 @@ def _check_pilot_limit(trajectory: Trajectory) -> None:
     trajectory of `RESULTS` for a roadmap that is no trap roadmap, and of every pilot block of `TRAPS`
     for a pilot block of a trap roadmap. A later block of a trap roadmap has no limit here."""
     if trajectory.roadmap.trap is None:
-        steps, limit, spent = records.steps(RESULTS), PILOT_LIMIT_DOLLARS, "the pilot's finished steps"
+        steps = [step for _, step in records.steps(RESULTS)]
+        _check_limit(steps, PILOT_LIMIT_DOLLARS, "the pilot's finished steps")
     elif _pilot_block(trajectory.block):
-        traps = sorted(folder for folder in TRAPS.glob("*") if folder.is_dir())
-        steps = [found for trap in traps for found in records.steps(trap) if _pilot_block(found[1].block)]
-        limit, spent = TRAP_PILOT_LIMIT_DOLLARS, "the finished steps of the traps' pilot blocks"
-    else:
-        return
-    dollars = cost_of(summed_usage(step.tokens for _, step in steps)).dollars
+        steps = [step for _, step in records.steps(TRAPS, TRAP_TRAJECTORIES) if _pilot_block(step.block)]
+        _check_limit(steps, TRAP_PILOT_LIMIT_DOLLARS, "the finished steps of the traps' pilot blocks")
+
+
+def _check_limit(steps: list[StepRecord], limit: int, spent: str) -> None:
+    """Raise `PilotLimitError` when the list price of `steps`, which `spent` names, reaches `limit`."""
+    dollars = cost_of(summed_usage(step.tokens for step in steps)).dollars
     if dollars >= limit:
         raise PilotLimitError(
             f"the list price of {spent} is ${dollars:,.2f}, at or over the limit of ${limit:,}, so the driver "

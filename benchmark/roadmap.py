@@ -195,26 +195,22 @@ def _check_task(task: Task, canary: str, name: str) -> None:
 def _check_trap(roadmap: Roadmap) -> None:
     """Refuse an answer key or a trap test outside a trap roadmap, a trap roadmap without a trap
     test, a trap test that is not valid through the last task, and a step cap of 0 hours or less."""
-    numbered = list(enumerate(roadmap.tasks, start=1))
+    traps = [(number, test) for number, task in enumerate(roadmap.tasks, start=1) for test in task.tests if test.trap]
+    keyed = any(task.answer is not None for task in roadmap.tasks)
+    if roadmap.trap is None and (traps or keyed):
+        raise RoadmapError(f"{roadmap.folder}: an answer key or a trap test needs the table [trap]")
     if roadmap.trap is None:
-        keyed = [
-            number for number, task in numbered if task.answer is not None or any(test.trap for test in task.tests)
-        ]
-        if keyed:
-            raise RoadmapError(
-                f"{roadmap.folder}: task {item_id(keyed[0])} holds an answer key or a trap test, but no [trap]"
-            )
         return
-    traps = [(number, test) for number, task in numbered for test in task.tests if test.trap]
     if not traps:
         raise RoadmapError(f"{roadmap.folder}: the trap roadmap holds no trap test")
     last = len(roadmap.tasks)
-    for number, test in traps:
-        if roadmap.last_valid_task(test) < last:
-            raise RoadmapError(
-                f"{roadmap.folder}: task {item_id(number)}: the trap test {test.file.as_posix()} is not valid "
-                f"through the last task {item_id(last)}"
-            )
+    early = [(number, test) for number, test in traps if roadmap.last_valid_task(test) < last]
+    if early:
+        number, test = early[0]
+        raise RoadmapError(
+            f"{roadmap.folder}: task {item_id(number)}: the trap test {test.file.as_posix()} is not valid "
+            f"through the last task {item_id(last)}"
+        )
     hours = roadmap.trap.step_hours
     if hours is not None and hours <= 0:
         raise RoadmapError(f"{roadmap.folder}: the step_hours of [trap] are {hours:g}, but must be more than 0")

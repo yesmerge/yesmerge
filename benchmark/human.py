@@ -15,7 +15,7 @@ risk."""
 import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -201,9 +201,7 @@ def _with_key(answer: str, key: str | None) -> str:
 def typed_stops(stops: list[Stop], transcripts: Path, since: datetime) -> tuple[Stop, ...]:
     """`stops`, each with its words only when a session of the copied `transcripts` took them as a
     message at `since` or later. A retry of the same answer leaves one stop, so the words count once."""
-    messages = [
-        text for path in every_transcript(transcripts) for text in read_records(path, _message_text(since)) if text
-    ]
+    messages = [text for path in every_transcript(transcripts) for text in read_records(path, _message_text(since))]
 
     def kept(stop: Stop) -> Stop:
         taken = stop.words is not None and any(stop.words in text for text in messages)
@@ -214,38 +212,43 @@ def typed_stops(stops: list[Stop], transcripts: Path, since: datetime) -> tuple[
 
 class _Block(BaseModel):
     type: str
-    text: str | None = None
+    text: str = ""
 
 
 class _Message(BaseModel):
     content: str | list[_Block] = ""
 
+    @property
+    def text(self) -> str:
+        return self.content if isinstance(self.content, str) else "".join(block.text for block in self.content)
+
+
+#: The time of a transcript line without a time, such as a line of the CLI's own bookkeeping.
+_NO_TIME = datetime.min.replace(tzinfo=UTC)
+
 
 class _TranscriptLine(BaseModel):
     """A line of a transcript. A line of the type `user` is a message that the session took, such
     as the prompt of a turn of `claude -p` or a message typed into an interactive session, unless it
-    is a notice of the CLI, which is meta. A line of the CLI's own bookkeeping has no message."""
+    is a notice of the CLI, which is meta."""
 
     type: str
-    timestamp: datetime | None = None
+    timestamp: datetime = _NO_TIME
     is_meta: bool = Field(default=False, validation_alias="isMeta")
-    message: _Message | None = None
+    message: _Message = _Message()
 
 
-def _message_text(since: datetime) -> Callable[[bytes], str | None]:
+def _message_text(since: datetime) -> Callable[[bytes], str]:
     """The parse of a transcript line: the text of a message that the session took at `since` or
-    later, or None for every other line."""
+    later, or an empty text for every other line."""
 
-    def parsed(line: bytes) -> str | None:
+    def parsed(line: bytes) -> str:
         # Every line of the type `user` holds the word, so the cheap test skips most other lines.
         if b'"user"' not in line:
-            return None
+            return ""
         record = _TranscriptLine.model_validate_json(line)
-        if record.type != "user" or record.is_meta or record.message is None:
-            return None
-        if record.timestamp is None or record.timestamp < since:
-            return None
-        content = record.message.content
-        return content if isinstance(content, str) else "".join(block.text or "" for block in content)
+        if record.type != "user" or record.is_meta or record.timestamp < since:
+            return ""
+        return record.message.text
 
     return parsed

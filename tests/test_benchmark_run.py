@@ -687,10 +687,8 @@ class RefusalCase(NamedTuple):
         RefusalCase(task("a task", hidden_test("t.py", "fails at canary-string")), "task T01 holds the canary"),
         RefusalCase(task("a task", hidden_test("t.py")).replace("the body", "canary-string"), "task T01 holds"),
         RefusalCase("[trap]\n" + task("a task", trap_test("t.py"), "x canary-string"), "task T01 holds the canary"),
-        RefusalCase(
-            task("a task", hidden_test("t.py"), "the key"), "task T01 holds an answer key or a trap test, but no"
-        ),
-        RefusalCase(task("a task", hidden_test("t.py")) + task("b", trap_test("u.py")), "task T02 holds an answer"),
+        RefusalCase(task("a task", hidden_test("t.py"), "the key"), "an answer key or a trap test needs the table"),
+        RefusalCase(task("a task", hidden_test("t.py")) + task("b", trap_test("u.py")), "needs the table \\[trap\\]"),
         RefusalCase("[trap]\n" + task("a task", hidden_test("t.py"), "the key"), "the trap roadmap holds no trap test"),
         RefusalCase(
             "[trap]\n" + task("a task", trap_test("t.py", last=1)) + task("b", hidden_test("u.py")),
