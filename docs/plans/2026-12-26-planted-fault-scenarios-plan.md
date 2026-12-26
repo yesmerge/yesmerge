@@ -64,7 +64,8 @@ tasks:
    facts, and turn its backlog switch off once each of its issues has a work item. Check each fact
    with `absent` once, at the next successful read after the other facts pass.
 7. Build the fact kinds `sub-issues` and `pull requests` with `state` and `absent`.
-8. Build the report of S5, and `--limit` with 780 minutes by default.
+8. Build the report of S5, with one `fail` line for each work item on a branch outside the
+   scenarios' issues, and `--limit` with 780 minutes by default.
 9. Write `tests/fault_scenarios/split.toml` with the issue and the facts of section 3.4, *The six
     scenarios*.
 10. Add `--faults [<scenario> ...]` to `scripts/linux_scenario.py`, as section 3.1, *A run*, says.
@@ -75,4 +76,5 @@ tasks:
 12. Add `scripts/fault_scenario.py` and `tests/fault_scenarios/` to `docs/architecture.md`, beside
     `scripts/setup_scenario.py`.
 13. At stage D, run `uv run python scripts/linux_scenario.py --faults split` once, and post its
-    lines on the PR.
+    lines on the PR. Print the free memory of the container before the first launch, and set the
+    default of `--limit` as section 3.5, *The time limit*, says.

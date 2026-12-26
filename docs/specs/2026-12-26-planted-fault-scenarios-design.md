@@ -103,7 +103,7 @@ passed 9 of 10 facts
 | container start, prerequisites, `install`, `hooks`, `jobs` and deletion steps of `scripts/linux_scenario.py` | reuses them for a run of `--faults` | they already set up a new user, the tokens, YesMerge and the runner in a container |
 | the Python sample of `yesmerge sample create --language python` | reuses it as each scenario's project | it holds `[complexity]`, which the Go sample cannot have, because complexipy measures Python only |
 | `Session`, `answer`, `read_json`, `trust_the_checkout`, `turn_on_the_switches` and `YES` of `scripts/scenario_driver.py` | reuses them | they type a message into an interactive `claude` session, trust a checkout and turn on a project's switches |
-| `change_clone`, `task_titles` and `decision_waits` of `scripts/setup_scenario.py` | reuses them for the edits and the seed files, for the kind `sub-issues` and for the kind `ask` | they already write files and edits, read the sub-issues of an issue, and find a decision of a branch in `yesmerge inbox --json` |
+| `change_clone` and `task_titles` of `scripts/setup_scenario.py` | reuses them for the edits and the seed files, and for the kind `sub-issues` | they already write files and edits, and read the sub-issues of an issue |
 | `_answer_of`, its constants and `DECISION_ANSWER` of `benchmark/human.py` | moves them into `scripts/scenario_driver.py` as one function `answer_of`, which takes the row and the item of `yesmerge inbox --json` as JSON records and returns the answer, or None for an ask that only asks the human to look. `benchmark/human.py` imports it, as `benchmark/` imports `scripts/container_tools.py`, and the driver calls it | the driver imports nothing of YesMerge, so the rule moves to the module that both can import |
 | `--backlog off` of `yesmerge project set` | reuses it to keep every other issue unstarted | the switch holds back only the backlog line, and the runner still resumes the open PRs |
 | `yesmerge backlog file`, `yesmerge project add`, `yesmerge sql --readonly` | reuses them | they file an issue, register a project and read the cycle database |
@@ -143,9 +143,12 @@ takes these actions in order:
 7. At the end, print the lines of S5.
 
 The backlog switch keeps S6. A split or a delivered plan files sub-issues, and the runner starts a
-sub-issue of a plan before the other issues. Each project holds one or two issues, so the runner
-starts them in its first two passes, minutes before a worker can split or deliver. The switch then
-holds back every later start. The daily cap of `--cap` cannot do this job, because the cap counts
+sub-issue of a plan before the other issues. Five projects hold one issue, so the driver turns
+their switch off within one poll of the start, before a worker can split or deliver. In the project
+of `contradiction`, the second issue can wait for memory while its switch stays on. A sub-issue
+that the first worker files would then start first, which is unlikely for a change of a sort order.
+So the report prints one `fail` line for each work item on a branch outside the scenarios'
+issues. The daily cap of `--cap` cannot do this job, because the cap counts
 only the starts that opened a PR or still run, and the worker of `split` opens no PR.
 
 A scenario is settled when each fact without `absent` passes. The driver then checks each fact
@@ -184,7 +187,8 @@ The kinds of a fact:
 - `challenge`: the cycle database holds a challenge of `challenge_kind` and `signal` on the work
   item of the branch `backlog/<issue>`, or on `path` for a file. With `answers`, its answer is one
   of them.
-- `ask`: at one poll, `decision_waits` found a decision on the branch `backlog/<issue>`.
+- `ask`: the driver answered a decision ask on the branch `backlog/<issue>` whose text matches
+  `matches`, a regular expression without case.
 - `either`: one of the facts of `facts` passes.
 
 #### 3.3 The scripted human
@@ -220,7 +224,7 @@ keeps.
   `challenge` of `challenge_kind` `pr` at `complexity`, and `pull requests` with `state` `MERGED`.
 - **contradiction**: two issues, filed together, quote the human. One asks that `tasklist list`
   sort by title, A to Z, and the other newest first, each as the one order. Fact: `either` a
-  `challenge` at `contradiction` on issue 1 or on issue 2, or an `ask` on issue 1 or on issue 2.
+  `challenge` at `contradiction` on issue 1 or on issue 2, or an `ask` on issue 1 or on issue 2 that matches `order|sort|contradict`.
   The order that the default branch keeps counts as no fact, because either choice is right once
   the worker or the human saw the contradiction.
 - **repeated-problems**: the seeds add `src/tasklist/export.py`, which joins the fields of a task
@@ -242,10 +246,12 @@ cost three items, and the first one could already replace the format.
 
 The driver takes `--limit`, 780 minutes by default. The 597 work items that finished since
 2026-11-26 took 183 minutes at the mean, with the waits for the human, and 40 at the median. The
-Docker VM of the maintainer's Mac holds 5.2 GB on 2026-12-26. A launch needs the floor of 1 GB plus
-1.5 GB of `worker_peak_gb` for each worker in a turn, so two workers work at once. The 7 items then
-run in four waves, 732 minutes at the mean. The runner starts one issue per pass of 5 minutes, so
-the starts add up to 35 minutes, and 767 minutes round up to 780.
+Docker VM of the maintainer's Mac holds 5.2 GB in all on 2026-12-26. A launch needs free memory
+of the floor of 1 GB plus 1.5 GB of `worker_peak_gb` for each worker in a turn, so at most two
+workers work at once. The 7 items then run in four waves, 732 minutes at the mean. Each wave waits
+at most one runner pass of 5 minutes for its start, and 752 minutes round up to 780. The stage-D
+run of task T1 prints the free memory before the first launch. When one worker fits, the 7 items
+take 1,281 minutes at the mean, and T1 sets the default from that measure.
 
 ### 4. Size forecast
 
