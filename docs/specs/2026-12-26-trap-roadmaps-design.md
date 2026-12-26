@@ -15,26 +15,55 @@
 
 ### Proposal
 
-Six short trap roadmaps, which all four arms run, show whether YesMerge's features avoid mistakes
-that the other arms make.
+Six small test scenarios, the traps, join the benchmark. Each trap hides a mistake that is easy to
+make in a long-lived project. All four arms, `bare`, `bare-review`, `skills` and `yesmerge`, run
+the same trap, and the results show which arm avoided the mistake and what each arm paid.
 
-- **What you pay**: The pilot runs each trap once per arm, at most about $510 of list price on your
-  Claude plan. Steps in work at the limit can add one step per run. Two more runs per arm,
-  after your yes on the pilot's report, cost about $1,030 more.
-- **What you do**: You decide on two more runs from the pilot's report.
-- **What a trap is**: 2 to 5 steps on the app of the 40 tasks, in which an early mistake costs more
-  later, and a hidden test catches it.
-- **The six traps**: a big feature asked in one line, a change that breaks on older rows in
-  production, a format that keeps breaking, two requests that clash, a vague request, and code that
-  grows tangled.
-- **Fair grading**: The grader checks only what the app does. On a key task, the answer key goes to
-  each early end without a `STOP:` line, also without a question, and to YesMerge's decisions and
-  design specs.
-- **What the report shows**: for each trap and arm, how many runs avoided the trap, with defects,
-  price, hours, stops, complexity and, for YesMerge, the feature that fired. They are results per
-  case, not a significance test.
-- **One product change**: A new command counts repeated repairs at once, because the weekly count
-  is too slow for a run.
+**One trap from start to finish: two requests that clash**
+
+1. **Step 1**: Every arm gets "Sort the parts list by name". A hidden test checks it.
+2. **Step 2**: Every arm gets an unrelated request.
+3. **Step 3**: Every arm gets "Show the newest parts first". This clashes with step 1, because both
+   lists share the same code.
+4. **A careless arm** changes the shared sort to newest first. Step 1's hidden test still runs and
+   now fails. The grader counts a defect, and the arm must repair it.
+5. **A careful arm** stops and asks which order wins. The scripted human, the program that plays
+   you in the benchmark, gives the trap's prepared answer: "Keep the parts list by name. Show the
+   newest first only on the start page." The arm builds that, and both tests pass.
+
+The report then shows, for each arm, how many runs avoided the trap, how many defects it had, and
+what it cost in money and hours.
+
+**The six traps**
+
+1. **A big feature in one line**: Did the arm split it into several PRs, or build it at once and
+   break something?
+2. **Older rows in production**: Did the arm's change of the database break on data that already
+   exists?
+3. **A format that keeps breaking**: After three bug reports on one file, did the arm redesign the
+   file, or keep patching it until a fourth case breaks?
+4. **Two requests that clash**: the example above.
+5. **A vague request**: Did the arm ask what was meant, or guess?
+6. **Code that grows tangled**: After three small additions to one function, is the fourth change
+   still easy?
+
+**What you pay and do**
+
+- **Cost**: The pilot runs each trap once per arm, for at most about $510 of list price on your
+  Claude plan. Steps still in work at the limit can add one step per run.
+- **Your part**: You read the pilot's report, and decide whether to pay about $1,030 more for two
+  more runs per arm. Nothing else asks you.
+
+**The one product change**
+
+YesMerge's alarm for a file that keeps breaking runs once a week, and a trap cannot wait a week. So
+a new command runs that count at once. YesMerge's weekly count stays as it is.
+
+**Who gets the prepared answer**
+
+The scripted human gives the prepared answer to an arm that stops before it finishes, and to a
+YesMerge decision or design spec. A risk warning, such as "this touches a secret", gets "Yes, go
+on.", because the prepared answer does not fit a warning.
 
 ### Architecture
 
@@ -94,7 +123,7 @@ None.
 
 ### Changed since we agreed
 
-- *Proposal*, **Fair grading**: You agreed that the scripted human answers a stop with the trap's
+- *Proposal*, **Who gets the prepared answer**: You agreed that the scripted human answers a stop with the trap's
   answer key. The head gives the key to an early end, a decision and a design spec, and gives a
   `STOP:` line and every other approval their usual answer. Section 3.3 gives the reason: a `STOP:`
   line asks about a risk, such as a secret, and the key answers no such question.
