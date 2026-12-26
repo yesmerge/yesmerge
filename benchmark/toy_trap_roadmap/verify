@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Ask the app's health endpoint, and print the probe in the JSON form that `[deliver] verify` of
+# YesMerge reads. The script exits 0 also on a red probe.
+set -uo pipefail
+if curl -fsS --max-time 5 "http://127.0.0.1:8000/health" > /dev/null 2>&1; then
+  echo '{"probes": [{"name": "health", "passed": true, "detail": "GET /health answered 200"}]}'
+else
+  echo '{"probes": [{"name": "health", "passed": false, "detail": "GET /health did not answer 200"}]}'
+fi

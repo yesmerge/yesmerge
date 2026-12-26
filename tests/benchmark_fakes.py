@@ -20,6 +20,7 @@ from test_linux_scenario import FAKE_DOCKER, logged_calls, use_fake_docker
 from benchmark import arms, run, sign_ins
 
 TOY_ROADMAP = Path(__file__).resolve().parents[1] / "benchmark" / "toy_roadmap"
+TOY_TRAP_ROADMAP = TOY_ROADMAP.with_name("toy_trap_roadmap")
 CLAUDE_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN=claude-secret"
 GITHUB_TOKEN = "GH_TOKEN=github-secret"
 SESSIONS = tuple(UUID(f"00000000-0000-4000-8000-0000000000{number:02}") for number in range(1, 13))
@@ -34,11 +35,12 @@ USAGE = {
 #: The search for a session's transcript finds it when the session is in `saved`, or when an earlier
 #: call ran `claude -p` on it. A text of `sequences` gets its next answer at each call. A copy of the
 #: staged transcripts of a step writes two responses of each session that a call so far named, dated when a call first
-#: named it. Any other copy copies the folder of `last_tree`.
+#: named it, and the prompt of each turn of `claude -p` on the session as a message. Any other copy copies the folder
+#: of `last_tree`.
 FAKE_DOCKER_WITH_COPIES = (
     FAKE_DOCKER
     + """
-import datetime, shutil
+import datetime, shlex, shutil
 if "compgen -G" in arguments:
     earlier = open(config["log"], encoding="utf-8").read().splitlines()[:-1]
     named = [session for session in config["sessions"] if session in arguments]
@@ -63,6 +65,7 @@ if sys.argv[1] == "cp":
         sys.exit(0)
     state = json.load(open(config["state"], encoding="utf-8")) if os.path.exists(config["state"]) else {}
     named = open(config["log"], encoding="utf-8").read()
+    turns = [json.loads(line)["arguments"] for line in named.splitlines() if "claude -p" in line]
     now = datetime.datetime.now(datetime.UTC).isoformat()
     for session in config["sessions"]:
         if session in named:
@@ -75,6 +78,10 @@ if sys.argv[1] == "cp":
             for turn in ("first", "resumed"):
                 message = {"model": "claude-opus-5-5", "id": session + turn, "content": [], "usage": config["usage"]}
                 line = {"type": "assistant", "uuid": session + turn, "timestamp": at, "message": message}
+                transcript.write(json.dumps(line) + "\\n")
+            for number, turn in enumerate(turn for turn in turns if session in turn):
+                prompt = shlex.split(turn[turn.index("timeout --kill-after"):])[-1]
+                line = {"type": "user", "uuid": f"{session}-prompt-{number}", "timestamp": at, "message": {"content": prompt}}
                 transcript.write(json.dumps(line) + "\\n")
 """
 )
@@ -150,6 +157,7 @@ def driver_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(container_tools, "TEST_ACCOUNT_FILE", tmp_path / "test-account.env")
     monkeypatch.setattr(container_tools, "WORKER_FILE", tmp_path / "worker.env")
     monkeypatch.setattr(run, "RESULTS", tmp_path / "results")
+    monkeypatch.setattr(run, "TRAPS", tmp_path / "traps")
     monkeypatch.setenv("UV_NO_SYNC", "1")
     sessions = iter(SESSIONS)
     monkeypatch.setattr(arms, "uuid4", lambda: next(sessions))

@@ -171,7 +171,7 @@ def work(step: Step, item: Item) -> None:
     progress = step.progress
     if not progress.turns_ended:
         if step.trajectory.arm == "yesmerge":
-            _issue_closed_or_capped(step)
+            _issue_closed_or_capped(step, item)
         elif not _sessions_delivered(step, item):
             progress.cap = Cap()
         progress.turns_ended = True
@@ -196,7 +196,8 @@ def _sessions_delivered(step: Step, item: Item) -> bool:
     if handover.session_id is None:
         raise RunError(f"the hand-over of {handover.item} names no session")
     plugins = frozenset({load_skill_set().plugin}) if trajectory.arm == "skills" else frozenset[str]()
-    first = Conversation(SessionTurns(step, new_session(handover.session_id), plugins))
+    key = trajectory.roadmap.answer_key(item.task)
+    first = Conversation(SessionTurns(step, new_session(handover.session_id), plugins), key)
     prompt = BARE_PROMPT.format(title=item.title, body=item.body)
     goal = Goal(DELIVERED_WORDS, lambda _: delivered(trajectory, handover.head, needs_commit=item.needs_commit))
     if trajectory.arm == "bare-review":
@@ -241,7 +242,7 @@ def _reviewed(first: Conversation, goal: Goal, prompt: str) -> bool:
             reports.append(claude.printed_text(printed))
             return True
 
-        reviewer = Conversation(SessionTurns(step, new_session(review.session_id)))
+        reviewer = Conversation(SessionTurns(step, new_session(review.session_id)), first.key)
         if not reviewer.until(REVIEW_PROMPT.format(pr=review.pr), Goal(REVIEWED_WORDS, reported)):
             return False
         counted = findings_of(reports[-1])
@@ -284,14 +285,14 @@ def _filed(trajectory: Trajectory, item: Item) -> int:
     return int(json.loads(trajectory.run(shlex.join(filing)))["number"])
 
 
-def _issue_closed_or_capped(step: Step) -> None:
+def _issue_closed_or_capped(step: Step, item: Item) -> None:
     """Answer each stop of the inbox once per poll until the item's issue closes, or end the item at
     the step cap. The progress marks the cap before `cap_item` runs, because `cap_item` closes the
     issue: a resume after a failed cap runs `cap_item` again, and reads no delivery."""
     trajectory, issue = step.trajectory, step.handover.issue
     if issue is None:
         raise RunError(f"the hand-over of {step.handover.item} names no issue")
-    answers = ScriptedHuman(step)
+    answers = ScriptedHuman(step, trajectory.roadmap.answer_key(item.task))
     while step.progress.cap is None and not _closed_before_the_cap(step, issue):
         if step.remaining_seconds() <= 0:
             step.progress.cap = Cap()

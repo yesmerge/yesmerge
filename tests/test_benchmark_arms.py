@@ -2,6 +2,7 @@ import base64
 import dataclasses
 import io
 import json
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -20,7 +21,7 @@ from test_linux_scenario import logged_calls
 from benchmark import __main__ as benchmark_main
 from benchmark import arms, feedback, human, run, sign_ins, yesmerge_step
 from benchmark import step as steps
-from benchmark.records import Cap, Handover, StepRecord
+from benchmark.records import Cap, Handover, StepRecord, Stop
 from benchmark.roadmap import Checks, load
 from benchmark.sign_ins import SignInError
 from benchmark.trajectory import RunError, Trajectory
@@ -424,12 +425,18 @@ def test_the_sleep_between_polls_ends_at_the_cap(
 
 
 class AnswerCase(NamedTuple):
-    """An item of the inbox, the PR of its row, and the answer that the scripted human types."""
+    """An item of the inbox, the PR of its row, the answer key of the item's task, and the answer that
+    the scripted human types."""
 
     item: tuple[str, str, int | None]
     row_pr: int | None
     issue: int | None
     answer: str | None
+    key: str | None = None
+
+
+#: The answer key of the tests.
+KEY = "Keep GET /version as it is."
 
 
 @pytest.mark.parametrize(
@@ -444,6 +451,12 @@ class AnswerCase(NamedTuple):
         ),
         AnswerCase(("stalled", "Look — nobody is driving it", 4), None, 5, None),
         AnswerCase(("answered", "Look — you answered it in another session", None), None, 5, None),
+        AnswerCase(("waiting", "Approve the spec", 4), None, 5, f"yes, approve PR #4 and deliver it. {KEY}", KEY),
+        AnswerCase(("waiting", "Approve the implementation", 4), None, 5, "yes, approve PR #4 and deliver it", KEY),
+        AnswerCase(("waiting", "Decide a demoted PR", 4), None, 5, "yes, approve PR #4 and deliver it", KEY),
+        AnswerCase(
+            ("decision", "Decide", None), None, 5, f"issue #5: Pick a name. Take your recommended option. {KEY}", KEY
+        ),
     ],
 )
 def test_the_answer_of_each_kind_of_item(case: AnswerCase) -> None:
@@ -451,7 +464,71 @@ def test_the_answer_of_each_kind_of_item(case: AnswerCase) -> None:
     item = human._Item(kind=kind, ask=ask, branch="backlog/5", pr=pr, waiting_since=NOW, text="Pick a\nname.")  # pyright: ignore[reportPrivateUsage]
     row = human._Row(branch="backlog/5", issue=case.issue, pr=case.row_pr)  # pyright: ignore[reportPrivateUsage]
 
-    assert human._answer_of(row, item) == case.answer  # pyright: ignore[reportPrivateUsage]
+    assert human._answer_of(row, item, case.key) == case.answer  # pyright: ignore[reportPrivateUsage]
+
+
+class SessionAnswerCase(NamedTuple):
+    """What the first turn of a session printed, and the answer that the scripted human types."""
+
+    printed: str
+    answer: str
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        SessionAnswerCase(
+            "Shall I add a test?", f"{KEY} Take your recommended option, and go on until the change is delivered."
+        ),
+        SessionAnswerCase("Built it.\nSTOP: spend", "Yes, go on."),
+    ],
+    ids=["early end", "stop line"],
+)
+def test_a_session_gets_the_answer_key_at_an_early_end_and_not_after_a_stop_line(
+    fake_docker: Path, tmp_path: Path, case: SessionAnswerCase
+) -> None:
+    log = write_answers(
+        fake_docker, ("--resume", result_line("Delivered."), 0), ("--session-id", result_line(case.printed), 0)
+    )
+    handover = Handover(arm="bare", block=0, item="T02", session_id=str(SESSIONS[0]), head="c0ffee", at=NOW)
+    step = a_step(a_trajectory("bare", tmp_path / "folder"), handover)
+    conversation = human.Conversation(steps.SessionTurns(step, steps.new_session(str(SESSIONS[0]))), KEY)
+
+    reached = conversation.until("the prompt", human.Goal(arms.DELIVERED_WORDS, lambda turn: "Delivered." in turn))
+
+    assert reached
+    assert launches(log)[1].endswith(f"-- {shlex.quote(case.answer)}")
+    assert [stop.words for stop in step.progress.stops] == [case.answer]
+
+
+def user_line(content: object, at: datetime, *, meta: bool = False) -> str:
+    """A transcript line of a message that a session took, whose content is `content`."""
+    line = {"type": "user", "uuid": str(content), "timestamp": at.isoformat(), "isMeta": meta}
+    return json.dumps({**line, "message": {"content": content}})
+
+
+def test_a_stop_keeps_its_words_once_only_when_a_transcript_took_them_whole_after_the_hand_over(
+    tmp_path: Path,
+) -> None:
+    session = tmp_path / "-home-yesmerge-test-repository" / f"{SESSIONS[0]}.jsonl"
+    session.parent.mkdir()
+    keyed = f"{KEY} Take your recommended option."
+    lines = [
+        user_line("Yes, go on.", NOW - timedelta(minutes=5)),
+        user_line("Go on until the change is delivered.", NOW, meta=True),
+        user_line(keyed, NOW),
+        user_line(f"{keyed}\n<system-reminder>a notice</system-reminder>", NOW + timedelta(minutes=1)),
+        user_line([{"type": "text", "text": "PR #9"}], NOW),
+        json.dumps({"type": "assistant", "uuid": "a", "timestamp": NOW.isoformat(), "message": {"content": []}}),
+    ]
+    session.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+    # The usual answer to an early end is a part of the keyed answer, which alone went in.
+    asked = ["Yes, go on.", "Go on until the change is delivered.", keyed, "PR #9", "Take your recommended option."]
+    stops = [Stop(kind="question", named="a question", at=NOW, words=words) for words in asked]
+
+    typed = human.typed_stops([*stops, Stop(kind="risk", named="spend", at=NOW)], tmp_path, NOW)
+
+    assert [stop.words for stop in typed] == [None, None, keyed, "PR #9", None, None]
 
 
 def sign_ins_archive() -> bytes:

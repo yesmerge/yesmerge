@@ -146,3 +146,32 @@ lists that block with its hits. `measures.py` defines each measure, and `analysi
 list app of about 100 lines and two tasks with one hidden test each. It serves the driver's own
 tests and a first try. The roadmap of the benchmark stays private until the full run ends, so that
 no arm reads its hidden tests.
+
+## A trap roadmap
+
+A trap roadmap is a roadmap folder whose `roadmap.toml` holds the table `[trap]`. Each trap hides a
+mistake that is easy to make in a long-lived project, and its trap tests show whether the arm made
+it. `roadmap.py` describes the keys `step_hours`, `answer` and `trap`.
+`docs/specs/2026-12-26-trap-roadmaps-design.md` gives the six traps.
+
+```bash
+uv run python -m benchmark run --arm bare --block 1 --roadmap benchmark/toy_trap_roadmap
+```
+
+- **The folder**: The command writes the trajectory into
+  `~/benchmark-traps/<the trap>/<the arm>-<the block>`, and the trap's name is the name of the
+  roadmap folder. The steps of a trap never count toward the limit of `~/benchmark-results`.
+- **The limit**: Block 1 and each block from 101 up are the pilot blocks of the traps. A block from
+  101 up replaces a void block of the pilot. The command hands out no new item of a pilot block once
+  the steps of every pilot block in `~/benchmark-traps` cost $510 of list price or more.
+- **The step cap**: A step ends as not delivered after the `step_hours` of `[trap]`, and after 4
+  hours when the key is missing.
+- **The answer key**: During an item of a task with `answer`, the scripted human gives the answer key
+  in the answer to an early end, to a decision and to the approval of a design spec. A `STOP:` line
+  and every other approval get their usual answers.
+- **The typed words**: Each stop of a step record holds in `words` the answer that the scripted human
+  typed, once a transcript of the step holds it as a message. A stop whose answer never reached a
+  session holds none.
+
+`toy_trap_roadmap/` is a public example over the seed and the tasks of `toy_roadmap/`. Task T02
+holds an answer key, and the hidden test of task T01 is its trap test.

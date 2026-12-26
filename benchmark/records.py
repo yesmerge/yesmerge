@@ -40,11 +40,16 @@ class Handover(Record):
 
 
 class Stop(FrozenModel):
-    """One stop of an arm: its kind, and the risk, the question or the item that it names."""
+    """One stop of an arm: its kind, the risk, the question or the item that it names, and the words
+    that the scripted human typed as its answer. In the progress of a step in work, `words` holds the
+    answer that the scripted human types. The step record keeps the words only when a transcript of
+    the step holds them as a message of the human, and holds None otherwise, as a record of an
+    earlier driver does."""
 
     kind: StopKind
     named: str
     at: datetime
+    words: str | None = None
 
 
 class Wait(FrozenModel):
@@ -146,11 +151,12 @@ def read(records: Path) -> list[AnyRecord]:
     return [_RECORD.validate_json(line) for line in lines if line.strip()]
 
 
-def steps(results: Path) -> list[tuple[Path, StepRecord]]:
-    """Each step record of each trajectory folder of the folder `results`, with its folder."""
+def steps(results: Path, folders: str = "*") -> list[tuple[Path, StepRecord]]:
+    """Each step record of each trajectory folder of the folder `results`, with its folder. The glob
+    pattern `folders` finds the trajectory folders below `results`."""
     return [
         (path.parent, record)
-        for path in sorted(results.glob(f"*/{RECORDS_FILE}"))
+        for path in sorted(results.glob(f"{folders}/{RECORDS_FILE}"))
         for record in read(path)
         if isinstance(record, StepRecord)
     ]
