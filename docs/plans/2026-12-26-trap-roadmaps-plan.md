@@ -25,7 +25,7 @@ tasks:
     title: Load a trap roadmap, and answer its questions with the trap's answer key
     start_after: []
     forecast: 110
-    where: [benchmark/roadmap.py, benchmark/human.py, benchmark/run.py, benchmark/step.py, benchmark/toy_trap_roadmap/roadmap.toml, benchmark/README.md, tests/test_benchmark_run.py, tests/test_benchmark_arms.py]
+    where: [benchmark/roadmap.py, benchmark/human.py, benchmark/records.py, benchmark/run.py, benchmark/step.py, benchmark/toy_trap_roadmap/roadmap.toml, benchmark/README.md, tests/test_benchmark_run.py, tests/test_benchmark_arms.py]
   - id: T2
     title: Record the hash and the fired features of a trap, and report the traps per arm
     start_after: [T1]
@@ -58,12 +58,12 @@ tasks:
    3.1, *A trap roadmap*.
 4. In `benchmark/human.py`, add the answer key to each answer that S2 names, in the order of the
    bullet **The words** of section 3.3, *The answer key*. Keep the answers to a `STOP:` line and to
-   every other approval item. Write the typed words into the stop record after the answer went in,
-   as S12 says.
+   every other approval item. Add to `Stop` of `benchmark/records.py` an optional field for the typed words,
+   with a default that loads earlier records, and fill it as S12 says.
 5. In `benchmark/run.py`, write a trajectory of a trap roadmap to
    `~/benchmark-traps/<the trap>/<the arm>-<the block>`. Add the limit of section 3.4, *The results
    folder and the limit*, as a named constant beside `PILOT_LIMIT_DOLLARS`, and sum it over the
-   trajectories of every block but block 0 under `~/benchmark-traps/` alone.
+   pilot blocks of S3 under `~/benchmark-traps/` alone.
 6. Take the step cap of a trap roadmap from `step_hours`, with 4 hours when the key is missing.
 7. Write the toy trap roadmap `benchmark/toy_trap_roadmap/`, from `benchmark/toy_roadmap/`, with one
    `answer` and one trap test.
