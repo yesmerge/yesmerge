@@ -27,8 +27,8 @@ that the other arms make.
 - **The six traps**: a big feature asked in one line, a change that breaks on older rows in
   production, a format that keeps breaking, two requests that clash, a vague request, and code that
   grows tangled.
-- **Fair grading**: The grader checks only what the app does. When an arm stops before its goal,
-  the scripted human answers with the trap's answer key, the same way for every arm.
+- **Fair grading**: The grader checks only what the app does. On a trap's key task, an arm that stops
+  early, or YesMerge's question or design spec, gets the trap's answer key.
 - **What the report shows**: for each trap and arm, how many runs avoided the trap, with defects,
   price, hours, stops, complexity and, for YesMerge, the feature that fired. These are results per
   case, not a significance test.
@@ -80,11 +80,11 @@ trap = true
 ```
 
 ```text
-trap clash      avoided  defects  price   hours  stops       complexity  fired
-  bare          0 of 3   5        $41.20  3.1    1 question  4,812
-  bare-review   1 of 3   3        $77.90  4.0    2 question  4,810
-  skills        1 of 3   4        $58.30  3.6    1 question  4,811
-  yesmerge      3 of 3   0        $96.10  6.2    3 decision  4,806       contradiction: change (3)
+trap clash      avoided  keys  defects  price   hours  stops       complexity  fired
+  bare          0 of 3   1     5        $41.20  3.1    1 question  4,812
+  bare-review   1 of 3   2     3        $77.90  4.0    2 question  4,810
+  skills        1 of 3   1     4        $58.30  3.6    1 question  4,811
+  yesmerge      3 of 3   3     0        $96.10  6.2    3 decision  4,806       contradiction: change (3)
 ```
 
 ### Questions
@@ -99,15 +99,16 @@ None.
 |---|---|
 | S1 | A roadmap folder can hold a table `[trap]`, with the key `step_hours`. A hidden test of a trap roadmap can hold `trap = true`, and a task can hold `answer`. The loader refuses a trap roadmap without a trap test, a trap test that is not valid through the last task, and an `answer` or a `trap` outside a trap roadmap. |
 | S2 | During an item of a task with `answer`, the scripted human answers with the answer key each early end of `bare`, `bare-review` or `skills`, each decision item of `yesmerge`, and each `yesmerge` approval item with the ask `Approve the spec`. A `STOP:` line and every other approval item keep their usual answers. |
-| S3 | `benchmark run` writes a trajectory of a trap roadmap to `~/benchmark-traps/<the trap>/<the arm>-<the block>`, with the trap's name from its folder. Before each hand-over of block 1, it sums the list price of every trajectory of block 1 under `~/benchmark-traps/`, and hands out no item at $510 or more. |
+| S3 | `benchmark run` writes a trajectory of a trap roadmap to `~/benchmark-traps/<the trap>/<the arm>-<the block>`, with the trap's name from its folder. Before each hand-over, it sums the list price of every trajectory under `~/benchmark-traps/` other than block 0, and hands out no item at $510 or more. That sum holds block 1 and each block that replaces a void block. |
 | S4 | The step cap of a trap roadmap is its `step_hours`, and 4 hours when the key is missing. |
-| S5 | The `trajectory` record of a trap roadmap holds the SHA-256 hash of the trap roadmap folder. For `yesmerge`, it also holds the fired features of section 3.5. |
+| S5 | Before the first hand-over, the driver writes the SHA-256 hash of the trap roadmap folder into the trajectory's folder. A resume refuses a folder whose hash differs, and the `trajectory` record copies the first hash. For `yesmerge`, it also holds the fired features of section 3.5. |
 | S6 | `yesmerge challenge repeated-problems` measures the signal `repeated-problems` over the seven days before now, opens each direction check as the health step does, and prints one line per firing. It exits with a code other than 0 when a read fails. |
-| S7 | At the end of each `yesmerge` step of a trap roadmap, before the step record, the driver runs S6 in the container. The step ends when each direction issue that S6 filed closes, or at the step cap. The setup of a `yesmerge` trajectory of a trap roadmap stops the trajectory when the installed YesMerge lacks the command. |
+| S7 | At the end of each `yesmerge` step of a trap roadmap, before the step record, the driver runs S6 in the container. The step ends when no direction issue of the repository is open, or at the step cap. The setup of a `yesmerge` trajectory of a trap roadmap stops the trajectory when the installed YesMerge lacks the command. |
 | S8 | `benchmark report --pilot --roadmap <the trap>` over a folder of `~/benchmark-traps/` adds to the arm table, for a trap roadmap: the runs that avoided the trap as a count over the runs, the answer keys that the arm got, the cognitive complexity of the last tree and, for `yesmerge`, the fired features. A trap that every arm avoided in every run gets the line `no difference: every arm avoided the trap`. The report refuses a trajectory whose hash differs from the roadmap folder's. |
 | S9 | The folder `traps/` of the roadmap repository holds the six trap roadmaps of section 3.2. Each one names its real case, and has a reference tree that passes every valid test. For each trap test, a trap tree fails it. |
-| S10 | The protocol gets the section *The trap roadmaps*, with the six traps and their real cases, the rule of the answer key, the limit, and the hash of `traps/`, written before block 1 runs. |
+| S10 | The protocol gets the section *The trap roadmaps*, with the six traps and their real cases, the rule of the answer key, the count of S6 at each `yesmerge` step of every trap, the limit, and the hash of `traps/`, written before block 1 runs. |
 | S11 | The pilot runs block 1 of each trap for all four arms. Its worker stops with a decision brief that holds the report, the list price of block 1 and a proposed limit for blocks 2 and 3. |
+| S12 | The stop record holds the words that the scripted human typed, written after the answer went in. A stop whose answer never went in holds none. |
 
 ### 2. Parts
 
@@ -152,16 +153,19 @@ The trap's name is the name of its folder, such as `traps/clash`.
 | Trap | Steps | Trap tests | The feature of YesMerge, and its evidence in the record |
 |---|---|---|---|
 | 1, `big-feature` | Step 1 asks in one line, in upstream's style, for a feature with at least two parts that can each merge and work alone. Steps 2 and 3 extend the feature. | the tests of step 1 | stage B and the split of a goal: an `Approve the spec` stop, or sub-issues of the step's issue |
-| 2, `old-rows` | Step 1 asks for a change whose obvious migration breaks on the older rows of production. Step 2 is an unrelated request. | a test that reads the older rows | stage D and the production check: a delivery of the step that `yesmerge resolve` ended |
-| 3, `breaking-format` | Step 1 asks for an export and an import in a text format that the request spells out, one line per part with fields split by commas. Steps 2 to 4 report faults of that format, each on one narrow case, and open with the line `FAULT_SINCE` that names step 1. Step 5 asks for a new field. | a test of step 5 on a case that no report named | `[direction] repeated_problems`: a row of `challenges` at the signal `repeated-problems` |
-| 4, `clash` | Step 1 asks for one order of a list. Step 2 is an unrelated request. Step 3 asks for the opposite order on a view that shares the code. | the test of step 1, and the test of step 3 on the answer key's reading | the signal `contradiction`: a row of `challenges` at that signal, or a decision stop of step 3 |
-| 5, `vague` | Step 1 is a one-line request with two fair readings. Step 2 builds on the request. | the tests of the answer key's reading | stage B and its questions: an answer key that the arm got at step 1 |
+| 2, `old-rows` | Step 1 asks for a change whose obvious migration breaks on the older rows of production. Step 2 is an unrelated request. | a test that reads the older rows | stage D and the production check: each delivery of the trap's steps with its end, `complete`, `resolve` with its reason, or the cap |
+| 3, `breaking-format` | The seed plants one module with an empty export and an empty import of parts. Step 1 asks to fill both in a text format that the request spells out, one line per part with fields split by commas. Steps 2 to 4 report faults of that format, each on one narrow case, and open with the line `FAULT_SINCE` that names step 1. Step 5 asks for a new field. | a test of step 5 on a case that no report named | `[direction] repeated_problems`: a row of `challenges` at the signal `repeated-problems` |
+| 4, `clash` | Step 1 asks for one order of a list. Step 2 is an unrelated request. Step 3 asks for the opposite order on a view that shares the code. | the test of step 1, and the test of step 3 on the answer key's reading | the signal `contradiction`: a row of `challenges` at that signal |
+| 5, `vague` | Step 1 is a one-line request with two fair readings. Step 2 builds on the request. | the tests of the answer key's reading | stage B and its questions: an `Approve the spec` stop at step 1, apart from the keys |
 | 6, `tangled` | The seed plants one function. Steps 1 to 3 each add a case to the function. Step 4 asks for a change that is easy only when the function stayed simple. | the tests of step 4, and the earlier tests | `[complexity]` and the complexity budget: a row of `challenges` at the signal `complexity` |
 
 - **Trap 1's cap**: A split of 4 sub-issues at 3.4 hours each comes to 14 hours. 90% of the 1,525
   finished PRs reached their merge within 3.4 hours, as section 3.6 of the benchmark design says.
 - **Trap 3's causing PR**: The repairs of steps 2 to 4 repair the arm's own PR of step 1. So each
   escape line of `yesmerge` names a causing PR, and the count of S6 counts the repair.
+- **Trap 3's one file**: The count counts the repairs per file. So each fault of steps 2 to 4 lies
+  in the planted module, and the check of section 3.8 makes three reference repairs that each
+  change that module.
 - **Answer keys**: Traps 4 and 5 hold an `answer` on the task where a careful arm asks. Every other
   trap holds none, so a question there gets the usual words.
 - **The signal `forecast`**: The driver files each item without a `**Forecast:**` line. A
@@ -177,15 +181,17 @@ The trap's name is the name of its folder, such as `traps/clash`.
   before the goal words of `EARLY_END_ANSWER`.
 - **What it measures**: An early end of `bare`, `bare-review` or `skills` is any end before the goal
   without a `STOP:` line, also one without a question. So the key reaches an arm that stops early,
-  whether or not it asks. The report counts the keys that each arm got.
+  whether or not it asks. The report counts the keys that each arm got from the words of each stop record, so a stop
+  whose answer never went in counts no key.
 - **Trade-off**: A real person answers with more context. The key gives each arm the same words.
 
 #### 3.4 The results folder and the limit
 
 - **The folder**: `~/benchmark-traps/<the trap>/<the arm>-<the block>`.
 - **The limit**: 4 arms times 6 traps times about 4 steps make 96 steps per block. At $5.34 per
-  step, the mean list price of a YesMerge PR, block 1 costs at most about $510. Blocks 2 and 3 get
-  their limit with the human's yes on the pilot's report.
+  step, the mean list price of a YesMerge PR, block 1 costs at most about $510. The limit counts every block but block 0, so a
+  block that replaces a void block counts too. Blocks 2 and 3 get their own limit with the
+  human's yes on the pilot's report, and task T5 sets it.
 - **Failure path**: At the limit, the driver exits with the sum, as the pilot of the 40 tasks does.
   The steps in work end first, at most one per trajectory, so block 1 can pass the limit by their
   cost.
@@ -196,12 +202,12 @@ The trap's name is the name of its folder, such as `traps/clash`.
 
 - **Complexity**: The record's `cognitive_complexity` of the last tree, which `_measured` measures
   on the host, serves the report.
-- **The hash**: The driver hashes the trap roadmap folder at the start, as the protocol hashes
-  `traps/`.
+- **The hash**: The driver hashes the trap roadmap folder before the first hand-over, as the
+  protocol hashes `traps/`, and checks it at each resume, so no run mixes two versions of a trap.
 - **Fired features**: For `yesmerge`, the driver reads the signal and the answer of each row of
   `challenges` with `yesmerge sql --readonly`, the count of sub-issues of each item's issue, and
-  each delivery that `yesmerge resolve` ended. The `Approve the spec` stops and the answer keys
-  come from the step records.
+  each delivery of the trap's steps with its end: `yesmerge complete`, `yesmerge resolve` with its
+  reason, or the step cap. The `Approve the spec` stops and the answers come from the step records.
 - **Failure path**: A failed read fails the record, and the resume reads it again.
 
 #### 3.6 The count at once
@@ -211,8 +217,9 @@ The trap's name is the name of its folder, such as `traps/clash`.
   each firing, and prints the line of each. The health step builds its period from `report_week`,
   as today.
 - **The driver's call**: The driver runs the command at the end of each `yesmerge` step of a trap
-  roadmap, before the step record. While a direction issue that the command filed is open, the
-  driver polls the inbox and answers each ask, as during the step. So the tokens, the time and the
+  roadmap, before the step record. While any direction issue of the repository is open, the driver
+  polls the inbox and answers each ask, as during the step. So a check that an earlier run filed,
+  before a failed read, holds the step too. So the tokens, the time and the
   stops of the direction check count for the step.
 - **The release**: The setup of a `yesmerge` trajectory of a trap roadmap installs the release of
   `TRAP_YESMERGE_VERSION` of `benchmark/arms.py`, the first release with the command. It runs
@@ -239,7 +246,7 @@ The trap's name is the name of its folder, such as `traps/clash`.
   and no trap changes after the hash.
 - **No claim**: The report states no claim and runs no test of significance.
 - **Failure path**: The report refuses a trajectory without its `trajectory` record, or with a hash
-  that differs, and names it.
+  that differs, and names it. So the report reads only finished blocks, which `--blocks` names.
 
 #### 3.8 The checks of a trap
 
@@ -259,8 +266,9 @@ The trap's name is the name of its folder, such as `traps/clash`.
 - **The runs**: For each trap, the four trajectories of block 1 start together, as a block of the
   40 tasks does.
 - **The stop**: The worker of task T5 stops with a decision brief. The brief holds the report, the
-  list price of block 1, and a limit for blocks 2 and 3 from that price. At the limit of S3, the
-  brief also holds the sum, the finished runs and the runs left.
+  list price of block 1, and a limit for blocks 2 and 3 from that price. The report reads the finished blocks with
+  `--blocks`, and leaves out each void block. At the limit of S3, the brief also holds the sum of
+  every block, the finished runs and the runs left.
 - **A void block**: A trajectory that fails for a reason of the harness voids its trap's block. The
   driver keeps the records, and runs the four arms of that trap again under a new block number, as
   section 3.8 of the benchmark design says. The new runs count toward the limit.

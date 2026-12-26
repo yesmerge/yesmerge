@@ -10,7 +10,7 @@ Every task waits for PR #475, as section 3.10, *The order of the work*, says.
 
 | Task | Builds | Exposes | Consumes |
 |---|---|---|---|
-| T1 | section 3.1, *A trap roadmap*, without the seed branch; section 3.3, *The answer key*; section 3.4, *The results folder and the limit*; S4, the step cap | the table `[trap]`, `answer` of a task and `trap` of a hidden test; the answer key of the scripted human; `~/benchmark-traps/` and its limit; the toy trap roadmap `benchmark/toy_trap_roadmap/` | `benchmark/roadmap.py`, `benchmark/human.py`, `benchmark/run.py` |
+| T1 | section 3.1, *A trap roadmap*, without the seed branch; section 3.3, *The answer key*, with S12; section 3.4, *The results folder and the limit*; S4, the step cap | the table `[trap]`, `answer` of a task and `trap` of a hidden test; the answer key of the scripted human; `~/benchmark-traps/` and its limit; the toy trap roadmap `benchmark/toy_trap_roadmap/` | `benchmark/roadmap.py`, `benchmark/human.py`, `benchmark/run.py` |
 | T2 | section 3.5, *The trajectory record of a trap*; section 3.7, *The report of the traps* | the hash and the fired features of the `trajectory` record; the columns of S8 in `benchmark report --pilot` | T1's `[trap]`, trap tests and results folder |
 | T3 | section 3.6, *The count at once* | `yesmerge challenge repeated-problems`; the driver's call at the end of each `yesmerge` step of a trap roadmap; `TRAP_YESMERGE_VERSION` | T1's `[trap]` |
 | T4 | section 3.1, the seed branches; section 3.2, *The six traps*; section 3.8, *The checks of a trap*; S10, the section of the protocol | the six trap roadmaps in `traps/` of the roadmap repository, with their hash in the protocol | T1's format |
@@ -58,7 +58,8 @@ tasks:
    3.1, *A trap roadmap*.
 4. In `benchmark/human.py`, add the answer key to each answer that S2 names, in the order of the
    bullet **The words** of section 3.3, *The answer key*. Keep the answers to a `STOP:` line and to
-   every other approval item.
+   every other approval item. Write the typed words into the stop record after the answer went in,
+   as S12 says.
 5. In `benchmark/run.py`, write a trajectory of a trap roadmap to
    `~/benchmark-traps/<the trap>/<the arm>-<the block>`. Add the limit of section 3.4, *The results
    folder and the limit*, as a named constant beside `PILOT_LIMIT_DOLLARS`, and sum it over the
