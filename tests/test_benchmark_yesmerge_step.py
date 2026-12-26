@@ -30,6 +30,7 @@ from benchmark.yesmerge_step import (
     CAP_REASON,
     CATCHES_HEADER,
     CODEX_AND_GEMINI_TOKENS_HEADER,
+    FINDINGS_HEADER,
     cap_item,
     catches,
     codex_and_gemini_tokens,
@@ -44,7 +45,6 @@ from yesmerge.store.challenges import add_challenge, add_failed_challenge_runs, 
 from yesmerge.store.connection import open_database
 from yesmerge.store.projects import add_project
 from yesmerge.store.reviews import add_review_run
-from yesmerge.store.rows import utc_text
 from yesmerge.store.work import add_work_item
 
 REPOSITORY = "test-account/benchmark-yesmerge-1-abcdef"
@@ -416,13 +416,6 @@ def test_the_tokens_of_a_step_count_each_codex_and_gemini_run_of_the_direction_c
     }
 
 
-class Window(NamedTuple):
-    """A time inside the window of the catches test, and a time before it."""
-
-    inside: datetime
-    outside: datetime
-
-
 def a_finding(key: str, gate: GateFailed, fix: FixDisposition) -> NewReviewFinding:
     artifact = key.split("-")[1]
     return NewReviewFinding(
@@ -437,58 +430,66 @@ def a_finding(key: str, gate: GateFailed, fix: FixDisposition) -> NewReviewFindi
     )
 
 
-#: Writes one row of `evidence_checks`: the work item, the head, the check, whether it passed and its time.
+def same_defect(finding: NewReviewFinding, first: str) -> NewReviewFinding:
+    return finding.model_copy(update={"same_defect_as": first})
+
+
+#: Writes one row of `evidence_checks`: the work item, the head, the check, whether it passed, and
+#: the text of a stage-D check.
 EVIDENCE_ROW = (
     'INSERT INTO evidence_checks (work_item_id, head_sha, "check", passed, detail, at, exercised) '
-    "VALUES (?, ?, ?, ?, 'the detail', ?, ?)"
+    "VALUES (?, ?, ?, ?, 'the detail', '2027-01-04T09:00:00.000000+00:00', ?)"
 )
-#: Writes one closed delivery: its work item, its step, its note and its close.
-DELIVERY_ROW = "INSERT INTO deliveries (work_item_id, evaluated_head, stage, note, closed_at) VALUES (?, 'a', ?, ?, ?)"
-#: Closes the work item `?` with the outcome `?` at the time `?`.
-CLOSE_WORK_ITEM = "UPDATE work_items SET outcome = ?, closed_at = ? WHERE id = ?"
+#: Writes one closed delivery: its work item, its step and its note.
+DELIVERY_ROW = (
+    "INSERT INTO deliveries (work_item_id, evaluated_head, stage, note, closed_at) "
+    "VALUES (?, 'a', ?, ?, '2027-01-04T09:00:00.000000+00:00')"
+)
+#: Closes the work item `?` with the outcome `?`.
+CLOSE_WORK_ITEM = "UPDATE work_items SET outcome = ?, closed_at = '2027-01-04T09:00:00.000000+00:00' WHERE id = ?"
 
 
-def store_evidence(connection: sqlite3.Connection, item: int, window: Window) -> None:
-    """A failed test run and a failed stage-D check inside the window, a passed pre-commit run inside
-    it, and a failed test run before it."""
-    inside, outside = utc_text(window.inside), utc_text(window.outside)
+def store_evidence(connection: sqlite3.Connection, item: int) -> None:
+    """A failed test run, a failed stage-D check and a passed pre-commit run."""
     rows = [
-        (item, "head-1", "tests", 0, inside, None),
-        (item, "head-1", "stage_d", 0, inside, "the change"),
-        (item, "head-2", "precommit", 1, inside, None),
-        (item, "head-0", "tests", 0, outside, None),
+        (item, "head-1", "tests", 0, None),
+        (item, "head-1", "stage_d", 0, "the change"),
+        (item, "head-2", "precommit", 1, None),
     ]
     connection.executemany(EVIDENCE_ROW, rows)
 
 
-def store_findings(connection: sqlite3.Connection, item: int, window: Window) -> None:
-    """In the window, two rounds that fix one code finding twice and one spec finding, and findings
-    that the triage refused, left unfixed or named as the same defect. Before the window, one fixed
-    finding."""
-    in_window = Reviewed(1, "codex", "codex-1", None, 0)
-    rounds = [
+def store_findings(connection: sqlite3.Connection, item: int) -> None:
+    """Three fixed defects of PR 7, and findings that the triage refused or left unfixed:
+    - Codex links `7-code-02` to `7-code-01`, Claude raises the same defect as `7-code-02` alone,
+      and round 2 of Codex raises `7-code-01` again: one defect.
+    - Codex fixes `7-spec-01`: one defect of stage B.
+    - Gemini declines `7-spec-02`, and fixes `7-spec-03` of the same defect: one defect of stage B."""
+    runs = [
         (
-            in_window,
-            window.inside,
+            Reviewed(1, "codex", "codex-1", None, 0),
             [
                 a_finding("7-code-01", "none", "as-proposed"),
-                a_finding("7-code-02", "1", "none"),
-                a_finding("7-code-03", "none", "none"),
-                a_finding("7-code-04", "none", "adapted").model_copy(update={"same_defect_as": "7-code-01"}),
+                same_defect(a_finding("7-code-02", "none", "adapted"), "7-code-01"),
+                a_finding("7-code-03", "1", "none"),
+                a_finding("7-code-04", "none", "none"),
                 a_finding("7-spec-01", "none", "replaced"),
             ],
         ),
-        (in_window._replace(number=2), window.inside, [a_finding("7-code-01", "none", "adapted")]),
-        (in_window._replace(number=3), window.outside, [a_finding("7-code-05", "none", "as-proposed")]),
+        (Reviewed(1, "claude", "claude-1", None, 0), [a_finding("7-code-02", "none", "as-proposed")]),
+        (
+            Reviewed(1, "gemini", "gemini-1", None, 0),
+            [a_finding("7-spec-02", "2", "none"), same_defect(a_finding("7-spec-03", "none", "adapted"), "7-spec-02")],
+        ),
+        (Reviewed(2, "codex", "codex-2", None, 1), [a_finding("7-code-01", "none", "adapted")]),
     ]
-    for reviewed, recorded, findings in rounds:
-        stored = review_run(item, reviewed).model_copy(update={"recorded_at": recorded})
-        add_review_run(connection, stored, findings)
+    for reviewed, findings in runs:
+        add_review_run(connection, review_run(item, reviewed), findings)
 
 
-def store_deliveries(connection: sqlite3.Connection, project: int, inside: str) -> None:
-    """In the window: a merged delivery that its production check resolved, one that the cap resolved,
-    one that completed, and one that never merged."""
+def store_deliveries(connection: sqlite3.Connection, project: int) -> None:
+    """A merged delivery that its production check resolved, one that the cap resolved, one that
+    completed, and one that never merged."""
     closes = [
         ("backlog/20", DeliveryStep.MIGRATED, "the probe of /parts failed", "resolved"),
         ("backlog/21", DeliveryStep.MERGED, CAP_REASON, "resolved"),
@@ -498,45 +499,50 @@ def store_deliveries(connection: sqlite3.Connection, project: int, inside: str) 
     for branch, stage, note, outcome in closes:
         item = add_work_item(connection, NewWorkItem(project_id=project, branch=branch, intake=None, at=NOW))
         assert item is not None
-        connection.execute(DELIVERY_ROW, (item.id, int(stage), note, inside))
+        connection.execute(DELIVERY_ROW, (item.id, int(stage), note))
         if outcome is not None:
-            connection.execute(CLOSE_WORK_ITEM, (outcome, inside, item.id))
+            connection.execute(CLOSE_WORK_ITEM, (outcome, item.id))
+
+
+def store_direction_checks(connection: sqlite3.Connection, project: int, item: int) -> None:
+    """Two checks of a PR, one check of a file, and the run of an inventor, which answers nothing."""
+    pr_check = ChallengeSubject(
+        project_id=project, kind="pr", work_item_id=item, signal="complexity", path=None, issue=None
+    )
+    file_check = pr_check.model_copy(update={"kind": "file", "work_item_id": None, "signal": "repeated-problems"})
+    inventor = file_check.model_copy(update={"kind": "inventor", "signal": None, "path": "src/app.py", "issue": 9})
+    runs = [
+        (pr_check, "keep"),
+        (pr_check.model_copy(update={"signal": "failed-fixes"}), "change"),
+        (file_check, "keep"),
+        (inventor, None),
+    ]
+    for subject, answer in runs:
+        run = answered_run(subject, StoredRun(subject.kind, CODEX_MODEL, None))
+        add_challenge(connection, run.model_copy(update={"answer": answer}))
 
 
 @only_on_posix
-def test_the_catches_of_a_step_count_each_stage_and_signal_recorded_in_its_window(
+def test_the_catches_of_a_trajectory_count_each_stage_and_signal_and_each_defect_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with open_database() as connection:
         project, _ = add_project(connection, REPOSITORY, tmp_path)
         item = add_work_item(connection, NewWorkItem(project_id=project.id, branch="backlog/7", intake=None, at=NOW))
         assert item is not None
-        pr_check = ChallengeSubject(
-            project_id=project.id, kind="pr", work_item_id=item.id, signal="complexity", path=None, issue=None
-        )
-        before = answered_run(pr_check, StoredRun("before", CODEX_MODEL, None)).model_copy(update={"answer": "keep"})
-        add_challenge(connection, before)
-        start = datetime.now(UTC)
-        window = Window(inside=start + timedelta(minutes=1), outside=start - timedelta(minutes=1))
-        store_evidence(connection, item.id, window)
-        store_findings(connection, item.id, window)
-        store_deliveries(connection, project.id, utc_text(window.inside))
-        add_challenge(connection, before.model_copy(update={"signal": "failed-fixes", "answer": "change"}))
-        file_check = pr_check.model_copy(update={"kind": "file", "work_item_id": None, "signal": "repeated-problems"})
-        add_challenge(
-            connection,
-            answered_run(file_check, StoredRun("file", CODEX_MODEL, None)).model_copy(update={"answer": "keep"}),
-        )
-        inventor = file_check.model_copy(update={"kind": "inventor", "signal": None, "path": "src/app.py", "issue": 9})
-        add_challenge(connection, answered_run(inventor, StoredRun("inventor", CODEX_MODEL, None)))
+        store_evidence(connection, item.id)
+        store_findings(connection, item.id)
+        store_deliveries(connection, project.id)
+        store_direction_checks(connection, project.id, item.id)
     monkeypatch.setattr(container, "checked_run", run_on_this_machine)
 
-    found = catches(trajectory(TOY_ROADMAP), start, start + timedelta(hours=1))
+    found = catches(trajectory(TOY_ROADMAP))
 
     assert found == {
+        "signal complexity, keep": 1,
         "signal failed-fixes, change": 1,
         "signal repeated-problems, keep": 1,
-        "stage B, spec": 1,
+        "stage B, spec": 2,
         "stage D, stage_d": 1,
         "stage D, tests": 1,
         "stage E, code": 1,
@@ -574,7 +580,8 @@ def resumed_answers(answers: Path, port: int, *replies: tuple[str, str, int]) ->
         ("gh issue list --state all", "[]", 0),
         ("yesmerge backlog file", json.dumps({"number": FILED_ISSUE}), 0),
         ("gh issue view", closed_at, 0),
-        ("FROM evidence_checks", CATCHES_HEADER, 0),
+        ("FROM evidence_checks", f"{CATCHES_HEADER}\nstage D, tests\t2", 0),
+        ("FROM review_findings JOIN", f"{FINDINGS_HEADER}\n1\tcode\t9-code-01\t9-code-01\t1", 0),
         ("yesmerge sql --readonly", CODEX_AND_GEMINI_TOKENS_HEADER, 0),
     )
 
@@ -617,6 +624,7 @@ def test_a_resumed_yesmerge_trajectory_ends_an_item_past_its_cap_and_goes_on(
     assert (capped.item, capped.cap, capped.delivered) == ("T01", case.cap, False)
     assert (repaired.item, repaired.cap, repaired.delivered) == ("T01-B01", None, True)
     assert isinstance(done[-1], TrajectoryRecord)
+    assert done[-1].catches == {"stage D, tests": 2, "stage E, code": 1}
 
 
 @only_on_posix

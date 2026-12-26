@@ -379,21 +379,19 @@ def test_the_first_pass_rate_splits_by_the_size_of_the_change(tmp_path: Path) ->
     )
 
 
-def with_catches(records: list[AnyRecord], *counts: dict[str, int]) -> list[AnyRecord]:
-    """`records` with the catches `counts` in its step records, in their order."""
-    steps = iter(counts)
+def with_catches(records: list[AnyRecord], catches: dict[str, int]) -> list[AnyRecord]:
+    """`records` with `catches` in its trajectory record."""
     return [
-        record.model_copy(update={"catches": next(steps)}) if isinstance(record, StepRecord) else record
+        record.model_copy(update={"catches": catches}) if isinstance(record, TrajectoryRecord) else record
         for record in records
     ]
 
 
-def test_the_report_sums_the_catches_of_each_trajectory_by_stage_and_signal(tmp_path: Path) -> None:
+def test_the_report_prints_the_catches_of_each_trajectory_by_stage_and_signal(tmp_path: Path) -> None:
     roadmap = load(TOY_ROADMAP)
     yesmerge = with_catches(
         trajectory_records(Owner("yesmerge", 1), {}),
-        {"stage E, code": 2, "stage D, tests": 1},
-        {"stage E, code": 1, "signal failed-fixes, change": 1},
+        {"signal failed-fixes, change": 1, "stage D, tests": 1, "stage E, code": 3},
     )
     chosen = [
         measures.measures(measures.read_trajectory(write_trajectory(tmp_path, records)), roadmap)
@@ -407,7 +405,8 @@ def test_the_report_sums_the_catches_of_each_trajectory_by_stage_and_signal(tmp_
         "arm       block  catch                        count\n"
         "yesmerge  1      signal failed-fixes, change      1\n"
         "yesmerge  1      stage D, tests                   1\n"
-        "yesmerge  1      stage E, code                    3\n" in printed
+        "yesmerge  1      stage E, code                    3\n"
+        f"{report.CATCHES_NOTE}\n" in printed
     )
     assert "catches by stage and signal: none" in report.report(chosen[:1], roadmap, pilot=True)
 

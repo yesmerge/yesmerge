@@ -133,10 +133,11 @@ test. It lists each commit of the checkout that changed `docs/benchmark/protocol
 merge, and writes the figure of the cost by task into `~/benchmark-results/cost-by-task.svg`.
 
 For each `yesmerge` trajectory, the report also counts the catches of the cycle by stage and by
-signal, such as `stage E, code` for a finding of the review that the worker fixed. The driver reads
-them from the container's cycle database at the end of each step. `CATCHES_QUERY` of
-`yesmerge_step.py` defines each catch. A catch counts what the cycle asked the worker to fix. It
-does not show that the head before the fix failed a hidden test.
+signal: the failed checks of stage D, the fixed defects of the review at stages B and E, the
+merged deliveries that `yesmerge resolve` closed at stage G, and each answer of a direction check.
+The driver reads them from the container's cycle database when it writes the trajectory record.
+`catches` of `yesmerge_step.py` defines each catch. A catch does not show that the head before its
+fix failed a hidden test.
 
 - `--blocks <block> ...` reads only the named blocks, such as the blocks of the full run without
   those of the pilot.

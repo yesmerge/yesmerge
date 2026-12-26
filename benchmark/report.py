@@ -28,6 +28,8 @@ STOP_KINDS: tuple[StopKind, ...] = get_args(StopKind)
 PROTOCOL = "docs/benchmark/protocol.md"
 #: How long the read of the protocol's history may take.
 GIT_SECONDS = 60
+#: The line under the catches, because a count of the cycle database grades no head.
+CATCHES_NOTE = "A catch does not show that the head before its fix failed a hidden test."
 
 
 def read_measures(results: Path, roadmap: Roadmap, blocks: Sequence[int]) -> list[Measures]:
@@ -221,7 +223,8 @@ def _catches(chosen: Sequence[Measures]) -> str:
     ]
     if not rows:
         return "catches by stage and signal: none"
-    return "\n".join(["catches by stage and signal:", _table(("arm", "block", "catch", "count"), rows, names=3)])
+    table = _table(("arm", "block", "catch", "count"), rows, names=3)
+    return "\n".join(["catches by stage and signal:", table, CATCHES_NOTE])
 
 
 def _first_pass_by_size(by_arm: dict[str, list[Measures]], roadmap: Roadmap) -> str:

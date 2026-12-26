@@ -1,10 +1,12 @@
-"""The three parts of a step of the arm `yesmerge` that run apart from the arm's hand-over: the cap
-of the step, the lookup of an item's issue on a resume, and the tokens of the step's Codex and
-Gemini runs. Each runs its commands in the primary checkout of the trajectory's container."""
+"""The parts of the arm `yesmerge` that run apart from the arm's hand-over: the cap of a step, the
+lookup of an item's issue on a resume, the tokens of a step's Codex and Gemini runs, and the
+catches of the cycle over the trajectory. Each runs its commands in the primary checkout of the
+trajectory's container."""
 
 import json
 import re
 import shlex
+from collections import Counter
 from datetime import datetime
 
 from pydantic import TypeAdapter
@@ -13,6 +15,7 @@ from benchmark import container
 from benchmark.records import Cap
 from benchmark.trajectory import RunError, Trajectory
 from yesmerge.domain.backlog import parse_body
+from yesmerge.domain.direction import defect_roots
 from yesmerge.domain.pricing import summed_usage
 from yesmerge.models import FrozenModel
 from yesmerge.models.deliveries import DeliveryStep
@@ -54,36 +57,38 @@ CODEX_AND_GEMINI_TOKENS_QUERY = (
 )
 #: The column names that `yesmerge sql` prints first for `CODEX_AND_GEMINI_TOKENS_QUERY`.
 CODEX_AND_GEMINI_TOKENS_HEADER = "session_id\tusage"
-#: The catches that the cycle database recorded at or after `{start}` and before `{end}`, as the
-#: count of each catch's label. A catch is the event after which the cycle asks the worker for a fix:
+#: The count of each catch of the cycle in the container's cycle database, by the catch's label, but
+#: for the findings of the review, which `FINDINGS_QUERY` reads. A catch is one of these events:
 #: - `stage D, <the check>`: a row of `evidence_checks` that failed. A rerun at the same head
-#:   replaces the row, so a failed row stands only when the head moved on or the step ended.
-#: - `stage B, <the artifact>` and `stage E, code`: a finding of the triage's gate `none` that the
-#:   worker fixed. A finding counts once per PR, by its dedup key, and a finding that names the same
-#:   defect as an earlier one counts with that one.
+#:   replaces the row, so a failed row stands only when the head moved on or the trajectory ended.
 #: - `stage G`: a delivery that merged, at step `{merged}` or later, and that `yesmerge resolve`
-#:   closed for a reason other than `{cap}`.
-#: - `signal <the signal>, <the answer>`: a direction check of a PR or a file that answered.
+#:   closed for a reason other than `{cap}`, whatever its cause.
+#: - `signal <the signal>, <the answer>`: a direction check of a PR or a file that answered, with
+#:   any answer, such as `keep`.
 #: `{cap}` holds its quotes doubled, as SQL writes them in a text.
 CATCHES_QUERY = (
     "SELECT catch, count(*) FROM ("
-    "SELECT 'stage D, ' || \"check\" AS catch FROM evidence_checks "
-    "WHERE passed = 0 AND at >= '{start}' AND at < '{end}' "
-    "UNION ALL SELECT catch FROM (SELECT DISTINCT CASE review_findings.artifact WHEN 'code' THEN 'stage E, code' "
-    "ELSE 'stage B, ' || review_findings.artifact END AS catch, review_runs.work_item_id, review_findings.dedup_key "
-    "FROM review_findings JOIN review_runs ON review_runs.id = review_findings.run_id "
-    "WHERE review_findings.gate_failed = 'none' AND review_findings.same_defect_as IS NULL "
-    "AND review_findings.fix_disposition IN ('as-proposed', 'adapted', 'replaced') "
-    "AND review_runs.recorded_at >= '{start}' AND review_runs.recorded_at < '{end}') "
+    "SELECT 'stage D, ' || \"check\" AS catch FROM evidence_checks WHERE passed = 0 "
     "UNION ALL SELECT 'stage G' FROM deliveries JOIN work_items ON work_items.id = deliveries.work_item_id "
     "WHERE deliveries.stage >= {merged} AND work_items.outcome = 'resolved' AND deliveries.note <> '{cap}' "
-    "AND deliveries.closed_at >= '{start}' AND deliveries.closed_at < '{end}' "
-    "UNION ALL SELECT 'signal ' || signal || ', ' || answer FROM challenges "
-    "WHERE kind IN ('pr', 'file') AND recorded_at >= '{start}' AND recorded_at < '{end}'"
+    "UNION ALL SELECT 'signal ' || signal || ', ' || answer FROM challenges WHERE kind IN ('pr', 'file')"
     ") GROUP BY catch ORDER BY catch"
 )
 #: The column names that `yesmerge sql` prints first for `CATCHES_QUERY`.
 CATCHES_HEADER = "catch\tcount(*)"
+#: Each finding of the review: its work item, its artifact, its dedup key, the dedup key that its
+#: `same_defect_as` names or else its own, and 1 when the triage passed it and the worker fixed it.
+FINDINGS_QUERY = (
+    "SELECT review_runs.work_item_id, review_findings.artifact, review_findings.dedup_key, "
+    "coalesce(review_findings.same_defect_as, review_findings.dedup_key) AS same_defect_as, "
+    "review_findings.gate_failed = 'none' AND review_findings.fix_disposition IN ('as-proposed', 'adapted', 'replaced') "
+    "AS fixed FROM review_findings JOIN review_runs ON review_runs.id = review_findings.run_id "
+    "ORDER BY review_findings.id"
+)
+#: The label of a fixed defect of the review, by the artifact of its finding.
+REVIEW_CATCHES = {"code": "stage E, code", "spec": "stage B, spec", "plan": "stage B, plan"}
+#: The column names that `yesmerge sql` prints first for `FINDINGS_QUERY`.
+FINDINGS_HEADER = "work_item_id\tartifact\tdedup_key\tsame_defect_as\tfixed"
 
 
 class _PullRequest(FrozenModel):
@@ -250,30 +255,44 @@ def codex_and_gemini_tokens(trajectory: Trajectory, start: datetime, end: dateti
     each session counts once, with its newest run. A Claude run leaves the column empty, and the
     step's transcripts count its tokens."""
     query = CODEX_AND_GEMINI_TOKENS_QUERY.format(start=utc_text(start), end=utc_text(end))
-    sessions = dict(_sql_rows(trajectory, query, CODEX_AND_GEMINI_TOKENS_HEADER))
+    sessions = {row[0]: row[1] for row in _sql_rows(trajectory, query, CODEX_AND_GEMINI_TOKENS_HEADER)}
     return summed_usage(_USAGE.validate_json(usage) for usage in sessions.values())
 
 
-def catches(trajectory: Trajectory, start: datetime, end: datetime) -> dict[str, int]:
-    """The count of each catch of `CATCHES_QUERY` that the container's cycle database recorded from
-    `start` up to `end`, by the catch's label. The window is the token window of the step, as
-    `codex_and_gemini_tokens` reads it, so each catch counts in one step only."""
-    query = CATCHES_QUERY.format(
-        start=utc_text(start), end=utc_text(end), merged=int(DeliveryStep.MERGED), cap=CAP_REASON.replace("'", "''")
-    )
-    return {label: int(count) for label, count in _sql_rows(trajectory, query, CATCHES_HEADER)}
+def catches(trajectory: Trajectory) -> dict[str, int]:
+    """The count of each catch of the cycle in the container's cycle database, by the catch's label:
+    the catches of `CATCHES_QUERY`, and the defects of the review that `_fixed_defects` counts. The
+    container holds the database of one trajectory only, so the read needs no window, and it sees the
+    newest triage of each finding."""
+    query = CATCHES_QUERY.format(merged=int(DeliveryStep.MERGED), cap=CAP_REASON.replace("'", "''"))
+    counted = Counter({label: int(count) for label, count in _sql_rows(trajectory, query, CATCHES_HEADER)})
+    counted.update(_fixed_defects(_sql_rows(trajectory, FINDINGS_QUERY, FINDINGS_HEADER)))
+    return dict(sorted(counted.items()))
 
 
-def _sql_rows(trajectory: Trajectory, query: str, header: str) -> list[tuple[str, str]]:
-    """The two columns of each row that `yesmerge sql --readonly` prints for `query` in the
-    container. Refuse an output whose first line is not `header`, the names of the two columns."""
+def _fixed_defects(findings: list[list[str]]) -> Counter[str]:
+    """The count of fixed defects of the review, by the label of `REVIEW_CATCHES`, from the rows of
+    `FINDINGS_QUERY`. `defect_roots` joins the dedup keys of one defect, whatever run linked them,
+    and a defect counts once per PR when one of its findings is fixed. The label is the artifact of
+    the first fixed finding of the defect."""
+    roots = defect_roots((key, first) for _, _, key, first, _ in findings)
+    labels: dict[tuple[str, str], str] = {}
+    for item, artifact, key, _, fixed in findings:
+        if fixed == "1":
+            labels.setdefault((item, roots.get(key, key)), REVIEW_CATCHES[artifact])
+    return Counter(labels.values())
+
+
+def _sql_rows(trajectory: Trajectory, query: str, header: str) -> list[list[str]]:
+    """The columns of each row that `yesmerge sql --readonly` prints for `query` in the container.
+    Refuse an output whose first line is not `header`, the names of the columns."""
     printed = container.checked_run(
         trajectory.container, f"yesmerge sql --readonly {shlex.quote(query)}", trajectory.checkout
     )
-    first, *rows = printed.splitlines()
+    first, *lines = printed.splitlines()
     if first != header:
         raise RunError(f"yesmerge sql printed the columns {first!r} in place of {header!r}")
-    return [(first_column, second_column) for first_column, second_column in (row.split("\t") for row in rows)]
+    return [line.split("\t") for line in lines]
 
 
 def _read[Model: FrozenModel](model: type[Model], trajectory: Trajectory, script: str) -> list[Model]:

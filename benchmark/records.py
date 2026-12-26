@@ -77,9 +77,7 @@ class StepRecord(Record):
     step cap. `audit_hits` holds the label of each hit of the audit in the step's transcripts.
     `review` is None for every arm but `bare-review`, and for a step that the cap ended before its
     review. `interrupted` is true for a step that a resume continued, whose active time can miss
-    the work of the arm while no driver ran. `catches` holds the count of each catch of the cycle,
-    by its label, such as `stage E, code`, and stays empty for every arm but `yesmerge`.
-    `CATCHES_QUERY` of `benchmark.yesmerge_step` defines each label."""
+    the work of the arm while no driver ran."""
 
     kind: Literal["step"] = "step"
     item: str
@@ -94,7 +92,6 @@ class StepRecord(Record):
     audit_hits: tuple[str, ...] = ()
     review: Review | None = None
     interrupted: bool = False
-    catches: dict[str, int] = {}
 
 
 class Grade(FrozenModel):
@@ -121,13 +118,16 @@ class CheckpointRecord(Record):
 
 class TrajectoryRecord(Record):
     """The end of a trajectory: its repository, the hits of the audit, None while no audit ran, and
-    the source lines and the cognitive complexity of the default branch's Python files."""
+    the source lines and the cognitive complexity of the default branch's Python files. `catches`
+    holds the count of each catch of the cycle, by its label, such as `stage E, code`, and stays
+    empty for every arm but `yesmerge`. `catches` of `benchmark.yesmerge_step` defines each label."""
 
     kind: Literal["trajectory"] = "trajectory"
     repository: str
     audit_hits: tuple[str, ...] | None
     source_lines: int | None
     cognitive_complexity: int
+    catches: dict[str, int] = {}
 
 
 AnyRecord = Handover | StepRecord | CheckpointRecord | TrajectoryRecord
