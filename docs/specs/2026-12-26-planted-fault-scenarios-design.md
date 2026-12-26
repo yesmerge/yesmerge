@@ -4,7 +4,8 @@
 
 ### Problem
 
-- Over 3,012 work items since 2026-08-21, the direction check answered `keep` in 45 of 46 runs at the signal `forecast`, in all 31 at `complexity`, and in 25 of 29 at
+- The cycle database holds 3,012 work items since 2026-08-21. The direction check answered `keep`
+  in 45 of 46 runs at `forecast`, in all 31 at `complexity`, and in 25 of 29 at
   `repeated-problems`. No run has a known right answer, so nobody can tell a correct `keep` from a
   miss.
 - The signal `contradiction` has never run, in any project.
@@ -19,10 +20,9 @@ One command runs six scenarios in a Linux container, each with a fault of known 
 whether YesMerge caught each fault.
 
 - **What you pay**: A whole run works 7 items on your Claude plan, about $40 of list price at the
-  mean of $5.34 per finished PR, plus about three sessions of the direction check. One scenario
-  alone works one or two items.
-- **What you do**: You start a run when you want one. No schedule starts it, and no run asks you
-  anything.
+  mean of $5.34 per finished PR, plus about three sessions of the direction check.
+- **What you do**: You start a run when you want one, and it takes up to 13 hours. No schedule
+  starts it, and no run asks you anything.
 - **What your accounts get**: The test account gets one private repository per scenario. A run
   whose steps all pass deletes them, and a later run deletes those of a failed run.
 - **Six scenarios**: an issue that asks for two independent changes, an issue that asks for a new
@@ -30,7 +30,7 @@ whether YesMerge caught each fault.
   0, two issues that demand opposite orders of one list, and a file with three narrow repairs of
   one bad format.
 - **One limit**: The last scenario starts at the direction issue that the weekly count would file,
-  because that count would make a run wait up to a week.
+  because the count would wait up to a week.
 
 ### Architecture
 
@@ -55,8 +55,8 @@ flowchart LR
 - `tests/fault_scenarios/` holds one file per scenario. The closest part, `tests/setup_scenarios/`, has no issue and no fact of the cycle database.
 - `--faults` of `scripts/linux_scenario.py` runs the scenarios. The closest part, `--since`, adds
   scenario B.
-- The time limit of a run, 420 minutes. The 120 of `scripts/scenario_driver.py` holds no chain of
-  two items at the mean of 183 minutes.
+- The time limit of a run, 780 minutes, from section 3.5. The 120 of `scripts/scenario_driver.py`
+  holds no item at the mean of 183 minutes.
 
 ### Size
 
@@ -90,7 +90,7 @@ passed 9 of 10 facts
 | S1 | `scripts/linux_scenario.py --faults [<scenario> ...]` starts the container of scenario A, installs YesMerge and the runner, and runs `scripts/fault_scenario.py` on each named scenario, or on every scenario of `tests/fault_scenarios/` without a name. |
 | S2 | A scenario file names its edits, its seed PRs, its issues and its facts, in the form of section 3.2, *The scenario file*. |
 | S3 | The driver gives each scenario its own sample repository and project. In it, the driver commits the edits, merges each seed PR, files each issue and turns on the runner. Then it plays the human until every scenario is settled or the time limit passes. |
-| S4 | The driver types the yes on each approval ask of `yesmerge inbox --json`, and "Take your recommended option." on each decision ask, as `_answer_of` of `benchmark/human.py` does. |
+| S4 | The driver types the yes on each approval ask of `yesmerge inbox --json`, and "Take your recommended option." on each decision ask, by the rule of `_answer_of` of `benchmark/human.py`. |
 | S5 | The driver prints one `pass` or `fail` line per fact, then `passed <n> of <m> facts`, and exits 1 when a fact fails. |
 | S6 | No worker starts on an issue that the driver did not file, such as a task of a plan. |
 | S7 | The six scenarios of section 3.4, *The six scenarios*, exist, and the worker of each task runs its scenarios at stage D. |
@@ -104,8 +104,8 @@ passed 9 of 10 facts
 | the Python sample of `yesmerge sample create --language python` | reuses it as each scenario's project | it holds `[complexity]`, which the Go sample cannot have, because complexipy measures Python only |
 | `Session`, `answer`, `read_json`, `trust_the_checkout`, `turn_on_the_switches` and `YES` of `scripts/scenario_driver.py` | reuses them | they type a message into an interactive `claude` session, trust a checkout and turn on a project's switches |
 | `change_clone`, `task_titles` and `decision_waits` of `scripts/setup_scenario.py` | reuses them for the edits and the seed files, for the kind `sub-issues` and for the kind `ask` | they already write files and edits, read the sub-issues of an issue, and find a decision of a branch in `yesmerge inbox --json` |
-| `_answer_of` and `DECISION_ANSWER` of `benchmark/human.py` | moves `DECISION_ANSWER` into `scripts/scenario_driver.py`, and copies the rule of `_answer_of` | the driver imports nothing of YesMerge, and `benchmark/human.py` imports `yesmerge.models` |
-| `--cap` of `yesmerge project set` | reuses it to keep every other issue unstarted | the runner starts no backlog issue past the daily cap |
+| `_answer_of`, its constants and `DECISION_ANSWER` of `benchmark/human.py` | moves them into `scripts/scenario_driver.py` as one function `answer_of`, which takes the row and the item of `yesmerge inbox --json` as JSON records and returns the answer, or None for an ask that only asks the human to look. `benchmark/human.py` imports it, as `benchmark/` imports `scripts/container_tools.py`, and the driver calls it | the driver imports nothing of YesMerge, so the rule moves to the module that both can import |
+| `--backlog off` of `yesmerge project set` | reuses it to keep every other issue unstarted | the switch holds back only the backlog line, and the runner still resumes the open PRs |
 | `yesmerge backlog file`, `yesmerge project add`, `yesmerge sql --readonly` | reuses them | they file an issue, register a project and read the cycle database |
 | the form of the issue of `open_check` of `src/yesmerge/cli/direction.py` | copies it in the scenario `repeated-problems` | see section 3.4 |
 | `benchmark run` | leaves it | it hands out one item at a time to one worker and grades by hidden HTTP tests, so two parallel workers and a fact of the cycle database lie outside it |
@@ -135,16 +135,18 @@ takes these actions in order:
 4. File each issue with `yesmerge backlog file`, and append each `forecast` as the line
    `**Forecast:** <n> code lines` with `gh issue edit`.
 5. Trust the checkout and its worktrees folder with `trust_the_checkout`. Turn on the runner and
-   the backlog switch with `turn_on_the_switches`, with `--cap` set to the number of the scenario's
-   issues.
-6. Poll every 60 seconds, as `scripts/scenario_driver.py` does: answer each new ask of S4, and
-   check each scenario's facts.
+   the backlog switch with `turn_on_the_switches`.
+6. Poll every 60 seconds, as `scripts/scenario_driver.py` does. Answer each new ask of S4, and check
+   each scenario's facts. Once the cycle database holds a work item on each branch
+   `backlog/<issue>` of a scenario, turn the backlog switch of its project off with
+   `yesmerge project set <repository> --backlog off`.
 7. At the end, print the lines of S5.
 
-The cap keeps S6. A split or a delivered plan files sub-issues, and the runner starts a sub-issue
-of a plan before the other issues. Each scenario files its issues together, so the runner starts
-them before any sub-issue exists, and the cap then refuses every later start. The cap counts per
-local day, so a run that passes midnight starts the next waiting issue, and its facts still hold.
+The backlog switch keeps S6. A split or a delivered plan files sub-issues, and the runner starts a
+sub-issue of a plan before the other issues. Each project holds one or two issues, so the runner
+starts them in its first two passes, minutes before a worker can split or deliver. The switch then
+holds back every later start. The daily cap of `--cap` cannot do this job, because the cap counts
+only the starts that opened a PR or still run, and the worker of `split` opens no PR.
 
 A scenario is settled when each fact without `absent` passes. The driver then checks each fact
 with `absent` at the next successful read. At the time limit, each unchecked fact fails.
@@ -238,11 +240,12 @@ cost three items, and the first one could already replace the format.
 
 #### 3.5 The time limit
 
-The driver takes `--limit`, 420 minutes by default. The 597 work items that finished since
+The driver takes `--limit`, 780 minutes by default. The 597 work items that finished since
 2026-11-26 took 183 minutes at the mean, with the waits for the human, and 40 at the median. The
-longest chain, `contradiction`, can run its two items one after the other, 366 minutes at the mean.
-The runner starts one issue per pass of 5 minutes, so the 7 issues start within 35 minutes. 366
-and 35 round up to 420.
+Docker VM of the maintainer's Mac holds 5.2 GB on 2026-12-26. A launch needs the floor of 1 GB plus
+1.5 GB of `worker_peak_gb` for each worker in a turn, so two workers work at once. The 7 items then
+run in four waves, 732 minutes at the mean. The runner starts one issue per pass of 5 minutes, so
+the starts add up to 35 minutes, and 767 minutes round up to 780.
 
 ### 4. Size forecast
 

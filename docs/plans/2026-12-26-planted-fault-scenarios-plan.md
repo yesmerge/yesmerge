@@ -9,7 +9,7 @@
 | Task | Builds | Exposes | Consumes |
 |---|---|---|---|
 | T1 | section 3.1, *A run*, and section 3.2, *The scenario file*, with the fact kinds `sub-issues` and `pull requests` without `only_under`; the scenario `split` of section 3.4, *The six scenarios*; section 3.5, *The time limit* | `scripts/fault_scenario.py` with its reader, its samples, its filing, its poll and its report; `--faults` of `scripts/linux_scenario.py` | the Python sample, the steps of scenario A, `scripts/scenario_driver.py`, `scripts/setup_scenario.py` |
-| T2 | section 3.3, *The scripted human*; the fact kind `challenge`; the scenarios `forecast` and `complexity` | the answers to the asks; the fact kind `challenge` | T1's driver |
+| T2 | section 3.3, *The scripted human*, with `answer_of` moved from `benchmark/human.py` into `scripts/scenario_driver.py`; the fact kind `challenge`; the scenarios `forecast` and `complexity` | the answers to the asks; the fact kind `challenge` | T1's driver |
 | T3 | `only_under` of the fact kind `pull requests`; the scenario `stage-b` | the scenario `stage-b` | T1's driver, T2's answers |
 | T4 | the fact kinds `ask` and `either`; the scenario `contradiction` | the fact kinds `ask` and `either` | T1's driver, T2's answers and fact kind `challenge` |
 | T5 | the seed PRs of section 3.1, *A run*; the scenario `repeated-problems` | the seed PRs | T1's driver, T2's answers and fact kind `challenge` |
@@ -56,23 +56,23 @@ tasks:
 3. Import `Session`, `read_json`, `trust_the_checkout` and `turn_on_the_switches` from
    `scripts/scenario_driver.py`. Import `change_clone` and `task_titles` from
    `scripts/setup_scenario.py`.
-4. Give `turn_on_the_switches` an optional daily cap, which it passes as `--cap`.
-5. Build the reader of a scenario file. Refuse an edit whose old text the sample lacks, with one
+4. Build the reader of a scenario file. Refuse an edit whose old text the sample lacks, with one
    `fail` line before any write.
-6. Build steps 2, 4 and 5 of section 3.1, *A run*: one sample, repository and project per
+5. Build steps 2, 4 and 5 of section 3.1, *A run*: one sample, repository and project per
    scenario, with a commit only when the scenario has edits.
-7. Build the poll of section 3.1, *A run*, step 6, without the answers: check each scenario's
-   facts, and each fact with `absent` once at the next successful read after the others pass.
-8. Build the fact kinds `sub-issues` and `pull requests` with `state` and `absent`.
-9. Build the report of S5, and `--limit` with 420 minutes by default.
-10. Write `tests/fault_scenarios/split.toml` with the issue and the facts of section 3.4, *The six
+6. Build the poll of section 3.1, *A run*, step 6, without the answers. Check each scenario's
+   facts, and turn its backlog switch off once each of its issues has a work item. Check each fact
+   with `absent` once, at the next successful read after the other facts pass.
+7. Build the fact kinds `sub-issues` and `pull requests` with `state` and `absent`.
+8. Build the report of S5, and `--limit` with 780 minutes by default.
+9. Write `tests/fault_scenarios/split.toml` with the issue and the facts of section 3.4, *The six
     scenarios*.
-11. Add `--faults [<scenario> ...]` to `scripts/linux_scenario.py`, as section 3.1, *A run*, says.
+10. Add `--faults [<scenario> ...]` to `scripts/linux_scenario.py`, as section 3.1, *A run*, says.
     Delete each repository `<sample>-<scenario>` in the closing steps.
-12. Write unit tests in `tests/test_fault_scenario.py` for the reader, the refusal, the fact kinds
+11. Write unit tests in `tests/test_fault_scenario.py` for the reader, the refusal, the fact kinds
     and the report, with fake `gh` and `yesmerge` programs. Add a test of the steps of `--faults`
     to `tests/test_linux_scenario.py`.
-13. Add `scripts/fault_scenario.py` and `tests/fault_scenarios/` to `docs/architecture.md`, beside
+12. Add `scripts/fault_scenario.py` and `tests/fault_scenarios/` to `docs/architecture.md`, beside
     `scripts/setup_scenario.py`.
-14. At stage D, run `uv run python scripts/linux_scenario.py --faults split` once, and post its
+13. At stage D, run `uv run python scripts/linux_scenario.py --faults split` once, and post its
     lines on the PR.
