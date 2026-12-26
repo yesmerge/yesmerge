@@ -531,7 +531,7 @@ its block and its kind.
 | `handover` | when the driver hands out an item | the item, and its session id or its issue number |
 | `step` | at the end of each step | the item, the roadmap task that the item belongs to, the stops, the waits, the tokens of each model by class, the start and the end |
 | `checkpoint` | at each checkpoint | the roadmap task, whether it is the first or the second, the result of each hidden test, the served commit |
-| `trajectory` | after the last checkpoint | the result of the audit, the source lines and the cognitive complexity of the default branch |
+| `trajectory` | after the last checkpoint | the result of the audit, the source lines and the cognitive complexity of the default branch, and for `yesmerge` the catches of the cycle |
 
 | Measure | Definition |
 |---|---|
@@ -544,6 +544,7 @@ its block and its kind.
 | stops | the count of stops by kind, and the list of the stops by task |
 | cost by task | the list price of each roadmap task with its repair steps, against the task's number |
 | the last tree | the two numbers of the `trajectory` record |
+| catches | for `yesmerge`, the count of each catch of the cycle in the container's cycle database, by stage and by signal: a failed check of stage D; a fixed defect of stage B or stage E, which counts once per PR however many findings of the defect `same_defect_as` and the dedup key join; a merged delivery that `yesmerge resolve` closed for a reason other than the step cap; and each answer of a direction check of a PR or a file |
 
 - **Tokens**: The driver copies the transcripts of a step out of the container, and reads the
   Claude tokens of every arm from them with the reader of `src/yesmerge/origins/transcripts.py`.

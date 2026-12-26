@@ -28,6 +28,8 @@ STOP_KINDS: tuple[StopKind, ...] = get_args(StopKind)
 PROTOCOL = "docs/benchmark/protocol.md"
 #: How long the read of the protocol's history may take.
 GIT_SECONDS = 60
+#: The line under the catches, because a count of the cycle database grades no head.
+CATCHES_NOTE = "A catch does not show that the head before its fix failed a hidden test."
 
 
 def read_measures(results: Path, roadmap: Roadmap, blocks: Sequence[int]) -> list[Measures]:
@@ -59,6 +61,7 @@ def report(chosen: Sequence[Measures], roadmap: Roadmap, pilot: bool) -> str:
         _no_claim() if pilot else _claims(counted),
         _trajectory_table(chosen),
         _tokens(chosen),
+        _catches(chosen),
         _first_pass_by_size(by_arm, roadmap),
         _stops(chosen),
         _interrupted(chosen),
@@ -210,6 +213,18 @@ def _tokens(chosen: Sequence[Measures]) -> str:
         for model, counts in sorted(one.tokens.items())
     ]
     return _table(header, rows, names=3)
+
+
+def _catches(chosen: Sequence[Measures]) -> str:
+    """The catches of the cycle of each trajectory, by stage and by signal, which only the arm
+    `yesmerge` records."""
+    rows = [
+        (one.arm, str(one.block), catch, str(count)) for one in chosen for catch, count in sorted(one.catches.items())
+    ]
+    if not rows:
+        return "catches by stage and signal: none"
+    table = _table(("arm", "block", "catch", "count"), rows, names=3)
+    return "\n".join(["catches by stage and signal:", table, CATCHES_NOTE])
 
 
 def _first_pass_by_size(by_arm: dict[str, list[Measures]], roadmap: Roadmap) -> str:

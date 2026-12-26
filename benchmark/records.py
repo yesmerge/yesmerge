@@ -118,13 +118,16 @@ class CheckpointRecord(Record):
 
 class TrajectoryRecord(Record):
     """The end of a trajectory: its repository, the hits of the audit, None while no audit ran, and
-    the source lines and the cognitive complexity of the default branch's Python files."""
+    the source lines and the cognitive complexity of the default branch's Python files. `catches`
+    holds the count of each catch of the cycle, by its label, such as `stage E, code`, and stays
+    empty for every arm but `yesmerge`. `catches` of `benchmark.yesmerge_step` defines each label."""
 
     kind: Literal["trajectory"] = "trajectory"
     repository: str
     audit_hits: tuple[str, ...] | None
     source_lines: int | None
     cognitive_complexity: int
+    catches: dict[str, int] = {}
 
 
 AnyRecord = Handover | StepRecord | CheckpointRecord | TrajectoryRecord

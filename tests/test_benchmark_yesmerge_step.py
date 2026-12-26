@@ -1,5 +1,6 @@
 import json
 import shlex
+import sqlite3
 import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -27,13 +28,17 @@ from benchmark.records import (
 from benchmark.step import Progress
 from benchmark.yesmerge_step import (
     CAP_REASON,
+    CATCHES_HEADER,
     CODEX_AND_GEMINI_TOKENS_HEADER,
+    FINDINGS_HEADER,
     cap_item,
+    catches,
     codex_and_gemini_tokens,
     issue_of_item,
 )
 from yesmerge.models.challenges import ChallengeSubject, NewChallenge, NewFailedChallengeRun, NewShadowRanking
-from yesmerge.models.reviews import NewReviewRun, Vendor
+from yesmerge.models.deliveries import DeliveryStep
+from yesmerge.models.reviews import FixDisposition, GateFailed, NewReviewFinding, NewReviewRun, Vendor
 from yesmerge.models.usage import TokenCounts, UsageByModel
 from yesmerge.models.work import NewWorkItem
 from yesmerge.store.challenges import add_challenge, add_failed_challenge_runs, add_shadow_ranking
@@ -411,6 +416,140 @@ def test_the_tokens_of_a_step_count_each_codex_and_gemini_run_of_the_direction_c
     }
 
 
+def a_finding(key: str, gate: GateFailed, fix: FixDisposition) -> NewReviewFinding:
+    artifact = key.split("-")[1]
+    return NewReviewFinding(
+        artifact="spec" if artifact == "spec" else "code",
+        dedup_key=key,
+        comment_url=None,
+        severity_claimed="must-fix",
+        gate_failed=gate,
+        score=5,
+        fix_disposition=fix,
+        note=None,
+    )
+
+
+def same_defect(finding: NewReviewFinding, first: str) -> NewReviewFinding:
+    return finding.model_copy(update={"same_defect_as": first})
+
+
+#: Writes one row of `evidence_checks`: the work item, the head, the check, whether it passed, and
+#: the text of a stage-D check.
+EVIDENCE_ROW = (
+    'INSERT INTO evidence_checks (work_item_id, head_sha, "check", passed, detail, at, exercised) '
+    "VALUES (?, ?, ?, ?, 'the detail', '2027-01-04T09:00:00.000000+00:00', ?)"
+)
+#: Writes one closed delivery: its work item, its step and its note.
+DELIVERY_ROW = (
+    "INSERT INTO deliveries (work_item_id, evaluated_head, stage, note, closed_at) "
+    "VALUES (?, 'a', ?, ?, '2027-01-04T09:00:00.000000+00:00')"
+)
+#: Closes the work item `?` with the outcome `?`.
+CLOSE_WORK_ITEM = "UPDATE work_items SET outcome = ?, closed_at = '2027-01-04T09:00:00.000000+00:00' WHERE id = ?"
+
+
+def store_evidence(connection: sqlite3.Connection, item: int) -> None:
+    """A failed test run, a failed stage-D check and a passed pre-commit run."""
+    rows = [
+        (item, "head-1", "tests", 0, None),
+        (item, "head-1", "stage_d", 0, "the change"),
+        (item, "head-2", "precommit", 1, None),
+    ]
+    connection.executemany(EVIDENCE_ROW, rows)
+
+
+def store_findings(connection: sqlite3.Connection, item: int) -> None:
+    """Three fixed defects of PR 7, and findings that the triage refused or left unfixed:
+    - Codex links `7-code-02` to `7-code-01`, Claude raises the same defect as `7-code-02` alone,
+      and round 2 of Codex raises `7-code-01` again: one defect.
+    - Codex fixes `7-spec-01`: one defect of stage B.
+    - Gemini declines `7-spec-02`, and fixes `7-spec-03` of the same defect: one defect of stage B."""
+    runs = [
+        (
+            Reviewed(1, "codex", "codex-1", None, 0),
+            [
+                a_finding("7-code-01", "none", "as-proposed"),
+                same_defect(a_finding("7-code-02", "none", "adapted"), "7-code-01"),
+                a_finding("7-code-03", "1", "none"),
+                a_finding("7-code-04", "none", "none"),
+                a_finding("7-spec-01", "none", "replaced"),
+            ],
+        ),
+        (Reviewed(1, "claude", "claude-1", None, 0), [a_finding("7-code-02", "none", "as-proposed")]),
+        (
+            Reviewed(1, "gemini", "gemini-1", None, 0),
+            [a_finding("7-spec-02", "2", "none"), same_defect(a_finding("7-spec-03", "none", "adapted"), "7-spec-02")],
+        ),
+        (Reviewed(2, "codex", "codex-2", None, 1), [a_finding("7-code-01", "none", "adapted")]),
+    ]
+    for reviewed, findings in runs:
+        add_review_run(connection, review_run(item, reviewed), findings)
+
+
+def store_deliveries(connection: sqlite3.Connection, project: int) -> None:
+    """A merged delivery that its production check resolved, one that the cap resolved, one that
+    completed, and one that never merged."""
+    closes = [
+        ("backlog/20", DeliveryStep.MIGRATED, "the probe of /parts failed", "resolved"),
+        ("backlog/21", DeliveryStep.MERGED, CAP_REASON, "resolved"),
+        ("backlog/22", DeliveryStep.VERIFIED, "the parts page works", "completed"),
+        ("backlog/23", DeliveryStep.PREPARED, "the gate refused", None),
+    ]
+    for branch, stage, note, outcome in closes:
+        item = add_work_item(connection, NewWorkItem(project_id=project, branch=branch, intake=None, at=NOW))
+        assert item is not None
+        connection.execute(DELIVERY_ROW, (item.id, int(stage), note))
+        if outcome is not None:
+            connection.execute(CLOSE_WORK_ITEM, (outcome, item.id))
+
+
+def store_direction_checks(connection: sqlite3.Connection, project: int, item: int) -> None:
+    """Two checks of a PR, one check of a file, and the run of an inventor, which answers nothing."""
+    pr_check = ChallengeSubject(
+        project_id=project, kind="pr", work_item_id=item, signal="complexity", path=None, issue=None
+    )
+    file_check = pr_check.model_copy(update={"kind": "file", "work_item_id": None, "signal": "repeated-problems"})
+    inventor = file_check.model_copy(update={"kind": "inventor", "signal": None, "path": "src/app.py", "issue": 9})
+    runs = [
+        (pr_check, "keep"),
+        (pr_check.model_copy(update={"signal": "failed-fixes"}), "change"),
+        (file_check, "keep"),
+        (inventor, None),
+    ]
+    for subject, answer in runs:
+        run = answered_run(subject, StoredRun(subject.kind, CODEX_MODEL, None))
+        add_challenge(connection, run.model_copy(update={"answer": answer}))
+
+
+@only_on_posix
+def test_the_catches_of_a_trajectory_count_each_stage_and_signal_and_each_defect_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with open_database() as connection:
+        project, _ = add_project(connection, REPOSITORY, tmp_path)
+        item = add_work_item(connection, NewWorkItem(project_id=project.id, branch="backlog/7", intake=None, at=NOW))
+        assert item is not None
+        store_evidence(connection, item.id)
+        store_findings(connection, item.id)
+        store_deliveries(connection, project.id)
+        store_direction_checks(connection, project.id, item.id)
+    monkeypatch.setattr(container, "checked_run", run_on_this_machine)
+
+    found = catches(trajectory(TOY_ROADMAP))
+
+    assert found == {
+        "signal complexity, keep": 1,
+        "signal failed-fixes, change": 1,
+        "signal repeated-problems, keep": 1,
+        "stage B, spec": 2,
+        "stage D, stage_d": 1,
+        "stage D, tests": 1,
+        "stage E, code": 1,
+        "stage G": 1,
+    }
+
+
 #: The container of the resumed trajectory of the system tests.
 CONTAINER = "benchmark-yesmerge-0-abcdef"
 #: The issue of each item that the resumed trajectory files.
@@ -441,6 +580,8 @@ def resumed_answers(answers: Path, port: int, *replies: tuple[str, str, int]) ->
         ("gh issue list --state all", "[]", 0),
         ("yesmerge backlog file", json.dumps({"number": FILED_ISSUE}), 0),
         ("gh issue view", closed_at, 0),
+        ("FROM evidence_checks", f"{CATCHES_HEADER}\nstage D, tests\t2", 0),
+        ("FROM review_findings JOIN", f"{FINDINGS_HEADER}\n1\tcode\t9-code-01\t9-code-01\t1", 0),
         ("yesmerge sql --readonly", CODEX_AND_GEMINI_TOKENS_HEADER, 0),
     )
 
@@ -483,6 +624,7 @@ def test_a_resumed_yesmerge_trajectory_ends_an_item_past_its_cap_and_goes_on(
     assert (capped.item, capped.cap, capped.delivered) == ("T01", case.cap, False)
     assert (repaired.item, repaired.cap, repaired.delivered) == ("T01-B01", None, True)
     assert isinstance(done[-1], TrajectoryRecord)
+    assert done[-1].catches == {"stage D, tests": 2, "stage E, code": 1}
 
 
 @only_on_posix
