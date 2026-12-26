@@ -78,6 +78,10 @@ DESIGN_SPEC_ITEM = "design_specs"
 RANDOM_LETTERS = 6
 #: The folders of a seed folder that the archive leaves out, such as the cache of a local test run.
 LEFT_OUT = ("__pycache__",)
+#: The paths of a seed that the archive leaves out. GitHub refuses a push of a workflow file with the
+#: test account's token, which lacks the scope `workflow`, and a workflow of upstream would run in
+#: GitHub Actions on each push of an arm.
+LEFT_OUT_PATHS = (".github/workflows",)
 #: The list price in dollars of the pilot's finished steps at which the driver hands out no new item.
 #: Every trajectory folder of `RESULTS` counts.
 PILOT_LIMIT_DOLLARS = 2850
@@ -300,7 +304,8 @@ def seed_archive(roadmap: Roadmap) -> bytes:
 
 
 def _kept(entry: tarfile.TarInfo) -> tarfile.TarInfo | None:
-    return None if Path(entry.name).name in LEFT_OUT else entry
+    left_out = Path(entry.name).name in LEFT_OUT or entry.name in LEFT_OUT_PATHS
+    return None if left_out else entry
 
 
 def _seed_tree(roadmap: Roadmap, scratch: Path) -> Path:
