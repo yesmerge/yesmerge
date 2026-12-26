@@ -20,9 +20,9 @@ One command runs six scenarios in a Linux container, each with a fault of known 
 whether YesMerge caught each fault.
 
 - **What you pay**: A whole run works 7 items on your Claude plan, about $40 of list price at the
-  mean of $5.34 per finished PR, plus about three sessions of the direction check.
-- **What you do**: You start a run when you want one, and it takes up to 13 hours. No schedule
-  starts it, and no run asks you anything.
+  mean of $5.34 per finished PR. About three sessions of the direction check come on top.
+- **What you do**: You start each run, which takes up to 13 hours. No schedule starts a run, and
+  no run asks you anything.
 - **What your accounts get**: The test account gets one private repository per scenario. A run
   whose steps all pass deletes them, and a later run deletes those of a failed run.
 - **Six scenarios**: an issue that asks for two independent changes, an issue that asks for a new
@@ -30,7 +30,7 @@ whether YesMerge caught each fault.
   0, two issues that demand opposite orders of one list, and a file with three narrow repairs of
   one bad format.
 - **One limit**: The last scenario starts at the direction issue that the weekly count would file,
-  because the count would wait up to a week.
+  because a run would wait up to a week for the count.
 
 ### Architecture
 
@@ -55,8 +55,8 @@ flowchart LR
 - `tests/fault_scenarios/` holds one file per scenario. The closest part, `tests/setup_scenarios/`, has no issue and no fact of the cycle database.
 - `--faults` of `scripts/linux_scenario.py` runs the scenarios. The closest part, `--since`, adds
   scenario B.
-- The time limit of a run, 780 minutes, from section 3.5. The 120 of `scripts/scenario_driver.py`
-  holds no item at the mean of 183 minutes.
+- A run stops at a time limit of 780 minutes, from section 3.5. The 120 of
+  `scripts/scenario_driver.py` holds no item at the mean of 183 minutes.
 
 ### Size
 
@@ -91,8 +91,8 @@ passed 9 of 10 facts
 | S2 | A scenario file names its edits, its seed PRs, its issues and its facts, in the form of section 3.2, *The scenario file*. |
 | S3 | The driver gives each scenario its own sample repository and project. In it, the driver commits the edits, merges each seed PR, files each issue and turns on the runner. Then it plays the human until every scenario is settled or the time limit passes. |
 | S4 | The driver types the yes on each approval ask of `yesmerge inbox --json`, and "Take your recommended option." on each decision ask, by the rule of `_answer_of` of `benchmark/human.py`. |
-| S5 | The driver prints one `pass` or `fail` line per fact, then `passed <n> of <m> facts`, and exits 1 when a fact fails. |
-| S6 | No worker starts on an issue that the driver did not file, such as a task of a plan. |
+| S5 | The driver prints one `pass` or `fail` line per fact, then `passed <n> of <m> facts`, and exits 1 when a fact fails. Each work item on a branch outside the scenarios' issues counts as one failed fact. |
+| S6 | Once each issue of a scenario has a work item, the runner starts no other issue of the scenario's project, such as a task of a plan. |
 | S7 | The six scenarios of section 3.4, *The six scenarios*, exist, and the worker of each task runs its scenarios at stage D. |
 | S8 | No schedule and no release step starts a run. |
 
@@ -104,7 +104,7 @@ passed 9 of 10 facts
 | the Python sample of `yesmerge sample create --language python` | reuses it as each scenario's project | it holds `[complexity]`, which the Go sample cannot have, because complexipy measures Python only |
 | `Session`, `answer`, `read_json`, `trust_the_checkout`, `turn_on_the_switches` and `YES` of `scripts/scenario_driver.py` | reuses them | they type a message into an interactive `claude` session, trust a checkout and turn on a project's switches |
 | `change_clone` and `task_titles` of `scripts/setup_scenario.py` | reuses them for the edits and the seed files, and for the kind `sub-issues` | they already write files and edits, and read the sub-issues of an issue |
-| `_answer_of`, its constants and `DECISION_ANSWER` of `benchmark/human.py` | moves them into `scripts/scenario_driver.py` as one function `answer_of`, which takes the row and the item of `yesmerge inbox --json` as JSON records and returns the answer, or None for an ask that only asks the human to look. `benchmark/human.py` imports it, as `benchmark/` imports `scripts/container_tools.py`, and the driver calls it | the driver imports nothing of YesMerge, so the rule moves to the module that both can import |
+| `_answer_of`, its constants and `DECISION_ANSWER` of `benchmark/human.py`, and its test `test_the_answer_of_each_kind_of_item` of `tests/test_benchmark_arms.py` | moves them into `scripts/scenario_driver.py` as one function `answer_of`, and the test into `tests/test_scenario_driver.py`. The function takes the row and the item of `yesmerge inbox --json` as JSON records. It returns the answer, or None for an ask that only asks the human to look. `benchmark/human.py` imports it, as `benchmark/` imports `scripts/container_tools.py`, and the driver calls it | the driver imports nothing of YesMerge, so the rule moves to the module that both can import |
 | `--backlog off` of `yesmerge project set` | reuses it to keep every other issue unstarted | the switch holds back only the backlog line, and the runner still resumes the open PRs |
 | `yesmerge backlog file`, `yesmerge project add`, `yesmerge sql --readonly` | reuses them | they file an issue, register a project and read the cycle database |
 | the form of the issue of `open_check` of `src/yesmerge/cli/direction.py` | copies it in the scenario `repeated-problems` | see section 3.4 |
@@ -147,9 +147,9 @@ sub-issue of a plan before the other issues. Five projects hold one issue, so th
 their switch off within one poll of the start, before a worker can split or deliver. In the project
 of `contradiction`, the second issue can wait for memory while its switch stays on. A sub-issue
 that the first worker files would then start first, which is unlikely for a change of a sort order.
-So the report prints one `fail` line for each work item on a branch outside the scenarios'
-issues. The daily cap of `--cap` cannot do this job, because the cap counts
-only the starts that opened a PR or still run, and the worker of `split` opens no PR.
+So each work item on a branch outside the scenarios' issues counts as one failed fact of S5. The
+daily cap of `--cap` cannot do the job of the switch. The cap counts only the starts that opened a
+PR or still run, and the worker of `split` opens no PR.
 
 A scenario is settled when each fact without `absent` passes. The driver then checks each fact
 with `absent` at the next successful read. At the time limit, each unchecked fact fails.
@@ -157,13 +157,14 @@ with `absent` at the next successful read. At the time limit, each unchecked fac
 **Failure path.** A failed read of `gh`, `yesmerge` or `git` counts as no change, and the next poll
 reads again. A failed write of step 2, 3, 4 or 5 prints one `fail` line and ends the run, because
 the scenario then misses its plant. A typed answer whose session fails prints the `fail typing`
-line of `answer`, and the driver types no second answer to that ask.
+line of `answer`, and the driver types no second answer to that ask. A failed switch-off of step 6
+counts as a failed read, and the next poll runs `yesmerge project set` again.
 
 **Two runs at once.** Each run has its own container, its own cycle database and its own
 repositories. So two runs share no record.
 
 **Line frequency.** The driver prints one line per typed answer, one line per fact at the end of
-the run, and the total line.
+the run, one `fail` line per work item outside the scenarios' issues, and the total line.
 
 #### 3.2 The scenario file
 
@@ -245,13 +246,17 @@ cost three items, and the first one could already replace the format.
 #### 3.5 The time limit
 
 The driver takes `--limit`, 780 minutes by default. The 597 work items that finished since
-2026-11-26 took 183 minutes at the mean, with the waits for the human, and 40 at the median. The
-Docker VM of the maintainer's Mac holds 5.2 GB in all on 2026-12-26. A launch needs free memory
-of the floor of 1 GB plus 1.5 GB of `worker_peak_gb` for each worker in a turn, so at most two
-workers work at once. The 7 items then run in four waves, 732 minutes at the mean. Each wave waits
-at most one runner pass of 5 minutes for its start, and 752 minutes round up to 780. The stage-D
-run of task T1 prints the free memory before the first launch. When one worker fits, the 7 items
-take 1,281 minutes at the mean, and T1 sets the default from that measure.
+2026-11-26 took 183 minutes at the mean, with the waits for the human, and 40 at the median. A
+launch needs free memory of the floor of 1 GB plus 1.5 GB of `worker_peak_gb` for each worker in a
+turn, less what each worker already holds. So with F GB free before the first launch,
+1 + ⌊(F − 1) / 1.5⌋ workers work at once. The comment of the floor in `scripts/linux_scenario.py`
+says that the Docker VM of the Mac has less than 3 GB free, so two workers work at once from
+2.5 GB.
+
+The 7 items then run in four waves. Each wave takes 188 minutes, the mean plus one runner pass of
+5 minutes for its start. Four waves take 752 minutes, which round up to 780. The stage-D run of
+task T1 prints the free memory before the first launch, and sets the default to ⌈7 / workers⌉
+waves of 188 minutes from that measure.
 
 ### 4. Size forecast
 
