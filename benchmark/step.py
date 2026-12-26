@@ -168,6 +168,7 @@ class SessionTurns:
                 command = resumed(command)
             started_at = datetime.now(UTC)
             done = session_turn(step.trajectory, command, math.ceil(remaining))
+            step.progress.session_hits.extend(audit.session_hits(done.stdout, self.plugins))
             if done.returncode in TIMEOUT_STATUSES and step.remaining_seconds() <= 0:
                 return None
             if _refused_for_the_usage_limit(done.stdout, started_at):
@@ -178,7 +179,6 @@ class SessionTurns:
                 continue
             if done.returncode != 0:
                 raise RunError(f"the session failed: exit {done.returncode}: {last_lines(done.stderr + done.stdout)}")
-            step.progress.session_hits.extend(audit.session_hits(done.stdout, self.plugins))
             return done.stdout
         return None
 
