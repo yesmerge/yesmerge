@@ -432,6 +432,7 @@ def test_a_turn_refused_for_the_usage_limit_runs_again_and_records_the_wait(
 @pytest.mark.parametrize("status", [124, 137])
 def test_a_turn_ends_at_the_step_cap(fake_docker: Path, monkeypatch: pytest.MonkeyPatch, status: int) -> None:
     start = {"type": "system", "subtype": "init", "plugins": [{"source": "other@other"}], "mcp_servers": []}
+    start["output_style"] = "default"
     write_answers(fake_docker, ("claude -p", json.dumps(start), status))
     turns = session_run(fake_docker.parent)
     remaining = iter([10.0, 0.0])

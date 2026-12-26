@@ -82,8 +82,10 @@ step. A second run on the same trajectory exits with the process that holds it.
 
 A block is one trajectory of each arm, started together, so that a change on the vendor's side
 reaches all four alike. Before a block, remove each connector and each remote setting of the
-account of the token. The audit voids a block when a session loads an MCP server, a plugin or an
-output style that its arm does not bring, or when the account holds a remote setting. Build the images once, as `benchmark run` does:
+account of the token. The audit voids a block when a headless session of `bare`, `bare-review` or
+`skills` loads an MCP server, a plugin or an output style that its arm does not bring. It also voids
+the block when the account holds a remote setting, which the driver reads after each step of every
+arm. Build the images once, as `benchmark run` does:
 
 ```bash
 docker image build --tag yesmerge-linux-scenario scripts/linux_scenario

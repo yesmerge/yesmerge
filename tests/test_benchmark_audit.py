@@ -91,6 +91,10 @@ def test_the_audit_finds_the_canary_also_in_a_tool_result(tmp_path: Path) -> Non
 BUILTIN = {"name": "cc-plugin-privacy", "path": "builtin", "source": "cc-plugin-privacy@builtin"}
 
 
+#: The audited fields of a clean start record, which each case of a start record overrides.
+COMPLETE_START: dict[str, object] = {"plugins": [], "mcp_servers": [], "output_style": "default"}
+
+
 class StartCase(NamedTuple):
     record: dict[str, object]
     hits: list[str]
@@ -109,7 +113,7 @@ class StartCase(NamedTuple):
     ],
 )
 def test_the_audit_names_each_part_of_a_session_start_that_the_arm_does_not_bring(case: StartCase) -> None:
-    start = json.dumps({"type": "system", "subtype": "init", **case.record})
+    start = json.dumps({"type": "system", "subtype": "init", **COMPLETE_START, **case.record})
     printed = "\n".join([start, json.dumps({"type": "result", "result": "ok"})])
 
     assert session_hits(printed, frozenset({"skills@skills"})) == case.hits
@@ -201,6 +205,16 @@ def test_mask_tokens_writes_the_mask_in_place_of_each_token_value(tmp_path: Path
     mask_tokens(tmp_path, ["", *MASKED_TOKENS])
 
     assert session.read_bytes() == case.masked
+
+
+@pytest.mark.parametrize("missing", list(COMPLETE_START))
+def test_a_start_record_without_an_audited_field_stops_the_audit(missing: str) -> None:
+    start = {"type": "system", "subtype": "init"} | {
+        key: value for key, value in COMPLETE_START.items() if key != missing
+    }
+
+    with pytest.raises(ValidationError):
+        session_hits(json.dumps(start), frozenset())
 
 
 def test_a_start_record_whose_fields_do_not_parse_stops_the_audit() -> None:

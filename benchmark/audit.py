@@ -95,9 +95,9 @@ class _StartRecord(BaseModel):
 
     type: str = ""
     subtype: str = ""
-    plugins: list[_Plugin] = []
-    mcp_servers: list[_Server] = []
-    output_style: str = DEFAULT_OUTPUT_STYLE
+    plugins: list[_Plugin]
+    mcp_servers: list[_Server]
+    output_style: str
 
 
 def session_hits(printed: str, plugins: frozenset[str]) -> list[str]:
