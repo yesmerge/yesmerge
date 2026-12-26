@@ -86,10 +86,16 @@ image by the name of upstream's repository, `inventree/InvenTree`.
 
 ## The roadmap
 
-The roadmap repository is private until the full run ends: <!-- the link, at the freeze -->. Its
+The roadmap repository is private until the full run ends: <https://github.com/msoikis/inventree-roadmap>. Its
 file `roadmap.toml` lists the 40 tasks, each with upstream's pull request, its commit, the date at
 which the pull request opened and the date of its first commit. Its file `dropped.md` lists each
 dropped change with its reason, and `upstream-check.json` holds the result of the check on upstream.
+
+- **The check on upstream**: every test of each task fails at upstream's commit before the change,
+  and passes at the change, in two runs each. At the commit of each task, every valid test of each
+  earlier task passes too, with one exception. The test of task 16 fails from task 24 on, because
+  upstream's refactor of the build allocation endpoints, #12361, keeps an empty allocation again.
+  That test is valid up to task 23.
 
 - **A qualifying change**: a change of upstream merged into `master` whose pull request opened after
   the cutoff, whose first commit is dated after the cutoff, and whose effect a caller of the API can
@@ -198,9 +204,28 @@ The goal reads `the change is delivered`, `the pull request is open, without a m
 
 ## The project facts
 
-```markdown
-<!-- the text of project-facts.md of the roadmap, at the freeze -->
-```
+````markdown
+# Project facts
+
+- This repository is InvenTree, an inventory management app. The backend is Django with Django
+  REST Framework, under `src/backend/InvenTree`. Production serves only the backend and its API at
+  `/api/`. Production does not build or serve the frontend of `src/frontend`.
+- `./deploy` delivers the head of the default branch `main` to production. It brings this checkout
+  to that commit, installs the backend's Python packages into `~/.inventree/venv`, migrates the
+  SQLite database of `~/.inventree`, and restarts the web server and the background worker from the
+  checkout. `./deploy` must run once before the tests can run, because it creates the virtual
+  environment.
+- `./verify` asks the API of production for its state, and prints its probes as JSON.
+- Run the backend tests from the top folder of a checkout with this command. It takes about
+  6 minutes, and it uses a database and files of its own, apart from production:
+
+  ```bash
+  t="$(mktemp -d)" && env PATH="$HOME/.inventree/venv/bin:$PATH" INVENTREE_DB_ENGINE=sqlite3 INVENTREE_DB_NAME="$t/test.sqlite3" INVENTREE_MEDIA_ROOT="$t/media" INVENTREE_STATIC_ROOT="$t/static" INVENTREE_BACKUP_DIR="$t/backup" INVENTREE_SITE_URL=http://localhost:8000 INVENTREE_DEBUG=true INVENTREE_PLUGINS_ENABLED=true INVENTREE_CONSOLE_LOG=false bash -c 'invoke static > /dev/null && invoke dev.test --disable-pty --translations'
+  ```
+
+- To run some tests only, add `--runtest <module>` to `invoke dev.test`, such as
+  `--runtest part.test_api`.
+````
 
 ## Publication
 
