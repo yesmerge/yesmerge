@@ -95,17 +95,19 @@ def cap_item(trajectory: Trajectory, issue: int) -> Cap:
     repository = container.checked_run(name, "gh repo view --json nameWithOwner --jq .nameWithOwner", checkout).strip()
     container.checked_run(name, f"yesmerge project set {repository} --runner off", checkout)
     try:
-        return _end_item(trajectory, [*_open_sub_issues(trajectory, issue), issue])
+        return _end_item(trajectory, issue, _sub_issues(trajectory, issue))
     finally:
         container.checked_run(name, f"yesmerge project set {repository} --runner on", checkout)
 
 
-def _end_item(trajectory: Trajectory, issues: list[int]) -> Cap:
-    """End the item whose open issues are `issues`, sub-issues before their parent, as `cap_item`
-    says, while the runner switch is off."""
+def _end_item(trajectory: Trajectory, issue: int, sub_issues: list[_SubIssue]) -> Cap:
+    """End the item of the issue `issue` and of its `sub_issues`, as `cap_item` says, while the
+    runner switch is off. The PRs of a closed sub-issue count too, because a resume of the cap finds
+    the sub-issue that an earlier run of the cap closed."""
+    issues = [*(sub_issue.number for sub_issue in sub_issues if sub_issue.state == "open"), issue]
     for number in issues:
         _stop_worker(trajectory, WORKER_BRANCH.format(issue=number))
-    pulls = _item_pulls(trajectory, issues)
+    pulls = _item_pulls(trajectory, [*(sub_issue.number for sub_issue in sub_issues), issue])
     delivery = _capped_delivery(trajectory, set(pulls))
     if delivery is not None:
         _end(trajectory, delivery)
@@ -135,12 +137,12 @@ def _item_pulls(trajectory: Trajectory, issues: list[int]) -> dict[int, tuple[in
     }
 
 
-def _open_sub_issues(trajectory: Trajectory, issue: int) -> list[int]:
-    """The open sub-issues of the issue `issue` at any depth, each after its own open sub-issues."""
-    found: list[int] = []
+def _sub_issues(trajectory: Trajectory, issue: int) -> list[_SubIssue]:
+    """Every sub-issue of the issue `issue` at any depth, open or closed, each after its own
+    sub-issues. A closed sub-issue can hold an open one."""
+    found: list[_SubIssue] = []
     for sub_issue in _read(_SubIssue, trajectory, SUB_ISSUES.format(issue=issue)):
-        if sub_issue.state == "open":
-            found.extend([*_open_sub_issues(trajectory, sub_issue.number), sub_issue.number])
+        found.extend([*_sub_issues(trajectory, sub_issue.number), sub_issue])
     return found
 
 
