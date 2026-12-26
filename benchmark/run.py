@@ -34,7 +34,7 @@ import container_tools
 from container_tools import TEST_ACCOUNT_TOKEN_FILE, last_lines, token_files
 from pydantic import TypeAdapter
 
-from benchmark import arms, audit, container, feedback, grader, records, sign_ins, yesmerge_step
+from benchmark import arms, audit, container, feedback, grader, human, records, sign_ins, yesmerge_step
 from benchmark.container import HOME, TOKENS
 from benchmark.feedback import Item
 from benchmark.records import RECORDS_FILE, CheckpointRecord, Handover, StepRecord, TrajectoryRecord
@@ -55,8 +55,10 @@ from yesmerge.workers import SETTINGS_FILE
 
 #: The checkout of YesMerge that holds the driver, whose environment runs ruff and complexipy.
 REPOSITORY = Path(__file__).resolve().parents[1]
-#: The folder that holds one folder per trajectory.
+#: The folder that holds one folder per trajectory of a roadmap that is no trap roadmap.
 RESULTS = Path.home() / "benchmark-results"
+#: The folder that holds one folder per trap roadmap, which holds one folder per trajectory.
+TRAPS = Path.home() / "benchmark-traps"
 #: The image of the Linux scenario, from which the benchmark's image starts, and its folder.
 BASE_IMAGE = "yesmerge-linux-scenario"
 BASE_IMAGE_FOLDER = REPOSITORY / "scripts" / "linux_scenario"
@@ -85,6 +87,13 @@ LEFT_OUT_PATHS = (".github/workflows",)
 #: The list price in dollars of the pilot's finished steps at which the driver hands out no new item.
 #: Every trajectory folder of `RESULTS` counts.
 PILOT_LIMIT_DOLLARS = 2850
+#: The list price in dollars of the finished steps of the traps' pilot blocks at which the driver hands
+#: out no new item of a pilot block of a trap roadmap. Every pilot block of `TRAPS` counts.
+TRAP_PILOT_LIMIT_DOLLARS = 510
+#: The pilot block of the trap roadmaps, and the first block that replaces a void block of the pilot.
+#: Every block from that one up counts as a pilot block.
+TRAP_PILOT_BLOCK = 1
+FIRST_REPLACEMENT_BLOCK = 101
 #: The files of a trajectory's folder that name its container, and that hold the lock of its run.
 CONTAINER_FILE = "container.txt"
 LOCK_FILE = "run.lock"
@@ -105,7 +114,7 @@ def run_trajectory(arm: str, block: int, roadmap: Roadmap, *, resume: bool, clau
     failure keeps the container."""
     if resume and claude_alone:
         raise RunError("--claude-alone starts a new test run: resume without it, from the hand-over records")
-    folder = trajectory_folder(arm, block)
+    folder = trajectory_folder(arm, block, roadmap)
     folder.mkdir(parents=True, exist_ok=True)
     with _locked(folder):
         trajectory = (
@@ -116,8 +125,10 @@ def run_trajectory(arm: str, block: int, roadmap: Roadmap, *, resume: bool, clau
     return folder
 
 
-def trajectory_folder(arm: str, block: int) -> Path:
-    return RESULTS / f"{arm}-{block}"
+def trajectory_folder(arm: str, block: int, roadmap: Roadmap) -> Path:
+    """The folder of the trajectory: in `RESULTS`, or for a trap roadmap in the trap's folder of `TRAPS`."""
+    results = RESULTS if roadmap.trap_name is None else TRAPS / roadmap.trap_name
+    return results / f"{arm}-{block}"
 
 
 @contextmanager
@@ -135,7 +146,7 @@ def _locked(folder: Path) -> Generator[None]:
 
 def _started(arm: str, block: int, roadmap: Roadmap, *, claude_alone: bool) -> Trajectory:  # noqa: PLR0913 -- a bundle of the arm, the block and the roadmap would serve only this call
     """Start the container of a new trajectory, and prepare its repository."""
-    folder = trajectory_folder(arm, block)
+    folder = trajectory_folder(arm, block, roadmap)
     if (folder / CONTAINER_FILE).exists() or (folder / RECORDS_FILE).exists():
         raise RunError(f"{folder} already holds a trajectory: continue it with --resume")
     files = token_files(CLAUDE_TOKEN_FILE)
@@ -171,7 +182,7 @@ def _resumed(arm: str, block: int, roadmap: Roadmap) -> Trajectory:
     stopped before its repository was ready, so it cannot continue. A finished trajectory has no
     container any more. The arm can change the token files of the container, and the human can
     change the token files of the host, so the written tokens are the values of both."""
-    folder = trajectory_folder(arm, block)
+    folder = trajectory_folder(arm, block, roadmap)
     if not (folder / CONTAINER_FILE).exists():
         raise RunError(f"{folder} holds no trajectory to resume")
     name = (folder / CONTAINER_FILE).read_text(encoding="utf-8").strip()
@@ -338,7 +349,7 @@ def _step(trajectory: Trajectory, item: Item) -> None:
     handover = next((record for record in done if isinstance(record, Handover) and record.item == item.id), None)
     fresh = handover is None
     if handover is None:
-        _check_pilot_limit()
+        _check_pilot_limit(trajectory)
         handover = arms.hand_over(trajectory, item)
     step = opened(trajectory, handover, fresh=fresh)
     arms.work(step, item)
@@ -373,7 +384,7 @@ def _record(step: Step, item: Item) -> None:
             block=trajectory.block,
             item=item.id,
             task=item.task,
-            stops=tuple(progress.stops),
+            stops=human.typed_stops(progress.stops, transcripts, handover.at),
             waits=tuple(progress.waits),
             tokens=tokens,
             start=handover.at,
@@ -417,15 +428,30 @@ def step_tokens(transcripts: Path, sessions: tuple[str, ...] | None, start: date
     )
 
 
-def _check_pilot_limit() -> None:
-    """Raise `PilotLimitError` when the list price of the finished steps of every trajectory of
-    `RESULTS` reaches `PILOT_LIMIT_DOLLARS`."""
-    dollars = cost_of(summed_usage(step.tokens for _, step in records.steps(RESULTS))).dollars
-    if dollars >= PILOT_LIMIT_DOLLARS:
+def _check_pilot_limit(trajectory: Trajectory) -> None:
+    """Raise `PilotLimitError` when the list price of the finished steps reaches the limit: of every
+    trajectory of `RESULTS` for a roadmap that is no trap roadmap, and of every pilot block of `TRAPS`
+    for a pilot block of a trap roadmap. A later block of a trap roadmap has no limit here."""
+    if trajectory.roadmap.trap is None:
+        steps, limit, spent = records.steps(RESULTS), PILOT_LIMIT_DOLLARS, "the pilot's finished steps"
+    elif _pilot_block(trajectory.block):
+        traps = sorted(folder for folder in TRAPS.glob("*") if folder.is_dir())
+        steps = [found for trap in traps for found in records.steps(trap) if _pilot_block(found[1].block)]
+        limit, spent = TRAP_PILOT_LIMIT_DOLLARS, "the finished steps of the traps' pilot blocks"
+    else:
+        return
+    dollars = cost_of(summed_usage(step.tokens for _, step in steps)).dollars
+    if dollars >= limit:
         raise PilotLimitError(
-            f"the list price of the pilot's finished steps is ${dollars:,.2f}, at or over the limit of "
-            f"${PILOT_LIMIT_DOLLARS:,}, so the driver hands out no new item"
+            f"the list price of {spent} is ${dollars:,.2f}, at or over the limit of ${limit:,}, so the driver "
+            "hands out no new item"
         )
+
+
+def _pilot_block(block: int) -> bool:
+    """Whether `block` is a pilot block of the trap roadmaps: the pilot block, or a block that
+    replaces a void block of the pilot."""
+    return block == TRAP_PILOT_BLOCK or block >= FIRST_REPLACEMENT_BLOCK
 
 
 def _checkpoint(trajectory: Trajectory, number: int, which: Literal["first", "second"]) -> CheckpointRecord:

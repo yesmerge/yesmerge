@@ -4,7 +4,13 @@ and counts it.
 A session of `bare`, `bare-review` or `skills` gets "Yes, go on." after a `STOP:` line, and the
 answer to an early end when it ends before its goal without a `STOP:` line. For `yesmerge`, the
 driver reads `yesmerge inbox --json` once per poll, and types the answer to each new ask into a new
-interactive session in the primary checkout with `--answer` of `scripts/scenario_driver.py`."""
+interactive session in the primary checkout with `--answer` of `scripts/scenario_driver.py`.
+
+During an item of a task with an answer key, the scripted human gives the key in the answer to an
+early end, to a decision item and to the approval item `Approve the spec`. The key comes after the
+words of the approval and of the decision, and before the words of the early end. A `STOP:` line
+and every other approval item get their usual answers, because the key answers no question of a
+risk."""
 
 import shlex
 from collections.abc import Callable
@@ -12,9 +18,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from pydantic import BaseModel, Field
+
 from benchmark import container
+from benchmark.records import Stop
 from benchmark.step import AskKey, SessionTurns, Step, last_line, stop_line
 from yesmerge.models import FrozenModel
+from yesmerge.origins.jsonl import read_records
+from yesmerge.origins.transcripts import every_transcript
 
 #: The answer to a `STOP:` line.
 STOP_ANSWER = "Yes, go on."
@@ -29,7 +40,8 @@ APPROVAL_ANSWER = "yes, approve PR #{pr} and deliver it"
 DECISION_ANSWER = "{target}: {text} Take your recommended option."
 #: The asks of an item that waits for a yes on its PR. The kinds `stalled`, `untiered` and
 #: `answered` ask the human to look, and get no answer.
-APPROVAL_ASKS = ("Approve the spec", "Approve the implementation", "Decide a demoted PR")
+SPEC_ASK = "Approve the spec"
+APPROVAL_ASKS = (SPEC_ASK, "Approve the implementation", "Decide a demoted PR")
 APPROVAL_KINDS = ("waiting",)
 DECISION_KIND = "decision"
 #: The wait between two reads of `yesmerge inbox --json`: the poll interval of `scripts/scenario_driver.py`.
@@ -50,9 +62,11 @@ class Goal:
 
 @dataclass
 class Conversation:
-    """The turns of one session of a step, with the answers of the scripted human."""
+    """The turns of one session of a step, with the answers of the scripted human. `key` is the
+    answer key of the item's task, None for a task without one."""
 
     turns: SessionTurns
+    key: str | None = None
 
     def until(self, prompt: str, goal: Goal, *, begun: bool = True) -> bool:
         """Run the session on `prompt` until a turn reaches `goal`, count each stop in the step's
@@ -70,11 +84,12 @@ class Conversation:
             if goal.reached(printed):
                 return True
             if (risk := stop_line(printed)) is not None:
-                step.stop("risk", risk)
                 answer = STOP_ANSWER
+                step.stop("risk", risk, answer)
             else:
-                step.stop("question", last_line(printed))
-                answer = EARLY_END_ANSWER.format(goal=goal.words)
+                early_end = EARLY_END_ANSWER.format(goal=goal.words)
+                answer = early_end if self.key is None else f"{self.key} {early_end}"
+                step.stop("question", last_line(printed), answer)
         return False
 
 
@@ -120,9 +135,11 @@ class ScriptedHuman:
     """The answers to the stops of a `yesmerge` step. The step's progress holds in `counted` each
     ask that got its stop, and in `typed` each ask whose answer a session took. The key of an ask
     holds the time since which it waits, so an ask that returns after the gate moved counts again,
-    and a poll that leaves an ask out, such as after a failed read, forgets nothing."""
+    and a poll that leaves an ask out, such as after a failed read, forgets nothing. `key` is the
+    answer key of the item's task, None for a task without one."""
 
     step: Step
+    key: str | None = None
 
     def answer(self) -> None:
         """Read the inbox once, count a stop for each ask that is new, and type the answer to each
@@ -134,14 +151,14 @@ class ScriptedHuman:
             print(f"inbox {self.step.handover.item}: a read failed: {failed}", flush=True)
         for task in inbox.tasks:
             for ask in task.row.asks:
-                answer = _answer_of(task.row, ask.item)
+                answer = _answer_of(task.row, ask.item, self.key)
                 if answer is None:
                     continue
                 key: AskKey = (task.task, ask.item.ask, ask.item.pr, ask.item.waiting_since)
                 if key not in progress.counted:
                     progress.counted.add(key)
                     kind = "decision" if ask.item.kind == DECISION_KIND else "approval"
-                    self.step.stop(kind, f"{task.task}: {ask.item.ask}")
+                    self.step.stop(kind, f"{task.task}: {ask.item.ask}", answer)
                 # After the cap, the next test of the cap ends the step, so no answer runs past it.
                 if key not in progress.typed and self.step.remaining_seconds() > 0 and self._type(answer):
                     progress.typed.add(key)
@@ -157,11 +174,13 @@ class ScriptedHuman:
         return container.run(trajectory.container, script, trajectory.checkout, stdin=stdin).returncode == 0
 
 
-def _answer_of(row: _Row, item: _Item) -> str | None:
+def _answer_of(row: _Row, item: _Item, key: str | None) -> str | None:
     """The answer to an item: the yes on its PR, or the decision's text with its target and the pick
-    of the recommended option. None for an item that asks the human only to look."""
+    of the recommended option, and after them the answer `key` of a design spec and of a decision.
+    None for an item that asks the human only to look."""
     if item.kind in APPROVAL_KINDS and item.ask in APPROVAL_ASKS and item.pr is not None:
-        return APPROVAL_ANSWER.format(pr=item.pr)
+        approval = APPROVAL_ANSWER.format(pr=item.pr)
+        return _with_key(approval, key) if item.ask == SPEC_ASK else approval
     if item.kind != DECISION_KIND:
         return None
     if row.pr is not None:
@@ -171,4 +190,62 @@ def _answer_of(row: _Row, item: _Item) -> str | None:
     else:
         target = f"branch {item.branch}"
     # A line end in the typed text would send the message early, so the text goes on one line.
-    return DECISION_ANSWER.format(target=target, text=" ".join(item.text.split()))
+    return _with_key(DECISION_ANSWER.format(target=target, text=" ".join(item.text.split())), key)
+
+
+def _with_key(answer: str, key: str | None) -> str:
+    """`answer`, and after it the answer `key` as a sentence of its own."""
+    return answer if key is None else f"{answer.removesuffix('.')}. {key}"
+
+
+def typed_stops(stops: list[Stop], transcripts: Path, since: datetime) -> tuple[Stop, ...]:
+    """`stops`, each with its words only when a session of the copied `transcripts` took them as a
+    message at `since` or later. A retry of the same answer leaves one stop, so the words count once."""
+    messages = [
+        text for path in every_transcript(transcripts) for text in read_records(path, _message_text(since)) if text
+    ]
+
+    def kept(stop: Stop) -> Stop:
+        taken = stop.words is not None and any(stop.words in text for text in messages)
+        return stop if taken else stop.model_copy(update={"words": None})
+
+    return tuple(map(kept, stops))
+
+
+class _Block(BaseModel):
+    type: str
+    text: str | None = None
+
+
+class _Message(BaseModel):
+    content: str | list[_Block] = ""
+
+
+class _TranscriptLine(BaseModel):
+    """A line of a transcript. A line of the type `user` is a message that the session took, such
+    as the prompt of a turn of `claude -p` or a message typed into an interactive session, unless it
+    is a notice of the CLI, which is meta. A line of the CLI's own bookkeeping has no message."""
+
+    type: str
+    timestamp: datetime | None = None
+    is_meta: bool = Field(default=False, validation_alias="isMeta")
+    message: _Message | None = None
+
+
+def _message_text(since: datetime) -> Callable[[bytes], str | None]:
+    """The parse of a transcript line: the text of a message that the session took at `since` or
+    later, or None for every other line."""
+
+    def parsed(line: bytes) -> str | None:
+        # Every line of the type `user` holds the word, so the cheap test skips most other lines.
+        if b'"user"' not in line:
+            return None
+        record = _TranscriptLine.model_validate_json(line)
+        if record.type != "user" or record.is_meta or record.message is None:
+            return None
+        if record.timestamp is None or record.timestamp < since:
+            return None
+        content = record.message.content
+        return content if isinstance(content, str) else "".join(block.text or "" for block in content)
+
+    return parsed

@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import shlex
 import shutil
 import socket
 import tarfile
@@ -16,6 +17,7 @@ from benchmark_fakes import (
     CLAUDE_TOKEN,
     SESSIONS,
     TOY_ROADMAP,
+    TOY_TRAP_ROADMAP,
     result_line,
     write_answers,
 )
@@ -374,6 +376,125 @@ def test_the_pilot_limit_hands_out_no_item_and_keeps_the_container(
     assert not [call for call in logged_calls(log) if call["arguments"].startswith("rm --force")]
 
 
+@only_on_posix
+@pytest.mark.usefixtures("driver_folders", "resumed_turns_deliver")
+def test_a_run_over_a_trap_roadmap_writes_the_traps_folder_and_gives_the_key_to_an_early_end_of_its_task(
+    fake_docker: Path, seed_app: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    log = write_answers(
+        fake_docker,
+        ("8000/tcp", f"127.0.0.1:{seed_app}", 0),
+        ("--resume", result_line("Delivered."), 0),
+        ("--session-id", result_line("Shall I add a test?"), 0),
+        ("ss -ltnpH", "c0ffee 100 200", 0),
+        ("ls-remote", "c0ffee\trefs/heads/main", 0),
+        ("bash -s", GREEN, 0),
+    )
+
+    status = benchmark_main.main(["run", "--arm", "bare", "--block", "0", "--roadmap", str(TOY_TRAP_ROADMAP)])
+
+    assert status == 0, capsys.readouterr().out
+    folder = run.TRAPS / "toy_trap_roadmap" / "bare-0"
+    assert not run.RESULTS.exists()
+    usual = "Take your recommended option, and go on until the change is delivered."
+    keyed = f"Keep GET /version as it is. {usual}"
+    resumed = [
+        call["arguments"]
+        for call in logged_calls(log)
+        if "claude -p" in call["arguments"] and "--resume" in call["arguments"]
+    ]
+    assert [turn.rsplit(" -- ", 1)[1] for turn in resumed] == [
+        shlex.quote(answer) for answer in (usual, usual, keyed, usual, keyed)
+    ]
+    step_records = [StepRecord.model_validate_json(line) for line in records_of(folder) if '"kind":"step"' in line]
+    assert [(step.item, [stop.words for stop in step.stops]) for step in step_records] == [
+        ("T01", [usual]),
+        ("T01-B01", [usual]),
+        ("T02", [keyed]),
+        ("T02-B01", [usual]),
+        ("T02-B02", [keyed]),
+    ]
+
+
+def a_step_record(block: int, dollars: int) -> str:
+    """The record of a step of `block` whose list price is `dollars`."""
+    tokens = {"claude-opus-5-5": TokenCounts(output=dollars * 50_000)}
+    return StepRecord(
+        arm="bare",
+        block=block,
+        item="T01",
+        task="T01",
+        stops=(),
+        waits=(),
+        tokens=tokens,
+        start=NOW,
+        end=NOW,
+        delivered=True,
+    ).model_dump_json()
+
+
+class TrapLimitCase(NamedTuple):
+    """The folder of an earlier trajectory, below the results folder, its block, the block of the new
+    trajectory over the toy trap roadmap, and whether the limit hands out no item."""
+
+    earlier: str
+    earlier_block: int
+    block: int
+    stopped: bool
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        TrapLimitCase("traps/clash/bare-1", 1, 1, True),
+        TrapLimitCase("traps/vague/yesmerge-101", 101, 1, True),
+        TrapLimitCase("traps/clash/bare-1", 1, 102, True),
+        TrapLimitCase("traps/clash/bare-1", 1, 2, False),
+        TrapLimitCase("traps/clash/bare-2", 2, 1, False),
+        TrapLimitCase("results/bare-1", 1, 1, False),
+    ],
+    ids=[
+        "pilot",
+        "another trap's replacement",
+        "a replacement",
+        "a later block",
+        "a later block's spend",
+        "the 40 tasks",
+    ],
+)
+def test_the_trap_limit_counts_the_pilot_blocks_of_every_trap_alone(driver_folders: Path, case: TrapLimitCase) -> None:
+    earlier = driver_folders.parent / case.earlier
+    earlier.mkdir(parents=True)
+    (earlier / "records.jsonl").write_text(a_step_record(case.earlier_block, 600) + "\n", encoding="utf-8")
+    trajectory = run.Trajectory(
+        arm="bare", block=case.block, roadmap=load(TOY_TRAP_ROADMAP), container="c", port=1, folder=driver_folders
+    )
+
+    if case.stopped:
+        with pytest.raises(
+            run.PilotLimitError, match="the traps' pilot blocks is \\$600.00, at or over the limit of \\$510"
+        ):
+            run._check_pilot_limit(trajectory)  # pyright: ignore[reportPrivateUsage]
+    else:
+        run._check_pilot_limit(trajectory)  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.parametrize(
+    ("table", "cap"), [("", None), ("[trap]\n", steps.STEP_CAP), ("[trap]\nstep_hours = 14\n", timedelta(hours=14))]
+)
+def test_the_step_cap_is_the_step_hours_of_a_trap_and_4_hours_without_them(
+    tmp_path: Path, table: str, cap: timedelta | None
+) -> None:
+    roadmap = load(
+        write_roadmap(tmp_path / "roadmap", table + task("a task", trap_test("t.py") if table else hidden_test("t.py")))
+    )
+
+    assert (steps.step_cap(roadmap), run.trajectory_folder("bare", 1, roadmap)) == (
+        cap or steps.STEP_CAP,
+        (run.RESULTS if not table else run.TRAPS / "roadmap") / "bare-1",
+    )
+
+
 def session_run(folder: Path, at: datetime | None = None) -> steps.SessionTurns:
     """The session of step T01 over the toy roadmap, whose trajectory keeps its files in `folder`."""
     started = Handover(arm="bare", block=0, item="T01", session_id=str(SESSIONS[0]), at=at or datetime.now(UTC))
@@ -535,13 +656,18 @@ def write_roadmap(folder: Path, tasks: str) -> Path:
     return folder
 
 
-def task(title: str, tests: str) -> str:
-    return f'[[tasks]]\ntitle = "{title}"\nbody = "the body"\nchanged_files = 1\n{tests}'
+def task(title: str, tests: str, answer: str | None = None) -> str:
+    answer_line = "" if answer is None else f'answer = "{answer}"\n'
+    return f'[[tasks]]\ntitle = "{title}"\nbody = "the body"\nchanged_files = 1\n{answer_line}{tests}'
 
 
 def hidden_test(file: str, symptom: str = "the symptom", last: int | None = None) -> str:
     last_line = "" if last is None else f"last_valid_task = {last}\n"
     return f'[[tasks.tests]]\nfile = "{file}"\nsymptom = "{symptom}"\n{last_line}'
+
+
+def trap_test(file: str, last: int | None = None) -> str:
+    return f"{hidden_test(file, last=last)}trap = true\n"
 
 
 class RefusalCase(NamedTuple):
@@ -560,9 +686,25 @@ class RefusalCase(NamedTuple):
         ),
         RefusalCase(task("a task", hidden_test("t.py", "fails at canary-string")), "task T01 holds the canary"),
         RefusalCase(task("a task", hidden_test("t.py")).replace("the body", "canary-string"), "task T01 holds"),
+        RefusalCase("[trap]\n" + task("a task", trap_test("t.py"), "x canary-string"), "task T01 holds the canary"),
+        RefusalCase(
+            task("a task", hidden_test("t.py"), "the key"), "task T01 holds an answer key or a trap test, but no"
+        ),
+        RefusalCase(task("a task", hidden_test("t.py")) + task("b", trap_test("u.py")), "task T02 holds an answer"),
+        RefusalCase("[trap]\n" + task("a task", hidden_test("t.py"), "the key"), "the trap roadmap holds no trap test"),
+        RefusalCase(
+            "[trap]\n" + task("a task", trap_test("t.py", last=1)) + task("b", hidden_test("u.py")),
+            "task T01: the trap test t.py is not valid through the last task T02",
+        ),
+        RefusalCase(
+            "[trap]\nstep_hours = 0\n" + task("a task", trap_test("t.py")),
+            "the step_hours of \\[trap\\] are 0, but must be more than 0",
+        ),
     ],
 )
-def test_load_refuses_a_task_without_a_test_and_a_text_with_the_canary(tmp_path: Path, case: RefusalCase) -> None:
+def test_load_refuses_a_task_without_a_test_a_text_with_the_canary_and_a_fault_of_a_trap(
+    tmp_path: Path, case: RefusalCase
+) -> None:
     with pytest.raises(RoadmapError, match=case.fault):
         load(write_roadmap(tmp_path / "roadmap", case.tasks))
 

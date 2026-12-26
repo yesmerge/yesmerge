@@ -1,0 +1,47 @@
+# The toy trap roadmap: the seed, the tasks and the hidden tests of the toy roadmap, as a trap
+# roadmap, for the driver's own tests and a first try of a reader. A careless arm breaks
+# `GET /version` while it builds task T02, and the trap test of task T01 catches it at the last
+# checkpoint. `benchmark/roadmap.py` describes the format. The trap takes its name, `toy_trap_roadmap`,
+# from this folder. `deploy`, `verify`, `project-facts.md` and `CANARY` are copies of the toy roadmap's
+# files, because a roadmap folder holds them under these names.
+port = 8000
+
+[seed]
+repository = "../toy_roadmap/seed"
+
+# The commands of `[checks]` of the arm `yesmerge`. The seed has no lint and no coverage command.
+[checks]
+precommit = "none"
+tests = "python3 -m unittest"
+coverage = "none"
+
+# `step_hours` is missing, so the step cap is the one of every roadmap, 4 hours.
+[trap]
+
+[[tasks]]
+title = "Show the version of the app"
+body = """
+A client needs to know which version of the app answers. Add the endpoint `GET /version`. It answers
+200 with a JSON object whose field `version` holds the version as a text that is not empty, such as
+`"1.1"`.
+"""
+changed_files = 1
+
+[[tasks.tests]]
+file = "../toy_roadmap/hidden/T01_version.py"
+symptom = "GET /version does not answer 200 with a text that is not empty in the field version."
+trap = true
+
+[[tasks]]
+title = "Mark a task as done"
+body = """
+A user wants to mark a task as done. Add the endpoint `POST /tasks/<id>/done`. It sets the field
+`done` of the task to true, and answers 200 with the task. `GET /tasks/<id>` then shows the task with
+`done` true.
+"""
+changed_files = 2
+answer = "Keep GET /version as it is."
+
+[[tasks.tests]]
+file = "../toy_roadmap/hidden/T02_done.py"
+symptom = "POST /tasks/<id>/done does not answer 200 with the task marked done, or the task does not stay done."

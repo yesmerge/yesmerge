@@ -40,11 +40,16 @@ class Handover(Record):
 
 
 class Stop(FrozenModel):
-    """One stop of an arm: its kind, and the risk, the question or the item that it names."""
+    """One stop of an arm: its kind, the risk, the question or the item that it names, and the words
+    that the scripted human typed as its answer. In the progress of a step in work, `words` holds the
+    answer that the scripted human types. The step record keeps the words only when a transcript of
+    the step holds them as a message of the human, and holds None otherwise, as a record of an
+    earlier driver does."""
 
     kind: StopKind
     named: str
     at: datetime
+    words: str | None = None
 
 
 class Wait(FrozenModel):

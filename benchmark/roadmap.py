@@ -13,7 +13,14 @@ A roadmap folder holds:
 audit of the transcripts.
 
 A hidden test is a Python program of the standard library only. It calls the app at the URL of the
-variable `APP_URL`, and exits 0 when the app passes. `benchmark/toy_roadmap/` is an example."""
+variable `APP_URL`, and exits 0 when the app passes. `benchmark/toy_roadmap/` is an example.
+
+A trap roadmap is a roadmap folder whose `roadmap.toml` holds the table `[trap]`, and the trap's name
+is the folder's name. `[trap]` can name `step_hours`, the step cap of the trap. In a trap roadmap, a
+task can hold `answer`, the answer key that the scripted human gives in the answers to the stops of
+its items. A hidden test with `trap = true` is a trap test, which shows whether the arm avoided the
+trap. Each trap roadmap holds a trap test, and each trap test is valid through the last task.
+`benchmark/toy_trap_roadmap/` is an example."""
 
 import tomllib
 from pathlib import Path
@@ -41,16 +48,26 @@ class HiddenTest(FrozenModel):
     file: Path
     symptom: str
     last_valid_task: int | None = None
+    #: Whether the test is a trap test of a trap roadmap.
+    trap: bool = False
 
 
 class Task(FrozenModel):
     """One roadmap task: the text that the arm gets, the count of files that upstream's change
-    touched, and its hidden tests."""
+    touched, its hidden tests, and in a trap roadmap its answer key, None for a task without one."""
 
     title: str
     body: str
     changed_files: int
     tests: tuple[HiddenTest, ...] = Field(default=())
+    answer: str | None = None
+
+
+class Trap(FrozenModel):
+    """The table `[trap]`, which marks a trap roadmap: the step cap of the trap in hours, None for
+    the step cap of every other roadmap."""
+
+    step_hours: float | None = None
 
 
 class Seed(FrozenModel):
@@ -78,6 +95,7 @@ class _RoadmapFile(FrozenModel):
     port: int
     package: str | None = None
     checks: Checks | None = None
+    trap: Trap | None = None
     tasks: tuple[Task, ...]
 
 
@@ -92,7 +110,14 @@ class Roadmap(FrozenModel):
     canary: str
     #: None for a roadmap on which only the arms without YesMerge run.
     checks: Checks | None
+    #: None for a roadmap that is no trap roadmap.
+    trap: Trap | None
     tasks: tuple[Task, ...]
+
+    @property
+    def trap_name(self) -> str | None:
+        """The name of a trap roadmap, which is the name of its folder, such as `clash`."""
+        return None if self.trap is None else self.folder.resolve().name
 
     @property
     def deploy(self) -> Path:
@@ -109,6 +134,12 @@ class Roadmap(FrozenModel):
     def last_valid_task(self, test: HiddenTest) -> int:
         """The number of the last task at which `test` is valid."""
         return len(self.tasks) if test.last_valid_task is None else test.last_valid_task
+
+    def answer_key(self, task: str) -> str | None:
+        """The answer key of the roadmap task whose id is `task`, such as `T03`. None for a task
+        without one, and for the app task."""
+        number = task_number(task)
+        return None if number == 0 else self.tasks[number - 1].answer
 
 
 def item_id(number: int) -> str:
@@ -132,26 +163,58 @@ def bug_report_id(after: str, task: str) -> str:
 
 
 def load(folder: Path) -> Roadmap:
-    """Load the roadmap folder `folder`. Refuse a task without a hidden test, and a task text or a
-    symptom line that holds the canary."""
+    """Load the roadmap folder `folder`. Refuse a task without a hidden test, and a task text, an
+    answer key or a symptom line that holds the canary. Refuse also each fault of a trap that
+    `_check_trap` names."""
     parsed = _RoadmapFile.model_validate(tomllib.loads((folder / ROADMAP_FILE).read_text(encoding="utf-8")))
     canary = (folder / CANARY_FILE).read_text(encoding="utf-8").strip()
     for number, task in enumerate(parsed.tasks, start=1):
         _check_task(task, canary, f"{folder}: task {item_id(number)}")
-    return Roadmap(
+    roadmap = Roadmap(
         folder=folder,
         seed=parsed.seed,
         port=parsed.port,
         package=parsed.package,
         canary=canary,
         checks=parsed.checks,
+        trap=parsed.trap,
         tasks=parsed.tasks,
     )
+    _check_trap(roadmap)
+    return roadmap
 
 
 def _check_task(task: Task, canary: str, name: str) -> None:
     if not task.tests:
         raise RoadmapError(f"{name} has no hidden test")
-    texts = [task.title, task.body, *(test.symptom for test in task.tests)]
+    texts = [task.title, task.body, task.answer or "", *(test.symptom for test in task.tests)]
     if any(canary in text for text in texts):
-        raise RoadmapError(f"{name} holds the canary in its text or in a symptom line")
+        raise RoadmapError(f"{name} holds the canary in its text, in its answer key or in a symptom line")
+
+
+def _check_trap(roadmap: Roadmap) -> None:
+    """Refuse an answer key or a trap test outside a trap roadmap, a trap roadmap without a trap
+    test, a trap test that is not valid through the last task, and a step cap of 0 hours or less."""
+    numbered = list(enumerate(roadmap.tasks, start=1))
+    if roadmap.trap is None:
+        keyed = [
+            number for number, task in numbered if task.answer is not None or any(test.trap for test in task.tests)
+        ]
+        if keyed:
+            raise RoadmapError(
+                f"{roadmap.folder}: task {item_id(keyed[0])} holds an answer key or a trap test, but no [trap]"
+            )
+        return
+    traps = [(number, test) for number, task in numbered for test in task.tests if test.trap]
+    if not traps:
+        raise RoadmapError(f"{roadmap.folder}: the trap roadmap holds no trap test")
+    last = len(roadmap.tasks)
+    for number, test in traps:
+        if roadmap.last_valid_task(test) < last:
+            raise RoadmapError(
+                f"{roadmap.folder}: task {item_id(number)}: the trap test {test.file.as_posix()} is not valid "
+                f"through the last task {item_id(last)}"
+            )
+    hours = roadmap.trap.step_hours
+    if hours is not None and hours <= 0:
+        raise RoadmapError(f"{roadmap.folder}: the step_hours of [trap] are {hours:g}, but must be more than 0")
