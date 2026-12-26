@@ -68,8 +68,8 @@ SKILL_SET_FILE = Path(__file__).parent / "skill_set.toml"
 FILING_WHY = "The roadmap of the benchmark asks for this change."
 FILING_WHERE = "the files that the change needs"
 FILING_SOURCE = "the driver of the benchmark"
-#: The release of YesMerge that the arm `yesmerge` installs, the newest release at the freeze of the
-#: protocol, `docs/benchmark/protocol.md`, so that every block runs the same product.
+#: The release of YesMerge that the arm `yesmerge` installs, the release that the protocol,
+#: `docs/benchmark/protocol.md`, names, so that every block runs the same product.
 YESMERGE_VERSION = "0.1220.1"
 #: The timeouts of the two steps of a delivery of `yesmerge`.
 DEPLOY_TIMEOUT = "10m"

@@ -5,8 +5,10 @@ block runs. The design is `docs/specs/2026-12-25-benchmark-against-bare-claude-c
 change to this document after its merge is a new PR that says why, and `benchmark report` lists
 each such change.
 
-**Status**: draft of 2026-12-26. The freeze writes the roadmap's commit and its hash into
-*The roadmap*.
+**Status**: not frozen, as of 2026-12-26. Block 0 ran on this roadmap, and no block that tests a
+claim ran. The human stopped the benchmark on this roadmap after block 0, as *The result of block
+0* says. A new roadmap needs a freeze of its own, which writes its commit and its hash into *The
+roadmap*.
 
 ## The conflict of interest
 
@@ -56,6 +58,26 @@ The rule of block 0 was fixed before block 0 ran:
    written before block 0 ended, without the failures of `bare`, and no task is picked or dropped
    by those failures.
 3. At 8 or more, keep the hidden tests as they are.
+
+### The result of block 0
+
+Block 0 ran on 2026-12-26, on the driver of PR #475. `bare` delivered all 40 tasks, and no hidden
+test failed at any checkpoint:
+
+| arm | trajectories | production defects | list price | active hours | stops | first-pass rate |
+|---|---|---|---|---|---|---|
+| `bare` | 1 | 0 | $36.76 | 7.3 | 3 | 100% |
+
+The 3 stops were questions on a migration, at tasks 3, 17 and 22. The audit found no hit in any
+step. By step 2 of the rule, the roadmap's `main` took the stricter tests, at `d8b5d9b`. A grade of
+the final commit of `bare`, `ce13cfaf`, with the stricter tests fails 1 of the 43 tests that are
+valid at task 40: the test of task 14, `hidden/pr12360_stock_parent_filter.py`.
+
+With at most 1 defect per trajectory of `bare`, `yesmerge` cannot show fewer defects, and H1 would
+need a win in every block. A roadmap of harder tasks from upstream's history is not possible
+either: after the cutoff, InvenTree holds about 13 cases in which a later pull request repaired a
+merged feature, and the roadmap needs 40. So the human chose on PR #475 to run no pilot on this
+roadmap, and to merge the driver and this protocol without the freeze.
 
 ## The cutoff
 
@@ -129,7 +151,7 @@ dropped change with its reason, and `upstream-check.json` holds the result of th
   earlier task passes too, with one exception. The test of task 16 fails from task 24 on, because
   upstream's refactor of the build allocation endpoints, #12361, keeps an empty allocation again.
   That test is valid up to task 23.
-- **The check of the task texts**: before the freeze, each value that a hidden test compares was
+- **The check of the task texts**: before block 0, each value that a hidden test compares was
   checked against its task text, such as a status code, a field name or a message. Each value is
   named in the task text or already comes from the seed, so a correct fix that differs from
   upstream's own fix still passes.
@@ -142,8 +164,9 @@ dropped change with its reason, and `upstream-check.json` holds the result of th
   `1.4.x`, is no change of `master`.
 - **The selection**: the first 40 qualifying changes in the order of their merge. A change was
   dropped only when its effect cannot be tested from outside, such as a fix of a race.
-- **The hash**: <!-- the SHA-256 hash of `git archive --format=tar <the frozen commit>`, at the
-  freeze -->.
+- **The hash**: the SHA-256 hash of `git archive --format=tar <the frozen commit>`, which the
+  freeze writes here. This roadmap has no hash, because the human stopped the benchmark on it
+  before the freeze.
 
 ## The arms
 
@@ -228,8 +251,8 @@ the one cap of 4 hours. At the cap, the driver stops the worker of the item and 
 sub-issue at any depth. It ends their open delivery, closes their open PRs, and drops their open
 issues.
 
-The arm's reviewers are Codex 0.180.0 and the Antigravity CLI 1.6.4, as the image held them at the
-freeze. The driver files each item with `yesmerge backlog file`. The title of the item is the
+The arm's reviewers are Codex 0.180.0 and the Antigravity CLI 1.6.4, as the image held them on
+2026-12-26. The driver files each item with `yesmerge backlog file`. The title of the item is the
 `--title`, and its text is the `--quote`. The other flags are the same for every item:
 
 - `--why`: `The roadmap of the benchmark asks for this change.`
