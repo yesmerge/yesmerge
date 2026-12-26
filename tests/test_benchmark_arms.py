@@ -696,11 +696,15 @@ def test_the_tokens_of_a_step_count_its_sessions_or_every_session_of_its_time(
     assert tokens["claude-opus-5-5"].output == output
 
 
-def test_the_step_record_of_a_yesmerge_item_adds_the_tokens_of_its_codex_and_gemini_reviews(
+def test_the_step_record_of_a_yesmerge_item_adds_the_tokens_of_its_codex_and_gemini_reviews_and_its_catches(
     fake_docker: Path, tmp_path: Path
 ) -> None:
     usage = {"gpt-6.1-sol": {"input": 5, "output": 6, "cache_read": 7}}
-    log = write_answers(fake_docker, ("yesmerge sql --readonly", f"session_id\tusage\ncodex-1\t{json.dumps(usage)}", 0))
+    log = write_answers(
+        fake_docker,
+        ("FROM evidence_checks", f"{yesmerge_step.CATCHES_HEADER}\nstage D, tests\t1\nstage E, code\t2", 0),
+        ("yesmerge sql --readonly", f"session_id\tusage\ncodex-1\t{json.dumps(usage)}", 0),
+    )
     trajectory = a_trajectory("yesmerge", tmp_path / "folder")
     handover = Handover(arm="yesmerge", block=0, item="T01", issue=5, at=NOW)
     # The worker's session, whose transcript the fake Docker then copies out with the step's transcripts.
@@ -711,14 +715,20 @@ def test_the_step_record_of_a_yesmerge_item_adds_the_tokens_of_its_codex_and_gem
     (record,) = [record for record in trajectory.records() if isinstance(record, StepRecord)]
     assert record.tokens["gpt-6.1-sol"] == TokenCounts(input=5, output=6, cache_read=7)
     assert record.tokens["claude-opus-5-5"].output == 2 * USAGE["output_tokens"]
-    (read,) = [call["arguments"] for call in logged_calls(log) if "yesmerge sql" in call["arguments"]]
-    assert utc_text(NOW) in read
+    assert record.catches == {"stage D, tests": 1, "stage E, code": 2}
+    reads = [call["arguments"] for call in logged_calls(log) if "yesmerge sql" in call["arguments"]]
+    assert len(reads) == 2
+    assert all(utc_text(NOW) in read for read in reads)
 
 
 def test_the_token_window_of_a_yesmerge_step_starts_at_the_end_of_the_step_before(
     fake_docker: Path, tmp_path: Path
 ) -> None:
-    log = write_answers(fake_docker, ("yesmerge sql --readonly", "session_id\tusage", 0))
+    log = write_answers(
+        fake_docker,
+        ("FROM evidence_checks", yesmerge_step.CATCHES_HEADER, 0),
+        ("yesmerge sql --readonly", "session_id\tusage", 0),
+    )
     trajectory = a_trajectory("yesmerge", tmp_path / "folder")
     before = NOW - timedelta(minutes=10)
     trajectory.write(
@@ -744,9 +754,9 @@ def test_the_token_window_of_a_yesmerge_step_starts_at_the_end_of_the_step_befor
 
     run._record(a_step(trajectory, handover, steps.Progress(saved_at=NOW, delivered=True)), ITEM)  # pyright: ignore[reportPrivateUsage]
 
-    (read,) = [call["arguments"] for call in logged_calls(log) if "yesmerge sql" in call["arguments"]]
-    assert utc_text(before) in read
-    assert utc_text(NOW) not in read
+    reads = [call["arguments"] for call in logged_calls(log) if "yesmerge sql" in call["arguments"]]
+    assert len(reads) == 2
+    assert all(utc_text(before) in read and utc_text(NOW) not in read for read in reads)
     (record,) = [record for record in trajectory.records() if isinstance(record, StepRecord) and record.item == "T01"]
     assert record.start == NOW
     assert record.tokens["claude-opus-5-5"].output == 2 * USAGE["output_tokens"]

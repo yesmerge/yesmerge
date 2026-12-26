@@ -54,6 +54,36 @@ CODEX_AND_GEMINI_TOKENS_QUERY = (
 )
 #: The column names that `yesmerge sql` prints first for `CODEX_AND_GEMINI_TOKENS_QUERY`.
 CODEX_AND_GEMINI_TOKENS_HEADER = "session_id\tusage"
+#: The catches that the cycle database recorded at or after `{start}` and before `{end}`, as the
+#: count of each catch's label. A catch is the event after which the cycle asks the worker for a fix:
+#: - `stage D, <the check>`: a row of `evidence_checks` that failed. A rerun at the same head
+#:   replaces the row, so a failed row stands only when the head moved on or the step ended.
+#: - `stage B, <the artifact>` and `stage E, code`: a finding of the triage's gate `none` that the
+#:   worker fixed. A finding counts once per PR, by its dedup key, and a finding that names the same
+#:   defect as an earlier one counts with that one.
+#: - `stage G`: a delivery that merged, at step `{merged}` or later, and that `yesmerge resolve`
+#:   closed for a reason other than `{cap}`.
+#: - `signal <the signal>, <the answer>`: a direction check of a PR or a file that answered.
+#: `{cap}` holds its quotes doubled, as SQL writes them in a text.
+CATCHES_QUERY = (
+    "SELECT catch, count(*) FROM ("
+    "SELECT 'stage D, ' || \"check\" AS catch FROM evidence_checks "
+    "WHERE passed = 0 AND at >= '{start}' AND at < '{end}' "
+    "UNION ALL SELECT catch FROM (SELECT DISTINCT CASE review_findings.artifact WHEN 'code' THEN 'stage E, code' "
+    "ELSE 'stage B, ' || review_findings.artifact END AS catch, review_runs.work_item_id, review_findings.dedup_key "
+    "FROM review_findings JOIN review_runs ON review_runs.id = review_findings.run_id "
+    "WHERE review_findings.gate_failed = 'none' AND review_findings.same_defect_as IS NULL "
+    "AND review_findings.fix_disposition IN ('as-proposed', 'adapted', 'replaced') "
+    "AND review_runs.recorded_at >= '{start}' AND review_runs.recorded_at < '{end}') "
+    "UNION ALL SELECT 'stage G' FROM deliveries JOIN work_items ON work_items.id = deliveries.work_item_id "
+    "WHERE deliveries.stage >= {merged} AND work_items.outcome = 'resolved' AND deliveries.note <> '{cap}' "
+    "AND deliveries.closed_at >= '{start}' AND deliveries.closed_at < '{end}' "
+    "UNION ALL SELECT 'signal ' || signal || ', ' || answer FROM challenges "
+    "WHERE kind IN ('pr', 'file') AND recorded_at >= '{start}' AND recorded_at < '{end}'"
+    ") GROUP BY catch ORDER BY catch"
+)
+#: The column names that `yesmerge sql` prints first for `CATCHES_QUERY`.
+CATCHES_HEADER = "catch\tcount(*)"
 
 
 class _PullRequest(FrozenModel):
@@ -220,14 +250,30 @@ def codex_and_gemini_tokens(trajectory: Trajectory, start: datetime, end: dateti
     each session counts once, with its newest run. A Claude run leaves the column empty, and the
     step's transcripts count its tokens."""
     query = CODEX_AND_GEMINI_TOKENS_QUERY.format(start=utc_text(start), end=utc_text(end))
+    sessions = dict(_sql_rows(trajectory, query, CODEX_AND_GEMINI_TOKENS_HEADER))
+    return summed_usage(_USAGE.validate_json(usage) for usage in sessions.values())
+
+
+def catches(trajectory: Trajectory, start: datetime, end: datetime) -> dict[str, int]:
+    """The count of each catch of `CATCHES_QUERY` that the container's cycle database recorded from
+    `start` up to `end`, by the catch's label. The window is the token window of the step, as
+    `codex_and_gemini_tokens` reads it, so each catch counts in one step only."""
+    query = CATCHES_QUERY.format(
+        start=utc_text(start), end=utc_text(end), merged=int(DeliveryStep.MERGED), cap=CAP_REASON.replace("'", "''")
+    )
+    return {label: int(count) for label, count in _sql_rows(trajectory, query, CATCHES_HEADER)}
+
+
+def _sql_rows(trajectory: Trajectory, query: str, header: str) -> list[tuple[str, str]]:
+    """The two columns of each row that `yesmerge sql --readonly` prints for `query` in the
+    container. Refuse an output whose first line is not `header`, the names of the two columns."""
     printed = container.checked_run(
         trajectory.container, f"yesmerge sql --readonly {shlex.quote(query)}", trajectory.checkout
     )
-    header, *rows = printed.splitlines()
-    if header != CODEX_AND_GEMINI_TOKENS_HEADER:
-        raise RunError(f"yesmerge sql printed the columns {header!r} in place of {CODEX_AND_GEMINI_TOKENS_HEADER!r}")
-    sessions = dict(row.split("\t") for row in rows)
-    return summed_usage(_USAGE.validate_json(usage) for usage in sessions.values())
+    first, *rows = printed.splitlines()
+    if first != header:
+        raise RunError(f"yesmerge sql printed the columns {first!r} in place of {header!r}")
+    return [(first_column, second_column) for first_column, second_column in (row.split("\t") for row in rows)]
 
 
 def _read[Model: FrozenModel](model: type[Model], trajectory: Trajectory, script: str) -> list[Model]:

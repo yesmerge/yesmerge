@@ -347,10 +347,11 @@ def _step(trajectory: Trajectory, item: Item) -> None:
 
 def _record(step: Step, item: Item) -> None:
     """Copy the transcripts of the step out, and write its step record. The tokens of a `yesmerge`
-    step add the tokens of its Codex and Gemini runs, of the reviews and of the direction check. The
-    token window of a step starts at the end of the trajectory's newest step record, so that the
-    windows of consecutive steps meet and the time of a checkpoint between them counts too. The first
-    step's window starts at its hand-over."""
+    step add the tokens of its Codex and Gemini runs, of the reviews and of the direction check, and
+    its record adds the catches of the cycle in the same window. The token window of a step starts
+    at the end of the trajectory's newest step record, so that the windows of consecutive steps meet
+    and the time of a checkpoint between them counts too. The first step's window starts at its
+    hand-over."""
     trajectory, handover, progress = step.trajectory, step.handover, step.progress
     transcripts = trajectory.folder / "transcripts" / item.id
     shutil.rmtree(transcripts, ignore_errors=True)
@@ -365,8 +366,10 @@ def _record(step: Step, item: Item) -> None:
     end = datetime.now(UTC)
     since = max((record.end for record in trajectory.records() if isinstance(record, StepRecord)), default=handover.at)
     tokens = step_tokens(transcripts, sessions, since, end)
+    catches: dict[str, int] = {}
     if trajectory.arm == "yesmerge":
         tokens = summed_usage([tokens, yesmerge_step.codex_and_gemini_tokens(trajectory, since, end)])
+        catches = yesmerge_step.catches(trajectory, since, end)
     trajectory.write(
         StepRecord(
             arm=trajectory.arm,
@@ -387,6 +390,7 @@ def _record(step: Step, item: Item) -> None:
             ),
             review=arms.review_of(step),
             interrupted=progress.interrupted,
+            catches=catches,
         )
     )
     step.progress_file.unlink(missing_ok=True)

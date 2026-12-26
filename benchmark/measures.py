@@ -64,6 +64,8 @@ class Measures:
     source_lines: int | None
     cognitive_complexity: int
     audit_hits: tuple[str, ...] | None
+    #: The count of each catch of the cycle over every step, by its label, as the step records hold it.
+    catches: dict[str, int]
 
     @property
     def void(self) -> bool:
@@ -153,6 +155,7 @@ def measures(records: TrajectoryRecords, roadmap: Roadmap) -> Measures:
         source_lines=ending.source_lines,
         cognitive_complexity=ending.cognitive_complexity,
         audit_hits=ending.audit_hits,
+        catches=dict(sum((Counter(step.catches) for step in records.steps), Counter[str]())),
     )
 
 

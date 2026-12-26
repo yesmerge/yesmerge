@@ -379,6 +379,39 @@ def test_the_first_pass_rate_splits_by_the_size_of_the_change(tmp_path: Path) ->
     )
 
 
+def with_catches(records: list[AnyRecord], *counts: dict[str, int]) -> list[AnyRecord]:
+    """`records` with the catches `counts` in its step records, in their order."""
+    steps = iter(counts)
+    return [
+        record.model_copy(update={"catches": next(steps)}) if isinstance(record, StepRecord) else record
+        for record in records
+    ]
+
+
+def test_the_report_sums_the_catches_of_each_trajectory_by_stage_and_signal(tmp_path: Path) -> None:
+    roadmap = load(TOY_ROADMAP)
+    yesmerge = with_catches(
+        trajectory_records(Owner("yesmerge", 1), {}),
+        {"stage E, code": 2, "stage D, tests": 1},
+        {"stage E, code": 1, "signal failed-fixes, change": 1},
+    )
+    chosen = [
+        measures.measures(measures.read_trajectory(write_trajectory(tmp_path, records)), roadmap)
+        for records in (trajectory_records(BARE, {}), yesmerge)
+    ]
+
+    printed = report.report(chosen, roadmap, pilot=True)
+
+    assert (
+        "catches by stage and signal:\n"
+        "arm       block  catch                        count\n"
+        "yesmerge  1      signal failed-fixes, change      1\n"
+        "yesmerge  1      stage D, tests                   1\n"
+        "yesmerge  1      stage E, code                    3\n" in printed
+    )
+    assert "catches by stage and signal: none" in report.report(chosen[:1], roadmap, pilot=True)
+
+
 def test_the_report_lists_each_change_of_the_protocol_after_its_merge(repository_folder: Path) -> None:
     protocol = repository_folder / report.PROTOCOL
     protocol.parent.mkdir(parents=True)
