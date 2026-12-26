@@ -15,7 +15,6 @@ from benchmark import container
 from benchmark.records import Cap
 from benchmark.trajectory import RunError, Trajectory
 from yesmerge.domain.backlog import parse_body
-from yesmerge.domain.direction import defect_roots
 from yesmerge.domain.pricing import summed_usage
 from yesmerge.models import FrozenModel
 from yesmerge.models.deliveries import DeliveryStep
@@ -40,20 +39,21 @@ SUB_ISSUES = "gh api 'repos/{{owner}}/{{repo}}/issues/{issue}/sub_issues?per_pag
 #: The most issues that one list of the repository reads.
 ISSUE_LIST_LIMIT = 1000
 _USAGE: TypeAdapter[UsageByModel] = TypeAdapter(UsageByModel)
-#: The session and the tokens of each Codex and Gemini run that the cycle database recorded at or
-#: after `{start}` and before `{end}`. The runs are the review runs of `review_runs` and the runs of
-#: the direction check. `challenges` and `shadow_rankings` hold the runs of the direction check that
-#: answered, and `failed_challenge_runs` holds those that failed. Each table writes in `recorded_at`
-#: the time of the write. The column `usage` holds the tokens of a run, and stays NULL for a Claude
-#: run. `yesmerge sql` takes no parameters, and the text of `utc_text` holds no quote.
+#: The session and the tokens of each Codex and Gemini run that the cycle database holds with a time
+#: at or after `{start}` and before `{end}`. The runs are the review runs of `review_runs` and the
+#: runs of the direction check. `challenges` holds the runs of the direction check that answered, and
+#: `failed_challenge_runs` holds those that failed. The time of a review run is its `recorded_at`, the
+#: time of the write of its row. The time of a run of the direction check is its `ended_at`, because
+#: the schema of `YESMERGE_VERSION` of `benchmark.arms`, at migration 0045, holds no `recorded_at` in
+#: those two tables. The column `usage` holds the tokens of a run, and stays NULL for a Claude run.
+#: `yesmerge sql` takes no parameters, and the text of `utc_text` holds no quote.
 CODEX_AND_GEMINI_TOKENS_QUERY = (
     "SELECT session_id, usage FROM ("
-    "SELECT reviewer_session_id AS session_id, usage, recorded_at, 0 AS source, id FROM review_runs "
-    "UNION ALL SELECT session_id, usage, recorded_at, 1, id FROM challenges "
-    "UNION ALL SELECT session_id, usage, recorded_at, 2, id FROM failed_challenge_runs "
-    "UNION ALL SELECT session_id, usage, recorded_at, 3, id FROM shadow_rankings"
-    ") WHERE recorded_at >= '{start}' AND recorded_at < '{end}' AND usage IS NOT NULL AND session_id IS NOT NULL "
-    "ORDER BY recorded_at, source, id"
+    "SELECT reviewer_session_id AS session_id, usage, recorded_at AS at, 0 AS source, id FROM review_runs "
+    "UNION ALL SELECT session_id, usage, ended_at, 1, id FROM challenges "
+    "UNION ALL SELECT session_id, usage, ended_at, 2, id FROM failed_challenge_runs"
+    ") WHERE at >= '{start}' AND at < '{end}' AND usage IS NOT NULL AND session_id IS NOT NULL "
+    "ORDER BY at, source, id"
 )
 #: The column names that `yesmerge sql` prints first for `CODEX_AND_GEMINI_TOKENS_QUERY`.
 CODEX_AND_GEMINI_TOKENS_HEADER = "session_id\tusage"
@@ -76,11 +76,11 @@ CATCHES_QUERY = (
 )
 #: The column names that `yesmerge sql` prints first for `CATCHES_QUERY`.
 CATCHES_HEADER = "catch\tcount(*)"
-#: Each finding of the review: its work item, its artifact, its dedup key, the dedup key that its
-#: `same_defect_as` names or else its own, and 1 when the triage passed it and the worker fixed it.
+#: Each finding of the review: its work item, its artifact, its dedup key, and 1 when the triage
+#: passed it and the worker fixed it. The schema of `YESMERGE_VERSION` of `benchmark.arms` holds no
+#: `same_defect_as`, so the dedup key alone names the defect of a finding.
 FINDINGS_QUERY = (
     "SELECT review_runs.work_item_id, review_findings.artifact, review_findings.dedup_key, "
-    "coalesce(review_findings.same_defect_as, review_findings.dedup_key) AS same_defect_as, "
     "review_findings.gate_failed = 'none' AND review_findings.fix_disposition IN ('as-proposed', 'adapted', 'replaced') "
     "AS fixed FROM review_findings JOIN review_runs ON review_runs.id = review_findings.run_id "
     "ORDER BY review_findings.id"
@@ -88,7 +88,7 @@ FINDINGS_QUERY = (
 #: The label of a fixed defect of the review, by the artifact of its finding.
 REVIEW_CATCHES = {"code": "stage E, code", "spec": "stage B, spec", "plan": "stage B, plan"}
 #: The column names that `yesmerge sql` prints first for `FINDINGS_QUERY`.
-FINDINGS_HEADER = "work_item_id\tartifact\tdedup_key\tsame_defect_as\tfixed"
+FINDINGS_HEADER = "work_item_id\tartifact\tdedup_key\tfixed"
 
 
 class _PullRequest(FrozenModel):
@@ -246,12 +246,14 @@ def issue_of_item(trajectory: Trajectory, item: str) -> int | None:
 
 
 def codex_and_gemini_tokens(trajectory: Trajectory, start: datetime, end: datetime) -> UsageByModel:
-    """The tokens of the Codex and Gemini runs recorded from `start` up to `end`, the review runs and
-    the runs of the direction check, answered or failed. `yesmerge sql` reads them from the
-    container's cycle database. The window takes the runs of every issue that the step's worker filed
-    too, as `step_tokens` of `benchmark.run` takes every Claude session of the window. The time of its
-    record puts each run into one step only, and `_record` of `benchmark.run` starts each window at
-    the end of the one before. The column `usage` of a run holds the tokens of its whole session, so
+    """The tokens of the Codex and Gemini runs whose time lies from `start` up to `end`, the review
+    runs and the runs of the direction check, answered or failed. `CODEX_AND_GEMINI_TOKENS_QUERY`
+    gives the time of each run. `yesmerge sql` reads them from the container's cycle database. The
+    window takes the runs of every issue that the step's worker filed too, as `step_tokens` of
+    `benchmark.run` takes every Claude session of the window. The time of a run puts the run into one
+    step only, and `_record` of `benchmark.run` starts each window at the end of the one before. A run
+    of the direction check that ends before `end` and whose row YesMerge writes after this read counts
+    in no step. The column `usage` of a run holds the tokens of its whole session, so
     each session counts once, with its newest run. A Claude run leaves the column empty, and the
     step's transcripts count its tokens."""
     query = CODEX_AND_GEMINI_TOKENS_QUERY.format(start=utc_text(start), end=utc_text(end))
@@ -272,14 +274,12 @@ def catches(trajectory: Trajectory) -> dict[str, int]:
 
 def _fixed_defects(findings: list[list[str]]) -> Counter[str]:
     """The count of fixed defects of the review, by the label of `REVIEW_CATCHES`, from the rows of
-    `FINDINGS_QUERY`. `defect_roots` joins the dedup keys of one defect, whatever run linked them,
-    and a defect counts once per PR when one of its findings is fixed. The label is the artifact of
-    the first fixed finding of the defect."""
-    roots = defect_roots((key, first) for _, _, key, first, _ in findings)
+    `FINDINGS_QUERY`. A defect is one dedup key of one PR, and it counts once when one of its
+    findings is fixed. The label is the artifact of the first fixed finding of the defect."""
     labels: dict[tuple[str, str], str] = {}
-    for item, artifact, key, _, fixed in findings:
+    for item, artifact, key, fixed in findings:
         if fixed == "1":
-            labels.setdefault((item, roots.get(key, key)), REVIEW_CATCHES[artifact])
+            labels.setdefault((item, key), REVIEW_CATCHES[artifact])
     return Counter(labels.values())
 
 
