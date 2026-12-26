@@ -280,6 +280,7 @@ def test_same_cause_counts_the_installed_path_and_the_source_of_an_installed_fil
             report="",
             started_at=now,
             ended_at=now,
+            recorded_at=now,
         )
         for identifier, outside_path in enumerate(outside_paths, start=1)
     ]
@@ -818,6 +819,7 @@ def answer_row(signal: PullRequestSignal, event_key: str | None, answer: Answer 
         report="a report",
         started_at=datetime(2026, 10, 6, tzinfo=UTC),
         ended_at=datetime(2026, 10, 6, tzinfo=UTC),
+        recorded_at=datetime(2026, 10, 6, tzinfo=UTC),
         event_key=event_key,
     )
 

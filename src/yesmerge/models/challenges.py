@@ -112,9 +112,10 @@ class NewFailedChallengeRun(ChallengeSubject):
 
 
 class FailedChallengeRun(NewFailedChallengeRun):
-    """One stored failed run."""
+    """One stored failed run, with the time at which the store wrote it."""
 
     id: int
+    recorded_at: AwareDatetime
 
 
 class ChallengeRun(FrozenModel):
@@ -133,9 +134,10 @@ class ChallengeRun(FrozenModel):
 
 
 class Challenge(NewChallenge):
-    """One stored run."""
+    """One stored run, with the time at which the store wrote it, which can lie after `ended_at`."""
 
     id: int
+    recorded_at: AwareDatetime
 
     def names_event(self, signal: Signal, key: str) -> bool:
         """Whether the row answers the event of the signal with the key."""

@@ -700,9 +700,7 @@ def test_the_step_record_of_a_yesmerge_item_adds_the_tokens_of_its_codex_and_gem
     fake_docker: Path, tmp_path: Path
 ) -> None:
     usage = {"gpt-6.1-sol": {"input": 5, "output": 6, "cache_read": 7}}
-    log = write_answers(
-        fake_docker, ("yesmerge sql --readonly", f"reviewer_session_id\tusage\ncodex-1\t{json.dumps(usage)}", 0)
-    )
+    log = write_answers(fake_docker, ("yesmerge sql --readonly", f"session_id\tusage\ncodex-1\t{json.dumps(usage)}", 0))
     trajectory = a_trajectory("yesmerge", tmp_path / "folder")
     handover = Handover(arm="yesmerge", block=0, item="T01", issue=5, at=NOW)
     # The worker's session, whose transcript the fake Docker then copies out with the step's transcripts.
@@ -720,7 +718,7 @@ def test_the_step_record_of_a_yesmerge_item_adds_the_tokens_of_its_codex_and_gem
 def test_the_token_window_of_a_yesmerge_step_starts_at_the_end_of_the_step_before(
     fake_docker: Path, tmp_path: Path
 ) -> None:
-    log = write_answers(fake_docker, ("yesmerge sql --readonly", "reviewer_session_id\tusage", 0))
+    log = write_answers(fake_docker, ("yesmerge sql --readonly", "session_id\tusage", 0))
     trajectory = a_trajectory("yesmerge", tmp_path / "folder")
     before = NOW - timedelta(minutes=10)
     trajectory.write(
