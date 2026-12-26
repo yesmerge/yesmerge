@@ -244,6 +244,13 @@ YesMerge 0.1220.1 is the newest release on PyPI at 2026-12-26. Its gate refuses 
 `[complexity]`, which v0.1271.0 fixes in #474 without a release yet. So the setup writes the table,
 and no trajectory spends its time on it.
 
+The driver's reads of the container's cycle database read only the tables and columns of
+YesMerge 0.1220.1, whose schema ends at migration 0045. So a step counts the tokens of a run of
+the direction check by the run's end, because the release writes no time of the run's row. A run
+that ends inside a step and whose row YesMerge writes after the step's end counts in no step. A
+defect of the review is one dedup key of one PR, because the release links no two findings of one
+defect.
+
 **The step cap of a split item**: a step of `yesmerge` lasts from the hand-over of its item until
 the item's issue closes. When the worker splits the item into sub-issues, or writes a design spec
 first, the issue closes only after its last sub-issue closed, so every PR of the item counts within

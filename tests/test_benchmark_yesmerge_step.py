@@ -11,10 +11,12 @@ from benchmark_fakes import TOY_ROADMAP, point_at_fake_docker, write_answers
 from platform_marks import only_on_posix
 from test_benchmark_run import trajectory
 from test_linux_scenario import logged_calls
+from test_migrations import older_database
 
 from benchmark import __main__ as benchmark_main
 from benchmark import container, records, run
 from benchmark import step as steps
+from benchmark.arms import YESMERGE_VERSION
 from benchmark.records import (
     AnyRecord,
     Cap,
@@ -36,12 +38,12 @@ from benchmark.yesmerge_step import (
     codex_and_gemini_tokens,
     issue_of_item,
 )
-from yesmerge.models.challenges import ChallengeSubject, NewChallenge, NewFailedChallengeRun, NewShadowRanking
+from yesmerge.models.challenges import ChallengeSubject, NewChallenge, NewFailedChallengeRun
 from yesmerge.models.deliveries import DeliveryStep
 from yesmerge.models.reviews import FixDisposition, GateFailed, NewReviewFinding, NewReviewRun, Vendor
 from yesmerge.models.usage import TokenCounts, UsageByModel
 from yesmerge.models.work import NewWorkItem
-from yesmerge.store.challenges import add_challenge, add_failed_challenge_runs, add_shadow_ranking
+from yesmerge.store.challenges import add_challenge, add_failed_challenge_runs
 from yesmerge.store.connection import open_database
 from yesmerge.store.projects import add_project
 from yesmerge.store.reviews import add_review_run
@@ -333,19 +335,18 @@ def test_the_review_tokens_of_a_step_count_each_codex_and_gemini_session_recorde
     assert tokens == {CODEX_MODEL: newest[CODEX_MODEL] + first[CODEX_MODEL]} | gemini
 
 
-#: The end of each run of the direction check that the test stores, before every window of the test.
-#: The store writes the row of each run at the real time of the write, and the test reads the same
-#: clock between the writes to place the start and the end of the window.
+#: The end of each run of the direction check that the test stores, unless the run names its own.
 RUN_ENDED_AT = datetime(2026, 1, 4, 9, tzinfo=UTC)
 
 
 class StoredRun(NamedTuple):
-    """One run of the direction check to store: its session, its model and its tokens. A Claude run
-    has no tokens."""
+    """One run of the direction check to store: its session, its model, its tokens and its end. A
+    Claude run has no tokens."""
 
     session: str
     model: str
     usage: UsageByModel | None
+    ended_at: datetime = RUN_ENDED_AT
 
 
 def answered_run(subject: ChallengeSubject, run: StoredRun) -> NewChallenge:
@@ -357,63 +358,70 @@ def answered_run(subject: ChallengeSubject, run: StoredRun) -> NewChallenge:
         cause=None,
         outside_path=None,
         report="the report",
-        started_at=RUN_ENDED_AT - timedelta(hours=1),
-        ended_at=RUN_ENDED_AT,
+        started_at=run.ended_at - timedelta(hours=1),
+        ended_at=run.ended_at,
         usage=run.usage,
     )
 
 
 @only_on_posix
-def test_the_tokens_of_a_step_count_each_codex_and_gemini_run_of_the_direction_check_written_in_its_window(
+def test_the_tokens_of_a_step_count_each_codex_and_gemini_run_of_the_direction_check_that_ended_in_its_window(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     inventor = {CODEX_MODEL: TokenCounts(input=10, output=20, cache_read=30)}
     judge = {GEMINI_MODEL: TokenCounts(input=1, output=2, cache_read=3)}
-    shadow = {CODEX_MODEL: TokenCounts(input=4, output=5, cache_write=6, cache_read=7)}
     failed = {GEMINI_MODEL: TokenCounts(input=7, output=8, cache_read=9)}
+    start = RUN_ENDED_AT
+    end = start + timedelta(hours=2)
     with open_database() as connection:
         project, _ = add_project(connection, REPOSITORY, tmp_path)
         subject = ChallengeSubject(
             project_id=project.id, kind="inventor", work_item_id=None, signal=None, path="src/app.py", issue=9
         )
-        add_challenge(connection, answered_run(subject, StoredRun("inventor-before", CODEX_MODEL, inventor)))
-        start = datetime.now(UTC)
-        add_challenge(connection, answered_run(subject, StoredRun("inventor-1", CODEX_MODEL, inventor)))
-        add_challenge(connection, answered_run(subject, StoredRun("claude-inventor", MODELS["claude"], None)))
         judged = subject.model_copy(update={"kind": "judge"})
-        judge_row = add_challenge(connection, answered_run(judged, StoredRun("judge-1", GEMINI_MODEL, judge)))
-        shadow_row = NewShadowRanking(
-            judge_id=judge_row.id,
-            model=CODEX_MODEL,
-            session_id="shadow-1",
-            report="the shadow report",
-            first_title="the first entry",
-            first_kind="cause",
-            usage=shadow,
-            started_at=RUN_ENDED_AT - timedelta(hours=1),
-            ended_at=RUN_ENDED_AT,
-        )
-        add_shadow_ranking(connection, shadow_row)
+        runs = [
+            (subject, StoredRun("inventor-before", CODEX_MODEL, inventor, start - timedelta(seconds=1))),
+            (subject, StoredRun("inventor-1", CODEX_MODEL, inventor, start)),
+            (subject, StoredRun("claude-inventor", MODELS["claude"], None, start)),
+            (judged, StoredRun("judge-1", GEMINI_MODEL, judge, start + timedelta(hours=1))),
+            (subject, StoredRun("inventor-after", CODEX_MODEL, inventor, end)),
+        ]
+        for stored_subject, stored in runs:
+            add_challenge(connection, answered_run(stored_subject, stored))
         failed_run = NewFailedChallengeRun(
             **subject.model_dump(),
             model=GEMINI_MODEL,
             session_id="failed-1",
             failure="the run printed no report",
             usage=failed,
-            started_at=RUN_ENDED_AT - timedelta(hours=1),
-            ended_at=RUN_ENDED_AT,
+            started_at=start,
+            ended_at=start + timedelta(hours=1),
         )
         add_failed_challenge_runs(connection, [failed_run])
-        end = datetime.now(UTC)
-        add_challenge(connection, answered_run(subject, StoredRun("inventor-after", CODEX_MODEL, inventor)))
     monkeypatch.setattr(container, "checked_run", run_on_this_machine)
 
     tokens = codex_and_gemini_tokens(trajectory(TOY_ROADMAP), start, end)
 
-    assert tokens == {
-        CODEX_MODEL: inventor[CODEX_MODEL] + shadow[CODEX_MODEL],
-        GEMINI_MODEL: judge[GEMINI_MODEL] + failed[GEMINI_MODEL],
-    }
+    assert tokens == {CODEX_MODEL: inventor[CODEX_MODEL], GEMINI_MODEL: judge[GEMINI_MODEL] + failed[GEMINI_MODEL]}
+
+
+#: The newest migration of each release that `YESMERGE_VERSION` can name. A new pin fails the test
+#: below until its release stands here.
+RELEASE_SCHEMAS = {"0.1220.1": 45}
+
+
+@only_on_posix
+def test_the_reads_of_the_cycle_database_run_on_the_schema_of_the_pinned_release(
+    temporary_state: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with older_database(temporary_state, RELEASE_SCHEMAS[YESMERGE_VERSION]):
+        pass
+    monkeypatch.setattr(container, "checked_run", run_on_this_machine)
+
+    tokens = codex_and_gemini_tokens(trajectory(TOY_ROADMAP), NOW, NOW + timedelta(hours=1))
+    found = catches(trajectory(TOY_ROADMAP))
+
+    assert (tokens, found) == ({}, {})
 
 
 def a_finding(key: str, gate: GateFailed, fix: FixDisposition) -> NewReviewFinding:
@@ -428,10 +436,6 @@ def a_finding(key: str, gate: GateFailed, fix: FixDisposition) -> NewReviewFindi
         fix_disposition=fix,
         note=None,
     )
-
-
-def same_defect(finding: NewReviewFinding, first: str) -> NewReviewFinding:
-    return finding.model_copy(update={"same_defect_as": first})
 
 
 #: Writes one row of `evidence_checks`: the work item, the head, the check, whether it passed, and
@@ -460,17 +464,17 @@ def store_evidence(connection: sqlite3.Connection, item: int) -> None:
 
 
 def store_findings(connection: sqlite3.Connection, item: int) -> None:
-    """Three fixed defects of PR 7, and findings that the triage refused or left unfixed:
-    - Codex links `7-code-02` to `7-code-01`, Claude raises the same defect as `7-code-02` alone,
-      and round 2 of Codex raises `7-code-01` again: one defect.
+    """Four fixed defects of PR 7, and findings that the triage refused or left unfixed:
+    - Codex fixes `7-code-01`, and round 2 of Codex raises it again: one defect of stage E.
+    - Codex and Claude both fix `7-code-02`: one defect of stage E.
     - Codex fixes `7-spec-01`: one defect of stage B.
-    - Gemini declines `7-spec-02`, and fixes `7-spec-03` of the same defect: one defect of stage B."""
+    - Gemini declines `7-spec-02`, and fixes `7-spec-03`: one defect of stage B."""
     runs = [
         (
             Reviewed(1, "codex", "codex-1", None, 0),
             [
                 a_finding("7-code-01", "none", "as-proposed"),
-                same_defect(a_finding("7-code-02", "none", "adapted"), "7-code-01"),
+                a_finding("7-code-02", "none", "adapted"),
                 a_finding("7-code-03", "1", "none"),
                 a_finding("7-code-04", "none", "none"),
                 a_finding("7-spec-01", "none", "replaced"),
@@ -479,7 +483,7 @@ def store_findings(connection: sqlite3.Connection, item: int) -> None:
         (Reviewed(1, "claude", "claude-1", None, 0), [a_finding("7-code-02", "none", "as-proposed")]),
         (
             Reviewed(1, "gemini", "gemini-1", None, 0),
-            [a_finding("7-spec-02", "2", "none"), same_defect(a_finding("7-spec-03", "none", "adapted"), "7-spec-02")],
+            [a_finding("7-spec-02", "2", "none"), a_finding("7-spec-03", "none", "adapted")],
         ),
         (Reviewed(2, "codex", "codex-2", None, 1), [a_finding("7-code-01", "none", "adapted")]),
     ]
@@ -545,7 +549,7 @@ def test_the_catches_of_a_trajectory_count_each_stage_and_signal_and_each_defect
         "stage B, spec": 2,
         "stage D, stage_d": 1,
         "stage D, tests": 1,
-        "stage E, code": 1,
+        "stage E, code": 2,
         "stage G": 1,
     }
 
@@ -581,7 +585,7 @@ def resumed_answers(answers: Path, port: int, *replies: tuple[str, str, int]) ->
         ("yesmerge backlog file", json.dumps({"number": FILED_ISSUE}), 0),
         ("gh issue view", closed_at, 0),
         ("FROM evidence_checks", f"{CATCHES_HEADER}\nstage D, tests\t2", 0),
-        ("FROM review_findings JOIN", f"{FINDINGS_HEADER}\n1\tcode\t9-code-01\t9-code-01\t1", 0),
+        ("FROM review_findings JOIN", f"{FINDINGS_HEADER}\n1\tcode\t9-code-01\t1", 0),
         ("yesmerge sql --readonly", CODEX_AND_GEMINI_TOKENS_HEADER, 0),
     )
 
