@@ -4,6 +4,7 @@ from typing import NamedTuple
 
 import container_tools
 import pytest
+from pydantic import ValidationError
 
 from benchmark import __main__ as benchmark_main
 from benchmark.audit import mask_tokens, remote_settings_hits, session_hits, step_hits
@@ -200,3 +201,16 @@ def test_mask_tokens_writes_the_mask_in_place_of_each_token_value(tmp_path: Path
     mask_tokens(tmp_path, ["", *MASKED_TOKENS])
 
     assert session.read_bytes() == case.masked
+
+
+def test_a_start_record_whose_fields_do_not_parse_stops_the_audit() -> None:
+    start: dict[str, object] = {
+        "type": "system",
+        "subtype": "init",
+        "plugins": [],
+        "mcp_servers": [],
+        "output_style": None,
+    }
+
+    with pytest.raises(ValidationError):
+        session_hits(json.dumps(start), frozenset())

@@ -19,6 +19,7 @@ from pydantic import BaseModel, ValidationError
 
 from benchmark.roadmap import Roadmap
 from yesmerge.config.private_text import SECRET_MASK, LeakTerm, found_labels, found_secrets
+from yesmerge.origins import claude
 
 #: The texts of a call that lists the repositories of the signed-in account, or searches all of them.
 REPOSITORY_LISTS = ("gh repo list", "gh search repos", "user/repos")
@@ -83,6 +84,10 @@ class _Server(BaseModel):
     name: str = ""
 
 
+class _Subtype(BaseModel):
+    subtype: str = ""
+
+
 class _StartRecord(BaseModel):
     """The fields of a session's start record that show what the session loaded."""
 
@@ -101,14 +106,14 @@ def session_hits(printed: str, plugins: frozenset[str]) -> list[str]:
 
 
 def _start_records(printed: str) -> list[_StartRecord]:
-    """The start record of each session in the stream output `printed`. Every other line is left out."""
-    records: list[_StartRecord] = []
-    for line in printed.splitlines():
-        try:
-            records.append(_StartRecord.model_validate_json(line))
-        except ValidationError:
-            continue
-    return [record for record in records if (record.type, record.subtype) == START_RECORD]
+    """The start record of each session in the stream output `printed`. A start record whose fields
+    do not parse raises, so that a new format of Claude Code cannot turn the audit off."""
+    lines = claude.lines_of_type(printed, START_RECORD[0])
+    return [_StartRecord.model_validate_json(line) for line in lines if _subtype(line) == START_RECORD[1]]
+
+
+def _subtype(line: str) -> str:
+    return _Subtype.model_validate_json(line).subtype
 
 
 def _foreign_parts(record: _StartRecord, plugins: frozenset[str]) -> list[str]:
