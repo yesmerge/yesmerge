@@ -56,11 +56,17 @@ class WorkerStart:
     @property
     def plugin_check_environment(self) -> dict[str, str]:
         """The environment of the launch's plugin check: the environment of the `claude --bg` call, with
-        the worker's `CLAUDE_CONFIG_DIR` over it. So the check reads the worker's user settings file and
-        plugin cache. No other variable of the project's `[runner] environment_file` reaches the
-        check's `claude plugin list`, because such a variable can be a secret."""
-        config_folder = self.environment.get(CLAUDE_CONFIG_VARIABLE)
-        return self.host_environment | ({} if config_folder is None else {CLAUDE_CONFIG_VARIABLE: config_folder})
+        the worker's `CLAUDE_CONFIG_DIR` over it."""
+        return plugin_list_environment(self.host_environment, self.environment)
+
+
+def plugin_list_environment(host_environment: dict[str, str], session_environment: Mapping[str, str]) -> dict[str, str]:
+    """The environment of a `claude plugin list` for a session that runs in `session_environment`:
+    `host_environment` with the session's `CLAUDE_CONFIG_DIR` over it. So the list reads the session's
+    user settings file and plugin cache. No other variable of the project's `[runner] environment_file`
+    reaches the list, because such a variable can be a secret."""
+    config_folder = session_environment.get(CLAUDE_CONFIG_VARIABLE)
+    return host_environment | ({} if config_folder is None else {CLAUDE_CONFIG_VARIABLE: config_folder})
 
 
 #: The variables by which the Claude CLI tells a command which session runs the command.
