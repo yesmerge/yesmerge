@@ -386,11 +386,11 @@ def test_keep_apply_the_fix_stores_the_finding_posts_one_comment_and_keeps_the_t
     assert f"--finding {finding}" not in started[-1]
     assert f"finding {finding}, {PR}-code-01, scores 8 and is escalated" in started[-1]
     model, session, report = database.execute("SELECT model, session_id, report FROM challenges").fetchone()
-    assert (model, session) == ("claude-opus-5-5", started[started.index("--session-id") + 1])
+    assert (model, session) == (MODEL_OF_ROLE["claude-strong"], started[started.index("--session-id") + 1])
     assert report.endswith(f"OUTSIDE: none\n{DEFAULT_CAUSE_LINE}\n")
     (comment,) = challenger_comments(fake_github)
     assert comment.splitlines()[0] == (
-        f"**The challenger claude-opus-5-5** · signal `escalation` · finding {finding} · answer `keep, apply the fix`"
+        f"**The challenger {MODEL_OF_ROLE['claude-strong']}** · signal `escalation` · finding {finding} · answer `keep, apply the fix`"
     )
     assert tier_causes(database) == [("auto", INTAKE_REASON["auto"])]
     assert challenge.next_step("escalation", "keep-fix") in capsys.readouterr().out
@@ -1929,7 +1929,7 @@ def test_the_small_change_check_answers_the_pull_request_and_demotes_on_item_8_a
         ("protected-change", case.stored, "protected:f1")
     ]
     header = challenger_comments(fake_github)[0].splitlines()[0]
-    assert header.startswith("**The small-change check claude-opus-5-5** · signal `protected-change`")
+    assert header.startswith(f"**The small-change check {MODEL_OF_ROLE['claude-strong']}** · signal `protected-change`")
     assert header.endswith(f"the protected change · answer `{case.answer}`")
     assert tier_causes(database) == case.tiers
     [newest_reason] = database.execute("SELECT reason FROM tier_changes ORDER BY at DESC, id DESC LIMIT 1").fetchone()
@@ -1944,7 +1944,8 @@ def test_the_small_change_check_answers_the_pull_request_and_demotes_on_item_8_a
             'list item 8: "the process documents"'
         )
         assert (
-            f"the small-change check claude-opus-5-5, 0 minutes: not small, list item 8, answer {answer_id}" in printed
+            f"the small-change check {MODEL_OF_ROLE['claude-strong']}, 0 minutes: not small, list item 8, answer {answer_id}"
+            in printed
         )
         assert challenge.SMALL_CHANGE_APPROVAL in printed
     assert challenge_pr(monkeypatch, FakeRuns(), "protected-change") == 1
