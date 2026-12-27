@@ -737,6 +737,13 @@ file the change as a backlog issue in these steps:
 3. After the human's yes on the text, file the issue. Pass in `--why` the heading
    `## The agreed direction` on a line of its own, then the human's yes as a quote, then the text.
 
+**A yes in chat.** A yes in chat is a message of the human that approves a task that you file, such
+as a yes on your recommendation or on the text of **An agreed direction.** Record a yes in chat in
+the turn that files the issues, with
+`yesmerge approve --issue <each new issue> --quote "<the human's whole message>"`. Ask for a second
+yes on the PR of such an issue only for an item that the recorded yes does not cover, as
+*What a yes covers* says.
+
 ## Before you add a part
 
 A new part is a component, a table, a config key, a label, a scheduled job, an agent run, a
