@@ -438,8 +438,8 @@ from stage E to stage G.
 
 ### When the human answers
 
-Judge from the human's own words whether the message is a yes, a hold or a request for changes, and
-which PRs or issues the message names.
+Judge from the human's own words whether the message is a yes, a ruling, a hold or a request for
+changes, and which PRs or issues the message names.
 
 **A yes.** In the session that receives the yes:
 
@@ -451,6 +451,14 @@ which PRs or issues the message names.
 
 When `yesmerge approve` refuses the quote, change the command as the refusal says, such as by a
 quote of the whole message. Then record the same yes again. Leave the code of the gate as it is.
+
+**A ruling.** A ruling is the human's answer to a decision brief, such as a choice between the
+options of a direction check. A ruling on the direction is a ruling that decides the direction of a
+PR, such as by an acceptance of your recommendation on the direction. A ruling on the direction is
+also the human's yes on the PR. When a ruling on the direction asks for a change, take the steps of
+**A request for changes.** before you record the ruling. Before you record the ruling, ask for a
+second yes when a commit since the ruling needs one, as the bullet **Later commits** says. Record a
+ruling on the direction as **A yes.** says, with the ruling's whole message in `--quote`.
 
 **A hold.** Record the hold with `yesmerge hold <pr> --quote "<the human's whole message>"`, or with
 `yesmerge hold --issue <issue> --quote "<the human's whole message>"`. A hold stops the PR, and each
@@ -469,7 +477,8 @@ commits** below says. Run stage E again, from round 1 at the new head, unless
 - **Later commits**: A yes on a PR covers the later commits of the PR too. Ask for a second yes only
   when a later commit changes a file or a command that matches an item of the tier-human list. In
   a spec PR on item 4 of the tier-human list, only a commit that changes the head of the design
-  spec matches the item.
+  spec matches the item. After a ruling on the direction, a commit needs a second yes only when it
+  matches an item that the PR did not match at the ruling.
 - **An issue**: A yes on an issue covers the PR of that issue and of each issue under it, at any
   depth. While `[tiers] approve_every_pr` of the PR's project is true, a yes on an issue covers no
   PR.
