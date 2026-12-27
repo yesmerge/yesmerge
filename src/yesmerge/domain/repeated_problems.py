@@ -11,7 +11,7 @@ from itertools import groupby, islice
 from typing import get_args
 
 from yesmerge.domain.backlog import numbers_text
-from yesmerge.domain.direction import FileFiring
+from yesmerge.domain.direction import FileFiring, defect_roots
 from yesmerge.domain.file_category import FileCategory, file_category
 from yesmerge.domain.markdown import markdown_table
 from yesmerge.domain.review_numbers import is_serious_accepted
@@ -36,7 +36,7 @@ MEASURED_CATEGORIES: frozenset[FileCategory] = frozenset({"code", "instruction d
 @dataclass(frozen=True)
 class FileProblem:
     """One problem on one file: the file, the time of the problem, and the number of the escape repair
-    PR, or None for an escalated finding on the file."""
+    PR, or None for an escalated defect on the file."""
 
     path: str
     at: datetime
@@ -47,19 +47,33 @@ def file_problems(
     escapes: Sequence[ListedEscape], repair_files: Mapping[int, Sequence[str]], findings: Sequence[FindingFact]
 ) -> list[FileProblem]:
     """The problems on each file: each repair PR of the `escapes` whose merge changed the file, once
-    per PR, at the repair's merge, and each escalated finding on the file. `repair_files` maps the
+    per PR, at the repair's merge, and each escalated defect on the file. `repair_files` maps the
     number of each repair PR to the files of its merge. A repair PR without files changed no file."""
     repairs = {
         FileProblem(path=path, at=escape.merged_at, repair_pr=escape.repair_pr)
         for escape in escapes
         for path in repair_files.get(escape.repair_pr, ())
     }
-    escalated = [
-        FileProblem(path=finding.path, at=finding.at, repair_pr=None)
-        for finding in findings
-        if finding.path is not None and finding.fix_disposition == "escalated"
-    ]
-    return [*sorted(repairs, key=lambda problem: (problem.path, problem.at)), *escalated]
+    return [*sorted(repairs, key=lambda problem: (problem.path, problem.at)), *_escalated_defects(findings)]
+
+
+def _escalated_defects(findings: Sequence[FindingFact]) -> list[FileProblem]:
+    """One problem per escalated defect on each file, at the time of the defect's first escalated finding
+    on the file. The findings of one work item hold one defect when `defect_roots` joins their dedup keys,
+    as at the signal `escalation`. A finding without a file counts nothing."""
+    links: defaultdict[int, list[tuple[str, str]]] = defaultdict(list)
+    for finding in findings:
+        if finding.same_defect_as is not None:
+            links[finding.work_item_id].append((finding.dedup_key, finding.same_defect_as))
+    roots = {work_item_id: defect_roots(item_links) for work_item_id, item_links in links.items()}
+    first_at: dict[tuple[str, int, str], datetime] = {}
+    for finding in findings:
+        if finding.path is None or finding.fix_disposition != "escalated":
+            continue
+        defect = roots.get(finding.work_item_id, {}).get(finding.dedup_key, finding.dedup_key)
+        place = (finding.path, finding.work_item_id, defect)
+        first_at[place] = min(first_at.get(place, finding.at), finding.at)
+    return [FileProblem(path=path, at=at, repair_pr=None) for (path, _, _), at in first_at.items()]
 
 
 def hot_files_table(
@@ -120,9 +134,9 @@ def repeated_problems_firing(  # noqa: PLR0913 -- a bundle of the counts' start 
         return None
     repairs = numbers_text(sorted({problem.repair_pr for problem in counted if problem.repair_pr is not None}))
     escalated = sum(problem.repair_pr is None for problem in counted)
-    findings = "finding" if escalated == 1 else "findings"
+    defects = "defect" if escalated == 1 else "defects"
     line = (
         f"{len(counted)} problems on {path} since {since.astimezone(UTC):%Y-%m-%d %H:%M} UTC: the escape repairs "
-        f"{repairs or 'none'}, and {escalated} escalated {findings}"
+        f"{repairs or 'none'}, and {escalated} escalated {defects}"
     )
     return FileFiring(path=path, signal="repeated-problems", line=line)
