@@ -499,7 +499,7 @@ class _RowBuilder:
             return {}
         return {"plan": plan.name, "plan_url": issue_url(self.repo, plan.number), "source": f"plan {plan.name}"}
 
-    def _from_board(self, view: RowView, row_id: str, title: str, source: str) -> TaskRow:  # noqa: PLR0913
+    def _from_board(self, view: RowView, row_id: str, title: str, source: str) -> TaskRow:  # noqa: PLR0913 -- one model of the id, the title and the source would serve only this method
         row, facts = view.row, self.board.facts.branches[view.row.branch]
         asks = tuple(self.asks[row.branch])
         shown = next(iter(asks), None)
@@ -692,7 +692,7 @@ class _Moments:
     waits_since: datetime | None
 
 
-def _activity(status: Status, active: bool, moments: _Moments, now: datetime) -> Activity:  # noqa: PLR0913
+def _activity(status: Status, active: bool, moments: _Moments, now: datetime) -> Activity:  # noqa: PLR0913 -- one model of the status and the active flag would serve only this function
     """`active now` while a session works on the row. Otherwise the time since the last activity, or
     since the row entered its state when nothing acted on it, amber once the row has waited for the
     human for `inbox_rules.STALE_AFTER`. A done row reads the time since it entered its state."""
