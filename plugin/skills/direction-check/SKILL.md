@@ -93,7 +93,7 @@ names the file. Three signals fire on a file:
   challengers of pull requests named the file as the cause of their signal, and the file lies
   outside their pull request.
 - `repeated-problems`: in the week of a weekly health report, `[direction] repeated_problems` or
-  more escape repairs and escalated findings fell on the file.
+  more escape repairs and escalated defects fell on the file.
 
 The waiting issues are the other issues on the file that the runner has not started yet. The runner
 holds each waiting issue until the direction issue closes.

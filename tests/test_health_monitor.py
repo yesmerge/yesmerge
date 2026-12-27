@@ -1336,8 +1336,8 @@ def git_checkout(tmp_path: Path, make_repository: MakeRepository) -> Path:
 @pytest.fixture
 def problem_scene(git_checkout: Path, fake_github: FakeGithub, jerusalem_time: None) -> Generator[Scene]:
     """The scene in a git checkout, after the pass that opened the checks of the week from 2026-09-20,
-    with two repairs of the week from 2026-09-27 on `src/app.py` and one escalated finding on it. Three
-    repairs also change the test file and `uv.lock`, a file of `ignored_paths`."""
+    with two repairs of the week from 2026-09-27 on `src/app.py` and one escalated finding on it, of work
+    item 90. Three repairs also change the test file and `uv.lock`, a file of `ignored_paths`."""
     scenes = opened_scene(git_checkout, fake_github)
     scene = next(scenes)
     repair(scene, 41, [APP, "tests/test_app.py", "uv.lock"], IN_THE_WEEK)
@@ -1362,11 +1362,27 @@ def test_three_problems_of_the_week_on_a_file_open_its_direction_check_once(prob
     assert direction_issues(problem_scene) == [(f"Check the direction of {APP}", "repeated-problems")]
     (direction_body,) = (body for title, body in problem_scene.github.issues.values() if APP in title)
     assert parse_body(direction_body).why == (
-        f"3 problems on {APP} since 2026-09-26 21:00 UTC: the escape repairs #41, #42, and 1 escalated finding"
+        f"3 problems on {APP} since 2026-09-26 21:00 UTC: the escape repairs #41, #42, and 1 escalated defect"
     )
     assert opened_week(problem_scene) == "2026-09-27"
     problem_scene.monitor(NEXT_REPORT_PASS + DAY)
     assert len(problem_scene.github.issues) == 1
+
+
+def test_a_second_escalated_finding_of_one_defect_counts_no_second_problem(problem_scene: Scene) -> None:
+    """A second reviewer run of work item 90 reports the defect of the escalated finding on the file again."""
+    run = {"id": 92, "work_item_id": 90, "page": 0, "review_number": 2, "status": "ok"}
+    insert(
+        problem_scene.connection,
+        "review_runs",
+        VALID_ROWS["review_runs"] | run | {"recorded_at": utc_text(IN_THE_WEEK + 3 * DAY)},
+    )
+    insert(problem_scene.connection, "review_findings", VALID_ROWS["review_findings"] | {"run_id": 92, "path": APP})
+    problem_scene.monitor(NEXT_REPORT_PASS)
+    (direction_body,) = (body for title, body in problem_scene.github.issues.values() if APP in title)
+    assert parse_body(direction_body).why == (
+        f"3 problems on {APP} since 2026-09-26 21:00 UTC: the escape repairs #41, #42, and 1 escalated defect"
+    )
 
 
 def test_a_failed_opening_leaves_the_week_and_the_next_pass_opens_again(

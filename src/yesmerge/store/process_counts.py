@@ -98,7 +98,8 @@ def findings_in(connection: sqlite3.Connection, period: ProjectPeriod) -> list[F
     return fetch_all(
         connection,
         FindingFact,
-        "SELECT review_runs.recorded_at AS at, review_runs.vendor, review_runs.model, review_findings.path, "
+        "SELECT review_runs.recorded_at AS at, review_runs.vendor, review_runs.model, review_runs.work_item_id, "
+        "review_findings.dedup_key, review_findings.same_defect_as, review_findings.path, "
         "review_findings.gate_failed, review_findings.score, review_findings.fix_disposition FROM review_findings "
         f"JOIN review_runs ON review_runs.id = review_findings.run_id {_OK_RUNS} "
         f"AND {_in_period('review_runs.recorded_at')}",
