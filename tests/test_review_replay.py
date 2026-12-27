@@ -29,7 +29,8 @@ from yesmerge.models import YesMergeError
 from yesmerge.models.github import ChangedFile, Comment, Issue, PullRequest
 from yesmerge.models.reviews import NewReviewRun
 from yesmerge.models.work import NewWorkItem
-from yesmerge.origins import agent_clis, antigravity, command, github
+from yesmerge.names import PLUGIN_ID
+from yesmerge.origins import agent_clis, antigravity, claude, command, github
 from yesmerge.origins import git as git_origin
 from yesmerge.store.connection import open_database
 from yesmerge.store.reviews import add_review_run
@@ -46,6 +47,8 @@ CLAUDE_LABEL = "claude-opus-5-5-high-1"
 CODEX_LABEL = "gpt-6.1-sol-high-1"
 #: The session id that the fake Codex run prints on its standard error.
 CODEX_SESSION = "019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5b"
+#: The folder of the plugin that a session of the primary checkout loads.
+PLUGIN_FOLDER = Path("/cache/yesmerge/1")
 REPLAYED = ReplayedHead(pr=PR, head="b" * 40, base="a" * 40, head_source="round 1")
 
 
@@ -173,7 +176,8 @@ class FakeReviewerRun:
     exits 0, unless `failed` names how the run of its vendor fails. An `agy` run prints its findings
     in its answer, and the fake keeps the text of its diff file. The fake records the vendor, the head
     and the `origin/main` of the folder of each run, whether the run inherits one descriptor, a
-    descriptor of its log, and the tables that the run's environment hides from `yesmerge sql`."""
+    descriptor of its log, the tables that the run's environment hides from `yesmerge sql`, and the
+    plugin folder of the run's command line by vendor, None without one."""
 
     def __init__(self, failed: Mapping[str, FailedEnd]) -> None:
         self.failed = failed
@@ -181,6 +185,7 @@ class FakeReviewerRun:
         self.diffs: list[str] = []
         self.inherits_its_log: list[bool] = []
         self.hidden_tables: list[str | None] = []
+        self.plugin_folders: dict[str, str | None] = {}
 
     def __call__(  # noqa: PLR0913 -- the signature of `run_to_log`
         self,
@@ -196,6 +201,8 @@ class FakeReviewerRun:
         error_log: Path | None = None,
     ) -> int:
         vendor = {"codex": "codex", "agy": "gemini"}.get(started[0], "claude")
+        option = "--plugin-dir"
+        self.plugin_folders[vendor] = started[started.index(option) + 1] if option in started else None
         head = git(folder, "rev-parse", "HEAD").strip()
         self.runs.append((vendor, head, git(folder, "rev-parse", "origin/main").strip()))
         log.write_text("the review\n", encoding="utf-8")
@@ -286,10 +293,45 @@ class Merged:
     github: FakeGithub
 
 
+def plugin_row(project: Path | None, folder: Path, *, enabled: bool = True) -> claude.PluginRow:
+    """The row of the plugin list for the install in `project`, or at user scope for None, whose version
+    is in `folder`."""
+    scope = "user" if project is None else "project"
+    fields = {"id": PLUGIN_ID, "enabled": enabled, "scope": scope, "projectPath": project, "installPath": folder}
+    return claude.PluginRow.model_validate(fields)
+
+
+class PluginList:
+    """The rows that `claude plugin list --json` prints, and each folder in which a read ran it."""
+
+    def __init__(self, rows: list[claude.PluginRow]) -> None:
+        self.rows = rows
+        self.reads: list[Path] = []
+
+    def plugin_rows(self, folder: Path, _environment: Mapping[str, str], _timeout: float) -> list[claude.PluginRow]:
+        self.reads.append(folder)
+        return self.rows
+
+
 @pytest.fixture
-def merged(registered_checkout: RegisteredCheckout, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Merged:
+def plugin_list(registered_checkout: RegisteredCheckout, monkeypatch: pytest.MonkeyPatch) -> PluginList:
+    """The plugin list of a machine with an install in another project before the one of the checkout."""
+    other = plugin_row(Path("/another/project"), Path("/cache/yesmerge/older"))
+    fake = PluginList([other, plugin_row(registered_checkout.folder, PLUGIN_FOLDER)])
+    monkeypatch.setattr(claude, "plugin_rows", fake.plugin_rows)
+    return fake
+
+
+@pytest.fixture
+def merged(  # noqa: PLR0913 -- the fixtures of the merged PR
+    registered_checkout: RegisteredCheckout,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    plugin_list: PluginList,
+) -> Merged:
     """The registered checkout with PR `PR` merged: the branch `backlog/7` from the commit `base` of
-    main, whose commit `round 1` round 1 reviewed and whose commit `final` merged as the commit `merge`."""
+    main, whose commit `round 1` round 1 reviewed and whose commit `final` merged as the commit `merge`. A
+    session of the checkout loads the plugin of `PLUGIN_FOLDER`."""
     folder = registered_checkout.folder
     base = commit(folder, "yesmerge.toml", '[project]\ndefault_branch = "main"\n')
     git(folder, "checkout", "--quiet", "-b", "backlog/7")
@@ -472,6 +514,47 @@ def test_a_round_1_head_that_github_no_longer_gives_replays_the_final_head_and_a
     if head is not None:
         blind = BlindFindings.model_validate_json((tmp_path / "replay" / f"pr-{PR}" / "findings.json").read_text())
         assert blind.replayed.head_source == head
+
+
+@pytest.mark.parametrize("user_scope", [False, True], ids=["install-of-the-checkout", "install-at-user-scope"])
+def test_a_claude_run_loads_the_plugin_of_the_primary_checkout_in_its_clone(  # noqa: PLR0913 -- the fixtures and the case
+    merged: Merged, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, plugin_list: PluginList, user_scope: bool
+) -> None:
+    if user_scope:
+        plugin_list.rows[-1] = plugin_row(None, PLUGIN_FOLDER)
+    fake = FakeReviewerRun({})
+    monkeypatch.setattr(command, "run_to_log", fake)
+    assert replay(tmp_path / "replay") == 0
+    assert fake.plugin_folders == {"claude": str(PLUGIN_FOLDER), "codex": None}
+
+
+@pytest.mark.parametrize("enabled", [False, None], ids=["not-enabled", "installed-in-another-project-only"])
+def test_a_replay_whose_claude_run_would_lack_the_plugin_is_refused_before_its_first_run(  # noqa: PLR0913 -- the fixtures and the case
+    merged: Merged,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    registered_checkout: RegisteredCheckout,
+    plugin_list: PluginList,
+    capsys: pytest.CaptureFixture[str],
+    enabled: bool | None,
+) -> None:
+    del plugin_list.rows[-1]
+    if enabled is not None:
+        plugin_list.rows.append(plugin_row(registered_checkout.folder, PLUGIN_FOLDER, enabled=enabled))
+    fake = FakeReviewerRun({})
+    monkeypatch.setattr(command, "run_to_log", fake)
+    assert replay(tmp_path / "replay") == 1
+    assert f"no enabled install of {PLUGIN_ID} covers {registered_checkout.folder}" in capsys.readouterr().err
+    assert fake.runs == []
+
+
+def test_a_replay_without_a_claude_reviewer_reads_no_plugin_list(  # noqa: PLR0913 -- the fixtures of the case
+    merged: Merged, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, plugin_list: PluginList
+) -> None:
+    monkeypatch.setattr(command, "run_to_log", FakeReviewerRun({}))
+    arguments = ["review", "replay", "--pr", str(PR), "--reviewer", CODEX_REVIEWER]
+    assert main([*arguments, "--out", str(tmp_path / "replay")]) == 0
+    assert plugin_list.reads == []
 
 
 def test_a_pr_without_a_round_1_replays_its_final_head(

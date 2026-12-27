@@ -252,6 +252,16 @@ def test_a_headless_session_starts_with_its_id_model_and_access_and_its_prompt_a
     ]
 
 
+def test_a_headless_session_with_a_plugin_folder_names_the_folder_before_the_prompt() -> None:
+    plugin = Path("/cache/1")
+    session = claude.HeadlessSession(
+        session_id="s-1", model="claude-opus-5-5", effort=None, settings=SETTINGS, plugin_folder=plugin
+    )
+    started = claude.headless_command(session, "review it")
+    assert started[started.index("--plugin-dir") + 1] == str(plugin)
+    assert started[-2:] == ["--", "review it"]
+
+
 @pytest.mark.parametrize(
     ("printed", "text"),
     [
