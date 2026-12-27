@@ -454,9 +454,9 @@ quote of the whole message. Then record the same yes again. Leave the code of th
 
 **A ruling.** A ruling is the human's answer to a decision brief, such as a choice between the
 options of a direction check. A ruling that decides the direction of a PR is also the human's yes on
-the PR. A ruling that accepts your recommendation on the direction decides the direction too. Once
-the PR holds the change that the ruling asks for, record the ruling as **A yes.** says, with the
-ruling's whole message in `--quote`.
+the PR. A ruling that accepts your recommendation on the direction decides the direction too. When
+the ruling asks for a change, take the steps of **A request for changes.** before you record the
+ruling. Record the ruling as **A yes.** says, with the ruling's whole message in `--quote`.
 
 **A hold.** Record the hold with `yesmerge hold <pr> --quote "<the human's whole message>"`, or with
 `yesmerge hold --issue <issue> --quote "<the human's whole message>"`. A hold stops the PR, and each
