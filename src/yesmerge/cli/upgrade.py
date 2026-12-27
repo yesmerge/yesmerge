@@ -275,7 +275,8 @@ def from_cache(version: str, find_links: str) -> int:
     """Install the release `version` as the upgrade task does, from the process of that release that uv
     runs from its cache, under `MOVE_LOCK`, and record the outcome for the next session. A non-empty
     `find_links` names the folder of packages for each uv call: it goes into `UV_FIND_LINKS` of this
-    process, which ends after the install. Exit 1 when the install failed."""
+    process, which ends after the install. Exit 1 when the install failed. A `MOVE_LOCK` that another
+    run holds past the wait keeps the yes and the task for the next sign-in."""
     release_key(version)
     if find_links:
         os.environ["UV_FIND_LINKS"] = find_links
@@ -285,6 +286,9 @@ def from_cache(version: str, find_links: str) -> int:
             _install_at_sign_in(line)
     except YesMergeError as error:
         _log_failure(line, error)
+        if isinstance(error, service.MoveLockHeldError):
+            held = f"another run held {service.MOVE_LOCK} for {service.PAUSE_WAIT_SECONDS:g} seconds"
+            _record_wait(version, f"installed nothing: {held}")
         raise
     level, exit_code, _printed = _OUTCOMES[line.outcome]
     _log_outcome(line, level)
@@ -302,10 +306,16 @@ def _install_at_sign_in(line: _UpgradeOutcome) -> None:
         _end_task(_sign_in_line(line, str(error)) + _pin_failure(line, error))
         raise
     if line.outcome == uv_tool.InstallOutcome.WAITED:
-        waited = f"The upgrade of YesMerge to {line.version} at the Windows sign-in {line.detail}. "
-        update_state(outcome=_outcome(waited + "It runs again at the next sign-in."))
+        _record_wait(line.version, line.detail)
         return
     _end_task(_sign_in_line(line, line.detail))
+
+
+def _record_wait(version: str, detail: str) -> None:
+    """Record the outcome of an upgrade to `version` whose wait passed, as `detail` says, and keep the
+    yes and the task for the next sign-in."""
+    waited = f"The upgrade of YesMerge to {version} at the Windows sign-in {detail}. "
+    update_state(outcome=_outcome(waited + "It runs again at the next sign-in."))
 
 
 def _pin_failure(line: _UpgradeOutcome, error: YesMergeError) -> str:

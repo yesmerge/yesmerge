@@ -20,8 +20,10 @@ from yesmerge.models import YesMergeError
 from yesmerge.models.scheduled_jobs import WaitPassedError
 from yesmerge.origins import claude, github, task_scheduler, uv_tool
 from yesmerge.origins.uv_tool import Result
-from yesmerge.store.connection import take_lock
+from yesmerge.store import upgrade_state
+from yesmerge.store.connection import DatabaseOperationalError, take_lock
 from yesmerge.store.upgrade_state import (
+    STATE_LOCK_NAME,
     Pin,
     PinStep,
     PluginInstall,
@@ -32,6 +34,7 @@ from yesmerge.store.upgrade_state import (
     read_state,
     release_claim,
     state_file,
+    update_state,
     write_state,
 )
 
@@ -1148,6 +1151,50 @@ def test_a_sign_in_install_whose_wait_passes_keeps_the_yes_and_the_task(  # noqa
     assert (state.waiting is not None, windows_task.state) == (True, "Running")
     assert not any(command.startswith("uv tool install") for command in tool.commands)
     assert [line["level"] for line in hook_log()] == ["WARNING"]
+
+
+def test_a_sign_in_install_that_finds_the_move_lock_held_records_that_outcome(  # noqa: PLR0913 -- the fixtures
+    sign_in: list[str], windows_task: FakeUpgradeTask, monkeypatch: pytest.MonkeyPatch, hook_log: HookLog
+) -> None:
+    tool = UpgradedTool(VERSION)
+    monkeypatch.setattr(uv_tool, "run_command", tool)
+    monkeypatch.setattr(service, "PAUSE_WAIT_SECONDS", 0.2)
+    with service.MOVE_LOCK.open("a") as handle:
+        take_lock(handle, 0)
+        assert main(["upgrade", NEWER, "--from-cache"]) == 1
+    state = read_state()
+    assert state.outcome is not None
+    assert state.outcome.line == (
+        f"The upgrade of YesMerge to {NEWER} at the Windows sign-in installed nothing: another run held "
+        f"{service.MOVE_LOCK} for 0.2 seconds. It runs again at the next sign-in."
+    )
+    assert (state.waiting is not None, windows_task.state) == (True, "Running")
+    assert (tool.commands, sign_in) == ([], [])
+    assert [line["level"] for line in hook_log()] == ["WARNING"]
+
+
+def test_a_change_of_the_state_file_holds_its_lock_from_the_read_to_the_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The holder of the move lock can record its pin while a sign-in install records its outcome."""
+    pin = Pin(version=VERSION, named="x", step="add", installs=())
+    locked_steps: list[str] = []
+
+    def assert_locked(step: str) -> None:
+        with state_file().with_name(STATE_LOCK_NAME).open("a") as other, pytest.raises(DatabaseOperationalError):
+            take_lock(other, 0)
+        locked_steps.append(step)
+
+    def locked_read() -> UpgradeState:
+        assert_locked("read")
+        return read_state()
+
+    def locked_write(state: UpgradeState) -> None:
+        assert_locked("write")
+        write_state(state)
+
+    monkeypatch.setattr(upgrade_state, "read_state", locked_read)
+    monkeypatch.setattr(upgrade_state, "write_state", locked_write)
+    update_state(pin=pin)
+    assert (locked_steps, read_state()) == (["read", "write"], UpgradeState(pin=pin))
 
 
 class PartialTool(UpgradedTool):

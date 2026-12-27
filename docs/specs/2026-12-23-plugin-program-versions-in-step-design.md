@@ -243,7 +243,9 @@ offer holds the date, such as `upgrade-offer-2026-12-24`. The claim of an outcom
 outcome's id, which the Windows upgrade writes with the outcome, so a newer outcome gets a claim of
 its own. A start of the check that fails deletes the claim of the day, and so does a check that
 fails, so the next session start tries again. The check, `--later` and `upgrade` write the state
-file to a new file and rename it over the old one, under `MOVE_LOCK`.
+file to a new file and rename it over the old one. Each write holds the lock file `upgrade.lock`
+beside the state file from its read to its rename. `MOVE_LOCK` alone cannot guard the state file,
+because the Windows upgrade also writes its outcome when another run holds `MOVE_LOCK`.
 
 - **Failure path**: An unreadable state file counts as empty, logs a WARNING, and the next write
   replaces it. A start that fails goes to the hook log. The session goes on.
@@ -352,8 +354,8 @@ the uninstall.
 - **The state after each exit**: After an install that ran, passed or failed, and after step 2 of
   section 3.5 found the version installed already, the process writes
   the outcome with its id, clears the yes, and deletes the task with `schtasks /Delete /F`, which
-  leaves its own running action. A wait that passes its 300 seconds installs nothing, keeps the yes
-  and the task for the next sign-in, and writes that outcome.
+  leaves its own running action. A wait that passes its 300 seconds, also the wait for `MOVE_LOCK`,
+  installs nothing, keeps the yes and the task for the next sign-in, and writes that outcome.
 - **`--now`**: It starts the task with `schtasks /Run`, which leaves a running action as it is. A
   task that runs already prints that the upgrade runs.
 - **What can still start**: The Task Scheduler gives no order between logon tasks, so the Claude app
