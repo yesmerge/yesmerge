@@ -287,7 +287,8 @@ def human_messages(since: datetime, projects_root: Path = TRANSCRIPTS) -> list[H
 def message_texts(projects_root: Path, since: datetime) -> list[str]:
     """The words of each message that a session under `projects_root` took at `since` or later,
     without the attached notices: each message that the human typed, and also each prompt of a
-    `claude -p` turn, which `human_messages` leaves out. A notice of the CLI counts no message."""
+    `claude -p` turn, which `human_messages` leaves out. A meta record counts as no message. A message
+    that is a notice of the CLI, such as a `<task-notification>`, counts as a message."""
     return [
         words
         for path in every_transcript(projects_root)

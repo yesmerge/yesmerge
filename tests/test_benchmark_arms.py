@@ -522,13 +522,14 @@ def test_a_stop_keeps_its_words_once_only_when_a_transcript_took_them_whole_afte
         json.dumps({"type": "assistant", "uuid": "a", "timestamp": NOW.isoformat(), "message": {"content": []}}),
     ]
     session.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
-    # The usual answer to an early end is a part of the keyed answer, which alone went in.
+    # The usual answer to an early end is a part of the keyed answer. The second keyed answer, the
+    # third stop of its words, never went in.
     asked = ["Yes, go on.", "Go on until the change is delivered.", keyed, "PR #9", "Take your recommended option."]
-    stops = [Stop(kind="question", named="a question", at=NOW, words=words) for words in asked]
+    stops = [Stop(kind="question", named="a question", at=NOW, words=words) for words in [*asked, keyed, keyed]]
 
     typed = human.typed_stops([*stops, Stop(kind="risk", named="spend", at=NOW)], tmp_path, NOW)
 
-    assert [stop.words for stop in typed] == [None, None, keyed, "PR #9", None, None]
+    assert [stop.words for stop in typed] == [None, None, keyed, "PR #9", None, keyed, None, None]
 
 
 def sign_ins_archive() -> bytes:

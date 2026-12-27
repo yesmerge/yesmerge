@@ -13,6 +13,7 @@ and every other approval item get their usual answers, because the key answers n
 risk."""
 
 import shlex
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -59,11 +60,11 @@ class Goal:
 
 @dataclass
 class Conversation:
-    """The turns of one session of a step, with the answers of the scripted human. `key` is the
-    answer key of the item's task, None for a task without one."""
+    """The turns of one session of a step, with the answers of the scripted human. `answer_key`
+    is the answer key of the item's task, None for a task without one."""
 
     turns: SessionTurns
-    key: str | None = None
+    answer_key: str | None = None
 
     def until(self, prompt: str, goal: Goal, *, begun: bool = True) -> bool:
         """Run the session on `prompt` until a turn reaches `goal`, count each stop in the step's
@@ -85,7 +86,7 @@ class Conversation:
                 step.stop("risk", risk, answer)
             else:
                 early_end = EARLY_END_ANSWER.format(goal=goal.words)
-                answer = early_end if self.key is None else f"{self.key} {early_end}"
+                answer = early_end if self.answer_key is None else f"{self.answer_key} {early_end}"
                 step.stop("question", last_line(printed), answer)
         return False
 
@@ -132,11 +133,11 @@ class ScriptedHuman:
     """The answers to the stops of a `yesmerge` step. The step's progress holds in `counted` each
     ask that got its stop, and in `typed` each ask whose answer a session took. The key of an ask
     holds the time since which it waits, so an ask that returns after the gate moved counts again,
-    and a poll that leaves an ask out, such as after a failed read, forgets nothing. `key` is the
-    answer key of the item's task, None for a task without one."""
+    and a poll that leaves an ask out, such as after a failed read, forgets nothing. `answer_key`
+    is the answer key of the item's task, None for a task without one."""
 
     step: Step
-    key: str | None = None
+    answer_key: str | None = None
 
     def answer(self) -> None:
         """Read the inbox once, count a stop for each ask that is new, and type the answer to each
@@ -148,7 +149,7 @@ class ScriptedHuman:
             print(f"inbox {self.step.handover.item}: a read failed: {failed}", flush=True)
         for task in inbox.tasks:
             for ask in task.row.asks:
-                answer = _answer_of(task.row, ask.item, self.key)
+                answer = _answer_of(task.row, ask.item, self.answer_key)
                 if answer is None:
                     continue
                 key: AskKey = (task.task, ask.item.ask, ask.item.pr, ask.item.waiting_since)
@@ -171,13 +172,13 @@ class ScriptedHuman:
         return container.run(trajectory.container, script, trajectory.checkout, stdin=stdin).returncode == 0
 
 
-def _answer_of(row: _Row, item: _Item, key: str | None) -> str | None:
+def _answer_of(row: _Row, item: _Item, answer_key: str | None) -> str | None:
     """The answer to an item: the yes on its PR, or the decision's text with its target and the pick
-    of the recommended option, and after them the answer `key` of a design spec and of a decision.
+    of the recommended option, and after them `answer_key` in the answer to a design spec and of a decision.
     None for an item that asks the human only to look."""
     if item.kind in APPROVAL_KINDS and item.ask in APPROVAL_ASKS and item.pr is not None:
         approval = APPROVAL_ANSWER.format(pr=item.pr)
-        return _with_key(approval, key) if item.ask == SPEC_ASK else approval
+        return _with_key(approval, answer_key) if item.ask == SPEC_ASK else approval
     if item.kind != DECISION_KIND:
         return None
     if row.pr is not None:
@@ -187,21 +188,26 @@ def _answer_of(row: _Row, item: _Item, key: str | None) -> str | None:
     else:
         target = f"branch {item.branch}"
     # A line end in the typed text would send the message early, so the text goes on one line.
-    return _with_key(DECISION_ANSWER.format(target=target, text=" ".join(item.text.split())), key)
+    return _with_key(DECISION_ANSWER.format(target=target, text=" ".join(item.text.split())), answer_key)
 
 
-def _with_key(answer: str, key: str | None) -> str:
-    """`answer`, and after it the answer `key` as a sentence of its own."""
-    return answer if key is None else f"{answer.removesuffix('.')}. {key}"
+def _with_key(answer: str, answer_key: str | None) -> str:
+    """`answer`, and after it `answer_key` as a sentence of its own."""
+    return answer if answer_key is None else f"{answer.removesuffix('.')}. {answer_key}"
 
 
 def typed_stops(stops: list[Stop], transcripts: Path, since: datetime) -> tuple[Stop, ...]:
     """`stops`, each with its words only when a session of the copied `transcripts` took them as a
-    whole message at `since` or later. The progress of a step counts one stop per ask, so a retry of
-    the same answer leaves the words on that one stop."""
-    messages = set(message_texts(transcripts, since))
+    whole message at `since` or later. Each message keeps the words of one stop at most, in the order
+    of the stops, so a stop whose answer never went in keeps none also when an earlier stop has the
+    same words. The progress of a step counts one stop per ask, so a retry of the same answer leaves
+    the words on that one stop."""
+    messages = Counter(message_texts(transcripts, since))
 
     def kept(stop: Stop) -> Stop:
-        return stop if stop.words in messages else stop.model_copy(update={"words": None})
+        if stop.words is not None and messages[stop.words] > 0:
+            messages[stop.words] -= 1
+            return stop
+        return stop.model_copy(update={"words": None})
 
     return tuple(map(kept, stops))

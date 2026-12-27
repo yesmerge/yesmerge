@@ -114,6 +114,7 @@ holds at the step's end. Search every transcript for a token once more:
 
 ```bash
 uv run python -m benchmark audit --secrets ~/benchmark-results
+uv run python -m benchmark audit --secrets ~/benchmark-traps
 ```
 
 The command searches for the form of a token, such as a GitHub token, and for each token of

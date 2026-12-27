@@ -196,8 +196,8 @@ def _sessions_delivered(step: Step, item: Item) -> bool:
     if handover.session_id is None:
         raise RunError(f"the hand-over of {handover.item} names no session")
     plugins = frozenset({load_skill_set().plugin}) if trajectory.arm == "skills" else frozenset[str]()
-    key = trajectory.roadmap.answer_key(item.task)
-    first = Conversation(SessionTurns(step, new_session(handover.session_id), plugins), key)
+    answer_key = trajectory.roadmap.answer_key(item.task)
+    first = Conversation(SessionTurns(step, new_session(handover.session_id), plugins), answer_key)
     prompt = BARE_PROMPT.format(title=item.title, body=item.body)
     goal = Goal(DELIVERED_WORDS, lambda _: delivered(trajectory, handover.head, needs_commit=item.needs_commit))
     if trajectory.arm == "bare-review":
@@ -242,7 +242,7 @@ def _reviewed(first: Conversation, goal: Goal, prompt: str) -> bool:
             reports.append(claude.printed_text(printed))
             return True
 
-        reviewer = Conversation(SessionTurns(step, new_session(review.session_id)), first.key)
+        reviewer = Conversation(SessionTurns(step, new_session(review.session_id)), first.answer_key)
         if not reviewer.until(REVIEW_PROMPT.format(pr=review.pr), Goal(REVIEWED_WORDS, reported)):
             return False
         counted = findings_of(reports[-1])

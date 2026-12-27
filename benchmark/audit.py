@@ -206,10 +206,11 @@ def mask_tokens(transcripts: Path, tokens: Iterable[str]) -> None:
 def secret_hits(results: Path, tokens: Sequence[str]) -> list[str]:
     """One line for each transcript below the folder `results` that holds a secret, with its path
     and the labels of its secrets. The labels come from `found_secrets` and from the values of
-    `tokens`."""
+    `tokens`. A trajectory folder lies at any depth, such as in the folder of a trap below
+    `~/benchmark-traps`."""
     terms = [LeakTerm(f"token {number} that the driver wrote", token) for number, token in enumerate(tokens, start=1)]
     lines: list[str] = []
-    for path in sorted(file for file in results.glob("*/transcripts/**/*") if file.is_file()):
+    for path in sorted(file for file in results.glob("**/transcripts/**/*") if file.is_file()):
         texts = [_text(path)]
         if found := (*found_secrets(texts), *found_labels(texts, terms)):
             lines.append(f"{path}: {', '.join(found)}")

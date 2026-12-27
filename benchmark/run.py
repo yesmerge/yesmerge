@@ -106,7 +106,9 @@ _DIGESTS: TypeAdapter[dict[str, tuple[str, ...]]] = TypeAdapter(dict[str, tuple[
 
 
 class PilotLimitError(RunError):
-    """The list price of the pilot's finished steps reached `PILOT_LIMIT_DOLLARS`."""
+    """The list price of the pilot's finished steps reached `PILOT_LIMIT_DOLLARS`, or for a pilot
+    block of a trap roadmap the list price of the traps' pilot blocks reached
+    `TRAP_PILOT_LIMIT_DOLLARS`."""
 
 
 def run_trajectory(arm: str, block: int, roadmap: Roadmap, *, resume: bool, claude_alone: bool = False) -> Path:  # noqa: PLR0913 -- a bundle of the arm, the block and the roadmap would serve only this call
@@ -363,7 +365,9 @@ def _record(step: Step, item: Item) -> None:
     step add the tokens of its Codex and Gemini runs, of the reviews and of the direction check. The
     token window of a step starts at the end of the trajectory's newest step record, so that the
     windows of consecutive steps meet and the time of a checkpoint between them counts too. The first
-    step's window starts at its hand-over."""
+    step's window starts at its hand-over. The copy of a session arm holds only the step's own
+    sessions, so its stops read every message of the copy, whatever the container's clock says. The
+    copy of `yesmerge` holds every session, so its stops read the messages since the hand-over."""
     trajectory, handover, progress = step.trajectory, step.handover, step.progress
     transcripts = trajectory.folder / "transcripts" / item.id
     shutil.rmtree(transcripts, ignore_errors=True)
@@ -386,7 +390,7 @@ def _record(step: Step, item: Item) -> None:
             block=trajectory.block,
             item=item.id,
             task=item.task,
-            stops=human.typed_stops(progress.stops, transcripts, handover.at),
+            stops=human.typed_stops(progress.stops, transcripts, handover.at if sessions is None else FIRST_TIME),
             waits=tuple(progress.waits),
             tokens=tokens,
             start=handover.at,
