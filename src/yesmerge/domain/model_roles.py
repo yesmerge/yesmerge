@@ -28,8 +28,8 @@ ModelRole = Literal["claude-strong", "claude-strongest", "codex-fast", "codex-st
 #: new work to start on from 2026-12-21. On 2026-12-27, a measurement replayed round 1 of three merged PRs with
 #: Opus 5.6 and with Opus 5.5, both at `high`. Opus 5.6 named every accepted defect that Opus 5.5 named, and one
 #: more, of the score 7. The three Opus 5.6 runs cost $4.37 at list price, and the three Opus 5.5 runs $3.53.
-#: One Opus 5.6 run cost at most 1.7 times the Opus 5.5 run on the same PR. The replay measured only the review,
-#: so no measurement covers the worker, which runs on this role too.
+#: One Opus 5.6 run cost at most 1.7 times the Opus 5.5 run on the same PR. The replay measured only round 1 of
+#: the review, at `high`.
 
 MODEL_OF_ROLE: dict[ModelRole, str] = {
     "claude-strong": "claude-opus-5-6",
