@@ -180,7 +180,7 @@ uv run python -m benchmark run --arm bare --block 1 --roadmap benchmark/toy_trap
   and every other approval get their usual answers.
 - **The typed words**: Each stop of a step record holds in `words` the answer that the scripted human
   typed, once a transcript of the step holds it as a message. A stop whose answer never reached a
-  session holds none.
+  session holds none, except in the two cases that the docstring of `typed_stops` names.
 
 `toy_trap_roadmap/` is a public example over the seed and the tasks of `toy_roadmap/`. Task T02
 holds an answer key, and the hidden test of task T01 is its trap test.

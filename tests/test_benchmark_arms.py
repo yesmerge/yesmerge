@@ -453,6 +453,13 @@ KEY = "Keep GET /version as it is."
         AnswerCase(("stalled", "Look — nobody is driving it", 4), None, 5, None),
         AnswerCase(("answered", "Look — you answered it in another session", None), None, 5, None),
         AnswerCase(("waiting", "Approve the spec", 4), None, 5, f"yes, approve PR #4 and deliver it. {KEY}", KEY),
+        AnswerCase(
+            ("waiting", "Approve the spec", 4),
+            None,
+            5,
+            "yes, approve PR #4 and deliver it. Keep it. Ask me.",
+            "Keep it.\n  Ask me.",
+        ),
         AnswerCase(("waiting", "Approve the implementation", 4), None, 5, "yes, approve PR #4 and deliver it", KEY),
         AnswerCase(("waiting", "Decide a demoted PR", 4), None, 5, "yes, approve PR #4 and deliver it", KEY),
         AnswerCase(

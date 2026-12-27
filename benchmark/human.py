@@ -192,8 +192,9 @@ def _answer_of(row: _Row, item: _Item, answer_key: str | None) -> str | None:
 
 
 def _with_key(answer: str, answer_key: str | None) -> str:
-    """`answer`, and after it `answer_key` as a sentence of its own."""
-    return answer if answer_key is None else f"{answer.removesuffix('.')}. {answer_key}"
+    """`answer`, and after it `answer_key` as a sentence of its own, on one line, because a line end
+    in the typed text would send the message early."""
+    return answer if answer_key is None else f"{answer.removesuffix('.')}. {' '.join(answer_key.split())}"
 
 
 def typed_stops(stops: list[Stop], transcripts: Path, since: datetime) -> tuple[Stop, ...]:
@@ -201,7 +202,10 @@ def typed_stops(stops: list[Stop], transcripts: Path, since: datetime) -> tuple[
     whole message at `since` or later. Each message keeps the words of one stop at most, in the order
     of the stops, so a stop whose answer never went in keeps none also when an earlier stop has the
     same words. The progress of a step counts one stop per ask, so a retry of the same answer leaves
-    the words on that one stop."""
+    the words on that one stop. The match goes by the words and the order, not by the time, so it can
+    miss in two cases. After a failed answer and `--resume`, the same answer of a later stop can go to
+    the earlier stop. A retry after a usage limit can give a later stop whose answer never went in
+    the same words."""
     messages = Counter(message_texts(transcripts, since))
 
     def kept(stop: Stop) -> Stop:
