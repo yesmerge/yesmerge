@@ -32,9 +32,16 @@ Run each step in your worktree, after `git fetch origin --tags`. Issue n is the 
       the newest release again.
 2. Read the newest attempt of the push run of `tests.yml` on the head of `origin/main`, with
    `gh run list --workflow tests.yml --event push --commit <the head> --limit 1 --json databaseId,status,conclusion,url`.
-   While its status is not `completed`, wait for it. On a conclusion other than `success`, run
-   `yesmerge backlog drop <n> --reason "<the run's URL> ended with <the conclusion>"`. When `gh`
-   fails twice in a row, drop issue n in the same way, and name the error in the reason.
+   While its status is not `completed`, wait for it. Then act on its conclusion:
+   - On `success`, go on at step 3.
+   - On `failure`, read the conclusion of the job `results` with
+     `gh run view <the run> --json jobs --jq '.jobs[] | select(.name == "results") | .conclusion'`.
+     When the command prints `success`, go on at step 3. No job of the run failed then, but a job
+     never started, such as a macOS job for which GitHub found no machine.
+   - In every other case, run
+     `yesmerge backlog drop <n> --reason "<the run's URL> ended with <the conclusion>"`.
+
+   When `gh` fails twice in a row, drop issue n in the same way, and name the error in the reason.
 3. When
    `git diff --quiet v<the newest release> <the head of step 2> -- src plugin pyproject.toml docs/setup.md docs/manual.md`
    exits 0, run `yesmerge backlog drop <n> --reason "no change since <the newest release>"`.
