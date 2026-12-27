@@ -739,8 +739,8 @@ file the change as a backlog issue in these steps:
 
 **A yes in chat.** A yes in chat is a message of the human that approves a task that you file. An
 example is a yes on your recommendation, or on the text that step 2 of **An agreed direction.**
-shows. Record a yes in chat on each new issue in the turn that files the issues, as step 1 of
-**A yes.** says.
+shows. Record a yes in chat on each new issue in the turn that files the issues, as step 1 of the
+paragraph **A yes.** says.
 
 ## Before you add a part
 
