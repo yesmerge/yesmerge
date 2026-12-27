@@ -438,8 +438,8 @@ from stage E to stage G.
 
 ### When the human answers
 
-Judge from the human's own words whether the message is a yes, a hold or a request for changes, and
-which PRs or issues the message names.
+Judge from the human's own words whether the message is a yes, a ruling, a hold or a request for
+changes, and which PRs or issues the message names.
 
 **A yes.** In the session that receives the yes:
 
@@ -451,6 +451,13 @@ which PRs or issues the message names.
 
 When `yesmerge approve` refuses the quote, change the command as the refusal says, such as by a
 quote of the whole message. Then record the same yes again. Leave the code of the gate as it is.
+
+**A ruling.** A ruling is the human's answer to a decision brief, such as a choice between the
+options of a direction check. A ruling on a PR that decides the PR's direction, or that accepts your
+recommendation, is also the human's yes on the PR. Once the PR holds the change that the ruling asks
+for, record the ruling as **A yes.** says, with the ruling's whole message in `--quote`. Ask for
+another yes only when a later commit matches an item of the tier-human list that the PR did not
+match at the ruling.
 
 **A hold.** Record the hold with `yesmerge hold <pr> --quote "<the human's whole message>"`, or with
 `yesmerge hold --issue <issue> --quote "<the human's whole message>"`. A hold stops the PR, and each

@@ -264,4 +264,3 @@ Follow these rules in every part:
 - review-fix alarm: the warning of `yesmerge complexity checkpoint` when the cognitive complexity
   that the review fixes add reaches `[complexity] review_fix_floor` and exceeds
   `[complexity] review_fix_ratio` times what the pull request added before stage E.
-- ruling: the human's answer to a decision brief.
