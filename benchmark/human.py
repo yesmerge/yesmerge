@@ -174,8 +174,8 @@ class ScriptedHuman:
 
 def _answer_of(row: _Row, item: _Item, answer_key: str | None) -> str | None:
     """The answer to an item: the yes on its PR, or the decision's text with its target and the pick
-    of the recommended option, and after them `answer_key` in the answer to a design spec and of a decision.
-    None for an item that asks the human only to look."""
+    of the recommended option. In the answer to a design spec and in the answer to a decision,
+    `answer_key` comes after these words. None for an item that asks the human only to look."""
     if item.kind in APPROVAL_KINDS and item.ask in APPROVAL_ASKS and item.pr is not None:
         approval = APPROVAL_ANSWER.format(pr=item.pr)
         return _with_key(approval, answer_key) if item.ask == SPEC_ASK else approval

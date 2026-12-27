@@ -35,8 +35,8 @@ USAGE = {
 #: The search for a session's transcript finds it when the session is in `saved`, or when an earlier
 #: call ran `claude -p` on it. A text of `sequences` gets its next answer at each call. A copy of the
 #: staged transcripts of a step writes two responses of each session that a call so far named, dated when a call first
-#: named it, and the prompt of each turn of `claude -p` on the session as a message. Any other copy copies the folder
-#: of `last_tree`.
+#: named it, and the prompt of each turn of `claude -p` on the session as a message, dated a day earlier, as by a
+#: container clock that runs behind the host's. Any other copy copies the folder of `last_tree`.
 FAKE_DOCKER_WITH_COPIES = (
     FAKE_DOCKER
     + """
@@ -67,6 +67,7 @@ if sys.argv[1] == "cp":
     named = open(config["log"], encoding="utf-8").read()
     turns = [json.loads(line)["arguments"] for line in named.splitlines() if "claude -p" in line]
     now = datetime.datetime.now(datetime.UTC).isoformat()
+    behind = (datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=1)).isoformat()
     for session in config["sessions"]:
         if session in named:
             state.setdefault(session, now)
@@ -81,7 +82,7 @@ if sys.argv[1] == "cp":
                 transcript.write(json.dumps(line) + "\\n")
             for number, turn in enumerate(turn for turn in turns if session in turn):
                 prompt = shlex.split(turn[turn.index("timeout --kill-after"):])[-1]
-                line = {"type": "user", "uuid": f"{session}-prompt-{number}", "timestamp": at, "message": {"content": prompt}}
+                line = {"type": "user", "uuid": f"{session}-prompt-{number}", "timestamp": behind, "message": {"content": prompt}}
                 transcript.write(json.dumps(line) + "\\n")
 """
 )

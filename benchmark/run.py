@@ -366,8 +366,9 @@ def _record(step: Step, item: Item) -> None:
     token window of a step starts at the end of the trajectory's newest step record, so that the
     windows of consecutive steps meet and the time of a checkpoint between them counts too. The first
     step's window starts at its hand-over. The copy of a session arm holds only the step's own
-    sessions, so its stops read every message of the copy, whatever the container's clock says. The
-    copy of `yesmerge` holds every session, so its stops read the messages since the hand-over."""
+    sessions, so `typed_stops` reads every message of the copy, whatever the container's clock says.
+    The copy of `yesmerge` holds every session, so `typed_stops` reads the messages since the
+    hand-over."""
     trajectory, handover, progress = step.trajectory, step.handover, step.progress
     transcripts = trajectory.folder / "transcripts" / item.id
     shutil.rmtree(transcripts, ignore_errors=True)

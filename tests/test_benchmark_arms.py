@@ -3,6 +3,7 @@ import dataclasses
 import io
 import json
 import shlex
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -522,6 +523,10 @@ def test_a_stop_keeps_its_words_once_only_when_a_transcript_took_them_whole_afte
         json.dumps({"type": "assistant", "uuid": "a", "timestamp": NOW.isoformat(), "message": {"content": []}}),
     ]
     session.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+    # The CLI copies the transcript of a session that moves to a worktree, so each message stands twice.
+    copy = tmp_path / "-home-yesmerge-test-repository-worktree" / session.name
+    copy.parent.mkdir()
+    shutil.copy(session, copy)
     # The usual answer to an early end is a part of the keyed answer. The second keyed answer, the
     # third stop of its words, never went in.
     asked = ["Yes, go on.", "Go on until the change is delivered.", keyed, "PR #9", "Take your recommended option."]

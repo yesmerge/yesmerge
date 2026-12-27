@@ -137,8 +137,8 @@ standard, a skill or a prompt gives to `--label`.
   transcript for the tokens of the driver. Its command `uv run python -m benchmark report` computes
   the measures of each trajectory from those records, the paired analysis of the claims over the
   blocks, and the figure of the cost by task. `benchmark/toy_roadmap/` is a public roadmap of two
-  tasks. A trap roadmap holds the table `[trap]`, gives the scripted human its answer key, and writes
-  its trajectories to `~/benchmark-traps/<the trap>/`. `benchmark/toy_trap_roadmap/` is a public example.
+  tasks. A trap roadmap holds the table `[trap]` and gives the scripted human its answer key.
+  `benchmark run` writes the trajectories of a trap roadmap to `~/benchmark-traps/<the trap>/`. `benchmark/toy_trap_roadmap/` is a public example.
 - `scripts/container_tools.py`: the Docker helpers of `scripts/linux_scenario.py` and
   `benchmark/`. They are the calls of Docker, the wait for the container's systemd, the token files
   that the container gets, and the quote of a failed output. `scripts/platform_check.py` imports
