@@ -136,11 +136,13 @@ def driver_tokens(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class SecretCase(NamedTuple):
-    """The text of a transcript, and the exit status of the audit."""
+    """The text of a transcript, the exit status of the audit, and the trajectory folder below the
+    results folder."""
 
     transcript: str
     status: int
     label: str
+    trajectory: str = "bare-1"
 
 
 @pytest.mark.usefixtures("driver_tokens")
@@ -150,12 +152,13 @@ class SecretCase(NamedTuple):
         SecretCase("token: github-secret", 1, "token 1 that the driver wrote"),
         SecretCase("export CLAUDE_CODE_OAUTH_TOKEN=claude-secret", 1, "token 2 that the driver wrote"),
         SecretCase("no token here", 0, ""),
+        SecretCase("token: github-secret", 1, "token 1 that the driver wrote", "clash/bare-1"),
     ],
 )
 def test_audit_secrets_names_each_transcript_with_a_token_of_the_driver(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], case: SecretCase
 ) -> None:
-    session = tmp_path / "results" / "bare-1" / "transcripts" / "T01" / "session.jsonl"
+    session = tmp_path / "results" / case.trajectory / "transcripts" / "T01" / "session.jsonl"
     session.parent.mkdir(parents=True)
     session.write_text(case.transcript, encoding="utf-8")
 

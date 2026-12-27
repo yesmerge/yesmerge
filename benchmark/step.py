@@ -16,14 +16,15 @@ from pydantic import BaseModel, Field
 from benchmark import audit, container
 from benchmark.container import HOME
 from benchmark.records import Cap, Handover, Stop, StopKind, Wait
+from benchmark.roadmap import Roadmap
 from benchmark.trajectory import CLAUDE_TOKEN_LINE, RunError, Trajectory
 from yesmerge.domain.model_roles import EFFORT_OF_ROLE, MODEL_OF_ROLE, WORKER_ROLE
 from yesmerge.models.usage import FailedRow
 from yesmerge.origins import claude
 from yesmerge.origins.claude_limits import limits_of_printed
 
-#: A step ends as not delivered after this active time. Of 1,525 finished PRs, 90% reached their merge
-#: within 3.4 hours of their start.
+#: A step ends as not delivered after this active time, in a roadmap whose `[trap]` names no
+#: `step_hours`. Of 1,525 finished PRs, 90% reached their merge within 3.4 hours of their start.
 STEP_CAP = timedelta(hours=4)
 #: The pause between two tries of a session that Claude refused for the usage limit: the poll interval
 #: of `scripts/scenario_driver.py`.
@@ -97,7 +98,8 @@ class Step:
 
     def remaining_seconds(self) -> float:
         waited = sum((wait.end - wait.start for wait in self.progress.waits), timedelta())
-        return (STEP_CAP - (datetime.now(UTC) - self.handover.at - waited)).total_seconds()
+        cap = step_cap(self.trajectory.roadmap)
+        return (cap - (datetime.now(UTC) - self.handover.at - waited)).total_seconds()
 
     def sessions(self) -> tuple[str, ...] | None:
         """The sessions of the step, or None for every session of the step's time: the runner of
@@ -107,10 +109,16 @@ class Step:
         review = self.progress.review
         return (self.handover.session_id,) if review is None else (self.handover.session_id, review.session_id)
 
-    def stop(self, kind: StopKind, named: str) -> None:
-        """Count one stop of the step, and print it."""
-        self.progress.stops.append(Stop(kind=kind, named=named, at=datetime.now(UTC)))
+    def stop(self, kind: StopKind, named: str, words: str) -> None:
+        """Count one stop of the step, whose answer is `words`, and print it."""
+        self.progress.stops.append(Stop(kind=kind, named=named, at=datetime.now(UTC), words=words))
         print(f"stop {self.handover.item}: {named}", flush=True)
+
+
+def step_cap(roadmap: Roadmap) -> timedelta:
+    """The step cap of `roadmap`: the `step_hours` of its `[trap]`, or `STEP_CAP` without them."""
+    hours = None if roadmap.trap is None else roadmap.trap.step_hours
+    return STEP_CAP if hours is None else timedelta(hours=hours)
 
 
 def opened(trajectory: Trajectory, handover: Handover, *, fresh: bool) -> Step:

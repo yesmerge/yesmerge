@@ -129,7 +129,8 @@ standard, a skill or a prompt gives to `--label`.
   It hands each task to one of the arms `bare`, `bare-review`, `skills` and `yesmerge`, answers each
   stop of the arm at once, grades each task with the roadmap's hidden tests against the deployed app
   from the host, hands out a bug report for each failing task, and writes one JSON record per
-  hand-over, step, checkpoint and trajectory. It ends a step at the 4-hour step cap, audits each
+  hand-over, step, checkpoint and trajectory. It ends a step at the step cap, 4 hours or the
+  `step_hours` of a trap roadmap, audits each
   step's transcripts, and `--resume` continues a stopped trajectory from its records. The scripted
   human of the arm `yesmerge` reads `yesmerge inbox --json`, and types each answer with `--answer`
   of `scripts/scenario_driver.py`. `uv run python -m benchmark sign-in` keeps the sign-ins of Codex
@@ -137,7 +138,8 @@ standard, a skill or a prompt gives to `--label`.
   transcript for the tokens of the driver. Its command `uv run python -m benchmark report` computes
   the measures of each trajectory from those records, the paired analysis of the claims over the
   blocks, and the figure of the cost by task. `benchmark/toy_roadmap/` is a public roadmap of two
-  tasks.
+  tasks. A trap roadmap holds the table `[trap]` and gives the scripted human its answer key.
+  `benchmark run` writes the trajectories of a trap roadmap to `~/benchmark-traps/<the trap>/`. `benchmark/toy_trap_roadmap/` is a public example.
 - `scripts/container_tools.py`: the Docker helpers of `scripts/linux_scenario.py` and
   `benchmark/`. They are the calls of Docker, the wait for the container's systemd, the token files
   that the container gets, and the quote of a failed output. `scripts/platform_check.py` imports
