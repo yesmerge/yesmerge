@@ -1,6 +1,6 @@
 """The tables of the hot files and of the keep answers that later escaped: the cap of the hot files per
-category, their order, and a PR with two keep answers of one signal. Also the problems on each file and
-the signal `repeated-problems` on them."""
+category, their order, and a PR with two keep answers of one signal. Also the problems on each file, one
+per escalated defect, and the signal `repeated-problems` on them."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -55,20 +55,54 @@ def escape(repair_pr: int, merged_at: datetime = AT) -> ListedEscape:
     return ListedEscape(work_item_id=repair_pr, repair_pr=repair_pr, merged_at=merged_at)
 
 
-def finding(path: str | None, disposition: FixDisposition) -> FindingFact:
+def finding(path: str | None, disposition: FixDisposition, key: str = "1-code-01") -> FindingFact:
     return FindingFact(
-        at=AT, vendor="claude", model="m", path=path, gate_failed="none", score=8, fix_disposition=disposition
+        at=AT,
+        vendor="claude",
+        model="m",
+        work_item_id=1,
+        dedup_key=key,
+        same_defect_as=None,
+        path=path,
+        gate_failed="none",
+        score=8,
+        fix_disposition=disposition,
     )
 
 
 def test_a_repair_pr_counts_once_per_file_and_only_an_escalated_finding_with_a_file_counts() -> None:
     # Two escapes of repair 12 count once; repair 13 lacks the files of its merge.
     escapes = [escape(12), escape(12), escape(13)]
-    findings = [finding("src/a.py", "escalated"), finding("src/a.py", "escalated"), finding(None, "escalated")]
+    findings = [
+        finding("src/a.py", "escalated"),
+        finding("src/a.py", "escalated", "1-code-02"),
+        finding(None, "escalated", "1-code-03"),
+    ]
     problems = file_problems(escapes, {12: ["src/a.py", "src/b.py"]}, [*findings, finding("src/a.py", "as-proposed")])
     assert problems == [
         FileProblem(path="src/a.py", at=AT, repair_pr=12),
         FileProblem(path="src/b.py", at=AT, repair_pr=12),
+        FileProblem(path="src/a.py", at=AT, repair_pr=None),
+        FileProblem(path="src/a.py", at=AT, repair_pr=None),
+    ]
+
+
+def test_the_escalated_findings_of_one_defect_on_one_file_make_one_problem_at_the_first_finding() -> None:
+    later = AT + timedelta(hours=1)
+    findings = [
+        # Two reviewers report 1-code-01, and 1-code-02 names it as its first finding: one defect.
+        finding("src/a.py", "escalated").model_copy(update={"at": later}),
+        finding("src/a.py", "escalated"),
+        finding("src/a.py", "escalated", "1-code-02").model_copy(update={"same_defect_as": "1-code-01"}),
+        # The same defect on another file is a problem of that file.
+        finding("src/b.py", "escalated"),
+        # The same dedup key on another work item is another defect.
+        finding("src/a.py", "escalated").model_copy(update={"work_item_id": 2}),
+        finding("src/a.py", "escalated", "1-code-03"),
+    ]
+    assert file_problems([], {}, findings) == [
+        FileProblem(path="src/a.py", at=AT, repair_pr=None),
+        FileProblem(path="src/b.py", at=AT, repair_pr=None),
         FileProblem(path="src/a.py", at=AT, repair_pr=None),
         FileProblem(path="src/a.py", at=AT, repair_pr=None),
     ]
@@ -79,7 +113,7 @@ def test_a_repair_pr_counts_once_per_file_and_only_an_escalated_finding_with_a_f
     [
         (
             AT - timedelta(days=1),
-            "3 problems on src/a.py since 2026-11-09 09:00 UTC: the escape repairs #12, #14, and 1 escalated finding",
+            "3 problems on src/a.py since 2026-11-09 09:00 UTC: the escape repairs #12, #14, and 1 escalated defect",
         ),
         (AT, None),
     ],

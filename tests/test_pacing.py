@@ -9,6 +9,7 @@ import pytest
 from yesmerge.cli import main
 from yesmerge.cli.usage import pacing_now
 from yesmerge.config import UsageSettings
+from yesmerge.domain.model_roles import MODEL_OF_ROLE, WORKER_ROLE
 from yesmerge.domain.pacing import PacingInput, launch_limit, pace_line, pacing_rule
 from yesmerge.models.usage import FailedRow, LaunchBlockScope, Sample
 from yesmerge.models.work import Claim, Intake
@@ -275,7 +276,7 @@ def test_the_allowance_command_prints_the_rule_for_the_model_and_writes_nothing(
     before = connection.execute("SELECT count(*) FROM usage_samples").fetchone()
     assert main(["usage", "allowance", "--json"]) == 0
     printed = json.loads(capsys.readouterr().out)
-    assert printed["model"] == "claude-opus-5-5"
+    assert printed["model"] == MODEL_OF_ROLE[WORKER_ROLE]
     assert printed["refusal"] is None
     # A running worker takes nothing from the allowance.
     assert printed["allowance"]["allowance"] == pytest.approx(100 - 10 - 20 * 3 / 7, abs=0.01)

@@ -480,7 +480,7 @@ def _checkpoint(trajectory: Trajectory, number: int, which: Literal["first", "se
 
 def _measured(trajectory: Trajectory) -> TrajectoryRecord:
     """The trajectory record, with the source lines and the cognitive complexity of the default
-    branch."""
+    branch, and for `yesmerge` the catches of the cycle."""
     clone = f"{HOME}/last-tree"
     container.checked_run(
         trajectory.container,
@@ -507,4 +507,5 @@ def _measured(trajectory: Trajectory) -> TrajectoryRecord:
         ),
         source_lines=totals.source_lines,
         cognitive_complexity=totals.cognitive_src,
+        catches=yesmerge_step.catches(trajectory) if trajectory.arm == "yesmerge" else {},
     )

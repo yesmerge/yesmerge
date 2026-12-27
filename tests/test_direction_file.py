@@ -290,7 +290,7 @@ def test_the_challenger_of_a_file_stores_its_answer_posts_it_and_prints_each_fat
     ((number, comment),) = fake_github.comments
     assert (number, comment.splitlines()[0]) == (
         40,
-        "**Challenger claude-opus-5-5** · file `src/widget/shell.py` · answer `change` · cause code",
+        f"**Challenger {MODEL_OF_ROLE['claude-strong']}** · file `src/widget/shell.py` · answer `change` · cause code",
     )
     out = capsys.readouterr().out
     assert "#41: close\n#42: wait\n#45: close\n" in out
@@ -437,7 +437,7 @@ def earlier_file_answer() -> NewChallenge:
         signal="sequence",
         path=FILE,
         issue=39,
-        model="claude-opus-5-5",
+        model=OPUS,
         session_id=None,
         answer="keep",
         cause=None,

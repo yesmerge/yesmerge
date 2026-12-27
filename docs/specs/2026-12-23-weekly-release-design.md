@@ -105,7 +105,7 @@ The plugin README's lines for a user who installs only the plugin:
 |---|---|
 | S1 | From Sunday 06:00, the runner pass files the week's release issue once for each project whose runner switch is on and whose `yesmerge.toml` holds `[release]`. The issue has the label `release`. Its body tells the worker to follow the file that `[release] steps` names. |
 | S2 | The worker drops the release issue when no file under `src/` or `plugin/`, and neither `pyproject.toml`, `docs/setup.md` nor `docs/manual.md`, changed since the newest release. |
-| S3 | The worker drops the release issue when the push run of `tests.yml` on the head of `main` ends with a conclusion other than `success`, and names the run. |
+| S3 | The worker drops the release issue when the push run of `tests.yml` on the head of `main` ends with a conclusion other than `success`, and names the run. A run that ended with `failure` only because a job never started, such as a macOS job without a machine, drops nothing. |
 | S4 | Otherwise the worker opens the release PR at tier auto. The PR moves the lines of *Unreleased* and of each section whose version has no GitHub release into the section of the next version of `CHANGELOG.md`. It leaves the section of a version whose repair of S17 failed. It adds a line for each other change since the newest release that a user sees. |
 | S5 | Stage D of the release PR checks the PR head: scenario A in a new Linux container on the Mac, an install of its wheel in a scratch tool folder on the Mac, and the pull-request run of `tests.yml`. |
 | S6 | Once #273 has built scenario B, stage D also runs scenario B in such a container when the guide, the setup code or the checkup changed since the newest release. |
@@ -198,9 +198,18 @@ Step 7 alone names the tag target.
      GitHub release as the paragraph **A version without its GitHub release.** says. Then move the
      branch `release` to the tag, as section 3.5 says (S17), and read the newest release again.
 2. **The tests of main (S3)**: Read the newest attempt of the push run of `tests.yml` on the head
-   of `origin/main`. While its status is not `completed`, wait for it. GitHub gives a run the
-   conclusion `success` only when every job of the run succeeded. On any other conclusion, drop the
-   issue and name the run. When `gh` fails twice in a row, drop the issue and name the error.
+   of `origin/main`. While its status is not `completed`, wait for it. Go on after the conclusion
+   `success`, and after the conclusion `failure` when the job `results` of the run ended with
+   `success`. On any other result, drop the issue and name the run. When `gh` fails twice in a row,
+   drop the issue and name the error.
+   - GitHub cancels a macOS job that finds no machine within 15 minutes, and the run then ends with
+     `failure`. That was the only cause of the 24 failed runs among the 40 push runs before
+     2026-12-27 (#512). The job `results` fails when a job of the run failed, and passes when a job
+     only never started.
+   - The release then goes on without the macOS result of that job. `yesmerge evidence run` runs the
+     test suite of the release PR on the maintainer's Mac, and step 5 installs its wheel there. Step 5
+     also needs a passed run of the PR head on Linux and Windows.
+   - A run that a person cancels ends with `cancelled`, so it drops the issue.
 3. **Nothing to release (S2)**: When
    `git diff --quiet v<the newest release> <the head of step 2> -- src plugin pyproject.toml docs/setup.md docs/manual.md`
    exits 0, run `yesmerge backlog drop <n> --reason "no change since <the newest release>"`.
@@ -347,8 +356,9 @@ A release adds no install job and no workflow run. Step 5 of section 3.2 checks 
 - **Linux**: The container of section 3.3 builds and installs the wheel of the head, and runs the
   scenario on it.
 - **macOS**: The worker runs on the maintainer's Mac, and installs the wheel of the head in a new
-  temporary tool folder, beside the machine's own tool. The push run of step 2 also installed on
-  macOS, but on the head of `main` at step 2, which lacks the PRs that merged later.
+  temporary tool folder, beside the machine's own tool. When GitHub found a macOS machine, the push
+  run of step 2 also installed on macOS, but on the head of `main` at step 2, which lacks the PRs
+  that merged later.
 - **Windows**: The pull-request run of `tests.yml` runs the job `platform-check` on Windows. The
   job checks out the PR head, not GitHub's merge of the head with the newest `main`, so it installs
   the wheel of the head that step 7 tags (#293).
