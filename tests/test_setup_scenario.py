@@ -28,6 +28,7 @@ from yesmerge.cli.readiness_trial import TrialResult, TrialRun, report_lines
 from yesmerge.dashboard.board import ShownAsk
 from yesmerge.dashboard.tasks import TaskRow
 from yesmerge.domain.backlog import CHECKUP_TITLE
+from yesmerge.models import YesMergeError
 from yesmerge.models.board import NeedsYouRow
 from yesmerge.platform import project_shell
 from yesmerge.project.templates import agents_instructions
@@ -95,7 +96,8 @@ def test_the_driver_keeps_the_names_of_yesmerge() -> None:
 @pytest.mark.parametrize(
     "files",
     [
-        pytest.param(("cmd/git.exe", "bin/bash.exe"), id="Git for Windows"),
+        pytest.param(("cmd/git.exe", "bin/bash.exe"), id="the git of cmd"),
+        pytest.param(("mingw64/bin/git.exe", "bin/bash.exe"), id="the git of Git Bash"),
         pytest.param(("cmd/git.exe",), id="a git without Git Bash"),
         pytest.param((), id="no git"),
     ],
@@ -107,7 +109,7 @@ def test_the_driver_runs_the_project_steps_on_windows_in_the_git_bash_of_yesmerg
     for name in files:
         (install / name).parent.mkdir(parents=True, exist_ok=True)
         (install / name).write_bytes(b"")
-    git = install / "cmd" / "git.exe"
+    git = install / (files[0] if files else "cmd/git.exe")
     bash = install / "bin" / "bash.exe"
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(platform, "current_platform", lambda: "windows")
@@ -121,13 +123,59 @@ def test_the_driver_runs_the_project_steps_on_windows_in_the_git_bash_of_yesmerg
     if bash.is_file():
         assert setup_scenario.project_shell() == [str(bash), "-lc"] == project_shell()
     else:
-        with pytest.raises(SystemExit, match="fail the project shell: .* install Git for Windows"):
+        error = "the project steps run in Git Bash; install Git for Windows"
+        with pytest.raises(SystemExit, match=f"fail the project shell: {error}"):
             setup_scenario.project_shell()
+        with pytest.raises(YesMergeError, match=error):
+            project_shell()
 
 
 @only_on_posix
 def test_the_driver_runs_the_project_steps_on_posix_in_the_login_bash_of_yesmerge() -> None:
     assert setup_scenario.project_shell() == ["bash", "-lc"] == project_shell()
+
+
+def test_the_checks_run_the_setup_steps_and_the_checks_commands_in_the_project_shell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def clone(checkout: Path, folder: Path) -> Path:
+        del checkout
+        folder.mkdir()
+        (folder / "yesmerge.toml").write_text(
+            '[setup]\nsteps = [{ name = "deps", run = "npm ci" }]\n[checks]\ntests = "npm test"\n', encoding="utf-8"
+        )
+        return folder
+
+    commands: list[list[str]] = []
+
+    def run(command: Sequence[str], folder: Path) -> subprocess.CompletedProcess[str]:
+        commands.append(list(command))
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(setup_scenario, "project_shell", lambda: ["git-bash", "-lc"])
+    monkeypatch.setattr(setup_scenario, "clone", clone)
+    monkeypatch.setattr(setup_scenario, "run", run)
+    assert setup_scenario.run_checks({"kind": "checks", "keys": ["tests"]}, tmp_path) == (0, "")
+    assert commands == [["git-bash", "-lc", "npm ci"], ["git-bash", "-lc", "npm test"]]
+
+
+def test_the_driver_stops_before_it_creates_the_project_when_the_project_shell_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created: list[Path] = []
+
+    def missing_shell() -> list[str]:
+        raise SystemExit("fail the project shell: the project steps run in Git Bash; install Git for Windows")
+
+    def create_project(scenario: Scenario, checkout: Path, repository: str) -> None:
+        del scenario, repository
+        created.append(checkout)
+
+    monkeypatch.setattr(setup_scenario, "project_shell", missing_shell)
+    monkeypatch.setattr(setup_scenario, "create_project", create_project)
+    with pytest.raises(SystemExit, match="fail the project shell"):
+        setup_scenario.main([str(SCENARIOS_FOLDER / "b-typescript.toml"), "owner/stage-d"])
+    assert created == []
 
 
 def user(text: str) -> dict[str, Any]:
