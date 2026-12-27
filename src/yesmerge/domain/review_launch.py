@@ -79,12 +79,15 @@ FINDINGS_ANSWER_SCHEMA: dict[str, JsonValue] = {
 
 class Arm(FrozenModel):
     """The vendor, the model and the effort of one reviewer run of a round. `effort` is None for the CLI's default effort.
-    `session_id` is the id that the run starts with, and None for a CLI that names its own, such as Codex."""
+    `session_id` is the id that the run starts with, and None for a CLI that names its own, such as Codex.
+    `plugin_folder` is the folder of the YesMerge plugin that a Claude run loads for its session alone,
+    and None for a run that loads the plugin by the settings of its folder."""
 
     vendor: Vendor
     model: str
     effort: str | None
     session_id: str | None
+    plugin_folder: Path | None = None
 
 
 class PriorReview(FrozenModel):

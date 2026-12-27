@@ -2,8 +2,9 @@
 doctor's line about the plugin cache, the warning for a project whose committed settings enable the
 plugin while its primary checkout does not load it, the reasons that keep the old Claude Code parts
 in `~/.claude/`, the plugin's key in the local settings of a worktree whose branch predates the
-project's enabling commit, and the refusal to start a worker in a worktree whose session would not
-load the plugin once the guard's entry is gone from the user settings file."""
+project's enabling commit, the folder of the plugin that a session of a checkout loads, and the
+refusal to start a worker in a worktree whose session would not load the plugin once the guard's
+entry is gone from the user settings file."""
 
 from collections.abc import Iterable, Mapping
 from pathlib import Path, PurePosixPath
@@ -180,6 +181,21 @@ def load_problem(folder: Path, environment: Mapping[str, str] | None, timeout: f
     if not row.enabled:
         return f"the settings of {folder} do not enable it; `claude plugin install {PLUGIN_ID} --scope project` does"
     return None
+
+
+def loaded_folder(checkout: Path, environment: Mapping[str, str], timeout: float) -> Path:
+    """The folder in the plugin cache of the plugin that a session in `checkout`, started with
+    `environment`, loads. The plugin list also holds the installs of other projects, each at its own
+    version. When both an install at user scope and one of `checkout` cover the checkout, a session of
+    Claude Code 2.1.358 loads the one that the list prints first. Raises when no enabled install covers
+    `checkout`."""
+    rows = claude.plugin_rows(checkout, environment, timeout)
+    folder = next((row.install_path for row in rows if row.enabled and row.project_path in (checkout, None)), None)
+    if folder is None:
+        raise YesMergeError(
+            f"no enabled install of {PLUGIN_ID} covers {checkout}; `yesmerge project add {checkout}` installs it"
+        )
+    return folder
 
 
 def refuse_without_plugin(worktree: Path, environment: Mapping[str, str], timeout: float) -> None:

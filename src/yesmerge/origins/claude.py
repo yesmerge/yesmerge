@@ -305,12 +305,14 @@ class HeadlessSession(FrozenModel):
     default, and its settings file. A session with a settings file runs in the headless permission
     mode and denies whatever the file does not allow. A session without one reads the project
     settings of its folder alone and has no tools, its prompt starts with `NO_TOOLS_LINE`, and its
-    result line holds its `ToolLessResult`."""
+    result line holds its `ToolLessResult`. A session with a `plugin_folder` loads the plugin of that
+    folder, also in a folder for which Claude Code has no install of the plugin."""
 
     session_id: str
     model: str
     effort: str | None
     settings: Path | None
+    plugin_folder: Path | None = None
 
 
 class ToolLessResult(FrozenModel):
@@ -329,6 +331,7 @@ def headless_command(session: HeadlessSession, prompt: str) -> list[str]:
     `--tools`, which reads every word after it as a tool's name, stops before the prompt. The prompt
     of a session without tools starts with `NO_TOOLS_LINE`."""
     effort = [] if session.effort is None else ["--effort", session.effort]
+    plugin = [] if session.plugin_folder is None else ["--plugin-dir", str(session.plugin_folder)]
     if session.settings is None:
         access = ["--setting-sources", "project", "--tools", ""]
         prompt = NO_TOOLS_LINE + prompt
@@ -343,6 +346,7 @@ def headless_command(session: HeadlessSession, prompt: str) -> list[str]:
         session.model,
         *effort,
         *STREAM_OPTIONS,
+        *plugin,
         *access,
         "--",
         prompt,
