@@ -17,8 +17,10 @@ driver starts the worker of that issue, and types the scenario's pick when the w
 it prints one `pass` or `fail` line per check: the setup steps, the checkup, each fact of each planted
 fault, and each healthy part. It exits 1 when a check fails.
 
-It imports nothing of YesMerge, as `scripts/scenario_driver.py`, whose session code it reuses. It calls
-`yesmerge`, `gh`, `git`, `bash` and `claude`, and reads the transcripts of Claude Code.
+It imports nothing of YesMerge, as `scripts/scenario_driver.py`, whose session code it reuses, so that a
+test day can run it beside an older installed release. It calls `yesmerge`, `gh`, `git`, `bash` and
+`claude`, and reads the transcripts of Claude Code. On native Windows, the `bash` is the bash of Git for
+Windows, because the `bash` of the PATH can be the launcher of WSL2.
 
 **The scenario file.** A scenario file of `tests/setup_scenarios/` holds these tables:
 
@@ -55,6 +57,7 @@ import argparse
 import io
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -122,6 +125,10 @@ JOBS_DONE = re.compile(r"^\d+\. done: the scheduled jobs of the runner", re.MULT
 #: The finding that the scenarios' pick names, and the start of the title of its task.
 PICKED_FINDING = "F1"
 LONG_RUN = "long run"
+#: The option of `bash` that runs a project step in a login shell, as YesMerge runs the step.
+LOGIN_COMMAND = "-lc"
+#: The bash of Git for Windows, below the folder of its install.
+GIT_BASH = Path("bin", "bash.exe")
 
 
 @dataclass(frozen=True)
@@ -548,6 +555,21 @@ def change_clone(fact: Record, folder: Path) -> None:
         run_or_stop(["git", "commit", "--quiet", "--message", "The change of the check"], folder, "commit")
 
 
+def project_shell() -> list[str]:
+    """The program and its option that run a project step, with the step's command as the next argument,
+    as `project_shell` of `src/yesmerge/platform.py` gives them: a login `bash`. On native Windows, the
+    program is `bin/bash.exe` below the nearest folder above the `git` of the PATH that holds it, such as
+    `C:\\Program Files\\Git`. Without it, stop the driver."""
+    if sys.platform != "win32":
+        return ["bash", LOGIN_COMMAND]
+    git = shutil.which("git")
+    folders = () if git is None else Path(git).parents
+    bash = next((folder / GIT_BASH for folder in folders if (folder / GIT_BASH).is_file()), None)
+    if bash is None:
+        raise SystemExit("fail the project shell: the project steps run in Git Bash; install Git for Windows")
+    return [str(bash), LOGIN_COMMAND]
+
+
 class ChecksNotRunError(Exception):
     """A `[setup]` step failed in the clone, or `[checks]` lacks a key of the fact, so the commands of
     the fact did not run."""
@@ -559,13 +581,14 @@ def run_checks(fact: Record, checkout: Path) -> tuple[int, str]:
     `ChecksNotRunError`."""
     outputs: list[str] = []
     status = 0
+    shell = project_shell()
     with tempfile.TemporaryDirectory(prefix="setup-scenario-") as folder:
         work = clone(checkout, Path(folder) / "clone")
         commands = as_record(
             as_record(tomllib.loads((work / "yesmerge.toml").read_text(encoding="utf-8"))).get("checks")
         )
         for step in setup_steps(work):
-            if (done := run(["bash", "-lc", step], work)).returncode != 0:
+            if (done := run([*shell, step], work)).returncode != 0:
                 end = (done.stdout + done.stderr).strip()[-OUTPUT_CHARACTERS:]
                 raise ChecksNotRunError(f"the [setup] step {step!r} exited {done.returncode}: {end!r}")
         keys = [str(key) for key in as_list(fact["keys"])]
@@ -573,7 +596,7 @@ def run_checks(fact: Record, checkout: Path) -> tuple[int, str]:
             raise ChecksNotRunError(f"[checks] of yesmerge.toml has no command {', '.join(missing)}")
         change_clone(fact, work)
         for key in keys:
-            done = run(["bash", "-lc", str(commands[key])], work)
+            done = run([*shell, str(commands[key])], work)
             outputs.append(done.stdout + done.stderr)
             status = done.returncode
             if status != 0:
@@ -653,6 +676,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(line_buffering=True)  # pyright: ignore[reportUnknownMemberType] -- the wrapper's buffer type is private
     scenario = load_scenario(options.scenario)
+    # Find the shell of the checks before the hours of the session, so that a missing Git Bash stops the run
+    # at its start.
+    project_shell()
     deadline = time.monotonic() + options.limit * 60
     checkout = RUNS_FOLDER / str(options.repository).rpartition("/")[2]
     create_project(scenario, checkout, options.repository)

@@ -2,7 +2,8 @@
 that has not ended, the newest release of the daily check, the end of a snooze of the offer, the yes
 of a Windows upgrade that waits for the next sign-in, and the outcome of the last Windows upgrade, as
 `yesmerge.cli.upgrade` says. A write goes to a new file, which then replaces the old one, so that a
-reader never sees half a file.
+reader never sees half a file. Each change holds the lock file `upgrade.lock` beside the state file
+from its read to its write, so that two changes at once keep the fields of both.
 
 A claim is a file beside the state file that one session start of a day creates, such as
 `upgrade-offer-2026-12-24`. The operating system lets only one creation of a file pass, so only one
@@ -17,10 +18,13 @@ from typing import Literal
 from pydantic import BaseModel, ValidationError
 
 from yesmerge.models import FrozenModel
-from yesmerge.store.connection import database_path
+from yesmerge.store.connection import database_path, take_lock
 from yesmerge.store.logs import HOOK_LOG, append_log_line
 
 STATE_FILE_NAME = "upgrade.json"
+#: The lock file of the state file. The state file cannot hold its own lock, because each write
+#: replaces it.
+STATE_LOCK_NAME = "upgrade.lock"
 #: The steps that a claim lets one session start take: the start of the daily check of the newest
 #: release, the offer of that release or the reminder of a Windows upgrade, and the outcome of a
 #: Windows upgrade. The claim of `stale-marker` lets one guard run log a stale install marker, and
@@ -113,9 +117,13 @@ def local_day() -> date:
 
 
 def update_state(**changes: object) -> None:
-    """Replace the fields `changes` of the state file, and keep its other fields. The caller holds
-    `MOVE_LOCK`."""
-    write_state(read_state().model_copy(update=changes))
+    """Replace the fields `changes` of the state file, and keep its other fields. The lock of the state
+    file makes the read and the write one step, also for a caller that does not hold `MOVE_LOCK`."""
+    lock_file = state_file().with_name(STATE_LOCK_NAME)
+    lock_file.parent.mkdir(parents=True, exist_ok=True)
+    with lock_file.open("a", encoding="utf-8") as lock:
+        take_lock(lock, None)
+        write_state(read_state().model_copy(update=changes))
 
 
 def claimed(step: ClaimedStep, day: date | str) -> bool:
@@ -144,8 +152,8 @@ def _claim_file(step: ClaimedStep, day: date | str) -> Path:
 
 
 def write_state(state: UpgradeState) -> None:
-    """Replace the state file with `state`. The caller holds `MOVE_LOCK`, so one process writes at a
-    time."""
+    """Replace the state file with `state`. The caller holds the lock of the state file, so one process
+    writes at a time."""
     path = state_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     written = path.with_name(f"{path.name}.{os.getpid()}.new")

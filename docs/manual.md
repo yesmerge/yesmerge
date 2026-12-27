@@ -231,14 +231,15 @@ in that minute sees waiting or failed calls until the install ends. Until the si
 session of each day reminds you that the upgrade waits, and no session offers another release. Say
 "upgrade now" to install at once: the agent runs `yesmerge upgrade <the version> --now`, and the calls
 of open sessions wait for about a minute. The next session that you open after the install tells
-you its outcome once. When a process of the tool still runs 300 seconds before the install, the task
-installs nothing and runs again at the next sign-in. When the uv call fails after it removed part of
-the tool, the task waits again for the processes of the tool, removes the tool and installs the
-release before again. When a process of the tool still runs 300 seconds after such a failed call, the
-tool stays partial, the task ends, and the next session tells you to repair the tool, as the paragraph
-on `Access is denied. (os error 5)` below says. In a terminal that runs as
-administrator, `yesmerge upgrade <the version>` refuses, because the task's own run could not delete a
-task of an administrator.
+you its outcome once. When a process of the tool still runs after a wait of 300 seconds before the
+install, the task installs nothing and runs again at the next sign-in. The task does the same when
+another run, such as `yesmerge service install`, holds the lock `~/.local/state/.yesmerge-move.lock`
+for 300 seconds. When the uv call fails after it removed part of the tool, the task waits again for
+the processes of the tool, removes the tool and installs the release before again. When a process of
+the tool still runs 300 seconds after such a failed call, the tool stays partial, the task ends, and
+the next session tells you to repair the tool, as the paragraph on `Access is denied. (os error 5)`
+below says. In a terminal that runs as administrator, `yesmerge upgrade <the version>` refuses,
+because the task's own run could not delete a task of an administrator.
 
 For a program from git, install a release by hand. `uv tool upgrade yesmerge` installs the newest
 release.
