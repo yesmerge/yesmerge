@@ -2030,8 +2030,9 @@ is a line at level ERROR, with the message `a line of <source> is not a JSON obj
 - From Sunday 06:00 local time, the step measures the signal `repeated-problems` once for the week
   before, on each file of the category code or instruction document. The signal fires on a file with
   `[direction] repeated_problems` or more problems in that week, and files the direction issue of
-  the file. A problem is an escape repair whose merge changed the file, or an escalated finding on
-  the file. The counts of a file start at the close of its newest closed direction issue when that
+  the file. A problem is an escape repair whose merge changed the file, or an escalated defect on
+  the file. The escalated findings of one defect, such as two reviewers' findings under one dedup key,
+  count as one problem. The counts of a file start at the close of its newest closed direction issue when that
   came in the week. A failed measure leaves the week, so the next pass measures again.
 
 The table `[health] issue_repos` of the machine config maps a project's repository to its issue

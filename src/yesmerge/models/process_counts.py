@@ -56,13 +56,18 @@ class ReviewerRunFact(FrozenModel):
 
 
 class FindingFact(FrozenModel):
-    """One finding of a reviewer run at stage E of the project, as the review rows count it: the time
-    and the vendor and the model of its run, its file, which a finding recorded before migration 0025
-    lacks, the gate that declined it, its score and what the implementer did with its fix."""
+    """One finding of a reviewer run at stage E of the project, as the review rows count it. Its run
+    gives the time, the vendor, the model and the work item. The finding gives its dedup key, its file,
+    the gate that declined it, its score and what the implementer did with its fix. `same_defect_as`
+    holds the dedup key of the first finding of the finding's defect, or None. A finding recorded before
+    migration 0025 lacks its file."""
 
     at: AwareDatetime
     vendor: Vendor
     model: str
+    work_item_id: int
+    dedup_key: str
+    same_defect_as: str | None
     path: str | None
     gate_failed: GateFailed
     score: int
