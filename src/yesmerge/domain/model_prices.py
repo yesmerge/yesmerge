@@ -31,13 +31,16 @@ from yesmerge.models.usage import TokenPrices
 #: because recorded runs name that id. The agent read the gemini-helium-high row on 2026-12-20 from the
 #: Standard tier of https://aistudio.google.com/docs/pricing, the row of `gemini-helium`. The row puts the input
 #: price at the cache write price too, because the page names no other cache write price before 2027-01-12.
-#: The gemini-4-hydrogen-high row stays, because recorded runs name that id.
+#: The gemini-4-hydrogen-high row stays, because recorded runs name that id. The agent read the
+#: claude-opus-5-6 row from the same Claude page on 2026-12-27. The claude-opus-5-5 row stays, because
+#: recorded runs name that id.
 MODEL_PRICES: dict[str, TokenPrices] = {
     "claude-fable-5-1": TokenPrices(input=10, output=50, cache_write=20, cache_read=0.25),
     "claude-fable-5-2": TokenPrices(input=8, output=40, cache_write=16, cache_read=0.2),
     "claude-haiku-4-5-20251001": TokenPrices(input=1, output=5, cache_write=2, cache_read=0.1),
     "claude-haiku-5-5": TokenPrices(input=0.1, output=0.5, cache_write=0.2, cache_read=0.01),
     "claude-opus-5-5": TokenPrices(input=4, output=20, cache_write=8, cache_read=0.2),
+    "claude-opus-5-6": TokenPrices(input=4, output=20, cache_write=8, cache_read=0.2),
     "claude-sonnet-4-6": TokenPrices(input=3, output=15, cache_write=6, cache_read=0.3),
     "claude-sonnet-5": TokenPrices(input=2, output=10, cache_write=4, cache_read=0.2),
     "claude-sonnet-5-5": TokenPrices(input=2, output=10, cache_write=4, cache_read=0.1),

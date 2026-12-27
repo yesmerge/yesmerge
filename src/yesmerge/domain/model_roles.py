@@ -24,10 +24,15 @@ ModelRole = Literal["claude-strong", "claude-strongest", "codex-fast", "codex-st
 #: Hydrogen named, and two more, of the scores 7 and 8. The three Helium runs cost $1.62 at list price, and the
 #: three Hydrogen runs $2.53. One Helium run took 0.25 to 0.41 points of the same week of "Gemini Models". It
 #: is a range, because two readings of one moment differ by up to 0.5 points. So that week holds at least 240
-#: Helium runs.
+#: Helium runs. The role `claude-strong` names Claude Opus 5.6, the model that Anthropic's models overview tells
+#: new work to start on from 2026-12-21. On 2026-12-27, a measurement replayed round 1 of three merged PRs with
+#: Opus 5.6 and with Opus 5.5, both at `high`. Opus 5.6 named every accepted defect that Opus 5.5 named, and one
+#: more, of the score 7. The three Opus 5.6 runs cost $4.37 at list price, and the three Opus 5.5 runs $3.53.
+#: One Opus 5.6 run cost at most 1.7 times the Opus 5.5 run on the same PR. The replay measured only the review,
+#: so no measurement covers the worker, which runs on this role too.
 
 MODEL_OF_ROLE: dict[ModelRole, str] = {
-    "claude-strong": "claude-opus-5-5",
+    "claude-strong": "claude-opus-5-6",
     "claude-strongest": "claude-fable-5-2",
     "codex-fast": "gpt-6.1-terra",
     "codex-strong": "gpt-6.2-sol",
