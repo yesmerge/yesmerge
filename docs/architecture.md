@@ -88,7 +88,8 @@ standard, a skill or a prompt gives to `--label`.
   `src/yesmerge/store/upgrade_state.py`, keeps a pin that has not ended, the newest release of the
   daily check, the end of a snooze of the offer, the yes of a Windows upgrade that waits, and the
   outcome of the last Windows upgrade. A claim file beside it, such as `upgrade-offer-2026-12-24`,
-  lets one session start of a day take the check or the offer, and one session show an outcome.
+  lets one session start of a day take the check or the offer, and one session show an outcome. The
+  lock file `upgrade.lock` beside it lets one process change the state file at a time.
 - The upgrade, in `src/yesmerge/cli/upgrade.py`: the SessionStart hook offers a newer release, and
   `yesmerge upgrade <version>` installs it with the install of `src/yesmerge/origins/uv_tool.py`.
   That install also serves the deploy of `scripts/release.py`. It pauses each loaded job with
