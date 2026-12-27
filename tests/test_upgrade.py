@@ -4,7 +4,6 @@ the plugin and the program differ, and the pin's steps, which resume from the up
 import io
 import json
 import os
-import threading
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager, nullcontext
 from datetime import UTC, date, datetime, timedelta
@@ -22,8 +21,9 @@ from yesmerge.models.scheduled_jobs import WaitPassedError
 from yesmerge.origins import claude, github, task_scheduler, uv_tool
 from yesmerge.origins.uv_tool import Result
 from yesmerge.store import upgrade_state
-from yesmerge.store.connection import take_lock
+from yesmerge.store.connection import DatabaseOperationalError, take_lock
 from yesmerge.store.upgrade_state import (
+    STATE_LOCK_NAME,
     Pin,
     PinStep,
     PluginInstall,
@@ -1173,23 +1173,28 @@ def test_a_sign_in_install_that_finds_the_move_lock_held_records_that_outcome(  
     assert [line["level"] for line in hook_log()] == ["WARNING"]
 
 
-def test_two_changes_of_the_state_file_at_once_keep_the_fields_of_both(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_change_of_the_state_file_holds_its_lock_from_the_read_to_the_write(monkeypatch: pytest.MonkeyPatch) -> None:
     """The holder of the move lock can record its pin while a sign-in install records its outcome."""
     pin = Pin(version=VERSION, named="x", step="add", installs=())
-    outcome = SignInOutcome(id="1f2e", line="installed nothing")
-    second = threading.Thread(target=update_state, kwargs={"outcome": outcome})
+    locked_steps: list[str] = []
 
-    def read_while_the_second_change_starts() -> UpgradeState:
-        state = read_state()
-        if threading.current_thread() is not second:
-            second.start()
-            second.join(timeout=0.2)
-        return state
+    def assert_locked(step: str) -> None:
+        with state_file().with_name(STATE_LOCK_NAME).open("a") as other, pytest.raises(DatabaseOperationalError):
+            take_lock(other, 0)
+        locked_steps.append(step)
 
-    monkeypatch.setattr(upgrade_state, "read_state", read_while_the_second_change_starts)
+    def locked_read() -> UpgradeState:
+        assert_locked("read")
+        return read_state()
+
+    def locked_write(state: UpgradeState) -> None:
+        assert_locked("write")
+        write_state(state)
+
+    monkeypatch.setattr(upgrade_state, "read_state", locked_read)
+    monkeypatch.setattr(upgrade_state, "write_state", locked_write)
     update_state(pin=pin)
-    second.join()
-    assert read_state() == UpgradeState(pin=pin, outcome=outcome)
+    assert (locked_steps, read_state()) == (["read", "write"], UpgradeState(pin=pin))
 
 
 class PartialTool(UpgradedTool):
