@@ -185,13 +185,12 @@ def load_problem(folder: Path, environment: Mapping[str, str] | None, timeout: f
 
 def loaded_folder(checkout: Path, environment: Mapping[str, str], timeout: float) -> Path:
     """The folder in the plugin cache of the plugin that a session in `checkout`, started with
-    `environment`, loads: the folder of the install in `checkout`, or else of the install at user scope.
-    The plugin list also holds the installs of other projects, each at its own version. Raises when no
-    enabled install covers `checkout`."""
-    rows = [row for row in claude.plugin_rows(checkout, environment, timeout) if row.enabled]
-    of_checkout = [row for row in rows if row.project_path == checkout]
-    at_user_scope = [row for row in rows if row.project_path is None]
-    folder = next((row.install_path for row in of_checkout + at_user_scope), None)
+    `environment`, loads. The plugin list also holds the installs of other projects, each at its own
+    version. When both an install at user scope and one of `checkout` cover the checkout, a session of
+    Claude Code 2.1.358 loads the one that the list prints first. Raises when no enabled install covers
+    `checkout`."""
+    rows = claude.plugin_rows(checkout, environment, timeout)
+    folder = next((row.install_path for row in rows if row.enabled and row.project_path in (checkout, None)), None)
     if folder is None:
         raise YesMergeError(
             f"no enabled install of {PLUGIN_ID} covers {checkout}; `yesmerge project add {checkout}` installs it"

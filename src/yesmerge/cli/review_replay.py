@@ -40,6 +40,7 @@ from yesmerge.cli.review import (
     write_context,
 )
 from yesmerge.cli.vendor_origins import VENDOR_ORIGINS
+from yesmerge.cli.worker_start import machine_worker_environment, plugin_list_environment
 from yesmerge.config import load_machine_config
 from yesmerge.domain.direction import first_round_head
 from yesmerge.domain.review_launch import LaunchRequest, ReviewerFinding
@@ -152,12 +153,13 @@ def replay(prs: list[int], reviewer_specs: list[str], out: Path) -> int:
 def _claude_plugin_folder(
     project: Project, reviewers: list[ReplayReviewer], environment: dict[str, str]
 ) -> Path | None:
-    """The folder of the YesMerge plugin that a session of the primary checkout of `project` loads, or None
-    when `reviewers` names no Claude reviewer."""
+    """The folder of the YesMerge plugin that a session of the primary checkout of `project` loads in the
+    reviewers' `environment`, or None when `reviewers` names no Claude reviewer."""
     if all(reviewer.vendor != "claude" for reviewer in reviewers):
         return None
     timeout = load_machine_config().call_timeout_seconds
-    return plugin_check.loaded_folder(project.primary_checkout, environment, timeout)
+    list_environment = plugin_list_environment(machine_worker_environment(), environment)
+    return plugin_check.loaded_folder(project.primary_checkout, list_environment, timeout)
 
 
 def _round_1_head(connection: Connection, project: Project, pr: int) -> str | None:

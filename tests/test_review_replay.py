@@ -302,14 +302,16 @@ def plugin_row(project: Path | None, folder: Path, *, enabled: bool = True) -> c
 
 
 class PluginList:
-    """The rows that `claude plugin list --json` prints, and each folder in which a read ran it."""
+    """The rows that `claude plugin list --json` prints, and the folder and the environment of each read."""
 
     def __init__(self, rows: list[claude.PluginRow]) -> None:
         self.rows = rows
         self.reads: list[Path] = []
+        self.environments: list[Mapping[str, str]] = []
 
-    def plugin_rows(self, folder: Path, _environment: Mapping[str, str], _timeout: float) -> list[claude.PluginRow]:
+    def plugin_rows(self, folder: Path, environment: Mapping[str, str], _timeout: float) -> list[claude.PluginRow]:
         self.reads.append(folder)
+        self.environments.append(environment)
         return self.rows
 
 
@@ -516,16 +518,23 @@ def test_a_round_1_head_that_github_no_longer_gives_replays_the_final_head_and_a
         assert blind.replayed.head_source == head
 
 
-@pytest.mark.parametrize("user_scope", [False, True], ids=["install-of-the-checkout", "install-at-user-scope"])
+@pytest.mark.parametrize("user_scope", [False, True], ids=["install-of-the-checkout", "user-scope-listed-first"])
 def test_a_claude_run_loads_the_plugin_of_the_primary_checkout_in_its_clone(  # noqa: PLR0913 -- the fixtures and the case
-    merged: Merged, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, plugin_list: PluginList, user_scope: bool
+    merged: Merged,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    registered_checkout: RegisteredCheckout,
+    plugin_list: PluginList,
+    user_scope: bool,
 ) -> None:
     if user_scope:
-        plugin_list.rows[-1] = plugin_row(None, PLUGIN_FOLDER)
+        later = plugin_row(registered_checkout.folder, Path("/cache/yesmerge/later"))
+        plugin_list.rows[-1:] = [plugin_row(None, PLUGIN_FOLDER), later]
     fake = FakeReviewerRun({})
     monkeypatch.setattr(command, "run_to_log", fake)
     assert replay(tmp_path / "replay") == 0
     assert fake.plugin_folders == {"claude": str(PLUGIN_FOLDER), "codex": None}
+    assert plugin_list.reads == [registered_checkout.folder]
 
 
 @pytest.mark.parametrize("enabled", [False, None], ids=["not-enabled", "installed-in-another-project-only"])
@@ -546,6 +555,25 @@ def test_a_replay_whose_claude_run_would_lack_the_plugin_is_refused_before_its_f
     assert replay(tmp_path / "replay") == 1
     assert f"no enabled install of {PLUGIN_ID} covers {registered_checkout.folder}" in capsys.readouterr().err
     assert fake.runs == []
+
+
+def test_the_plugin_list_gets_the_config_folder_and_no_other_variable_of_the_project(  # noqa: PLR0913 -- the fixtures of the case
+    merged: Merged,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    registered_checkout: RegisteredCheckout,
+    plugin_list: PluginList,
+) -> None:
+    folder = registered_checkout.folder
+    (folder / "project.env").write_text("SHOP_SECRET=hidden\nCLAUDE_CONFIG_DIR=/config\n")
+    (folder / "yesmerge.toml").write_text(
+        '[project]\ndefault_branch = "main"\n[runner]\nenvironment_file = "project.env"\n'
+    )
+    monkeypatch.setattr(command, "run_to_log", FakeReviewerRun({}))
+    assert replay(tmp_path / "replay") == 0
+    environment = plugin_list.environments[0]
+    assert environment["CLAUDE_CONFIG_DIR"] == "/config"
+    assert "SHOP_SECRET" not in environment
 
 
 def test_a_replay_without_a_claude_reviewer_reads_no_plugin_list(  # noqa: PLR0913 -- the fixtures of the case
