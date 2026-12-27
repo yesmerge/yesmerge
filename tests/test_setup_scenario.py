@@ -22,12 +22,14 @@ from platform_marks import only_on_posix
 from scenario_driver import Session
 from setup_scenario import FACT_CHECKS, Facts, Healthy, Run, Scenario
 
+from yesmerge import platform
 from yesmerge.cli.inbox import InboxJson, WaitingTask
 from yesmerge.cli.readiness_trial import TrialResult, TrialRun, report_lines
 from yesmerge.dashboard.board import ShownAsk
 from yesmerge.dashboard.tasks import TaskRow
 from yesmerge.domain.backlog import CHECKUP_TITLE
 from yesmerge.models.board import NeedsYouRow
+from yesmerge.platform import project_shell
 from yesmerge.project.templates import agents_instructions
 
 SCENARIOS_FOLDER = Path(__file__).parent / "setup_scenarios"
@@ -88,6 +90,44 @@ def test_the_driver_keeps_the_names_of_yesmerge() -> None:
     line = setup_scenario.BUILDING_BLOCKS_LINE.search(agents_instructions("`docs/map.md`"))
     assert line is not None
     assert line.group(1) == "docs/map.md"
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        pytest.param(("cmd/git.exe", "bin/bash.exe"), id="Git for Windows"),
+        pytest.param(("cmd/git.exe",), id="a git without Git Bash"),
+        pytest.param((), id="no git"),
+    ],
+)
+def test_the_driver_runs_the_project_steps_on_windows_in_the_git_bash_of_yesmerge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: tuple[str, ...]
+) -> None:
+    install = tmp_path / "Git"
+    for name in files:
+        (install / name).parent.mkdir(parents=True, exist_ok=True)
+        (install / name).write_bytes(b"")
+    git = install / "cmd" / "git.exe"
+    bash = install / "bin" / "bash.exe"
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(platform, "current_platform", lambda: "windows")
+    monkeypatch.setenv("PATH", str(git.parent))
+
+    def which(name: str, path: str | None = None) -> str | None:
+        del path
+        return str(git) if git.is_file() and Path(name).name == "git" else None
+
+    monkeypatch.setattr(shutil, "which", which)
+    if bash.is_file():
+        assert setup_scenario.project_shell() == [str(bash), "-lc"] == project_shell()
+    else:
+        with pytest.raises(SystemExit, match="fail the project shell: .* install Git for Windows"):
+            setup_scenario.project_shell()
+
+
+@only_on_posix
+def test_the_driver_runs_the_project_steps_on_posix_in_the_login_bash_of_yesmerge() -> None:
+    assert setup_scenario.project_shell() == ["bash", "-lc"] == project_shell()
 
 
 def user(text: str) -> dict[str, Any]:
