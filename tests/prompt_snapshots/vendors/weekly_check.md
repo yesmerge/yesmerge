@@ -27,7 +27,7 @@ Give each task one of two kinds:
 
 An edit of a model id is clear when the vendor names the successor model.
 
-5. File a backlog issue for each task with `yesmerge backlog file`. Add `--label <human_action_label>` for a decision. Add `--label <urgent_label>` for a task that the retirement date of a pinned model asks for. Write in the issue of a clear task:
+5. File a backlog issue for each task with `yesmerge backlog file`. Add `--label <human_action_label>` for a decision. Add `--label <urgent_label>` for a task that the retirement date of a pinned model asks for. Name a stop of the PR for the human only in an issue whose PR matches an item that `yesmerge doctor --project .` prints at `human`. Write in the issue of a clear task:
    - the exact edit
    - each step of the edit in its order, such as a CLI upgrade before the edit of the model id
    - for an edit of a model id:
