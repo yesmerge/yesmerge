@@ -72,6 +72,9 @@ as the notes of the GitHub release.
   evidence run` wrote a new `feature` checkpoint at the head right before each measurement, so the alarm
   read +0. The run after the last round keeps the measured cost of the review too, unless it merges the
   default branch.
+- A Claude run of `yesmerge review replay` loads the plugin of the project's checkout, as a reviewer run
+  of `yesmerge review launch` does. Until now the run had neither the skill `clean-code-review` nor the
+  reviewer's output style. Replay into a new `--out` folder, because a replay keeps earlier findings.
 
 ## [0.1220.1] - 2026-12-23
 

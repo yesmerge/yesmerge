@@ -2,9 +2,11 @@
 current folder, for a blind comparison of reviewers. Each named reviewer reviews each named PR with
 the round-1 prompt of `yesmerge review launch`, at the head that `review_runs` gives the PR's newest
 round 1. Each reviewer run gets a shared clone of its own, whose `origin/<base branch>` is the PR's
-base at that head, so that the reviewer's diff is the diff that round 1 saw. The replay posts
-nothing and records nothing in the database. It writes the files of `yesmerge.domain.review_replay`
-into the output folder, one folder per PR."""
+base at that head, so that the reviewer's diff is the diff that round 1 saw. Claude Code installs the
+YesMerge plugin per project folder, and no install covers a clone, so a Claude run gets the plugin
+folder that a session of the primary checkout loads. The replay posts nothing and records nothing in
+the database. It writes the files of `yesmerge.domain.review_replay` into the output folder, one
+folder per PR."""
 
 import shutil
 import tempfile
@@ -14,6 +16,7 @@ from itertools import product
 from pathlib import Path
 
 from yesmerge import workers
+from yesmerge.cli import plugin_check
 from yesmerge.cli.headless_runs import (
     REVIEWER_HIDDEN_TABLES,
     HeadlessCommand,
@@ -37,6 +40,7 @@ from yesmerge.cli.review import (
     write_context,
 )
 from yesmerge.cli.vendor_origins import VENDOR_ORIGINS
+from yesmerge.cli.worker_start import machine_worker_environment, plugin_list_environment
 from yesmerge.config import load_machine_config
 from yesmerge.domain.direction import first_round_head
 from yesmerge.domain.review_launch import LaunchRequest, ReviewerFinding
@@ -110,12 +114,14 @@ class ReviewerFolder:
 
 @dataclass(frozen=True)
 class ReplayJob:
-    """One reviewer run of a replay: `reviewer` on `target`, a PR of `project`, in `environment`."""
+    """One reviewer run of a replay: `reviewer` on `target`, a PR of `project`, in `environment`. A Claude
+    run loads the YesMerge plugin of `plugin_folder`, which is None for a run of another vendor."""
 
     project: Project
     target: ReplayedPullRequest
     reviewer: ReplayReviewer
     environment: dict[str, str]
+    plugin_folder: Path | None
 
 
 def replay(prs: list[int], reviewer_specs: list[str], out: Path) -> int:
@@ -123,20 +129,37 @@ def replay(prs: list[int], reviewer_specs: list[str], out: Path) -> int:
     write the files of each PR into `out`. A reviewer run whose file in `out` holds findings at the
     same head keeps that file and runs no second time, so a replay run again after a kill runs only
     the runs that are left. A PR that `prs` names twice gets one replay. Exit 1 when a reviewer run
-    failed."""
+    failed. A replay with a Claude reviewer is refused before its first run when a session of the
+    primary checkout would not load the YesMerge plugin."""
     prs = list(dict.fromkeys(prs))
     reviewers = replay_reviewers(reviewer_specs)
     with project_database() as (connection, project):
         round_1_heads = {pr: _round_1_head(connection, project, pr) for pr in prs}
         environment = blind_arm_environment(project, REVIEWER_HIDDEN_TABLES)
+    plugin_folder = _claude_plugin_folder(project, reviewers, environment)
     with tempfile.TemporaryDirectory(prefix=f"{TOOL_NAME}-replay-", dir=FINDINGS_ROOT) as scratch:
         folders = ReplayFolders(Path(scratch), out)
         targets = [_ready(project, pr, round_1_heads[pr], folders) for pr in prs]
-        jobs = [ReplayJob(project, target, reviewer, environment) for target, reviewer in product(targets, reviewers)]
+        jobs = [
+            ReplayJob(project, target, reviewer, environment, plugin_folder if reviewer.vendor == "claude" else None)
+            for target, reviewer in product(targets, reviewers)
+        ]
         with ThreadPoolExecutor(PARALLEL_RUNS) as pool:
             list(pool.map(_run_unless_kept, jobs))
     failed = [_write_blind_findings(target, reviewers) for target in targets]
     return int(any(failed))
+
+
+def _claude_plugin_folder(
+    project: Project, reviewers: list[ReplayReviewer], environment: dict[str, str]
+) -> Path | None:
+    """The folder of the YesMerge plugin that a session of the primary checkout of `project` loads in the
+    reviewers' `environment`, or None when `reviewers` names no Claude reviewer."""
+    if all(reviewer.vendor != "claude" for reviewer in reviewers):
+        return None
+    timeout = load_machine_config().call_timeout_seconds
+    list_environment = plugin_list_environment(machine_worker_environment(), environment)
+    return plugin_check.loaded_folder(project.primary_checkout, list_environment, timeout)
 
 
 def _round_1_head(connection: Connection, project: Project, pr: int) -> str | None:
@@ -238,7 +261,9 @@ def _run(job: ReplayJob, lock_descriptor: int) -> None:
         pr=pr, review_number=1, vendor=reviewer.vendor, files=None, prior=None, prompt=None, spec_pr=False, reuse=False
     )
     prompt = launch_prompt(request, job.project, target.pull_request, target.files, findings_file)
-    arm = new_arm(reviewer.vendor, reviewer.model, reviewer.effort)
+    arm = new_arm(reviewer.vendor, reviewer.model, reviewer.effort).model_copy(
+        update={"plugin_folder": job.plugin_folder}
+    )
     last_message = last_message_file(reviewer.vendor, findings_file)
     started = HeadlessCommand(
         model=reviewer.model,

@@ -73,11 +73,17 @@ class VendorOrigin:
 
 
 def _claude_command(arm: Arm, prompt: str, settings: Path, _last_message: Path | None) -> list[str]:  # noqa: PLR0913
-    """A Claude run starts with the session id of `arm` and with the settings file `settings`. The
-    function takes four parameters, the parameters of `arm_command`, because a model that groups
-    `settings` and `last_message` would serve only the rows of this table."""
+    """A Claude run starts with the session id and the plugin folder of `arm`, and with the settings
+    file `settings`. The function takes four parameters, the parameters of `arm_command`, because a
+    model that groups `settings` and `last_message` would serve only the rows of this table."""
     assert arm.session_id is not None, "a Claude headless run starts with its session id"
-    session = claude.HeadlessSession(session_id=arm.session_id, model=arm.model, effort=arm.effort, settings=settings)
+    session = claude.HeadlessSession(
+        session_id=arm.session_id,
+        model=arm.model,
+        effort=arm.effort,
+        settings=settings,
+        plugin_folder=arm.plugin_folder,
+    )
     return claude.headless_command(session, prompt)
 
 
