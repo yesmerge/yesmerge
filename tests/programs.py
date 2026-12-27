@@ -7,6 +7,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from collections.abc import Generator
 from pathlib import Path
 
@@ -37,6 +38,8 @@ PRIORITIES_OF_A_FAMILY = (
     "print(int(psutil.Process().nice()), flush=True)\n"
     "subprocess.run([sys.executable, '-c', 'import psutil; print(int(psutil.Process().nice()))'], check=True)\n"
 )
+#: How often `wait_for_text` reads its file.
+TEXT_POLL_SECONDS = 0.05
 #: The priority classes of Windows that a run takes. YesMerge starts a run at low priority in the
 #: below-normal class.
 IDLE_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS = 0x40, 0x4000, 0x20
@@ -94,6 +97,15 @@ def ends_within(pid: int, seconds: float) -> bool:
     except psutil.TimeoutExpired:
         return False
     return True
+
+
+def wait_for_text(file: Path, seconds: float) -> None:
+    """Wait until a program has written text to `file`, and fail the test when `file` holds none after
+    `seconds`."""
+    deadline = time.monotonic() + seconds
+    while not file.is_file() or not file.read_text(encoding="utf-8"):
+        assert time.monotonic() < deadline, f"no program wrote to {file} within {seconds} s"
+        time.sleep(TEXT_POLL_SECONDS)
 
 
 def has_run_priority(priority: int, own: int, low_priority: bool) -> bool:

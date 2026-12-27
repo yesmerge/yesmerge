@@ -6,7 +6,7 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import IO
+from typing import IO, cast
 
 import psutil
 import pytest
@@ -20,6 +20,7 @@ from programs import (
     has_run_priority,
     process_runs,
     python_command,
+    wait_for_text,
     write_program,
 )
 from tool_run_lines import tool_runs
@@ -1433,14 +1434,34 @@ ESCAPING_FAMILY = (
 
 
 def test_a_short_call_past_its_timeout_returns_while_a_process_of_another_session_holds_its_output(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A process that left the group, as an SSH control master does, cannot hold the call past its end.
-    The process writes its id only after it left the group, and outlives the call."""
-    started = time.monotonic()
+    The process writes its id only after it left the group, and outlives the call. The timeout of the
+    call starts only once the process has written its id, so a slow start on a loaded machine cannot
+    use it up."""
+    ids = tmp_path / IDS_FILE
+    communicate = cast(
+        "Callable[[subprocess.Popen[str], str | None, float | None], tuple[str, str]]",
+        subprocess.Popen.communicate,  # pyright: ignore[reportUnknownMemberType]
+    )
+    waits: list[Path] = []
+    timeouts_started: list[float] = []
+
+    def communicate_once_the_id_is_written(
+        process: subprocess.Popen[str], text: str | None = None, timeout: float | None = None
+    ) -> tuple[str, str]:
+        if waits:
+            return communicate(process, text, timeout)
+        waits.append(ids)
+        wait_for_text(ids, CALL_TIMEOUT)
+        timeouts_started.append(time.monotonic())
+        return communicate(process, text, timeout)
+
+    monkeypatch.setattr(subprocess.Popen, "communicate", communicate_once_the_id_is_written)
     with pytest.raises(CommandTimedOutError):
-        run(python_command(ESCAPING_FAMILY), START_MARGIN, folder=tmp_path)
-    assert time.monotonic() - started < 10
-    [pid] = _ids_in(tmp_path / IDS_FILE)
+        run(python_command(ESCAPING_FAMILY), 0.1, folder=tmp_path)
+    assert time.monotonic() - timeouts_started[0] < 10
+    [pid] = _ids_in(ids)
     assert process_runs(pid)
     os.kill(pid, KILL_SIGNAL)
