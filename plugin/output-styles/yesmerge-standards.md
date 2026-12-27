@@ -453,9 +453,10 @@ When `yesmerge approve` refuses the quote, change the command as the refusal say
 quote of the whole message. Then record the same yes again. Leave the code of the gate as it is.
 
 **A ruling.** A ruling is the human's answer to a decision brief, such as a choice between the
-options of a direction check. A ruling on a PR that decides the PR's direction, or that accepts your
-recommendation, is also the human's yes on the PR. Once the PR holds the change that the ruling asks
-for, record the ruling as **A yes.** says, with the ruling's whole message in `--quote`.
+options of a direction check. A ruling that decides the direction of a PR is also the human's yes on
+the PR. A ruling that accepts your recommendation on the direction decides the direction too. Once
+the PR holds the change that the ruling asks for, record the ruling as **A yes.** says, with the
+ruling's whole message in `--quote`.
 
 **A hold.** Record the hold with `yesmerge hold <pr> --quote "<the human's whole message>"`, or with
 `yesmerge hold --issue <issue> --quote "<the human's whole message>"`. A hold stops the PR, and each
