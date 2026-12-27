@@ -14,7 +14,7 @@ from typing import cast
 import psutil
 import pytest
 from platform_marks import only_on_posix
-from programs import KILL_SIGNAL, PRIORITIES_OF_A_FAMILY, has_run_priority, process_runs
+from programs import KILL_SIGNAL, PRIORITIES_OF_A_FAMILY, has_run_priority, process_runs, wait_for_text
 from tool_run_lines import tool_runs
 
 from yesmerge.models import YesMergeError
@@ -128,11 +128,7 @@ def test_an_interrupted_step_ends_its_children(tmp_path: Path, monkeypatch: pyte
         if interrupted:
             return communicate(process, text, timeout)
         interrupted.append(True)
-        deadline = time.monotonic() + CHILD_START_SECONDS
-        while not child_file.is_file() or not child_file.read_text(encoding="utf-8"):
-            if time.monotonic() > deadline:
-                pytest.fail(f"the step's child wrote no pid to {child_file} within {CHILD_START_SECONDS} s")
-            time.sleep(POLL_SECONDS)
+        wait_for_text(child_file, CHILD_START_SECONDS)
         raise KeyboardInterrupt
 
     monkeypatch.setattr(subprocess.Popen, "communicate", interrupted_communicate)
