@@ -6,6 +6,27 @@ arm over a roadmap of tasks, in a new container, and grades each task with hidde
 deployed app. `arms.py` sets up and runs the four arms `bare`, `bare-review`, `skills` and
 `yesmerge`, and `human.py` answers each stop of an arm at once.
 
+## The memory of the machine
+
+All containers of a Mac share the memory of one Docker VM. The VM can also run containers of other
+projects, such as a production database. When benchmark containers use up the memory of the VM,
+that database can fail too. The driver starts each container without a memory limit.
+
+Take these steps before you start a benchmark container, and before you design a part of the
+benchmark that starts one:
+
+1. Read what each running container uses, and its limit, with `docker stats --no-stream`.
+2. Read `MemAvailable` and `SwapFree` of the whole VM in any Linux container, such as with
+   `docker run --rm ubuntu:24.04 grep -E 'MemAvailable|SwapFree' /proc/meminfo`.
+3. Estimate the peak need of each new container. Count the processes that a tool starts in
+   parallel, such as `pytest -n auto`, which starts one per CPU.
+4. Choose the memory limit of each container, and which containers run in parallel and which in
+   sequence. Leave room for the containers of the other projects.
+5. Measure again during the first run, and change the choice when the estimate was too low.
+
+`start` of `container.py` is the place for a limit in the driver. For a container that already runs,
+`docker update --memory <limit> --memory-swap <limit> <container>` sets one.
+
 ## What a run needs
 
 - Docker, with a daemon that runs a privileged container with systemd.
@@ -43,27 +64,6 @@ uv run python -m benchmark run --arm yesmerge --block 0 --roadmap benchmark/toy_
 The driver removes `codex` and `agy` from the container, so the Claude reviewer runs alone. Each
 hand-over record marks the run, a resume continues it the same way, and `benchmark report` refuses
 it. So the pilot and the full run need both sign-ins.
-
-## The memory of the machine
-
-All containers of a Mac share the memory of one Docker VM. The VM can also run containers of other
-projects, such as a production database. When benchmark containers use up the memory of the VM,
-that database can fail too. The driver starts each container without a memory limit.
-
-Take these steps before you start a benchmark container, and before you design a part of the
-benchmark that starts one:
-
-1. Read what each running container uses, and its limit, with `docker stats --no-stream`.
-2. Read `MemAvailable` and `SwapFree` of the whole VM in any Linux container, such as with
-   `docker run --rm ubuntu:24.04 grep -E 'MemAvailable|SwapFree' /proc/meminfo`.
-3. Estimate the peak need of each new container. Count the processes that a tool starts in
-   parallel, such as `pytest -n auto`, which starts one per CPU.
-4. Choose the memory limit of each container, and which containers run in parallel and which in
-   sequence. Leave room for the containers of the other projects.
-5. Measure again during the first run, and change the choice when the estimate was too low.
-
-`start` of `container.py` is the place for a limit in the driver. For a container that already runs,
-`docker update --memory <limit> --memory-swap <limit> <container>` sets one.
 
 ## One trajectory
 

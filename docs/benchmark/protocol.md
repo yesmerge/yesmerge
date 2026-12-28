@@ -12,7 +12,7 @@ roadmap*.
 
 **Memory**: before you plan the runs of a roadmap or design a new part of the benchmark, take the
 steps of *The memory of the machine* in `benchmark/README.md`. They decide how many trajectories of
-a block run at once, also where section 3.8 of the design says that all four run side by side.
+a block run at once.
 
 ## The conflict of interest
 
