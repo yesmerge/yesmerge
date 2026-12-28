@@ -101,6 +101,8 @@ class ProductionCheckIssue(FrozenModel):
     number: int
     #: The time of the issue's not-before line, or None without a readable line.
     not_before: AwareDatetime | None
+    #: The supervisor step filed the issue, which it also does while a command still waits for the human.
+    by_supervisor: bool
 
 
 class MergedTaskFacts(FrozenModel):
@@ -115,8 +117,7 @@ class MergedTaskFacts(FrozenModel):
     commands: tuple[str, ...]
     #: The line above each command of `commands`, by `lines_above_the_commands`.
     lines_above: tuple[str, ...]
-    #: The open production-check issue of the PR, or None when no issue names the PR or the supervisor
-    #: step filed the issue.
+    #: The open production-check issue of the PR, or None when no issue names the PR.
     production_check: ProductionCheckIssue | None
 
 

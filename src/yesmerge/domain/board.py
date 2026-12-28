@@ -289,7 +289,8 @@ def asks_a_decision(facts: BranchFacts) -> bool:
 
 
 def delivery_wait(facts: BranchFacts, task: MergedTaskFacts) -> DeliveryWait:
-    """What the merged task `task` of the branch waits for: the first wait whose rule holds."""
+    """What the merged task `task` of the branch waits for: the first wait whose rule holds. A
+    production-check issue of the supervisor step does not show that the commands ran."""
     unverified = task.row.stage < DeliveryStep.VERIFIED
     works = still_works(facts)
     if unverified and task.owner_lives:
@@ -298,7 +299,8 @@ def delivery_wait(facts: BranchFacts, task: MergedTaskFacts) -> DeliveryWait:
         return "your decision"
     if unverified:
         return "delivery failed"
-    if not task.commands or task.production_check is not None:
+    check = task.production_check
+    if not task.commands or (check is not None and not check.by_supervisor):
         return "checking"
     return "delivering" if works else "your step"
 

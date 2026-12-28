@@ -241,8 +241,9 @@ facts stay as they are. The field holds:
 - `pr_title`, `commands` and the line above each command that says what the command does, from the cached
   read of the merged PR. The field `BranchFacts.pull_requests` holds no body, and is empty for a branch
   on no plan.
-- `production_check`: an open backlog issue carries `production_check_title(pr)`, and its Source line is
-  not the one of the supervisor step
+- `production_check`: the open backlog issue that carries `production_check_title(pr)`, or `None`. It
+  holds the number of the issue, its not-before time, and whether its Source line is the one of the
+  supervisor step.
 
 `board_facts` also puts the branch into `branches`, so that `unplanned_rows` gives it a row (S8). The
 board reads one PR per open delivery. In the 30 days to 2026-12-20, at most 4 deliveries of one project
@@ -264,7 +265,7 @@ turn at `GATE: waiting`.
 | `delivering` | the delivery stands below step 4, and its owner lives |
 | `your decision` | the last turn ended at `GATE: decision`, and the session no longer works |
 | `delivery failed` | the delivery stands below step 4 |
-| `checking` | `commands` is empty, or `production_check` holds |
+| `checking` | `commands` is empty, or `production_check` holds an issue that the supervisor step did not file |
 | `delivering` | the session still works |
 | `your step` | every other merged row |
 
@@ -312,7 +313,7 @@ worker opens again after `yesmerge complete` gets a new issue in its place from 
 | `your step` | Merged · your step | needs-you | #N is merged, run K command(s) to finish: <what the first command does> |
 | `your decision` | Merged · your decision | needs-you | #N is merged, the worker asks: <the start of the decision> |
 | `delivery failed` | Merged · delivery failed | running while the session still works, else needs-you | #N is merged, but its delivery stopped at step S. While the session works, the line adds: and its session works on it |
-| `checking` | Merged · checking | running while the session still works, else waiting | #N is live, only the production check is left |
+| `checking` | Merged · checking | running while the session still works, else waiting | #N is live, only the production check is left. With an open production-check issue #M: only the production check #M is left. With its not-before time, the line adds: not before <the time> |
 | none, state `done` | Done | done | with a delivery of #N that closed as completed: #N is merged and checked in production. With any other merge: #N is merged. Without a merged PR: the issue closed as completed |
 
 What a command does stands in the last line of text above its code block in the section "After the

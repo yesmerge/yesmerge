@@ -65,6 +65,7 @@ from yesmerge.dashboard.limits import LimitBar, daily_cap_bar
 from yesmerge.dashboard.statuses import AUTO_START_OFF, OUT_OF_LINE, RUNNER_OFF
 from yesmerge.domain.backlog import HOLD_LABEL, HUMAN_ACTION_LABEL, URGENT_LABEL, ItemText, item_body
 from yesmerge.domain.clock import next_local_day_start
+from yesmerge.domain.deliveries import production_check_title
 from yesmerge.domain.direction import DIRECTION_LABEL
 from yesmerge.domain.display import local_clock, local_time
 from yesmerge.domain.runner import DAILY_CAP_REACHED
@@ -317,7 +318,13 @@ def test_an_open_delivery_on_no_plan_has_a_row_on_the_tasks_tab(  # noqa: PLR091
     board_checkout: Path,
     tmp_path: Path,
 ) -> None:
-    """PR #1 of `widget/T1` merged, and its body lists no command. The row names the worktree of the branch."""
+    """PR #1 of `widget/T1` merged, and its body lists no command. Issue #96 holds its production check. The
+    row names the worktree of the branch."""
+    not_before = datetime(2027, 1, 3, 7, 50).astimezone()
+    body = item_body(ItemText(why="why", where="where", source="stage G of #1", not_before=not_before))
+    board_github.put_issue(
+        backlog_issue(96, (), 1).model_copy(update={"title": production_check_title(1), "body": body})
+    )
     worktree = tmp_path / "worktrees" / "T1"
     git(board_checkout, "worktree", "add", "-b", "widget/T1", str(worktree))
     add_open_delivery(board_database, "widget/T1", 1, board_github.now - timedelta(minutes=12))
@@ -325,7 +332,9 @@ def test_an_open_delivery_on_no_plan_has_a_row_on_the_tasks_tab(  # noqa: PLR091
     assert (board.problem, list(board.other_worktrees)) == (None, [])
     row = by_branch(board_rows(board_client))["widget/T1"]
     assert (row.cells[ID_CELL], row.cells[PR_CELL]) == ("#1", "#1")
-    assert row.cells[STATUS_CELL] == "Merged · checking #1 is live, only the production check is left"
+    assert row.cells[STATUS_CELL] == (
+        "Merged · checking #1 is live, only the production check #96 is left, not before 2027-01-03 07:50"
+    )
 
 
 #: The bottleneck of a plan in which no task waits for the human's yes.

@@ -63,7 +63,7 @@ as the notes of the GitHub release.
   round. `yesmerge review launch` therefore starts a later round without a run of the suite at the head.
   A merge still needs a passed suite at the head.
 - `yesmerge board` and the dashboard name the backlog issue that holds the production check of a merged
-  pull request, and the time before which its worker does not start. Until now, a delivery that waited
+  pull request, and the time before which its worker does not start, when the issue gives one. Until now, a delivery that waited
   for a weekly job read only as idle.
 
 ### Fixed

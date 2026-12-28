@@ -1411,7 +1411,8 @@ age old.
   - `merged · your decision`: the worker stopped at `GATE: decision` after the merge.
   - `merged · delivery failed`: the delivery stopped before its probes passed.
   - `merged · checking`: only the production check is left. When a backlog issue holds the check, the
-    next line names the issue, and the time before which its worker does not start.
+    next line names the issue. It adds the time before which the issue's worker does not start, when the
+    issue gives one.
 - `yesmerge board <n>` prints the board of the plan of parent issue n.
 - `yesmerge inbox` prints each item that waits for the human, one line each: a PR that waits for the human's yes, a PR without a tier, a tier-auto PR
   that stopped moving, and a branch whose worker stopped at `GATE: decision`, also after the merge of

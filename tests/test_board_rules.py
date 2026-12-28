@@ -268,7 +268,8 @@ ASKED_AFTER, ASKED_BEFORE = (
 ONE_COMMAND = {"commands": ("restart it",), "lines_above": ("Restart the **dashboard**:",)}
 STOPPED = merged_task(DeliveryStep.DEPLOYED)
 VERIFIED = merged_task(DeliveryStep.VERIFIED)
-CHECK_ISSUE = ProductionCheckIssue(number=96, not_before=None)
+CHECK_ISSUE = ProductionCheckIssue(number=96, not_before=None, by_supervisor=False)
+SUPERVISOR_ISSUE = CHECK_ISSUE.model_copy(update={"by_supervisor": True})
 OWES_A_COMMAND = merged_task(DeliveryStep.VERIFIED, **ONE_COMMAND)
 
 
@@ -294,6 +295,12 @@ OWES_A_COMMAND = merged_task(DeliveryStep.VERIFIED, **ONE_COMMAND)
             merged_task(DeliveryStep.VERIFIED, **ONE_COMMAND, production_check=CHECK_ISSUE),
             "checking",
             id="a-production-check-issue-after-the-commands",
+        ),
+        pytest.param(
+            branch(),
+            merged_task(DeliveryStep.VERIFIED, **ONE_COMMAND, production_check=SUPERVISOR_ISSUE),
+            "your step",
+            id="the-supervisor-step-s-issue-while-a-command-waits",
         ),
         pytest.param(branch(holder=RUNS), OWES_A_COMMAND, "delivering", id="the-session-runs-the-command"),
         pytest.param(
@@ -406,6 +413,13 @@ ANSWER = HumanAnswer(
             OPENED,
             "#7 is live, only the production check #96 is left",
             id="checking-in-an-issue",
+        ),
+        pytest.param(
+            branch(),
+            merged_task(DeliveryStep.VERIFIED, production_check=SUPERVISOR_ISSUE),
+            OPENED,
+            "#7 is live, only the production check #96 is left",
+            id="checking-in-an-issue-of-the-supervisor-step",
         ),
         pytest.param(
             branch(),
