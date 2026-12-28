@@ -138,7 +138,7 @@ extra list price, yesmerge minus bare, paired by block: <difference> [<interval>
 | S10 | The driver writes one record per hand-over, per step, per checkpoint and per trajectory, and copies the transcripts of each step out of the container. |
 | S11 | `benchmark run --resume` continues a stopped trajectory at its first unfinished action, which it derives from the records. |
 | S12 | `benchmark report` computes the measures of section 3.7 from the records and the roadmap folder, and draws each figure. |
-| S13 | A block is one trajectory per arm, started together. The pilot is 3 blocks. The report of the pilot states no claim about a difference between arms. |
+| S13 | A block is one trajectory per arm, started as section 3.8 says. The pilot is 3 blocks. The report of the pilot states no claim about a difference between arms. |
 | S14 | The protocol document `docs/benchmark/protocol.md` holds what this design leaves open: the seed, the skill set, each prompt word for word, the versions and the SHA-256 hash of the roadmap. A PR merges it before the first block starts. |
 | S15 | The full run has 6 blocks, and starts only after the human's yes on its list price. The analysis of the full run leaves out the pilot's trajectories. |
 | S16 | After the full run, the roadmap repository becomes public, with every record, every transcript and the results. |
@@ -594,8 +594,10 @@ its block and its kind.
 
 #### 3.8 The pilot and the full run
 
-- **A block**: The four trajectories of a block start together and run side by side. A change on
-  the vendor's side, such as a new model build, then reaches all four arms alike.
+- **A block**: The four trajectories of a block start together and run side by side when the memory
+  of the machine holds all four. A change on the vendor's side, such as a new model build, then
+  reaches all four arms alike. Otherwise they start as close in time as the memory allows, and such
+  a change can reach the arms unequally. The block still counts in the paired analysis.
 - **The pilot**: 3 blocks, one after another. Three is the smallest count that gives the standard
   deviation of the paired differences more than one degree of freedom. The pilot finds the faults of
   the harness, and measures the cost and the spread. Its report prints each trajectory's measures
@@ -618,7 +620,7 @@ its block and its kind.
 - **After the pilot**: The worker of task T6 ends with a decision brief. The brief holds the
   pilot's report, and the list price of the full run from the measured cost of a block. After the human's
   yes, it files the full run and the publication of section 3.9 as one backlog issue.
-- **A void block**: The paired analysis needs trajectories that started together. So the driver
+- **A void block**: The paired analysis compares the trajectories of one block. So the driver
   runs all four arms of a void block again, as a new block. The records of the void block stay, and
   the report counts the void blocks.
 - **Changes after the freeze**: A change to the protocol after its merge is a new PR that says why.
@@ -686,7 +688,7 @@ test account, and the roadmap repository under the human's own account.
 - valid test: a hidden test at a task where upstream's code still passes it.
 - released task: a roadmap task that the driver already gave to the arm.
 - trajectory: one run of one arm over the whole roadmap, in its own container and repository.
-- block: one trajectory of each arm, started together.
+- block: one trajectory of each arm.
 - step: the work of an arm on one item, from the hand-over to the delivery or the step cap.
 - checkpoint: one run of the valid hidden tests of every released task against the deployed app.
 - app task: the graded task that passes while the deployed app answers.
