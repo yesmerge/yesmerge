@@ -45,13 +45,15 @@ _AT_USAGE_LIMIT = "stopped at the usage limit"
 #: returns on each check stays at WARNING.
 _ON_THE_NETWORK = "failed on the network"
 #: How the last error line of a failed upgrade names a network failure that a later run repairs. `agy`
-#: is a Go program, and the installer of Codex prints the errors of curl. Claude Code prints the error
+#: is a Go program, and the installer of Codex prints the errors of curl. The exit codes 6, 18 and 28 of
+#: curl mean a failed name lookup, a broken download and a timeout, whatever text follows. Claude Code prints the error
 #: code of Node.js, or `canceled` after its own timeout, as version 2.1.358 did on 2026-12-28 against a
 #: server that never answered. A refused connection matches nothing here, because a wrong proxy
 #: setting causes one too, and no later run repairs the setting.
 _NETWORK_FAILURE = re.compile(
     rf"{LOST_CONNECTION}|Client\.Timeout|\": context deadline exceeded|network is unreachable"
-    r"|\b(?:ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|ENETUNREACH)\b|after \d+ attempt\(s\): canceled",
+    r"|\b(?:ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|ENETUNREACH)\b|after \d+ attempt\(s\): canceled"
+    r"|curl: \((?:6|18|28)\)",
     re.IGNORECASE,
 )
 #: The starts of the lines that can follow the last error line of a failed upgrade: the exit line, the

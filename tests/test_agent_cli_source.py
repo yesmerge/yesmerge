@@ -46,8 +46,8 @@ AGY_OTHER_ERROR = (
     '{"conversation_id":"","status":"ERROR","response":"","error":"The model is unavailable.",'
     '"usage":{"input_tokens":0,"output_tokens":0}}\n'
 )
-#: What each upgrade printed on 2026-12-28 when its connection timed out or its name lookup failed. The
-#: first text comes from the daily check, and the others from runs without a network.
+#: What each upgrade printed on 2026-12-28 when its connection timed out or was refused, or when its name
+#: lookup failed. The first text comes from the daily check, and the others from runs without a network.
 AGY_TIMEOUT = (
     "Error: failed to check for updates: failed to fetch manifest: Get "
     '"https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/darwin_arm64.json": '
@@ -64,6 +64,9 @@ CLAUDE_FAILURE = (
     'Try running "claude doctor" for diagnostics\n'
 )
 CURL_TIMEOUT = "curl: (28) Connection timed out after 10002 milliseconds\n"
+#: The text that curl prints for a connection that timed out, exit code 28, and for a refused one, exit
+#: code 7.
+CURL_NOT_CONNECTED = "Failed to connect to chatgpt.com port 443 after 75002 ms: Couldn't connect to server\n"
 #: Lines of OpenAI's installer of Codex of 2026-12-28.
 CODEX_NO_METADATA = (
     "Could not fetch GitHub release metadata for Codex latest. GitHub API may be unavailable or rate limited.\n"
@@ -181,7 +184,7 @@ def test_the_upgrades_upgrade_each_cli_and_wait_for_a_cli_whose_upgrade_replaces
 
 
 @pytest.mark.parametrize(
-    ("cli", "printed", "level"),
+    "case",
     [
         ("agy", AGY_TIMEOUT, "WARNING"),
         ("agy", AGY_REFUSED, "ERROR"),
@@ -191,16 +194,20 @@ def test_the_upgrades_upgrade_each_cli_and_wait_for_a_cli_whose_upgrade_replaces
         ("claude", CLAUDE_FAILURE.format(cause="connect ECONNREFUSED 127.0.0.1:1"), "ERROR"),
         ("claude", CLAUDE_FAILURE.format(cause="Request failed with status code 404"), "ERROR"),
         ("codex", "curl: (6) Could not resolve host: chatgpt.com\n", "WARNING"),
+        ("codex", "curl: (18) transfer closed with 96 bytes remaining to read\n", "WARNING"),
+        ("codex", f"curl: (28) {CURL_NOT_CONNECTED}", "WARNING"),
+        ("codex", f"curl: (7) {CURL_NOT_CONNECTED}", "ERROR"),
         ("codex", CURL_TIMEOUT + CODEX_SECOND_SERVER + CURL_TIMEOUT + CODEX_NO_METADATA, "WARNING"),
         ("codex", CURL_TIMEOUT + CODEX_SECOND_SERVER + CODEX_WRONG_CHECKSUM, "ERROR"),
         ("codex", "curl: (22) The requested URL returned error: 403\n" + CODEX_NO_METADATA, "ERROR"),
     ],
 )
-def test_a_failed_upgrade_gets_warning_only_when_its_last_error_names_a_network_failure(  # noqa: PLR0913 -- two fixtures and the three parameters
-    clis: Callable[..., FakeClis], capsys: pytest.CaptureFixture[str], cli: str, printed: str, level: str
+def test_a_failed_upgrade_gets_warning_only_when_its_last_error_names_a_network_failure(
+    clis: Callable[..., FakeClis], capsys: pytest.CaptureFixture[str], case: tuple[str, str, str]
 ) -> None:
     """An escape: a timeout of `agy update` on 2026-12-28 got ERROR and filed an issue, and the next
     update check of `agy` succeeded 6 minutes later."""
+    cli, printed, level = case
     upgrade = next(agent.upgrade for agent in agent_clis.AGENT_CLIS if agent.name == cli)
     clis({upgrade[:2]: finished(1, "", printed)})
     assert main(["health", "agent-cli-upgrades", "--since", a_day_ago()]) == 0
