@@ -232,13 +232,15 @@ def _diff_comments_key(run: GateRun, pull: OpenPullRequest) -> str | None:
 def _merged_tasks(run: GateRun, table: Sequence[ProcessRow]) -> dict[str, MergedTaskFacts]:
     """The facts of each open delivery after its merge, by branch."""
     live = {(process.pid, process.started_at) for process in table}
-    checks = {
-        issue.title: ProductionCheckIssue(
-            number=issue.number, not_before=body.not_before, by_supervisor=body.source == OBSERVATION_SOURCE
-        )
-        for issue in run.read(BACKLOG_ISSUES, "")
-        for body in (parse_body(issue.body),)
-    }
+    checks: dict[str, ProductionCheckIssue] = {}
+    for issue in run.read(BACKLOG_ISSUES, ""):
+        parsed = parse_body(issue.body)
+        by_supervisor = parsed.source == OBSERVATION_SOURCE
+        # The issue of stage G, which stage G files after the commands ran, stands before the supervisor step's.
+        if issue.title not in checks or not by_supervisor:
+            checks[issue.title] = ProductionCheckIssue(
+                number=issue.number, not_before=parsed.not_before, by_supervisor=by_supervisor
+            )
     tasks: dict[str, MergedTaskFacts] = {}
     for row in open_after_the_merge(run.deliveries):
         title, body = _title_and_body(run, row)
