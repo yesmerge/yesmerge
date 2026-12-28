@@ -26,9 +26,11 @@ LEVEL_CLASS_MEANINGS: dict[LevelClass, str] = {
 SIGNATURE_STATE_MEANINGS: dict[SignatureState, str] = {
     "waiting": "yesmerge has not filed the row's issue yet",
     "issued": "the row's issue is open",
-    "ignored": "the row's issue closed as not planned or no longer exists, and the row only counts its lines",
+    "ignored": "the row's issue closed as not planned or no longer exists, and the row only counts its lines "
+    "until a line at a level of `[health] urgent_levels` returns more than 14 days later",
     "counting": "a row of the class `count`, which has no issue",
-    "closed": "the row's issue closed as completed",
+    "closed": "the row's issue closed as completed, or an urgent line returned more than 14 days after the issue "
+    "closed as not planned",
 }
 
 
@@ -77,7 +79,8 @@ class SignatureRow(FrozenModel):
     reported_count: int
     state: SignatureState
     issue_number: int | None
-    #: When the row's issue closed as completed, for a row in `closed`.
+    #: When the row's issue closed as completed, for a row in `closed`. A row in `closed` that an urgent
+    #: line's return ended holds its `ignored_at` here.
     closed_at: AwareDatetime | None
     urgent: bool
     samples: tuple[Sample, ...]
@@ -87,6 +90,9 @@ class SignatureRow(FrozenModel):
     #: The repository of the row's filing and of its issue, as `<owner>/<name>`. A row whose filing
     #: came before the column holds None, and its issue lies in the project's own repository.
     issue_repo: str | None
+    #: When the health step read that the row's issue closed as not planned or is gone, for a row in
+    #: `ignored`, and for a row in `closed` that was in `ignored` before.
+    ignored_at: AwareDatetime | None
 
 
 class SignedRecord(FrozenModel):
@@ -99,6 +105,8 @@ class SignedRecord(FrozenModel):
     source: str
     level_class: LevelClass
     sample: Sample
+    #: Whether the record's level is one of `[health] urgent_levels`.
+    urgent: bool
     #: The local day of the record, as `YYYY-MM-DD`.
     day: str
 

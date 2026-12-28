@@ -295,6 +295,7 @@ REFUSED_BY_A_CHECK: list[tuple[str, dict[str, object]]] = [
     ("health_signatures", {"level_class": "count"}),
     ("health_signatures", {"closed_at": "2026-09-24T12:00:00.000000+00:00"}),
     ("health_signatures", {"state": "counting", "issue_number": None}),
+    ("health_signatures", {"ignored_at": "2026-09-24T12:00:00.000000+00:00"}),
     ("health_signature_days", {"count": 0}),
 ]
 

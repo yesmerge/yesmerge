@@ -62,6 +62,7 @@ from yesmerge.store.connection import open_database
 from yesmerge.store.escapes import add_escape
 from yesmerge.store.health import (
     CLOSE_GRACE,
+    DROP_TERM,
     SAMPLES_KEPT,
     add_record,
     close_row,
@@ -339,6 +340,7 @@ def signed(text: str, at: datetime, level_class: LevelClass = "issue") -> Signed
         source="app",
         level_class=level_class,
         sample=sample,
+        urgent=False,
         day="2026-10-16",
     )
 
@@ -698,6 +700,68 @@ def test_an_issue_closed_as_not_planned_keeps_its_row_counting_with_no_comment(s
     scene.monitor(NOW + 5 * MINUTE)
     assert (list(scene.github.issues), scene.github.comments) == ([1], [])
     assert scene.row(BOOM) == ("ignored", 1, 3, 1, False)
+
+
+@pytest.mark.usefixtures("fake_desktop")
+def test_an_urgent_line_after_the_term_of_a_drop_files_a_new_issue_naming_the_dropped_one(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, fake_slack: FakeSlack
+) -> None:
+    dropped_at = NOW + MINUTE
+    scene.write("CRITICAL", DOWN)
+    scene.monitor()
+    scene.close(1, "not_planned", dropped_at)
+    scene.monitor(dropped_at)
+    scene.write("CRITICAL", DOWN, at=dropped_at + DROP_TERM)
+    scene.monitor(dropped_at + DROP_TERM)
+    assert (list(scene.github.issues), scene.row(DOWN)) == ([1], ("ignored", 1, 2, 1, True))
+    notices_before = len(fake_slack.lines)
+    monkeypatch.setattr(backlog, "datetime", _Tomorrow)
+    returned_at = dropped_at + DROP_TERM + MINUTE
+    scene.write("CRITICAL", DOWN, at=returned_at)
+    scene.monitor(returned_at)
+    assert list(scene.github.issues) == [1, 2]
+    assert scene.github.labels[2] == ["backlog", LOG_ERROR_LABEL, URGENT_LABEL]
+    assert (
+        "An earlier issue of this signature: #1, closed as not planned. The error can have another cause this time."
+        in scene.github.issues[2][1]
+    )
+    assert scene.row(DOWN) == ("issued", 2, 1, 1, True)
+    assert len(fake_slack.lines) == notices_before + 1
+    scene.write("CRITICAL", DOWN, at=returned_at + MINUTE)
+    scene.monitor(returned_at + MINUTE)
+    assert [number for number, _comment in scene.github.comments] == [2]
+    ended = scene.connection.execute(
+        "SELECT count, closed_at = ignored_at FROM health_signatures WHERE state = 'closed'"
+    )
+    assert ended.fetchall() == [(2, 1)]
+
+
+def test_a_line_below_the_urgent_levels_files_nothing_after_the_term_of_a_drop(scene: Scene) -> None:
+    scene.write("ERROR", BOOM)
+    scene.read_and_file()
+    scene.close(1, "not_planned", NOW + MINUTE)
+    scene.monitor(NOW + MINUTE)
+    returned_at = NOW + 2 * DROP_TERM
+    scene.write("ERROR", BOOM, at=returned_at)
+    scene.read_and_file(returned_at)
+    assert (list(scene.github.issues), scene.row(BOOM)) == ([1], ("ignored", 1, 2, 1, False))
+
+
+def test_a_dry_run_lists_the_new_issue_of_an_urgent_line_after_the_term_of_a_drop(
+    scene: Scene, capsys: pytest.CaptureFixture[str], fake_desktop: FakeDesktop
+) -> None:
+    scene.write("CRITICAL", DOWN)
+    scene.monitor()
+    scene.close(1, "not_planned", NOW + MINUTE)
+    scene.monitor(NOW + MINUTE)
+    scene.write("CRITICAL", DOWN, at=NOW + 2 * MINUTE)
+    scene.monitor(NOW + 2 * MINUTE, dry_run=True)
+    assert "would list in a new issue" not in capsys.readouterr().out
+    returned_at = NOW + 2 * DROP_TERM
+    scene.write("CRITICAL", DOWN, at=returned_at)
+    scene.monitor(returned_at, dry_run=True)
+    assert capsys.readouterr().out.count("would list in a new issue in acme/widget: `api: the database is down`") == 1
+    assert scene.row(DOWN) == ("ignored", 1, 1, 1, True)
 
 
 def test_an_issue_that_lost_its_label_is_read_by_its_number(scene: Scene) -> None:

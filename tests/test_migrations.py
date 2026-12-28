@@ -295,6 +295,18 @@ def test_the_rebuild_of_the_signature_rows_keeps_each_row_and_its_day_counts(tem
             )
 
 
+def test_an_ignored_row_takes_the_time_of_its_first_line_as_the_time_of_its_drop(temporary_state: Path) -> None:
+    with older_database(temporary_state, 48, foreign_keys=True) as older:
+        insert(older, "projects", PARENT_ROWS[0][1])
+        row = {"project_id": 1, "source": "app", "level_class": "issue", "first_at": T0, "last_at": T1, "count": 2}
+        shared = {**row, "signature": "app: boom", "issue_number": 7, "samples": "[]"}
+        insert(older, "health_signatures", {**shared, "hash": "a", "state": "ignored"})
+        insert(older, "health_signatures", {**shared, "hash": "b", "state": "issued"})
+    with open_database() as connection:
+        rows = connection.execute("SELECT hash, state, ignored_at FROM health_signatures ORDER BY id")
+        assert rows.fetchall() == [("a", "ignored", T0), ("b", "issued", None)]
+
+
 def test_the_rebuild_of_the_review_runs_keeps_each_run_and_finding_and_accepts_the_role_reuse(
     temporary_state: Path,
 ) -> None:
