@@ -178,10 +178,15 @@ In a desktop session, at a long job:
 4. Each time the heartbeat exits, write one progress line:
    `status: <stage and step>, <the time at which the job started>, <what changed in the log since the last line>`.
    Write `no change` in the last field when the log did not change.
-5. When the heartbeat prints a line that starts with `stall:` after the end time of step 1, read
-   the job's processes with `ps`. Ask the human when a process waits for the human, such as a dialog
-   of macOS. End the job when it hangs in another way, such as in a deadlocked test.
-6. Run the heartbeat again while the job still runs.
+5. Run the heartbeat again while the job still runs.
+
+**A stall.** When the heartbeat prints a line that starts with `stall:`, read the job's processes
+with `ps`, and read each log that the job's command writes. End the job when it hangs, such as a
+test run whose processes stay idle after the last test. In a desktop session, two more rules hold:
+
+- **After the end time**: Act on the line only after the end time of step 1.
+- **A wait for the human**: When a process waits for the human, such as a dialog of macOS, ask the
+  human in place of ending the job.
 
 ## Working a backlog issue
 
