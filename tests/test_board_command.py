@@ -596,12 +596,13 @@ def test_the_board_prints_what_each_open_delivery_waits_for(
         fake.bodies[pr] = "## After the merge\n\nSet the repository for the reports:\n\n```bash\nset-it\n```\n"
         add_open_delivery(database, branch, pr, merged_at)
     fake.gone_pull_requests.add(8)
+    not_before = datetime(2027, 1, 3, 7, 50).astimezone()
     for number, pr, source in ((95, 5, OBSERVATION_SOURCE), (96, 7, "stage G of #7")):
         fake.put_issue(
             sub_issue(number).model_copy(
                 update={
                     "title": production_check_title(pr),
-                    "body": item_body(ItemText(why="why", where="where", source=source)),
+                    "body": item_body(ItemText(why="why", where="where", source=source, not_before=not_before)),
                     "parent": None,
                 }
             )
@@ -614,7 +615,7 @@ def test_the_board_prints_what_each_open_delivery_waits_for(
     ]
     assert whole[whole.index(PR_9) + 1 :] == [
         "  #7   PR 7                                               human merged · checking    #7      since 12 min blocks=0",
-        "       #7 is live, only the production check is left",
+        "       #7 is live, only the production check #96 is left, not before 2027-01-03 07:50",
         "  #8   fix/gone                                           human merged · checking    #8      since 12 min blocks=0",
         "       #8 is live, only the production check is left",
     ]

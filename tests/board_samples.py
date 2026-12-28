@@ -179,7 +179,7 @@ def merged_task(stage: DeliveryStep, **fields: object) -> MergedTaskFacts:
         "pr_title": "PR 7",
         "commands": (),
         "lines_above": (),
-        "production_check": False,
+        "production_check": None,
     }
     return MergedTaskFacts.model_validate(task | fields)
 

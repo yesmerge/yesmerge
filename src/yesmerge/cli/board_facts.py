@@ -35,6 +35,7 @@ from yesmerge.models.board import (
     IssuePlanFacts,
     LastTurn,
     MergedTaskFacts,
+    ProductionCheckIssue,
     WorkerActivity,
 )
 from yesmerge.models.challenges import Signal
@@ -234,7 +235,9 @@ def _merged_tasks(run: GateRun, table: Sequence[ProcessRow]) -> dict[str, Merged
     human."""
     live = {(process.pid, process.started_at) for process in table}
     checks = {
-        issue.title for issue in run.read(BACKLOG_ISSUES, "") if parse_body(issue.body).source != OBSERVATION_SOURCE
+        issue.title: ProductionCheckIssue(number=issue.number, not_before=body.not_before)
+        for issue in run.read(BACKLOG_ISSUES, "")
+        if (body := parse_body(issue.body)).source != OBSERVATION_SOURCE
     }
     tasks: dict[str, MergedTaskFacts] = {}
     for row in open_after_the_merge(run.deliveries):
@@ -245,7 +248,7 @@ def _merged_tasks(run: GateRun, table: Sequence[ProcessRow]) -> dict[str, Merged
             pr_title=title,
             commands=after_the_merge_commands(body),
             lines_above=lines_above_the_commands(body),
-            production_check=production_check_title(row.pr_number) in checks,
+            production_check=checks.get(production_check_title(row.pr_number)),
         )
     return tasks
 
