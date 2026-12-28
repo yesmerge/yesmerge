@@ -41,7 +41,9 @@ def build(image: str, folder: Path) -> None:
 
 def start(container: str, port: int) -> int:
     """Start the container `container`, wait for its systemd, and return the port of the host to
-    which Docker publishes the app's port `port`, on the host's loopback address only."""
+    which Docker publishes the app's port `port`, on the host's loopback address only. The container
+    gets no memory limit. *The memory of the machine* of `benchmark/README.md` says what to check
+    before a container starts."""
     publish = f"127.0.0.1::{port}"
     checked_docker(
         "start", "run", "--detach", "--privileged", "--cgroupns=host", "--publish", publish, "--name", container, IMAGE

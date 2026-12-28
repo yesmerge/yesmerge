@@ -44,6 +44,27 @@ The driver removes `codex` and `agy` from the container, so the Claude reviewer 
 hand-over record marks the run, a resume continues it the same way, and `benchmark report` refuses
 it. So the pilot and the full run need both sign-ins.
 
+## The memory of the machine
+
+All containers of a Mac share the memory of one Docker VM. The VM can also run containers of other
+projects, such as a production database. When benchmark containers use up the memory of the VM,
+that database can fail too. The driver starts each container without a memory limit.
+
+Take these steps before you start a benchmark container, and before you design a part of the
+benchmark that starts one:
+
+1. Read what each running container uses, and its limit, with `docker stats --no-stream`.
+2. Read `MemAvailable` and `SwapFree` of the whole VM in any Linux container, such as with
+   `docker run --rm ubuntu:24.04 grep -E 'MemAvailable|SwapFree' /proc/meminfo`.
+3. Estimate the peak need of each new container. Count the processes that a tool starts in
+   parallel, such as `pytest -n auto`, which starts one per CPU.
+4. Choose the memory limit of each container, and which containers run in parallel and which in
+   sequence. Leave room for the containers of the other projects.
+5. Measure again during the first run, and change the choice when the estimate was too low.
+
+`start` of `container.py` is the place for a limit in the driver. For a container that already runs,
+`docker update --memory <limit> --memory-swap <limit> <container>` sets one.
+
 ## One trajectory
 
 Run from a checkout of YesMerge:
@@ -80,9 +101,9 @@ step. A second run on the same trajectory exits with the process that holds it.
 
 ## One block
 
-A block is one trajectory of each arm, started together, so that a change on the vendor's side
-reaches all four alike. Before a block, remove each connector and each remote setting of the
-account of the token. The audit voids a block when a headless session of `bare`, `bare-review` or
+A block is one trajectory of each arm, started together when the memory allows it, so that a change
+on the vendor's side reaches all four alike. Before a block, remove each connector and each remote
+setting of the account of the token. The audit voids a block when a headless session of `bare`, `bare-review` or
 `skills` loads an MCP server, a plugin or an output style that its arm does not bring. It also voids
 the block when the account holds a remote setting, which the driver reads after each step of every
 arm. Build the images once, as `benchmark run` does:
@@ -92,7 +113,10 @@ docker image build --tag yesmerge-linux-scenario scripts/linux_scenario
 docker image build --tag yesmerge-benchmark benchmark/image
 ```
 
-Then start the four trajectories of block 1 side by side, each in a terminal of its own:
+Then choose from *The memory of the machine* how many trajectories run at once. Start the four
+trajectories of block 1 side by side when the memory holds them. Otherwise start each next one as
+soon as the memory allows, to keep the four close in time. Start each trajectory in a terminal of
+its own:
 
 ```bash
 uv run python -m benchmark run --arm bare --block 1 --roadmap ~/benchmark-roadmap

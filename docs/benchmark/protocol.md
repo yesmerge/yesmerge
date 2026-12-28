@@ -10,6 +10,10 @@ claim ran. The human stopped the benchmark on this roadmap after block 0, as *Th
 0* says. A new roadmap needs a freeze of its own, which writes its commit and its hash into *The
 roadmap*.
 
+**Memory**: before you plan the runs of a roadmap or design a new part of the benchmark, take the
+steps of *The memory of the machine* in `benchmark/README.md`. They decide how many trajectories of
+a block run at once, also where section 3.8 of the design says that all four run side by side.
+
 ## The conflict of interest
 
 The authors of this benchmark built YesMerge, one of the four arms that it compares. Agents under
