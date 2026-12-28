@@ -22,6 +22,8 @@ repos:
         entry: uv run basedpyright
         language: system
         types: [python]
+        # Without this key, pre-commit starts one type checker per CPU, and each one loads the project into memory.
+        require_serial: true
       - id: leak-check
         name: leak check
         entry: uv run python scripts/leak_check.py
