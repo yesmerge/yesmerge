@@ -7,6 +7,7 @@ each runner pass calls the version of Claude Code and of every other CLI on the 
 start check, YesMerge removes an unapproved quarantine flag from the program files of the CLI, as
 `clear_quarantine` says."""
 
+import re
 import signal
 import subprocess
 import tempfile
@@ -18,6 +19,7 @@ from typing import Literal
 from yesmerge.models import FrozenModel, YesMergeError
 from yesmerge.origins import antigravity, codex, processes, quarantine
 from yesmerge.origins.command import (
+    DETACHED_EXIT_LINE,
     KILLED_EXIT_STATUS,
     CommandTimedOutError,
     detached_exit_status,
@@ -25,7 +27,7 @@ from yesmerge.origins.command import (
     shown_command,
     start_detached,
 )
-from yesmerge.origins.connection import NETWORK_PROBE_TIMEOUT_SECONDS
+from yesmerge.origins.connection import LOST_CONNECTION, NETWORK_PROBE_TIMEOUT_SECONDS
 from yesmerge.origins.log_sources import COMMAND_TIMEOUT_SECONDS
 from yesmerge.platform import current_platform, program_on_path
 from yesmerge.store.logs import log_folder
@@ -38,6 +40,28 @@ _COULD_NOT_RUN = "could not run"
 #: The end of the message of a sign-in prompt that stopped at the usage limit. The message holds no
 #: reset time, so that the health monitor groups each such stop under one signature.
 _AT_USAGE_LIMIT = "stopped at the usage limit"
+#: The end of the message of an upgrade that failed on the network. The health monitor counts each such
+#: line under one signature, and the weekly report shows the count of each week, so a failure that
+#: returns on each check stays at WARNING.
+_ON_THE_NETWORK = "failed on the network"
+#: How the last error line of a failed upgrade names a network failure that a later run repairs. `agy`
+#: is a Go program, and the installer of Codex prints the errors of curl. Claude Code prints the error
+#: code of Node.js, or `canceled` after its own timeout, as version 2.1.358 did on 2026-12-28 against a
+#: server that never answered. A refused connection matches nothing here, because a wrong proxy
+#: setting causes one too, and no later run repairs the setting.
+_NETWORK_FAILURE = re.compile(
+    rf"{LOST_CONNECTION}|Client\.Timeout|\": context deadline exceeded|network is unreachable"
+    r"|\b(?:ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|ENETUNREACH)\b|after \d+ attempt\(s\): canceled",
+    re.IGNORECASE,
+)
+#: The starts of the lines that can follow the last error line of a failed upgrade: the exit line, the
+#: advice of Claude Code, and the line that the installer of Codex prints after each failed read of
+#: GitHub's release metadata.
+_AFTER_THE_ERROR = (
+    DETACHED_EXIT_LINE,
+    'Try running "claude doctor"',
+    "Could not fetch GitHub release metadata for Codex",
+)
 #: The prompt of the sign-in check, and the reply that shows a signed-in CLI.
 PROMPT = "Reply with exactly: OK"
 REPLY = "OK"
@@ -52,7 +76,7 @@ _EXIT_CHECK_SECONDS = 1.0
 _START_MARGIN_SECONDS = 15.0
 #: The steps of one check run side by side, one step per CLI, after the connection check of
 #: `yesmerge.origins.connection`. Without the internet, Claude Code retries until the step's timeout,
-#: so a failed step cannot tell a lost network from a broken CLI. Each step may
+#: so a step that timed out cannot tell a lost network from a broken CLI. Each step may
 #: take the rest of the command source's timeout. A prompt took from 3 to 10 seconds on 2026-11-14.
 #: The upgrade of a new version downloads more than 100 MB: on 2026-12-09, at 2.3 MB/s, Claude Code
 #: took 48 seconds alone and Codex 71 seconds alone.
@@ -311,16 +335,27 @@ def _held_back(cli: AgentCli, step: str, output: Path) -> StepLine | None:
 
 
 def _ended(step: str, upgrade_command: tuple[str, ...], output: Path) -> StepLine | None:
-    """The line of the upgrade `upgrade_command` that ended with its output in `output`: ERROR for a
-    non-zero exit status, and None for 0 or for a file without an exit status, such as the file of
-    an upgrade that a restart of the machine killed. The function removes the file, so that no later
-    check reads the same end again."""
+    """The line of the upgrade `upgrade_command` that ended with its output in `output`: WARNING for an
+    upgrade that failed on the network, ERROR for every other non-zero exit status, and None for 0 or
+    for a file without an exit status, such as the file of an upgrade that a restart of the machine
+    killed. The function removes the file, so that no later check reads the same end again."""
     status = _exit_status(output)
     text = output.read_text(encoding="utf-8", errors="replace").strip()
     output.unlink()
     if not status:
         return None
-    return StepLine(level="ERROR", message=f"{step} failed", output=f"`{shown_command(upgrade_command)}`\n{text}")
+    shown_output = f"`{shown_command(upgrade_command)}`\n{text}"
+    if _failed_on_the_network(text):
+        return StepLine(level="WARNING", message=f"{step} {_ON_THE_NETWORK}", output=shown_output)
+    return StepLine(level="ERROR", message=f"{step} failed", output=shown_output)
+
+
+def _failed_on_the_network(text: str) -> bool:
+    """Whether the last error line of the failed upgrade's output `text` names a network failure. An
+    earlier line does not count, because the installer of Codex goes on after a failed download, with
+    a second server, and can then fail on another cause, such as a wrong checksum."""
+    errors = [line for line in text.splitlines() if line.strip() and not line.startswith(_AFTER_THE_ERROR)]
+    return bool(errors) and _NETWORK_FAILURE.search(errors[-1]) is not None
 
 
 def _upgrade_output(cli: AgentCli) -> Path:

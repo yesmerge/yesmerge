@@ -46,6 +46,30 @@ AGY_OTHER_ERROR = (
     '{"conversation_id":"","status":"ERROR","response":"","error":"The model is unavailable.",'
     '"usage":{"input_tokens":0,"output_tokens":0}}\n'
 )
+#: What each upgrade printed on 2026-12-28 when its connection timed out or its name lookup failed. The
+#: first text comes from the daily check, and the others from runs without a network.
+AGY_TIMEOUT = (
+    "Error: failed to check for updates: failed to fetch manifest: Get "
+    '"https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/darwin_arm64.json": '
+    "context deadline exceeded (Client.Timeout exceeded while awaiting headers)\n"
+)
+AGY_REFUSED = (
+    "Error: failed to check for updates: failed to fetch manifest: Get "
+    '"https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/darwin_arm64.json": '
+    "proxyconnect tcp: dial tcp 127.0.0.1:1: connect: connection refused\n"
+)
+CLAUDE_FAILURE = (
+    "Error: Failed to install native update\nTelemetrySafeError: Failed to fetch version from "
+    "https://downloads.claude.ai/claude-code-releases/latest after 3 attempt(s): {cause}\n"
+    'Try running "claude doctor" for diagnostics\n'
+)
+CURL_TIMEOUT = "curl: (28) Connection timed out after 10002 milliseconds\n"
+#: Lines of OpenAI's installer of Codex of 2026-12-28.
+CODEX_NO_METADATA = (
+    "Could not fetch GitHub release metadata for Codex latest. GitHub API may be unavailable or rate limited.\n"
+)
+CODEX_SECOND_SERVER = "WARNING: releases.openai.com is unavailable; falling back to GitHub Releases.\n"
+CODEX_WRONG_CHECKSUM = "Downloaded Codex archive checksum did not match expected digest.\n"
 #: The run of a fake upgrade that still runs at the step's timeout.
 STILL_RUNS = "still runs"
 #: The fake run of a command: its finished run, its failure, or `STILL_RUNS`.
@@ -154,6 +178,36 @@ def test_the_upgrades_upgrade_each_cli_and_wait_for_a_cli_whose_upgrade_replaces
         f"the release server answered 503\n{DETACHED_EXIT_LINE} 1"
     )
     assert list(log_folder().glob("agent-cli-upgrade-*")) == []
+
+
+@pytest.mark.parametrize(
+    ("cli", "printed", "level"),
+    [
+        ("agy", AGY_TIMEOUT, "WARNING"),
+        ("agy", AGY_REFUSED, "ERROR"),
+        ("agy", "", "ERROR"),
+        ("claude", CLAUDE_FAILURE.format(cause="canceled"), "WARNING"),
+        ("claude", CLAUDE_FAILURE.format(cause="getaddrinfo ENOTFOUND downloads.claude.ai"), "WARNING"),
+        ("claude", CLAUDE_FAILURE.format(cause="connect ECONNREFUSED 127.0.0.1:1"), "ERROR"),
+        ("claude", CLAUDE_FAILURE.format(cause="Request failed with status code 404"), "ERROR"),
+        ("codex", "curl: (6) Could not resolve host: chatgpt.com\n", "WARNING"),
+        ("codex", CURL_TIMEOUT + CODEX_SECOND_SERVER + CURL_TIMEOUT + CODEX_NO_METADATA, "WARNING"),
+        ("codex", CURL_TIMEOUT + CODEX_SECOND_SERVER + CODEX_WRONG_CHECKSUM, "ERROR"),
+        ("codex", "curl: (22) The requested URL returned error: 403\n" + CODEX_NO_METADATA, "ERROR"),
+    ],
+)
+def test_a_failed_upgrade_gets_warning_only_when_its_last_error_names_a_network_failure(  # noqa: PLR0913 -- two fixtures and the three parameters
+    clis: Callable[..., FakeClis], capsys: pytest.CaptureFixture[str], cli: str, printed: str, level: str
+) -> None:
+    """An escape: a timeout of `agy update` on 2026-12-28 got ERROR and filed an issue, and the next
+    update check of `agy` succeeded 6 minutes later."""
+    upgrade = next(agent.upgrade for agent in agent_clis.AGENT_CLIS if agent.name == cli)
+    clis({upgrade[:2]: finished(1, "", printed)})
+    assert main(["health", "agent-cli-upgrades", "--since", a_day_ago()]) == 0
+    (line, _ran) = printed_lines(capsys)
+    outcome = "failed on the network" if level == "WARNING" else "failed"
+    assert (line["level"], line["message"]) == (level, f"the upgrade of {cli} {outcome}")
+    assert printed.strip() in line["text"]
 
 
 def test_an_upgrade_that_still_runs_at_the_step_s_timeout_runs_on_and_the_next_check_reports_its_failed_end(

@@ -6,8 +6,10 @@ upgrade step upgrades the CLI, and the sign-in step runs one headless prompt on 
 environment of a worker, so that the prompt signs in as a worker does. The command prints one line
 for each step that did not pass, and one INFO line that the check ran. The INFO line moves the
 source's cursor, so each check runs once a day. A lost sign-in or a failed upgrade becomes
-an issue that way, before a worker fails on it. While the machine has no internet, the command runs
-no step and prints nothing, so the check runs again at the next pass."""
+an issue that way, before a worker fails on it. An upgrade that failed on the network prints a
+WARNING line, which files no issue, because the next day's check upgrades again. While the machine
+has no internet, the command runs no step and prints nothing, so the check runs again at the next
+pass."""
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
