@@ -70,9 +70,12 @@ Issue m is the production-check issue.
         #<p>" --label escape --from-pr <p>`. The command prints the number of the escape issue.
      2. Run `yesmerge resolve <p> --reason "escape #<the number of the escape issue>"`.
      3. Leave the repair to the worker of the escape issue.
-   - The job's log and the production records, such as database rows, do not show whether the
-     change works: post what they show on the production-check issue of PR p. Leave the issue
-     open.
+   - The change shows only at an event, and the finished run did not meet the event: run
+     `yesmerge complete <p> --observed "<what the run shows, and that the event has not come yet>"`.
+     An example is a change to what a release does after a failed test run, when the test run passed.
+   - In every other case, the job's log and the production records, such as database rows, do not
+     show whether the change works. Post what they show on the production-check issue of PR p.
+     Leave the issue open.
 5. When you posted at step 4, invoke the `messages-to-the-human` skill. Write a decision brief that
    names each production-check issue on which you posted, and what you would need to see to
    decide. End the turn with `GATE: decision`.
