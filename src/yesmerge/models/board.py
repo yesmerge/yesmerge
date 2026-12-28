@@ -95,6 +95,16 @@ class LastTurn(FrozenModel):
     last_response: bool
 
 
+class ProductionCheckIssue(FrozenModel):
+    """The open production-check issue of a merged PR."""
+
+    number: int
+    #: The time of the issue's not-before line, or None without a readable line.
+    not_before: AwareDatetime | None
+    #: The supervisor step filed the issue, which it also does while a command still waits for the human.
+    by_supervisor: bool
+
+
 class MergedTaskFacts(FrozenModel):
     """What the board reads of a branch whose PR merged and whose delivery is still open."""
 
@@ -107,8 +117,8 @@ class MergedTaskFacts(FrozenModel):
     commands: tuple[str, ...]
     #: The line above each command of `commands`, by `lines_above_the_commands`.
     lines_above: tuple[str, ...]
-    #: An open production-check issue names the PR, and the supervisor step did not file the issue.
-    production_check: bool
+    #: The open production-check issue of the PR, or None when no issue names the PR.
+    production_check: ProductionCheckIssue | None
 
 
 class BranchFacts(FrozenModel):

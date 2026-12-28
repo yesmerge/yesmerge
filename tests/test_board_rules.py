@@ -42,7 +42,7 @@ from yesmerge.domain.turn_end import TurnEndLine
 from yesmerge.domain.wedge import STALL
 from yesmerge.models import ClaudeSession, ProcessRow, YesMergeError
 from yesmerge.models.answers import HumanAnswer
-from yesmerge.models.board import BoardRow, BranchFacts, DeliveryWait, MergedTaskFacts
+from yesmerge.models.board import BoardRow, BranchFacts, DeliveryWait, MergedTaskFacts, ProductionCheckIssue
 from yesmerge.models.deliveries import DeliveryStep, Probe, Verification
 from yesmerge.models.github import Closing, OpenPullRequest, SubIssueCount
 from yesmerge.models.launch_notes import LaunchNote, LaunchNoteKind
@@ -268,6 +268,8 @@ ASKED_AFTER, ASKED_BEFORE = (
 ONE_COMMAND = {"commands": ("restart it",), "lines_above": ("Restart the **dashboard**:",)}
 STOPPED = merged_task(DeliveryStep.DEPLOYED)
 VERIFIED = merged_task(DeliveryStep.VERIFIED)
+CHECK_ISSUE = ProductionCheckIssue(number=96, not_before=None, by_supervisor=False)
+SUPERVISOR_ISSUE = CHECK_ISSUE.model_copy(update={"by_supervisor": True})
 OWES_A_COMMAND = merged_task(DeliveryStep.VERIFIED, **ONE_COMMAND)
 
 
@@ -290,9 +292,15 @@ OWES_A_COMMAND = merged_task(DeliveryStep.VERIFIED, **ONE_COMMAND)
         pytest.param(branch(holder=RUNS), VERIFIED, "checking", id="no-command"),
         pytest.param(
             branch(),
-            merged_task(DeliveryStep.VERIFIED, **ONE_COMMAND, production_check=True),
+            merged_task(DeliveryStep.VERIFIED, **ONE_COMMAND, production_check=CHECK_ISSUE),
             "checking",
             id="a-production-check-issue-after-the-commands",
+        ),
+        pytest.param(
+            branch(),
+            merged_task(DeliveryStep.VERIFIED, **ONE_COMMAND, production_check=SUPERVISOR_ISSUE),
+            "your step",
+            id="the-supervisor-step-s-issue-while-a-command-waits",
         ),
         pytest.param(branch(holder=RUNS), OWES_A_COMMAND, "delivering", id="the-session-runs-the-command"),
         pytest.param(
@@ -398,6 +406,32 @@ ANSWER = HumanAnswer(
         ),
         pytest.param(
             branch(), VERIFIED, OPENED, "#7 is live, only the production check is left", id="checking-without-a-probe"
+        ),
+        pytest.param(
+            branch(),
+            merged_task(DeliveryStep.VERIFIED, production_check=CHECK_ISSUE),
+            OPENED,
+            "#7 is live, only the production check #96 is left",
+            id="checking-in-an-issue",
+        ),
+        pytest.param(
+            branch(),
+            merged_task(DeliveryStep.VERIFIED, production_check=SUPERVISOR_ISSUE),
+            OPENED,
+            "#7 is live, only the production check #96 is left",
+            id="checking-in-an-issue-of-the-supervisor-step",
+        ),
+        pytest.param(
+            branch(),
+            merged_task(
+                DeliveryStep.VERIFIED,
+                production_check=CHECK_ISSUE.model_copy(
+                    update={"not_before": datetime(2027, 1, 3, 7, 50).astimezone()}
+                ),
+            ),
+            OPENED,
+            "#7 is live, only the production check #96 is left, not before 2027-01-03 07:50",
+            id="checking-in-an-issue-that-waits",
         ),
     ],
 )

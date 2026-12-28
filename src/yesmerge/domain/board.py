@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from yesmerge.domain.approvals import is_held
-from yesmerge.domain.backlog import DONE_STATES, merged_pull_request_text, parse_body
+from yesmerge.domain.backlog import DONE_STATES, merged_pull_request_text, not_before_text, parse_body
 from yesmerge.domain.display import cut_text
 from yesmerge.domain.kinds import backlog_branch, backlog_issue
 from yesmerge.domain.markdown import PLAIN_LINE_LENGTH, plain_line
@@ -289,7 +289,8 @@ def asks_a_decision(facts: BranchFacts) -> bool:
 
 
 def delivery_wait(facts: BranchFacts, task: MergedTaskFacts) -> DeliveryWait:
-    """What the merged task `task` of the branch waits for: the first wait whose rule holds."""
+    """What the merged task `task` of the branch waits for: the first wait whose rule holds. A
+    production-check issue of the supervisor step does not show that the commands ran."""
     unverified = task.row.stage < DeliveryStep.VERIFIED
     works = still_works(facts)
     if unverified and task.owner_lives:
@@ -298,7 +299,8 @@ def delivery_wait(facts: BranchFacts, task: MergedTaskFacts) -> DeliveryWait:
         return "your decision"
     if unverified:
         return "delivery failed"
-    if not task.commands or task.production_check:
+    check = task.production_check
+    if not task.commands or (check is not None and not check.by_supervisor):
         return "checking"
     return "delivering" if works else "your step"
 
@@ -583,7 +585,18 @@ def _wait_text(wait: DeliveryWait, facts: BranchFacts, task: MergedTaskFacts) ->
             works = ", and its session works on it" if still_works(facts) else ""
             return f"{merged}, but its delivery stopped at step {int(task.row.stage)}{works}"
         case "checking":
-            return f"#{task.row.pr_number} is live, only the production check is left"
+            return f"#{task.row.pr_number} is live, {_check_left(task)}"
+
+
+def _check_left(task: MergedTaskFacts) -> str:
+    """The production check that the merged task still needs, with its issue and the time before which the
+    runner does not start the issue's worker."""
+    check = task.production_check
+    if check is None:
+        return "only the production check is left"
+    if check.not_before is None:
+        return f"only the production check #{check.number} is left"
+    return f"only the production check #{check.number} is left, not before {not_before_text(check.not_before)}"
 
 
 def _first_step(task: MergedTaskFacts) -> str:
