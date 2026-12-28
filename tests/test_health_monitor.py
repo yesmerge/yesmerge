@@ -1264,6 +1264,8 @@ def test_a_moved_review_stays_open_until_its_public_task_closes_then_closes_as_t
     text = f"Every public task of this review has closed, acme/widget#7, so the health monitor marks it {closing}."
     assert scene.github.comments == [(1, text)]
     assert state_and_close_of(scene, BOOM) == (state, closed_at)
+    ended = "SELECT count(*) FROM health_signatures WHERE coalesce(closed_at, ignored_at) = ?"
+    assert scene.connection.execute(ended, (NOW + 2 * MINUTE,)).fetchone() == (1,)
 
 
 def test_a_failed_close_of_a_moved_review_leaves_its_row_and_a_later_close_takes_the_task_s_time(
