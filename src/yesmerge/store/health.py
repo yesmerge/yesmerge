@@ -23,16 +23,24 @@ SAMPLES_KEPT = 10
 #: How long after its issue's close a signature's record still joins the closed row. A fix closes the
 #: issue when its PR merges, and production logs the old error until the fix runs there.
 CLOSE_GRACE = timedelta(hours=6)
+#: How long a row in `ignored` keeps an urgent line from a new issue. A drop judges the cause of its day,
+#: and the signature can return with another one. In the 70 days that set the value, one row with 1,291
+#: lines would have filed 4 more issues, and two outages of another cause came 22 days apart.
+DROP_TERM = timedelta(days=14)
 
 
 def add_record(connection: sqlite3.Connection, signed: SignedRecord) -> SignatureRow:
     """Add the record to the row that its time belongs to, by this routing: the oldest
     closed row whose issue closed after the record's time, else the newest closed row when the record
     came at most `CLOSE_GRACE` after its issue's close, else the open row, else a new row, which
-    waits for its issue in the class `issue` and only counts in the class `count`. Add one to that
+    waits for its issue in the class `issue` and only counts in the class `count`. An urgent record
+    that `returns_after_its_drop` closes the open row first, and starts a new row. Add one to that
     row's count of the record's day. Return the row as it stands after."""
     existing = _row_of_record(connection, signed)
     sample, at = signed.sample, signed.sample.at
+    if existing is not None and returns_after_its_drop(existing, at, urgent=signed.urgent):
+        close_row(connection, existing.id, _ignored_at(existing))
+        existing = None
     if existing is None:
         state: SignatureState = "waiting" if signed.level_class == "issue" else "counting"
         row = insert_returning(
@@ -86,6 +94,17 @@ def _row_of_record(connection: sqlite3.Connection, signed: SignedRecord) -> Sign
     if newest is not None and newest.closed_at is not None and signed.sample.at <= newest.closed_at + CLOSE_GRACE:
         return newest
     return open_row(connection, *key)
+
+
+def returns_after_its_drop(row: SignatureRow, at: datetime, *, urgent: bool) -> bool:
+    """Whether a record of the row's signature at the time `at` needs a new issue although the row is in
+    `ignored`: the record is urgent, and came more than `DROP_TERM` after the drop."""
+    return urgent and row.state == "ignored" and at > _ignored_at(row) + DROP_TERM
+
+
+def _ignored_at(row: SignatureRow) -> datetime:
+    assert row.ignored_at is not None, f"the row {row.id} in {row.state} carries the time of its drop"
+    return row.ignored_at
 
 
 def _samples_text(samples: tuple[Sample, ...]) -> str:
@@ -179,13 +198,16 @@ def mark_filing(connection: sqlite3.Connection, row_id: int, title: str, repo: s
 
 
 def close_row(connection: sqlite3.Connection, row_id: int, closed_at: datetime) -> None:
-    """End the row: its issue closed as completed at `closed_at`."""
+    """End the row at `closed_at`: its issue closed as completed, or an urgent line returned after its drop."""
     connection.execute("UPDATE health_signatures SET state = 'closed', closed_at = ? WHERE id = ?", (closed_at, row_id))
 
 
-def ignore_row(connection: sqlite3.Connection, row_id: int) -> None:
-    """Keep the row counting with no comment: the human closed its issue as not planned."""
-    connection.execute("UPDATE health_signatures SET state = 'ignored' WHERE id = ?", (row_id,))
+def ignore_row(connection: sqlite3.Connection, row_id: int, ignored_at: datetime) -> None:
+    """Keep the row counting with no comment from `ignored_at` on: its issue closed as not planned, or is
+    gone."""
+    connection.execute(
+        "UPDATE health_signatures SET state = 'ignored', ignored_at = ? WHERE id = ?", (ignored_at, row_id)
+    )
 
 
 def mark_reported(connection: sqlite3.Connection, row_id: int, reported_count: int) -> None:

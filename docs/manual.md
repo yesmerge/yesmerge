@@ -2025,7 +2025,10 @@ is a line at level ERROR, with the message `a line of <source> is not a JSON obj
   issue carries the label `urgent`, which the runner starts before every other backlog issue.
 - While an error repeats, the open issue gets one comment a day. An issue closed as completed ends
   the rows of its signatures, and the next line of a signature files a new issue that names the
-  earlier one. An issue closed as not planned keeps its signature counting, and files nothing.
+  earlier one. An issue closed as not planned keeps its signature counting, and files nothing. A
+  line at a level of `urgent_levels` ends that state when it comes more than 14 days after the
+  close, because the signature can return with another cause. The line then posts a new notice and
+  files a new issue that names the earlier one.
 - A line at a level of `warning_levels` is only counted.
 - From Sunday 06:00 local time, the step measures the signal `repeated-problems` once for the week
   before, on each file of the category code or instruction document. The signal fires on a file with

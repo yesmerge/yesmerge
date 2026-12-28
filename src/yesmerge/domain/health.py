@@ -187,7 +187,7 @@ def public_task_numbers(text: str, repo: str) -> list[int]:
 @dataclass(frozen=True)
 class TasksClosing:
     """How a moved review closes after its public tasks closed, and the newest close time of the tasks,
-    or None when no task holds one."""
+    or None when a task is gone, because GitHub gives no time of its deletion."""
 
     closing: Literal["closed as completed", "closed as not planned"]
     closed_at: datetime | None
@@ -201,7 +201,8 @@ def closing_of_public_tasks(tasks: Sequence[Issue | None]) -> TasksClosing | Non
         return None
     completed = all(task is not None and task.closing == "closed as completed" for task in tasks)
     newest = max((task.closed_at for task in tasks if task is not None and task.closed_at), default=None)
-    return TasksClosing(closing="closed as completed" if completed else "closed as not planned", closed_at=newest)
+    closed_at = None if None in tasks else newest
+    return TasksClosing(closing="closed as completed" if completed else "closed as not planned", closed_at=closed_at)
 
 
 def _signature_section(signature: PassSignature, signature_count: int) -> str:
