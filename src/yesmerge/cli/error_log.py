@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from yesmerge.domain.runner import WORKER_SIGNED_OUT
 from yesmerge.origins.claude import SESSION_LIST
 from yesmerge.origins.command import shown_command
+from yesmerge.origins.connection import LOST_CONNECTION
 from yesmerge.origins.github import SERVER_FAILURE_STATUS
 from yesmerge.store.logs import LogLevel
 from yesmerge.store.runner_errors import RunnerErrorLine, append_runner_error_line, log_runner_error
@@ -49,16 +50,13 @@ _GH_COMMAND = re.compile(r"^gh ")
 #: other form, such as a write, matches nothing here.
 _GH_READ = re.compile(r"^gh (?:api (?:repos/|--method GET |graphql --paginate )|pr diff |repo view )")
 #: The failures of a command that found no connection to GitHub, or lost the connection before the
-#: answer ended, as git, ssh and gh print them, and the timeout of `yesmerge.origins.command`. gh
-#: prints a lost connection as the quoted URL, then `: unexpected EOF`. The quote keeps out the
-#: `unexpected EOF` that gh prints for an incomplete `--jq` expression. A captive portal answers in
-#: place of GitHub with a certificate of another host. gh then prints `x509: certificate is valid for`
-#: that host, as behind the Wi-Fi of a hotel on 2026-12-06. An expired or untrusted certificate stays
-#: an ERROR, because a repair of the machine's setup can be due.
+#: answer ended, as git, ssh and gh print them, and the timeout of `yesmerge.origins.command`. A
+#: captive portal answers in place of GitHub with a certificate of another host. gh then prints
+#: `x509: certificate is valid for` that host, as behind the Wi-Fi of a hotel on 2026-12-06. An
+#: expired or untrusted certificate stays an ERROR, because a repair of the machine's setup can be due.
 _NO_CONNECTION = re.compile(
-    r"did not finish within|ssh: connect to host|ssh: Could not resolve hostname|Could not resolve host"
-    r"|error connecting to|TLS handshake timeout|x509: certificate is valid for|i/o timeout"
-    r'|connection reset|connection refused|connection timed out|operation timed out|no such host|": unexpected EOF',
+    r"did not finish within|ssh: connect to host|error connecting to|x509: certificate is valid for"
+    rf"|connection refused|{LOST_CONNECTION}",
     re.IGNORECASE,
 )
 #: The message of the one line of a pass whose gh commands GitHub's rate limit refused.

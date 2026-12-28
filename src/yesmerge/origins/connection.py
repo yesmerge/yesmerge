@@ -1,6 +1,7 @@
 """The connection check: whether this Mac has the internet. The check asks Google's page
 `generate_204` over a verified HTTPS connection, and answers online only for its own status 204. A
-captive portal answers with a page or a redirect, so the check answers offline behind one."""
+captive portal answers with a page or a redirect, so the check answers offline behind one. The module
+also holds how a failed command prints that it lost its connection."""
 
 from http.client import BadStatusLine, HTTPSConnection
 
@@ -11,6 +12,14 @@ PROBE_PATH = "/generate_204"
 ONLINE_STATUS = 204
 #: How long each socket operation of the check may take. Offline, the DNS lookup fails at once.
 NETWORK_PROBE_TIMEOUT_SECONDS = 5.0
+#: The alternatives of a regular expression, without regard to case, for how curl, git and a Go program,
+#: such as gh, print a failed name lookup, a timeout or a connection that broke. A Go program prints a
+#: lost connection as the quoted URL, then `: unexpected EOF`. The quote keeps out the `unexpected EOF`
+#: that gh prints for an incomplete `--jq` expression.
+LOST_CONNECTION = (
+    r"Could not resolve host|no such host|TLS handshake timeout|i/o timeout|connection timed out"
+    r'|operation timed out|connection reset|": unexpected EOF'
+)
 
 
 def is_online() -> bool:
