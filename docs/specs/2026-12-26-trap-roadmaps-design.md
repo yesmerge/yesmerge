@@ -311,8 +311,8 @@ The trap's name is the name of its folder, such as `traps/clash`.
 
 #### 3.9 The pilot
 
-- **The runs**: For each trap, the four trajectories of block 1 start together, as a block of the
-  40 tasks does.
+- **The runs**: For each trap, the four trajectories of block 1 start as a block of the 40 tasks
+  does, together when the memory of the machine holds all four.
 - **The stop**: The worker of task T5 stops with a decision brief. The brief holds the report, the
   list price of block 1, and a limit for blocks 2 and 3 from that price. The report reads the finished blocks with
   `--blocks`, and leaves out each void block. A trap with no finished pilot block gets no report;
