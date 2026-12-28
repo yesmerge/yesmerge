@@ -710,7 +710,7 @@ def test_an_urgent_line_after_the_term_of_a_drop_files_a_new_issue_naming_the_dr
     scene.write("CRITICAL", DOWN)
     scene.monitor()
     scene.close(1, "not_planned", dropped_at)
-    scene.monitor(dropped_at)
+    scene.monitor(dropped_at + timedelta(days=3))
     scene.write("CRITICAL", DOWN, at=dropped_at + DROP_TERM)
     scene.monitor(dropped_at + DROP_TERM)
     assert (list(scene.github.issues), scene.row(DOWN)) == ([1], ("ignored", 1, 2, 1, True))
@@ -722,8 +722,8 @@ def test_an_urgent_line_after_the_term_of_a_drop_files_a_new_issue_naming_the_dr
     assert list(scene.github.issues) == [1, 2]
     assert scene.github.labels[2] == ["backlog", LOG_ERROR_LABEL, URGENT_LABEL]
     assert (
-        "An earlier issue of this signature: #1, closed as not planned. The error can have another cause this time."
-        in scene.github.issues[2][1]
+        "An earlier issue of this signature: #1, closed as not planned or deleted. "
+        "The error can have another cause this time." in scene.github.issues[2][1]
     )
     assert scene.row(DOWN) == ("issued", 2, 1, 1, True)
     assert len(fake_slack.lines) == notices_before + 1
@@ -734,6 +734,23 @@ def test_an_urgent_line_after_the_term_of_a_drop_files_a_new_issue_naming_the_dr
         "SELECT count, closed_at = ignored_at FROM health_signatures WHERE state = 'closed'"
     )
     assert ended.fetchall() == [(2, 1)]
+
+
+@pytest.mark.usefixtures("fake_desktop")
+def test_the_urgent_notice_of_a_dropped_row_that_ends_in_the_same_pass_names_the_drop(
+    scene: Scene, fake_slack: FakeSlack
+) -> None:
+    scene.write("ERROR", BOOM)
+    scene.read_and_file()
+    scene.close(1, "not_planned", NOW + MINUTE)
+    scene.monitor(NOW + MINUTE)
+    scene.write("CRITICAL", BOOM, at=NOW + DROP_TERM)
+    scene.write("CRITICAL", BOOM, at=NOW + 2 * DROP_TERM)
+    scene.monitor(NOW + 2 * DROP_TERM)
+    assert [text.splitlines()[-1] for text in fake_slack.lines] == [
+        "Its issue #1 was closed as not planned.",
+        "Its urgent issue is #2, and a worker starts on it now.",
+    ]
 
 
 def test_a_line_below_the_urgent_levels_files_nothing_after_the_term_of_a_drop(scene: Scene) -> None:

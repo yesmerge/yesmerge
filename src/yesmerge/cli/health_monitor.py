@@ -2,8 +2,8 @@
 channel and the ntfy topic that the project's notices find no URL for. The rest of the step runs
 for a project whose `yesmerge.toml` holds a `[health]` section. It first reads the state of each
 row's issue: an issue closed as completed ends its row, and one closed as not planned leaves its row
-only counting, until an urgent line returns more than `DROP_TERM` of `store/health.py` later and starts
-a new row. A moved health review closes, with its rows, once every public task that it names has
+only counting. An urgent line more than `DROP_TERM` of `store/health.py` after the close as not planned
+ends that row and starts a new one. A moved health review closes, with its rows, once every public task that it names has
 closed.
 The step then reads each source since its cursor and stores its records with the new cursor in one
 transaction, each record in the row that its time belongs to. The row `previous read` of
@@ -353,7 +353,7 @@ def _mark_the_closed_rows(
     with write_transaction(run.connection):
         for row in rows:
             if closed.closing == "closed as not planned":
-                ignore_row(run.connection, row.id, run.now)
+                ignore_row(run.connection, row.id, closed.closed_at or run.now)
             elif closed.closing == "closed as completed" and closed.closed_at is not None:
                 close_row(run.connection, row.id, closed.closed_at)
             else:
@@ -571,7 +571,7 @@ def _pass_signature(run: GateRun, row: SignatureRow, repo: str) -> PassSignature
         if earlier.ignored_at is None:
             line += f"as completed on {local_day(earlier.closed_at)}."
         else:
-            line += "as not planned. The error can have another cause this time."
+            line += "as not planned or deleted. The error can have another cause this time."
     return PassSignature(signature_text=row.signature, evidence=evidence_of_row(row), earlier=line)
 
 
@@ -589,7 +589,8 @@ def _post_the_urgent_notice(run: GateRun, found: _Urgent) -> None:
         local_time=local_time(found.record.at),
         count=row.count,
         new=found.new and newest_closed_row(run.connection, row.project_id, row.hash, row.level_class) is None,
-        state=row.state,
+        # A return can end a dropped row in the pass that also reads the row's first urgent line.
+        state="ignored" if row.ignored_at is not None else row.state,
         issue=issue,
     )
     notice = Notice(item_key=f"health:urgent:{row.id}", text=urgent_notice_text(line), notice_class=NoticeClass.URGENT)

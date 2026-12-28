@@ -26,8 +26,8 @@ LEVEL_CLASS_MEANINGS: dict[LevelClass, str] = {
 SIGNATURE_STATE_MEANINGS: dict[SignatureState, str] = {
     "waiting": "yesmerge has not filed the row's issue yet",
     "issued": "the row's issue is open",
-    "ignored": "the row's issue closed as not planned or no longer exists, and the row only counts its lines "
-    "until a line at a level of `[health] urgent_levels` returns more than 14 days later",
+    "ignored": "the row's issue closed as not planned or no longer exists, and the row only counts its lines. "
+    "A line at a level of `[health] urgent_levels` more than 14 days after the close starts a new row",
     "counting": "a row of the class `count`, which has no issue",
     "closed": "the row's issue closed as completed, or an urgent line returned more than 14 days after the issue "
     "closed as not planned",
@@ -90,8 +90,9 @@ class SignatureRow(FrozenModel):
     #: The repository of the row's filing and of its issue, as `<owner>/<name>`. A row whose filing
     #: came before the column holds None, and its issue lies in the project's own repository.
     issue_repo: str | None
-    #: When the health step read that the row's issue closed as not planned or is gone, for a row in
-    #: `ignored`, and for a row in `closed` that was in `ignored` before.
+    #: When the row's issue closed as not planned, for a row in `ignored`, and for a row in `closed` that
+    #: was in `ignored` before. A close without a time, such as that of a deleted issue, takes the time
+    #: of the pass that read the close.
     ignored_at: AwareDatetime | None
 
 
