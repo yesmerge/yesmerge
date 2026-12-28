@@ -276,7 +276,7 @@ def public_task(number: int, closing: Literal["closed as completed", "closed as 
         ),
         (
             [public_task(1, "closed as completed"), None],
-            TasksClosing(closing="closed as not planned", closed_at=NOW + MINUTE),
+            TasksClosing(closing="closed as not planned", closed_at=None),
         ),
     ],
     ids=["no-task", "one-open", "completed", "one-not-planned", "one-deleted"],
