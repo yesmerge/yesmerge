@@ -220,8 +220,8 @@ the default branch, which has no open PR.
   the public repository, closes the moved report in the issue repository, and names an incident's
   public task in place of the PR that closed its review, as S11 says.
 
-`yesmerge attention notify` stays in the worker's own checkout. Without an `[attention]` section in
-either project, both projects send to the machine's notice channels.
+`yesmerge attention notify` also runs from the public checkout, because the notice names the project
+of the folder in which the command runs.
 
 Line frequency: each issue text is written once per filing: about 19 health reviews, 4 vendor checks
 and 4 weekly reports a month, by the counts of *Problem*. The public tasks that the workers file

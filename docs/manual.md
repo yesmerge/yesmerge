@@ -2053,7 +2053,8 @@ A moved issue is an issue that a project's issue repository holds, apart from th
 repository. The text of a moved health review and of a moved vendor check names the project's
 repository and its primary checkout. Their worker runs in the checkout of the issue repository,
 reads the code in the project's checkout, and files each task from there, with
-`cd <the primary checkout> && yesmerge backlog file`. The worker of a moved health review opens no
+`cd <the primary checkout> && yesmerge backlog file`. The worker of a moved vendor check also sends
+its notice from there, so that the notice names the project. The worker of a moved health review opens no
 PR. It files each fix as a task with the label `escape`, and names each task on the review in a line
 `Public task: <owner>/<name>#<m>`. It then removes the label `backlog` from the review and leaves the
 review open. The health step closes the review and its rows once every named task has closed. The

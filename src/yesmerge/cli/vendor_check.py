@@ -5,7 +5,7 @@ ordinary worker of the runner follows it: the worker checks the AI vendors that 
 files one backlog issue for each change that it finds. The prompt names the day since which the
 worker reads the vendors' pages: the local day on which the newest vendor-check issue closed as
 completed. In a moved issue, the prompt names the project's public repository and its primary
-checkout, from which the worker reads the code and files each task."""
+checkout, from which the worker reads the code, files each task and sends the notice."""
 
 import shlex
 from collections.abc import Sequence
