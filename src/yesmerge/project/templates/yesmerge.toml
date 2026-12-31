@@ -138,7 +138,8 @@ steps = [
 
 # [vendors]
 # The opt-in of the weekly vendor check: the runner pass files one vendor-check issue a week, whose
-# worker files one backlog issue for each change of the AI vendors that the project uses.
+# worker files one backlog issue for the work that each change of the project's AI vendors asks for,
+# and writes the week's report below ~/.local/share/yesmerge/vendor-reports/.
 # pin_files = ["src/app/models.py"]           # the files that pin model ids, efforts, prices and CLI versions
 
 # [release]
