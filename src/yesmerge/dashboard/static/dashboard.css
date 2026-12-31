@@ -113,6 +113,7 @@ a { color: var(--blue); }
   display: inline-block; min-width: 1.6em; padding: 0 6px; margin-left: 4px; border-radius: 9px;
   background: var(--amber); color: #1a1a1a; font-size: 12px; text-align: center;
 }
+.pill.tab-count { background: var(--red); color: var(--bg); }
 .error-line { color: var(--red); font-weight: 600; margin: 0; }
 .empty-result { padding: 14px 4px; color: var(--grey); }
 
