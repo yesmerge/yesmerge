@@ -16,21 +16,27 @@ from platform_marks import only_on_macos
 from programs import PYTHON_PROGRAM, SLEEPER, SLEEPER_THAT_IGNORES_SIGTERM, detached_process
 
 from yesmerge.models import MemoryPressure, PhysicalMemory, ProcessRow, YesMergeError
-from yesmerge.origins import file_holders, processes
+from yesmerge.origins import file_holders, macos_processes, processes, psutil_processes
 
 not_on_windows = pytest.mark.skipif(sys.platform == "win32", reason="Windows gives no reading of a socket read")
+
+
+def read_as_on(platform: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the process readings run as they run on `platform`."""
+    for module in (processes, psutil_processes):
+        monkeypatch.setattr(module, "current_platform", lambda: platform)
 
 
 @pytest.fixture(params=["this-platform", "windows"])
 def readers(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """The readers of this platform, and the `psutil` readers of Windows, which run on every platform."""
     if request.param == "windows":
-        monkeypatch.setattr(processes, "current_platform", lambda: "windows")
+        read_as_on("windows", monkeypatch)
 
 
 @pytest.fixture
 def windows_readers(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(processes, "current_platform", lambda: "windows")
+    read_as_on("windows", monkeypatch)
 
 
 @pytest.mark.parametrize(
@@ -67,7 +73,7 @@ def windows_readers(monkeypatch: pytest.MonkeyPatch) -> None:
     ids=["plain", "command-with-spaces", "single-digit-day"],
 )
 def test_a_ps_line_reads_as_a_row_in_utc(jerusalem_time: None, line: str, expected: ProcessRow) -> None:
-    assert processes.parse_process_table(line) == [expected]
+    assert macos_processes.parse_process_table(line) == [expected]
 
 
 @pytest.mark.parametrize(
@@ -76,7 +82,7 @@ def test_a_ps_line_reads_as_a_row_in_utc(jerusalem_time: None, line: str, expect
     ids=["two-listening-processes", "none-listens"],
 )
 def test_the_listening_pids_read_from_the_pid_lines(output: str, expected: set[int]) -> None:
-    assert processes.parse_listening_pids(output) == expected
+    assert macos_processes.parse_listening_pids(output) == expected
 
 
 def row(pid: int, parent_pid: int) -> ProcessRow:
@@ -105,7 +111,12 @@ PID    MEM
 
 def test_the_footprints_read_from_the_rows_after_the_header_of_top() -> None:
     output = f"{TOP_HEADER}98474  276M \n99744  2672K\n1      3G+\n2      512B-\n\n"
-    assert processes.parse_footprints(output) == {98474: 276 * 1024**2, 99744: 2672 * 1024, 1: 3 * 1024**3, 2: 512}
+    assert macos_processes.parse_footprints(output) == {
+        98474: 276 * 1024**2,
+        99744: 2672 * 1024,
+        1: 3 * 1024**3,
+        2: 512,
+    }
 
 
 @pytest.mark.parametrize(
@@ -121,7 +132,7 @@ def test_the_tree_holds_the_root_and_every_process_under_it(root: int, expected:
 
 def test_free_memory_is_the_kernel_percentage_of_the_physical_memory() -> None:
     expected = PhysicalMemory(free_bytes=17179869184 * 62 // 100, total_bytes=17179869184)
-    assert processes.parse_physical_memory("62\n17179869184") == expected
+    assert macos_processes.parse_physical_memory("62\n17179869184") == expected
 
 
 @pytest.mark.parametrize(
@@ -130,7 +141,7 @@ def test_free_memory_is_the_kernel_percentage_of_the_physical_memory() -> None:
     ids=["normal", "warning", "critical"],
 )
 def test_the_pressure_level_reads_as_the_kernel_names_it(output: str, expected: MemoryPressure) -> None:
-    assert processes.parse_memory_pressure(output) == expected
+    assert macos_processes.parse_memory_pressure(output) == expected
 
 
 PS = "`ps -A -ww -o pid=,ppid=,lstart=,command=` printed"
@@ -143,24 +154,24 @@ WORKING_FOLDERS = "`lsof -nP -d cwd -Fn` printed"
 @pytest.mark.parametrize(
     ("parse", "output", "command"),
     [
-        pytest.param(processes.parse_listening_pids, "p620\nn*:5000", "lsof", id="listening-unknown-field"),
-        pytest.param(processes.parse_listening_pids, "pabc", "lsof", id="listening-pid-not-a-number"),
-        pytest.param(processes.parse_process_table, "    1     0 Fri Sep 18 00:14:14 2026", PS, id="ps-no-command"),
-        pytest.param(processes.parse_process_table, "  pid     0 Fri Sep 18 00:14:14 2026     /sbin/launchd", PS, id="ps-pid-not-a-number"),
-        pytest.param(processes.parse_process_table, "    1     x Fri Sep 18 00:14:14 2026     /sbin/launchd", PS, id="ps-parent-not-a-number"),
-        pytest.param(processes.parse_process_table, "    1     0 jeu. 24 sept. 22:32:37 2026 /sbin/launchd", PS, id="ps-another-locale"),
-        pytest.param(processes.parse_footprints, "PhysMem: 15G used\n98474  276M", TOP, id="top-no-header"),
-        pytest.param(processes.parse_footprints, f"{TOP_HEADER}98474  276", TOP, id="top-no-unit"),
-        pytest.param(processes.parse_footprints, f"{TOP_HEADER}98474  2.5M", TOP, id="top-a-fraction"),
-        pytest.param(processes.parse_physical_memory, "", MEMORY, id="memory-empty"),
-        pytest.param(processes.parse_physical_memory, "62", MEMORY, id="memory-one-line"),
-        pytest.param(processes.parse_physical_memory, "62\n16G", MEMORY, id="memory-unit"),
-        pytest.param(processes.parse_physical_memory, "62\n17179869184\n1", MEMORY, id="memory-three-lines"),
-        pytest.param(processes.parse_memory_pressure, "", PRESSURE, id="pressure-empty"),
-        pytest.param(processes.parse_memory_pressure, "3", PRESSURE, id="pressure-undefined-level"),
-        pytest.param(processes.parse_memory_pressure, "normal", PRESSURE, id="pressure-word"),
-        pytest.param(processes.parse_working_folders, "p620\nt DIR", WORKING_FOLDERS, id="working-folder-unknown-field"),
-        pytest.param(processes.parse_working_folders, "pabc\nn/", WORKING_FOLDERS, id="working-folder-pid-not-a-number"),
+        pytest.param(macos_processes.parse_listening_pids, "p620\nn*:5000", "lsof", id="listening-unknown-field"),
+        pytest.param(macos_processes.parse_listening_pids, "pabc", "lsof", id="listening-pid-not-a-number"),
+        pytest.param(macos_processes.parse_process_table, "    1     0 Fri Sep 18 00:14:14 2026", PS, id="ps-no-command"),
+        pytest.param(macos_processes.parse_process_table, "  pid     0 Fri Sep 18 00:14:14 2026     /sbin/launchd", PS, id="ps-pid-not-a-number"),
+        pytest.param(macos_processes.parse_process_table, "    1     x Fri Sep 18 00:14:14 2026     /sbin/launchd", PS, id="ps-parent-not-a-number"),
+        pytest.param(macos_processes.parse_process_table, "    1     0 jeu. 24 sept. 22:32:37 2026 /sbin/launchd", PS, id="ps-another-locale"),
+        pytest.param(macos_processes.parse_footprints, "PhysMem: 15G used\n98474  276M", TOP, id="top-no-header"),
+        pytest.param(macos_processes.parse_footprints, f"{TOP_HEADER}98474  276", TOP, id="top-no-unit"),
+        pytest.param(macos_processes.parse_footprints, f"{TOP_HEADER}98474  2.5M", TOP, id="top-a-fraction"),
+        pytest.param(macos_processes.parse_physical_memory, "", MEMORY, id="memory-empty"),
+        pytest.param(macos_processes.parse_physical_memory, "62", MEMORY, id="memory-one-line"),
+        pytest.param(macos_processes.parse_physical_memory, "62\n16G", MEMORY, id="memory-unit"),
+        pytest.param(macos_processes.parse_physical_memory, "62\n17179869184\n1", MEMORY, id="memory-three-lines"),
+        pytest.param(macos_processes.parse_memory_pressure, "", PRESSURE, id="pressure-empty"),
+        pytest.param(macos_processes.parse_memory_pressure, "3", PRESSURE, id="pressure-undefined-level"),
+        pytest.param(macos_processes.parse_memory_pressure, "normal", PRESSURE, id="pressure-word"),
+        pytest.param(macos_processes.parse_working_folders, "p620\nt DIR", WORKING_FOLDERS, id="working-folder-unknown-field"),
+        pytest.param(macos_processes.parse_working_folders, "pabc\nn/", WORKING_FOLDERS, id="working-folder-pid-not-a-number"),
     ],
 )  # fmt: skip
 def test_an_unreadable_output_raises_an_error_that_names_the_command(
@@ -218,7 +229,7 @@ def test_the_pressure_level_is_one_the_kernel_defines() -> None:
 
 def test_the_working_folders_read_from_the_pid_and_name_lines() -> None:
     output = "p620\nfcwd\nn/Users/a/worktrees/x y\np664\nfcwd\nn/"
-    assert processes.parse_working_folders(output) == {620: Path("/Users/a/worktrees/x y"), 664: Path("/")}
+    assert macos_processes.parse_working_folders(output) == {620: Path("/Users/a/worktrees/x y"), 664: Path("/")}
 
 
 @pytest.mark.parametrize(
@@ -248,23 +259,10 @@ def test_the_working_folders_hold_a_process_started_in_a_folder(tmp_path: Path, 
     assert processes.working_folders(CALL_TIMEOUT)[stray] == tmp_path.resolve()
 
 
-@pytest.mark.usefixtures("readers")
 def test_end_stops_a_process_on_sigterm_and_one_that_ignores_sigterm_on_sigkill(stray: int, stubborn: int) -> None:
     processes.end([stray, stubborn, exited_pid()], grace_seconds=0.5)
     time.sleep(0.2)  # the time for `launchd` to reap the processes it adopted
     assert (processes.runs(stray), processes.runs(stubborn)) == (False, False)
-
-
-def refuse_every_signal(pid: int, signal_number: int) -> None:
-    raise PermissionError(1, "Operation not permitted")
-
-
-def test_ending_a_process_of_another_user_on_macos_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The readers of macOS signal the process with `os.kill`."""
-    monkeypatch.setattr(processes, "current_platform", lambda: "macos")
-    monkeypatch.setattr(os, "kill", refuse_every_signal)
-    with pytest.raises(YesMergeError, match="could not send SIGTERM to the process 4242"):
-        processes.end([4242], grace_seconds=0)
 
 
 @pytest.mark.contract
@@ -276,12 +274,12 @@ def test_this_process_has_a_footprint_and_its_tree_holds_at_least_that() -> None
 
 @pytest.mark.parametrize(("output", "expected"), [("", set[int]()), ("12\n345", {12, 345})], ids=["none", "two"])
 def test_the_holders_are_the_pids_that_lsof_prints(output: str, expected: set[int]) -> None:
-    assert processes.parse_holders(output) == expected
+    assert macos_processes.parse_holders(output) == expected
 
 
 def test_holders_output_that_is_no_pid_raises() -> None:
     with pytest.raises(YesMergeError, match="cannot read"):
-        processes.parse_holders("p12")
+        macos_processes.parse_holders("p12")
 
 
 @pytest.fixture(params=["this-platform", "linux"])
@@ -289,7 +287,7 @@ def holder_readers(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPat
     """The reader of the holders of this platform, and the `psutil` reader of Linux and WSL2, which
     runs on every platform. The reader of Windows runs only on Windows."""
     if request.param == "linux":
-        monkeypatch.setattr(processes, "current_platform", lambda: "linux")
+        read_as_on("linux", monkeypatch)
 
 
 @pytest.mark.contract
@@ -387,7 +385,7 @@ Sort by top of stack, same collapsed (when >= 5):
     ids=["one-thread", "the-main-thread-of-two", "no-frame", "exited-during-the-run"],
 )
 def test_the_stack_top_is_the_last_frame_of_the_main_thread(text: str, expected: str | None) -> None:
-    assert processes.parse_stack_top(text) == expected
+    assert macos_processes.parse_stack_top(text) == expected
 
 
 @pytest.mark.parametrize(
@@ -402,17 +400,17 @@ def test_the_stack_top_is_the_last_frame_of_the_main_thread(text: str, expected:
 )
 def test_a_sample_file_that_is_no_call_graph_raises(text: str) -> None:
     with pytest.raises(YesMergeError, match="cannot read"):
-        processes.parse_stack_top(text)
+        macos_processes.parse_stack_top(text)
 
 
 def test_the_socket_inputs_are_the_pids_whose_standard_input_has_a_socket_type() -> None:
     output = "p10\nf0\ntunix\np11\nf0\ntCHR\np12\nf0\ntIPv4\np13\nf0\ntPIPE\np14"
-    assert processes.parse_socket_inputs(output) == {10, 12}
+    assert macos_processes.parse_socket_inputs(output) == {10, 12}
 
 
 def test_socket_inputs_output_with_another_field_raises() -> None:
     with pytest.raises(YesMergeError, match=re.escape("`lsof -nP -d 0 -Ft` printed")):
-        processes.parse_socket_inputs("p10\nn/dev/null")
+        macos_processes.parse_socket_inputs("p10\nn/dev/null")
 
 
 @pytest.fixture
@@ -455,8 +453,8 @@ def sample_that_writes_no_file(monkeypatch: pytest.MonkeyPatch) -> None:
     def sample(_command: Sequence[str], _timeout: float, *, none_on: Collection[int]) -> str:
         return ""
 
-    monkeypatch.setattr(processes, "current_platform", lambda: "macos")
-    monkeypatch.setattr(processes, "answer_or_none", sample)
+    read_as_on("macos", monkeypatch)
+    monkeypatch.setattr(macos_processes, "answer_or_none", sample)
 
 
 @pytest.fixture
@@ -490,27 +488,27 @@ def test_no_pid_needs_no_sample() -> None:
     ("fields", "expected"),
     [
         (
-            processes.PsutilProcess(pid=7, ppid=1, create_time=1790000000.75, cmdline=["claude", "-p", "go"], name="claude"),
+            psutil_processes.PsutilProcess(pid=7, ppid=1, create_time=1790000000.75, cmdline=["claude", "-p", "go"], name="claude"),
             ProcessRow(pid=7, parent_pid=1, started_at=datetime.fromtimestamp(1790000000, UTC), command="claude -p go"),
         ),
         (
-            processes.PsutilProcess(pid=2, ppid=0, create_time=1790000000.0, cmdline=[], name="kthreadd"),
+            psutil_processes.PsutilProcess(pid=2, ppid=0, create_time=1790000000.0, cmdline=[], name="kthreadd"),
             ProcessRow(pid=2, parent_pid=0, started_at=datetime.fromtimestamp(1790000000, UTC), command="kthreadd"),
         ),
         (
-            processes.PsutilProcess(pid=4, ppid=0, create_time=1790000000.0, cmdline=None, name="System"),
+            psutil_processes.PsutilProcess(pid=4, ppid=0, create_time=1790000000.0, cmdline=None, name="System"),
             ProcessRow(pid=4, parent_pid=0, started_at=datetime.fromtimestamp(1790000000, UTC), command="System"),
         ),
-        (processes.PsutilProcess(pid=9, ppid=None, create_time=1.0, cmdline=["x"], name="x"), None),
-        (processes.PsutilProcess(pid=9, ppid=1, create_time=None, cmdline=["x"], name="x"), None),
-        (processes.PsutilProcess(pid=9, ppid=1, create_time=1.0, cmdline=["x"], name=None), None),
+        (psutil_processes.PsutilProcess(pid=9, ppid=None, create_time=1.0, cmdline=["x"], name="x"), None),
+        (psutil_processes.PsutilProcess(pid=9, ppid=1, create_time=None, cmdline=["x"], name="x"), None),
+        (psutil_processes.PsutilProcess(pid=9, ppid=1, create_time=1.0, cmdline=["x"], name=None), None),
     ],
     ids=["a-command-line", "a-kernel-thread", "a-command-line-psutil-may-not-read", "no-parent", "no-start", "no-name"],
 )  # fmt: skip
 def test_a_psutil_row_holds_the_command_line_or_the_name_and_the_start_to_the_second(
-    fields: processes.PsutilProcess, expected: ProcessRow | None
+    fields: psutil_processes.PsutilProcess, expected: ProcessRow | None
 ) -> None:
-    assert processes.psutil_row(fields, set[int]()) == expected
+    assert psutil_processes.psutil_row(fields, set[int]()) == expected
 
 
 @pytest.mark.usefixtures("windows_readers")
@@ -552,8 +550,8 @@ def test_the_psutil_process_table_holds_this_process_under_its_parent_and_marks_
 @pytest.fixture
 def proc_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A folder in place of `/proc`, read by the readers of Linux."""
-    monkeypatch.setattr(processes, "current_platform", lambda: "linux")
-    monkeypatch.setattr(processes, "_PROC", tmp_path)
+    read_as_on("linux", monkeypatch)
+    monkeypatch.setattr(psutil_processes, "_PROC", tmp_path)
     return tmp_path
 
 
@@ -592,8 +590,7 @@ def refuse_every_end(process: psutil.Process) -> None:
     raise psutil.AccessDenied(process.pid)
 
 
-@pytest.mark.usefixtures("windows_readers")
 def test_ending_a_process_that_psutil_may_not_end_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(psutil.Process, "terminate", refuse_every_end)
-    with pytest.raises(YesMergeError, match=f"could not end the process {os.getpid()}"):
+    with pytest.raises(YesMergeError, match=f"could not end the process {os.getpid()}: permission denied"):
         processes.end([os.getpid()], grace_seconds=0)

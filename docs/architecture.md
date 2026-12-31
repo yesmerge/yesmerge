@@ -34,7 +34,9 @@ standard, a skill or a prompt gives to `--label`.
   Windows that keeps a WSL2 distribution running. `child_processes.py` starts,
   groups, detaches and ends child processes. It chooses `posix_children.py` or `windows_children.py`,
   and `command.py` runs each program through it. `windows_programs.py` finds the program that Windows
-  starts for a command, such as node for the npm shim `codex.cmd`.
+  starts for a command, such as node for the npm shim `codex.cmd`. `processes.py` reads the processes
+  and the memory of the machine, and ends processes. It chooses `macos_processes.py`, or
+  `psutil_processes.py` for Linux, WSL2 and Windows.
 - `src/yesmerge/job_entry.py`: the program `yesmerge-job`, which runs each scheduled job of the Task
   Scheduler on Windows without a console window, and writes the job's output into its log files.
 - `src/yesmerge/hooks/`: the Claude Code hooks, such as the guard.
