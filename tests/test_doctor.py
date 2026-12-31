@@ -286,7 +286,7 @@ def test_the_tests_of_the_doctor_on_windows_pass_in_a_process_of_their_own() -> 
     ]
     command = [sys.executable, "-m", "pytest", "-q", *(f"{__file__}::{test.__name__}" for test in tests)]
     completed = subprocess.run(command, capture_output=True, text=True, check=False)
-    assert completed.returncode == 0, completed.stdout
+    assert completed.returncode == 0, completed.stdout + completed.stderr
 
 
 @pytest.mark.usefixtures("connection")

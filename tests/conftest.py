@@ -117,8 +117,9 @@ if TYPE_CHECKING:
     # The plugin loads through `pytest_plugins`, so that pytest rewrites its asserts.
     from secret_leaks import SecretWatch
 
-# `yesmerge.origins.child_processes` imports this module only when a program first starts on Windows. A
-# first import during a test that replaces `yesmerge.platform.program_on_path` would keep the test's fake.
+# This module loads through `yesmerge.origins.windows_children`, only when a program first starts on
+# Windows. A first import during a test that replaces `yesmerge.platform.program_on_path` would keep the
+# test's fake.
 importlib.import_module("yesmerge.origins.windows_programs")
 
 #: The stored projects of `tests/existing_projects/` hold their own tests, such as the Python tests of
