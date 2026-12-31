@@ -28,6 +28,9 @@ jobs:
   tests:
     if: github.repository_owner == 'yesmerge'
     timeout-minutes: 35
+    # A macOS job that ends without a pass leaves the run green, because GitHub often finds no machine for
+    # the job. The job `results` turns the run red when the macOS job really failed.
+    continue-on-error: &macos_only ${{ matrix.os == 'macos-latest' }}
     strategy:
       # Each platform reports its own failures, also when another platform fails.
       fail-fast: false
@@ -89,6 +92,7 @@ jobs:
   platform-check:
     if: github.repository_owner == 'yesmerge'
     timeout-minutes: 10
+    continue-on-error: *macos_only
     strategy:
       fail-fast: false
       matrix:
