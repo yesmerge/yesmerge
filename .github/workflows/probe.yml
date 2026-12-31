@@ -1,0 +1,36 @@
+name: Probe
+# Temporary: proves how continue-on-error treats a macOS job. A later commit removes this file.
+on:
+  push:
+    branches: [macos-no-machine-not-red]
+permissions: {}
+jobs:
+  no-machine:
+    timeout-minutes: 5
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+        number: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: sleep 60
+  results:
+    if: always()
+    needs: [no-machine]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: >-
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs"
+          | python3 scripts/ci_results.py "$GITHUB_JOB"
