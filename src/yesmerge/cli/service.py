@@ -30,7 +30,8 @@ from yesmerge.store.logs import log_folder
 from yesmerge.store.projects import registered_project
 
 #: The lock that `install` and `uninstall` hold from their first unload to their last load, and that
-#: the install of a release holds, by the deploy of `scripts/release.py` or by `yesmerge upgrade`.
+#: the install of a release holds, by `yesmerge upgrade` or by `scripts/release.py`, which holds it
+#: until its last start of a job.
 MOVE_LOCK = Path.home() / ".local/state" / f".{TOOL_NAME}-move.lock"
 RUNNER_JOB_NAME = "runner"
 #: The launchd label of the scheduled runner job, which the release script restarts.

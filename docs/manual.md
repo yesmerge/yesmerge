@@ -1198,8 +1198,8 @@ the database.
 loads them. Run it from a terminal of the desktop login session, not over SSH. `com.yesmerge.backup`
 runs `yesmerge backup` every day at 03:00 local time. `com.yesmerge.dashboard` runs `yesmerge dashboard serve` from its load on, and launchd starts it
 again whenever it exits. `com.yesmerge.runner` runs `yesmerge runner pass` every 300 seconds. While
-`scripts/release.py` installs and checks a release, the install and `service uninstall` wait up to
-`call_timeout_seconds` of the machine config, and then exit 1. One
+`scripts/release.py` installs a release and starts the jobs again, the install and `service uninstall`
+wait up to `call_timeout_seconds` of the machine config, and then exit 1. One
 pass covers each registered project whose runner switch is on, in the order of their
 repository names, and a refusal about the machine ends the launches of every later project. Before
 its launches, a pass stops each background worker of the runner that is between turns and whose last

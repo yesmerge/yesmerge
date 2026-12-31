@@ -10,7 +10,7 @@ import sqlite3
 import subprocess
 import sys
 from collections.abc import Callable, Generator, Iterator, Sequence
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar
@@ -27,7 +27,7 @@ from yesmerge.entry import install_marker
 from yesmerge.models import YesMergeError
 from yesmerge.origins import uv_tool
 from yesmerge.origins.uv_tool import Result
-from yesmerge.store.connection import open_database, open_read_only, take_lock
+from yesmerge.store.connection import DatabaseOperationalError, open_database, open_read_only, take_lock
 from yesmerge.store.migrate import schema_version
 from yesmerge.store.projects import add_project
 
@@ -678,6 +678,37 @@ def test_deploy_waits_for_a_service_install_and_pauses_nothing_while_it_holds_th
     assert not any(line == PAUSE or line.startswith("uv tool install") for line in machine.commands)
 
 
+@dataclass
+class LockReadingMachine(FakeMachine):
+    """The fake machine, which also records each command that ran while no run held `MOVE_LOCK`."""
+
+    unlocked_commands: list[str] = field(default_factory=list[str])
+
+    def record(self, command: Sequence[str]) -> str:
+        line = super().record(command)
+        with service.MOVE_LOCK.open("a") as handle, suppress(DatabaseOperationalError):
+            take_lock(handle, 0)
+            self.unlocked_commands.append(line)
+        return line
+
+
+def deploy_the_head(machine: FakeMachine, checkout: Path) -> int:
+    return release.deploy(machine, checkout, HEAD)
+
+
+@pytest.mark.parametrize("run_release", [deploy_the_head, release.reinstall], ids=["deploy", "reinstall"])
+def test_a_release_holds_the_lock_from_its_install_to_its_last_start_of_a_job(
+    checkout: Path, run_release: Callable[[FakeMachine, Path], int]
+) -> None:
+    """Another release that takes the lock before the restart unloads the dashboard, and
+    `launchctl kickstart` then exits 113."""
+    machine = LockReadingMachine()
+    assert run_release(machine, checkout) == 0
+    assert DASHBOARD_RESTART in machine.commands
+    assert machine.commands[-1] == f"launchctl kickstart {GUI_DOMAIN}/{release.RUNNER_LABEL}"
+    assert [line for line in machine.unlocked_commands if not line.startswith("git ")] == []
+
+
 def test_deploy_resumes_the_jobs_and_removes_the_install_marker_when_the_install_fails(
     checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -701,6 +732,7 @@ def test_deploy_holds_the_install_marker_from_the_fast_forward_through_the_probe
     assert any(line.startswith("uv tool install") for line in marked)
     assert any("standards install" in line for line in marked)
     assert any("hook guard" in line for line in marked)
+    assert DASHBOARD_RESTART not in marked
     assert not install_marker().exists()
 
 

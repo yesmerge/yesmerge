@@ -38,6 +38,7 @@ import os
 import sys
 import tomllib
 from collections.abc import Sequence
+from contextlib import AbstractContextManager
 from pathlib import Path
 
 from yesmerge.cli import service
@@ -100,7 +101,8 @@ CLAUDE_PLUGIN = ("claude", "plugin")
 def deploy(run: Run, folder: Path, merge_sha: str) -> int:
     """Install the release of the merge commit `merge_sha`, as `_install_checked` says. The install marker
     stands from the fetch of the merge commit until the install ends, since the release installed
-    before may refuse the fast-forwarded `yesmerge.toml`."""
+    before may refuse the fast-forwarded `yesmerge.toml`. The steps after the install hold the lock of
+    the install, as `_release_locked` says."""
     with install_marked():
         if _fast_forward(run, merge_sha):
             return _deploy_of_the_merge_commit(run)
@@ -109,35 +111,42 @@ def deploy(run: Run, folder: Path, merge_sha: str) -> int:
             # Also pushes a tag that an earlier run made and failed to push. Pushing a tag that origin has
             # is a no-op.
             required(run, ["git", "push", "origin", tag])
-            if not _install_checked(run, folder, tag):
-                return 1
-    if tag is None:
-        _plugin_step(run)
-        return 0
-    _restart_dashboard(run)
+            with _release_locked():
+                if not _install_checked(run, folder, tag):
+                    return 1
+                # The install removed the marker when it ended, so these steps run without the marker.
+                _restart_dashboard(run)
+                _plugin_step(run)
+                _start_runner_pass(run)
+            return 0
     _plugin_step(run)
-    _start_runner_pass(run)
     return 0
 
 
 def reinstall(run: Run, folder: Path) -> int:
     """Install the installed release again with its add-ons, as `_install_checked` says."""
-    if not _install_checked(run, folder, None):
-        return 1
-    _restart_dashboard(run)
-    _start_runner_pass(run)
+    with _release_locked():
+        if not _install_checked(run, folder, None):
+            return 1
+        _restart_dashboard(run)
+        _start_runner_pass(run)
     return 0
+
+
+def _release_locked() -> AbstractContextManager[None]:
+    """Hold `service.MOVE_LOCK` from the install of a release to the last start of a job, so that no
+    `service install` loads a job during an install, and so that a `deploy`, a `reinstall` and an
+    upgrade at the same time do not undo each other's release. Each install unloads the jobs, and
+    `launchctl kickstart` fails on an unloaded job, so the starts of the jobs need the lock too."""
+    return move_locked(service.MOVE_LOCK, service.PAUSE_WAIT_SECONDS)
 
 
 def _install_checked(run: Run, folder: Path, tag: str | None) -> bool:
     """Install the release `tag`, or the installed release again when `tag` is None, as
     `install_checked` of `yesmerge.origins.uv_tool` says, and return whether the release passed its
-    checks. The whole change holds `service.MOVE_LOCK`, so that no `service install` loads a job during
-    an install, and so that a `deploy`, a `reinstall` and an upgrade at the same time do not undo each
-    other's release."""
+    checks. The caller holds the lock of `_release_locked`."""
     request = InstallRequest(tag=tag, source=GIT_SOURCE, paused=service.jobs_paused)
-    with move_locked(service.MOVE_LOCK, service.PAUSE_WAIT_SECONDS):
-        return uv_tool.install_checked(run, folder, request).outcome is InstallOutcome.INSTALLED
+    return uv_tool.install_checked(run, folder, request).outcome is InstallOutcome.INSTALLED
 
 
 def _restart_dashboard(run: Run) -> None:
