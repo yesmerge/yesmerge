@@ -1911,7 +1911,8 @@ An attention item is one thing that waits for the human. Each `yesmerge attentio
 the project whose repository holds the current folder.
 
 - `yesmerge attention notify <key> --text <line>` sends the item's notice by the rule of
-  *Notices*. The command keys the item by `<key>` as given, such as `vendor-check:<day>`.
+  *Notices*. The command keys the item by `<key>` as given, such as `vendor-check:<day>`. The notice
+  starts with the project's repository, such as `acme/widget: <line>`.
 - `--class <class>` gives the notice the class `urgent`, `needs-you`, `good-news`, `watch` or
   `report`, in place of the default class of the item. The human tests the sound of a class with a
   test key, such as
