@@ -202,12 +202,12 @@ Step 7 alone names the tag target.
    `success`, and after the conclusion `failure` when the job `results` of the run ended with
    `success`. On any other result, drop the issue and name the run. When `gh` fails twice in a row,
    drop the issue and name the error.
-   - GitHub cancels a macOS job that finds no machine within 15 minutes, and the run then ended with
-     `failure`. That was the only cause of the 24 failed runs among the 40 push runs before
+   - GitHub cancels a macOS job that finds no machine within 15 minutes. Before #555, the run then
+     ended with `failure`. That was the only cause of the 24 failed runs among the 40 push runs before
      2026-12-27 (#512). Since #555, `continue-on-error` is meant to keep such a run green. The case
      `failure` with a passed job `results` stays for a Linux or a Windows job that never started, and
-     for a macOS job that `continue-on-error` does not cover. The job `results` fails when a job of the run failed, and passes when a job
-     only never started.
+     for a macOS job that `continue-on-error` does not cover. The job `results` fails when a job of
+     the run failed, and passes when a job only never started.
    - The release then goes on without the macOS result of that job. `yesmerge evidence run` runs the
      test suite of the release PR on the maintainer's Mac, and step 5 installs its wheel there. Step 5
      also needs a passed run of the PR head on Linux and Windows.
