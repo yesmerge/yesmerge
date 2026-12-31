@@ -17,7 +17,7 @@ from yesmerge.domain.runner import PASS_INTERVAL
 from yesmerge.models import YesMergeError
 from yesmerge.models.scheduled_jobs import JobSettings, LoadedJob, ScheduledJob, remove_existing
 from yesmerge.names import TOOL_NAME
-from yesmerge.origins import git, launchd, systemd, task_scheduler
+from yesmerge.origins import git, launchd, systemd, task_scheduler, wsl
 from yesmerge.platform import REQUIRED_PROGRAMS, Platform, current_platform, program_on_path
 from yesmerge.store.connection import (
     DATABASE_PATH_VARIABLE,
@@ -50,8 +50,6 @@ _SYSTEM_PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
 _WINDOWS_SYSTEM_PATH = ("System32", ".", "System32/Wbem", "System32/WindowsPowerShell/v1.0")
 #: The Windows folder when the variable `SYSTEMROOT` does not name it.
 _DEFAULT_WINDOWS_FOLDER = "C:/Windows"
-#: The variable by which WSL2 names the distribution of a process, such as `Ubuntu-24.04`.
-_DISTRIBUTION_VARIABLE = "WSL_DISTRO_NAME"
 
 #: The jobs that `install` writes. `docs/architecture.md` names each job, and a test checks that.
 JOBS = (
@@ -137,7 +135,7 @@ def install(folder_in_project: Path, definition_folder: Path | None) -> int:
             _print_written(job, jobs.write(job, settings))
         return 0
     # Read first, so that a missing name stops the install before it loads a job.
-    distribution = _distribution() if current_platform() == "wsl" else None
+    distribution = wsl.distribution_name() if current_platform() == "wsl" else None
     if jobs is systemd and (command := systemd.enable_lingering(timeout)) is not None:
         print(f"systemd runs the jobs only while you are logged in; run `{command}` to run them after a restart")
     with move_locked(MOVE_LOCK, timeout):
@@ -152,17 +150,9 @@ def install(folder_in_project: Path, definition_folder: Path | None) -> int:
 def _keep_distribution_running(distribution: str, timeout: float) -> None:
     """Register the task that keeps the WSL2 distribution `distribution` running, and print what the
     step wrote."""
-    for path in task_scheduler.keep_running(distribution, timeout):
+    for path in wsl.keep_running(distribution, timeout):
         print(f"wrote {path}: wsl.exe keeps {distribution} running while you are signed in to Windows")
-    print(f"loaded {task_scheduler.label(task_scheduler.keeper_name(distribution))}")
-
-
-def _distribution() -> str:
-    """The name of this WSL2 distribution."""
-    distribution = os.environ.get(_DISTRIBUTION_VARIABLE)
-    if not distribution:
-        raise YesMergeError(f"the variable {_DISTRIBUTION_VARIABLE} does not name this WSL2 distribution")
-    return distribution
+    print(f"loaded {task_scheduler.label(wsl.keeper_name(distribution))}")
 
 
 def _print_written(job: ScheduledJob, written: list[Path]) -> None:
@@ -181,12 +171,12 @@ def uninstall(definition_folder: Path | None) -> int:
         return 0
     timeout = load_machine_config().call_timeout_seconds
     # Read first, so that a missing name stops the removal before it unloads a job.
-    distribution = _distribution() if current_platform() == "wsl" else None
+    distribution = wsl.distribution_name() if current_platform() == "wsl" else None
     with move_locked(MOVE_LOCK, timeout):
         for job in JOBS:
             _print_removed(jobs.remove(job.name, timeout))
         if distribution is not None:
-            _print_removed(task_scheduler.stop_keeping_running(distribution, timeout))
+            _print_removed(wsl.stop_keeping_running(distribution, timeout))
     return 0
 
 
@@ -212,7 +202,7 @@ def installed_files() -> list[Path]:
     folder = jobs.definition_folder()
     files = [path for job in JOBS for path in jobs.definition_files(job.name, folder)]
     if current_platform() == "wsl":
-        keeper = task_scheduler.keeper_name(_distribution())
+        keeper = wsl.keeper_name(wsl.distribution_name())
         files += task_scheduler.definition_files(keeper, task_scheduler.definition_folder())
     return [path for path in files if path.exists()]
 
