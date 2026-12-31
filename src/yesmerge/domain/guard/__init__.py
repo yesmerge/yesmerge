@@ -85,6 +85,11 @@ UNREAD = Verdict(decision="allow", rule=GUARD_UNREAD_RULE, reason="the guard can
 #: The word that makes a program print its usage and exit, so a simple command that holds it gets
 #: no warning.
 HELP_WORD = "--help"
+#: The substitution that names the user in a target of `launchctl`, such as
+#: `gui/$(id -u)/com.yesmerge.runner`, and the variable of the shell with the same value. The reader ends
+#: a simple command at a substitution, so the guard reads the variable in its place.
+_USER_ID_COMMAND = "$(id -u)"
+_USER_ID_VARIABLE = "$UID"
 
 
 def judge_call(tool_name: str, tool_input: Mapping[str, object], context: GuardContext) -> Verdict:
@@ -112,7 +117,7 @@ def judge_command(command: str, context: GuardContext) -> Verdict:
     """The strongest verdict over the simple commands of `command`, each judged in the folder where
     it runs, and of the rule `public-text`, which also reads the heredocs of `command`. A command that
     the reader cannot split is allowed and logged."""
-    commands = simple_commands(command, context)
+    commands = simple_commands(command.replace(_USER_ID_COMMAND, _USER_ID_VARIABLE), context)
     if commands is None:
         return UNREAD
     return strongest([*(_judge_simple(simple) for simple in commands), public_text(command, commands)]) or ALLOW

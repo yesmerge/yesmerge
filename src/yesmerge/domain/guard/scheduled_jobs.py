@@ -1,6 +1,6 @@
-"""The rule `scheduled-task` warns on a command that replaces, changes or deletes a scheduled job of
-YesMerge. One matcher reads the commands of the Task Scheduler of Windows, a `schtasks` or a
-PowerShell program."""
+"""The rule `scheduled-task` warns on a command that stops, replaces, changes or deletes a scheduled job
+of YesMerge. One matcher reads the commands of each scheduler: a `schtasks` or a PowerShell program for
+the Task Scheduler of Windows, `launchctl` for launchd and `systemctl --user` for systemd."""
 
 import re
 
@@ -38,17 +38,51 @@ _POWERSHELL_TOOL_TASKS = re.compile(
     r"|(?:[/-]+tn|-taskname)\s+['\"]?\*['\"]?(?![\w\\])",
     re.IGNORECASE,
 )
+_LAUNCHCTL = "launchctl"
+#: The subcommands of `launchctl` that unload a job or keep launchd from loading it. `kickstart`, `stop`
+#: and `kill` are not among them, because launchd starts the job again after each of the three.
+_LAUNCHCTL_STOPS = frozenset({"bootout", "disable", "unload", "remove"})
+#: The label of a job of YesMerge, alone, after its domain or as the name of its property list, such as
+#: `gui/501/com.yesmerge.runner`.
+_LAUNCHD_TOOL_JOB = re.compile(rf"(?:^|/)com\.{TOOL_NAME}\.")
+#: What names every job of the user as the last argument of `launchctl`: the GUI domain, such as
+#: `gui/501`, and the folder `LaunchAgents` or each file in it.
+_LAUNCHD_EVERY_JOB = re.compile(r"gui/[^/]+/?|(?:.*/)?LaunchAgents(?:/|/\*(?:\.plist)?)?")
+_SYSTEMCTL = "systemctl"
+#: The option of `systemctl` that names the units of the user, among which the jobs of YesMerge are.
+_SYSTEMCTL_USER = "--user"
+#: The subcommands of `systemctl` that stop a unit or keep systemd from starting it.
+_SYSTEMCTL_STOPS = frozenset({"stop", "disable", "mask"})
+#: A unit of YesMerge, such as `yesmerge-runner.timer`, or a pattern that matches every unit, such as
+#: `*.timer`.
+_SYSTEMD_TOOL_UNIT = re.compile(rf"{TOOL_NAME}[-*].*|\*(?:\.timer|\.service)?")
 _SCHEDULED_TASK = RuleText(
-    fact="The command replaces, changes or deletes a scheduled job of YesMerge in the Task Scheduler, the backup, the "
-    "dashboard or the runner.",
+    fact="The command stops, replaces, changes or deletes a scheduled job of YesMerge, the backup, the dashboard or "
+    "the runner.",
     consequence="The job then stops or runs another program, with no pull request and no review by the human.",
     route="Run `yesmerge service install` or `yesmerge service uninstall`, which change every job together.",
 )
 
 
 def scheduled_task_change(words: list[str]) -> Verdict | None:
-    """A command that replaces, changes or deletes a scheduled job of YesMerge."""
-    return warn(SCHEDULED_TASK_RULE, _SCHEDULED_TASK) if _changes_task_scheduler(words) else None
+    """A command that stops, replaces, changes or deletes a scheduled job of YesMerge."""
+    changes = _changes_task_scheduler(words) or _stops_launchd_job(words) or _stops_systemd_job(words)
+    return warn(SCHEDULED_TASK_RULE, _SCHEDULED_TASK) if changes else None
+
+
+def _stops_launchd_job(words: list[str]) -> bool:
+    """A `launchctl` that unloads or disables a job of YesMerge, or every job of the user."""
+    if words[0] != _LAUNCHCTL or not _LAUNCHCTL_STOPS.intersection(words[1:2]):
+        return False
+    return any(map(_LAUNCHD_TOOL_JOB.search, words[2:])) or bool(_LAUNCHD_EVERY_JOB.fullmatch(words[-1]))
+
+
+def _stops_systemd_job(words: list[str]) -> bool:
+    """A `systemctl --user` that stops, disables or masks a unit of YesMerge, or every unit."""
+    if words[0] != _SYSTEMCTL or _SYSTEMCTL_USER not in words:
+        return False
+    subcommand, *units = [word for word in words[1:] if not word.startswith("-")] or [""]
+    return subcommand in _SYSTEMCTL_STOPS and any(map(_SYSTEMD_TOOL_UNIT.fullmatch, units))
 
 
 def _changes_task_scheduler(words: list[str]) -> bool:

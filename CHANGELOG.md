@@ -35,6 +35,10 @@ as the notes of the GitHub release.
   `yesmerge doctor --project` repeats the warning. It also warns on a stored trial that ran before
   the probe existed: run `yesmerge project trial <the project>` again.
 
+- The guard warns when a command stops a scheduled job of YesMerge on macOS or Linux, such as
+  `launchctl bootout gui/501/com.yesmerge.runner` or `systemctl --user disable yesmerge-runner.timer`.
+  Until now, it warned only on such a command for the Task Scheduler of Windows.
+
 ### Changed
 
 - Round 2 of `yesmerge project trial` runs the `[checks]` commands again before it runs the `[setup]`
