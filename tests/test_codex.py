@@ -160,3 +160,38 @@ def test_a_codex_run_runs_codex_exec_on_its_model_and_effort_in_the_read_only_sa
         *output,
         "review it",
     ]
+
+
+#: The end of the log of a Codex run that stopped at the usage limit, as Codex 0.169 writes it.
+USAGE_LIMIT_LOG = (
+    "user\nReview PR #248.\n"
+    "ERROR: You’ve hit your usage limit. Upgrade to Pro or try again at 11:26 PM.\n"
+    "ERROR: You’ve hit your usage limit. Upgrade to Pro or try again at 11:26 PM.\n\n"
+)
+#: The token count that Codex writes after a run that used tokens, before the answer of a finished run.
+TOKEN_COUNT = "tokens used\n107,903\n"
+
+
+@pytest.mark.parametrize(
+    ("log", "expected"),
+    [
+        (USAGE_LIMIT_LOG, True),
+        (USAGE_LIMIT_LOG + TOKEN_COUNT, True),
+        (USAGE_LIMIT_LOG + TOKEN_COUNT + "[]\n", False),
+        (USAGE_LIMIT_LOG + "tokens used\nno count\n", False),
+        (USAGE_LIMIT_LOG + "exec: other failure\n", False),
+        ("", False),
+    ],
+    ids=[
+        "usage-limit",
+        "usage-limit-before-the-token-count",
+        "usage-limit-text-before-the-answer-after-the-token-count",
+        "tokens-used-text-before-a-line-that-is-no-count",
+        "usage-limit-text-before-the-last-line",
+        "empty",
+    ],
+)
+def test_a_run_stopped_at_the_usage_limit_when_its_last_line_before_the_token_count_says_so(
+    log: str, expected: bool
+) -> None:
+    assert codex.at_usage_limit(log) is expected

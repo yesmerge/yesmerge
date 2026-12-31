@@ -19,15 +19,6 @@ from yesmerge.domain.model_roles import MODEL_OF_ROLE
 from yesmerge.domain.review_launch import ArmRun
 from yesmerge.models.reviews import Vendor
 
-#: The end of the log of a Codex run that stopped at the usage limit, as Codex 0.169 writes it.
-CODEX_USAGE_LIMIT_LOG = (
-    "user\nReview PR #248.\n"
-    "ERROR: You’ve hit your usage limit. Upgrade to Pro or try again at 11:26 PM.\n"
-    "ERROR: You’ve hit your usage limit. Upgrade to Pro or try again at 11:26 PM.\n\n"
-)
-#: The token count that Codex writes after a run that used tokens, before the answer of a finished run.
-CODEX_TOKEN_COUNT = "tokens used\n107,903\n"
-
 
 @pytest.mark.parametrize(
     ("end", "status"),
@@ -88,12 +79,6 @@ DENIED_LOG = "Permission to use Bash has been denied."
         (arm_run("claude", 0, timed_out=False), DENIED_LOG, "denied"),
         (arm_run("codex", 1, timed_out=False), DENIED_LOG, "error"),
         (arm_run("claude", 1, timed_out=False), "Error: 401", "error"),
-        (arm_run("codex", 1, timed_out=False), CODEX_USAGE_LIMIT_LOG, "quota"),
-        (arm_run("codex", 1, timed_out=False), CODEX_USAGE_LIMIT_LOG + CODEX_TOKEN_COUNT, "quota"),
-        (arm_run("codex", 1, timed_out=False), CODEX_USAGE_LIMIT_LOG + CODEX_TOKEN_COUNT + "[]\n", "error"),
-        (arm_run("codex", 1, timed_out=False), CODEX_USAGE_LIMIT_LOG + "tokens used\nno count\n", "error"),
-        (arm_run("codex", 1, timed_out=False), CODEX_USAGE_LIMIT_LOG + "exec: other failure\n", "error"),
-        (arm_run("claude", 1, timed_out=False), CODEX_USAGE_LIMIT_LOG, "error"),
     ],
     ids=[
         "timeout",
@@ -103,12 +88,6 @@ DENIED_LOG = "Permission to use Bash has been denied."
         "denied-without-a-findings-file",
         "denied-text-in-a-codex-log",
         "error",
-        "codex-usage-limit",
-        "codex-usage-limit-before-the-token-count",
-        "usage-limit-text-before-the-answer-after-the-token-count",
-        "tokens-used-text-before-a-line-that-is-no-count",
-        "usage-limit-text-before-the-last-line",
-        "codex-usage-limit-text-in-a-claude-log",
     ],
 )
 def test_a_failed_launch_ends_by_its_time_limit_its_signal_or_its_log(

@@ -547,8 +547,8 @@ def _arm_on_its_week(connection: Connection, arm: Arm, ends: Sequence[FailedEnd]
 
 def _failed_end(run: ArmRun, log: str) -> FailedEnd:
     """How the failed launch of `run` ended, as `failed_end` says of the run and of the text of its
-    `log`, as `text_of_log` of its vendor reads it. An error whose printed answer says that the run
-    stopped at the usage limit, such as the answer of an `agy` run, ends at the usage limit instead."""
+    `log`, as `text_of_log` of its vendor reads it. An error of a run that stopped at the usage
+    limit, as `stopped_at_usage_limit` says, ends at the usage limit instead."""
     text_of_log = VENDOR_ORIGINS[run.vendor].text_of_log
     end = failed_end(run, log if text_of_log is None else text_of_log(log))
     return "quota" if end == "error" and stopped_at_usage_limit(run.model, log) else end
