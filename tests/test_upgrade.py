@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from yesmerge.cli import main, service, upgrade
+from yesmerge.cli import main, parser, service, upgrade, windows_upgrade
 from yesmerge.config import MachineConfig
 from yesmerge.entry import install_marker, installing
 from yesmerge.hooks import upgrade_steps
@@ -51,7 +51,7 @@ TODAY = date(2026, 12, 24)
 
 @pytest.fixture(autouse=True)
 def fixed_day(monkeypatch: pytest.MonkeyPatch) -> None:
-    for module in (upgrade_steps, upgrade):
+    for module in (upgrade_steps, upgrade, windows_upgrade):
         monkeypatch.setattr(module, "local_day", lambda: TODAY)
 
 
@@ -668,7 +668,7 @@ def upgraded(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """A program of the package index on macOS whose jobs pause, and each version that the pin got."""
     monkeypatch.setattr(uv_tool, "from_package_index", lambda: True)
     monkeypatch.setattr(upgrade, "tool_version", lambda: VERSION)
-    monkeypatch.setattr(upgrade, "current_platform", lambda: "macos")
+    monkeypatch.setattr(parser, "current_platform", lambda: "macos")
     monkeypatch.setattr(service, "jobs_paused", nullcontext)
     pinned: list[str] = []
     monkeypatch.setattr(upgrade, "pin_steps", pinned.append)
@@ -890,16 +890,17 @@ def test_an_upgrade_whose_pin_fails_logs_the_installed_release_at_error(
 def test_an_upgrade_refuses_before_it_installs(  # noqa: PLR0913 -- the fixtures and the case
     upgraded: list[str],
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
     version: str,
     platform: str,
     from_index: bool,
     message: str,
 ) -> None:
-    monkeypatch.setattr(upgrade, "current_platform", lambda: platform)
+    monkeypatch.setattr(parser, "current_platform", lambda: platform)
     monkeypatch.setattr(uv_tool, "from_package_index", lambda: from_index)
     monkeypatch.setattr(uv_tool, "run_command", UpgradedTool(VERSION))
-    with pytest.raises(YesMergeError, match=message):
-        upgrade.install(version)
+    assert main(["upgrade", version]) == 1
+    assert message in capsys.readouterr().err
     assert upgraded == []
 
 
@@ -1007,9 +1008,9 @@ def windows_task(monkeypatch: pytest.MonkeyPatch) -> FakeUpgradeTask:
     """A program of the package index on native Windows, and its upgrade task."""
     fake = FakeUpgradeTask()
     monkeypatch.setattr(uv_tool, "from_package_index", lambda: True)
-    monkeypatch.setattr(upgrade, "current_platform", lambda: "windows")
-    monkeypatch.setattr(upgrade, "program_on_path", which_uv)
-    monkeypatch.setattr(upgrade, "run", fake.run)
+    monkeypatch.setattr(parser, "current_platform", lambda: "windows")
+    monkeypatch.setattr(windows_upgrade, "program_on_path", which_uv)
+    monkeypatch.setattr(windows_upgrade, "run", fake.run)
     monkeypatch.setattr(task_scheduler, "upgrade_task_state", fake.read_state)
     monkeypatch.setattr(task_scheduler, "install_upgrade_task", fake.install)
     monkeypatch.setattr(task_scheduler, "start_upgrade_task", fake.start)
@@ -1086,7 +1087,7 @@ def test_now_and_from_cache_exclude_each_other(capsys: pytest.CaptureFixture[str
 @pytest.fixture
 def sign_in(windows_task: FakeUpgradeTask, upgraded: list[str], monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """The upgrade task of `NEWER` at a sign-in, whose yes waits, and each wait for a quiet tool."""
-    monkeypatch.setattr(upgrade, "current_platform", lambda: "windows")
+    monkeypatch.setattr(parser, "current_platform", lambda: "windows")
     windows_task.state = "Running"
     write_state(UpgradeState(waiting=WaitingYes(version=NEWER, day=TODAY - timedelta(days=1))))
     waits: list[str] = []
@@ -1141,7 +1142,7 @@ def test_a_sign_in_install_whose_wait_passes_keeps_the_yes_and_the_task(  # noqa
     tool = UpgradedTool(VERSION)
     monkeypatch.setattr(uv_tool, "run_command", tool)
     monkeypatch.setattr(uv_tool, "wait_for_quiet_tool", busy_tool)
-    assert upgrade.from_cache(NEWER, "") == 1
+    assert windows_upgrade.from_cache(NEWER, "") == 1
     state = read_state()
     assert state.outcome is not None
     assert state.outcome.line.startswith(
@@ -1215,7 +1216,7 @@ def test_a_sign_in_install_that_leaves_a_partial_tool_installs_the_release_befor
 ) -> None:
     tool = PartialTool(VERSION)
     monkeypatch.setattr(uv_tool, "run_command", tool)
-    assert upgrade.from_cache(NEWER, "") == 1
+    assert windows_upgrade.from_cache(NEWER, "") == 1
     uv_calls = [line for line in tool.commands if line.startswith("uv tool")]
     assert uv_calls == [f"{INDEX_INSTALL}{NEWER}", "uv tool uninstall yesmerge", f"{INDEX_INSTALL}{VERSION}"]
     assert (tool.installed, sign_in) == (VERSION, ["wait 300", "wait 300"])
@@ -1267,7 +1268,7 @@ def test_the_install_marker_stands_through_the_slow_repair_of_a_partial_tool(mon
     tool = SlowPartialTool(VERSION)
     monkeypatch.setattr(uv_tool, "run_command", tool)
     monkeypatch.setattr(uv_tool, "wait_for_quiet_tool", tool.slow_step)
-    assert upgrade.from_cache(NEWER, "") == 1
+    assert windows_upgrade.from_cache(NEWER, "") == 1
     assert tool.marker_stood == [True, True, True, True]
 
 
@@ -1289,7 +1290,7 @@ def test_a_partial_tool_whose_repair_waits_in_vain_ends_the_task_with_the_manual
         YesMergeError,
         match=r"Access is denied\. \(os error 5\); the failed call left part of the tool, and the wait before its repair passed",
     ):
-        upgrade.from_cache(NEWER, "")
+        windows_upgrade.from_cache(NEWER, "")
     assert "uv tool uninstall yesmerge" not in tool.commands
     state = read_state()
     assert state.outcome is not None
@@ -1307,7 +1308,7 @@ def test_a_sign_in_install_whose_pin_fails_names_the_failure_in_the_outcome(
     monkeypatch.setattr(uv_tool, "run_command", UpgradedTool(VERSION))
     monkeypatch.setattr(upgrade, "pin_steps", failing_pin)
     with pytest.raises(YesMergeError):
-        upgrade.from_cache(NEWER, "")
+        windows_upgrade.from_cache(NEWER, "")
     state = read_state()
     assert state.outcome is not None
     assert state.outcome.line.startswith(f"YesMerge upgraded from {VERSION} to {NEWER} at the Windows sign-in.")

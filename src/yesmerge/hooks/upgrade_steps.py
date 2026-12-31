@@ -20,7 +20,7 @@ the day. The run of the user settings entry takes only the pin of the state file
 runs, the plugin's run leaves such a pin to it, so the session shows the pin once.
 
 On native Windows, the agent's text of an offer says that the upgrade waits for the next sign-in, as
-`yesmerge.cli.upgrade` says."""
+`yesmerge.cli.windows_upgrade` says."""
 
 import os
 import re

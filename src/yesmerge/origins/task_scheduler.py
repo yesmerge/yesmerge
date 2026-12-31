@@ -8,7 +8,7 @@ tool stores no password. A task of a job runs the program `JOB_PROGRAM`, which o
 window, and that program reads the job's environment and log folder from the job's launch file.
 
 The upgrade task `UPGRADE_TASK` runs a Windows upgrade once, at the next logon of the user who said
-yes, as `yesmerge.cli.upgrade` says."""
+yes, as `yesmerge.cli.windows_upgrade` says."""
 
 import ctypes
 import subprocess
