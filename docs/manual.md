@@ -2632,10 +2632,11 @@ must equal the quote, with each run of whitespace read as one space. The human t
 last 24 hours, in an interactive session. A message of the session that runs the command counts,
 whatever folder the session stood in. So does a message that a forked session copied from its first
 session, when the forked session runs the command. A message of another session counts only in a
-folder of a worktree of one of the command's projects: the current folder's project, and for
-`yesmerge approve` the project of each PR or issue it names. The refusal of a message in another
-folder names the folder. A message typed while the model worked counts. A message of a background
-session never counts. When the words are several messages, the refusal lists the time of each, and `--said-at <time>` names one.
+checkout of the command's projects. These projects are the current folder's project and the project
+of each PR or issue that the command names. The refusal of a message of another session names its
+folder. A message typed while the model worked counts. A message of a background session never
+counts. When the words are several messages, the refusal lists the time of each, and
+`--said-at <time>` names one.
 
 - `yesmerge approve <pr>... --quote <words> [--said-at <time>]` records the yes of one message on
   every PR it approved, with each PR's head read live from GitHub. A PR is a number of the current

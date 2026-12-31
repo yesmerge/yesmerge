@@ -93,7 +93,7 @@ def test_a_message_of_the_calling_session_counts_whatever_its_folder(  # noqa: P
     human.says("approved", session="s-calling", folder=Path("/elsewhere"))
     monkeypatch.setenv(CALLER_SESSION_VARIABLE, "s-another")
     assert main(["approve", "7", "--quote", "approved"]) == 1
-    assert "typed those words in another session, in /elsewhere, outside" in capsys.readouterr().err
+    assert "typed those words in /elsewhere, outside" in capsys.readouterr().err
     monkeypatch.setenv(CALLER_SESSION_VARIABLE, "s-calling")
     assert main(["approve", "7", "--quote", "approved"]) == 0
     human.says("hold 8", session="s-calling", folder=Path("/elsewhere"))

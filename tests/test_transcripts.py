@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from conftest import RECORDED_FINDINGS_LINE
+from conftest import RECORDED_FINDINGS_LINE, modified_at
 from transcript_lines import call, compact, response_line, result_line, text, write_transcript
 
 from yesmerge.config import paths
@@ -758,6 +758,34 @@ def test_a_message_that_a_forked_session_copied_is_one_message_that_both_session
     write_lines(tmp_path / "-src-widget" / "f1.jsonl", [copied], time.time())
     (message,) = transcripts.human_messages(AT["typed"], tmp_path)
     assert message.held_by == {"659e4c87", "f1"}
+
+
+@pytest.mark.parametrize(
+    ("first_kind", "fork_kind", "fork_age", "counted_kind"),
+    [(None, "bg", 0, None), ("bg", None, 0, "bg"), (None, "bg", 10, "bg"), ("bg", None, 10, "bg")],
+    ids=["background-fork", "interactive-fork", "background-fork-at-one-time", "interactive-fork-at-one-time"],
+)
+def test_the_session_created_first_gives_the_kind_of_a_copied_message(  # noqa: PLR0913 -- the fixtures and the case
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    first_kind: str | None,
+    fork_kind: str | None,
+    fork_age: float,
+    counted_kind: str | None,
+) -> None:
+    monkeypatch.setattr(transcripts, "created_at", modified_at)
+    now = time.time()
+    # The folder `-a` and the folder `-z` each hold a fork, so that one of them is listed before the first session.
+    for folder, session, kind, age in (
+        ("-a", "a1", fork_kind, fork_age),
+        ("-m", "659e4c87", first_kind, 10),
+        ("-z", "z1", fork_kind, fork_age),
+    ):
+        line = json.loads(LINES["typed"]) | {"sessionId": session} | ({"sessionKind": kind} if kind else {})
+        write_lines(tmp_path / folder / f"{session}.jsonl", [json.dumps(line)], now - age)
+    (message,) = transcripts.human_messages(AT["typed"], tmp_path)
+    assert message.session_kind == counted_kind
+    assert message.held_by == {"a1", "659e4c87", "z1"}
 
 
 def test_a_last_line_the_cli_is_still_writing_is_left_out(tmp_path: Path) -> None:

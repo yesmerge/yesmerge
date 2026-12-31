@@ -281,16 +281,21 @@ def human_messages(since: datetime, projects_root: Path = TRANSCRIPTS) -> list[H
     from every transcript changed since then, with the sessions whose transcripts hold it. The
     transcript of a subagent holds none. The transcript of a forked session copies the messages of the
     first session with their uuids. A copy names either the first session or the forked one, so only
-    the file name says for certain which session holds the message."""
+    the file name says for certain which session holds the message. A copy can also carry the session
+    kind of the forked session, so the record of the transcript that was created first counts. On
+    Linux, a fork can show the creation time of the first session. A record of a background session
+    then counts, so that a prompt never becomes the human's words."""
     changed = [path for path in projects_root.glob("*/*.jsonl") if path.stat().st_mtime >= since.timestamp()]
-    turns: dict[str, HumanTurn] = {}
+    copies: dict[str, list[tuple[datetime, bool, HumanTurn]]] = {}
     holders: dict[str, set[str]] = {}
     for path in changed:
+        created = created_at(path)
         for record in read_records(path, parse_record):
             if isinstance(record, HumanTurn) and record.at >= since:
-                turns.setdefault(record.uuid, record)
+                copies.setdefault(record.uuid, []).append((created, record.session_kind is None, record))
                 holders.setdefault(record.uuid, set()).add(path.stem)
-    held = [turn.model_copy(update={"held_by": frozenset(holders[uuid])}) for uuid, turn in turns.items()]
+    first = {uuid: min(found, key=lambda copy: copy[:2])[2] for uuid, found in copies.items()}
+    held = [turn.model_copy(update={"held_by": frozenset(holders[uuid])}) for uuid, turn in first.items()]
     return sorted(held, key=lambda turn: turn.at)
 
 

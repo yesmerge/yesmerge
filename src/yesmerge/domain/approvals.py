@@ -101,9 +101,9 @@ def the_quoted_message(quoted: QuotedMessages) -> HumanMessage:
     if outside := interactive_messages(quoted.elsewhere):
         folders = listed_text([str(folder) for folder in dict.fromkeys(message.folder for message in outside)])
         raise YesMergeError(
-            f"the human typed those words in another session, in {folders}, outside every checkout of the command's "
-            "projects; run the command in the session that holds the message, or ask the human to say the words "
-            "in this session"
+            f"the human typed those words in {folders}, outside every checkout of the command's projects; run the "
+            "command in the session that holds the message, or ask the human to say the words in the session that "
+            "runs the command"
         )
     if quoted.counted or quoted.elsewhere:
         raise YesMergeError(
