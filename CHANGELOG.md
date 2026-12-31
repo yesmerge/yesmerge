@@ -23,6 +23,8 @@ as the notes of the GitHub release.
   at once, keeps the add-ons of the tool, pauses the scheduled jobs, and moves the plugin to the new
   release. While an install runs, the plugin's guard holds each call until the install ends. On native Windows, the upgrade runs at your next Windows sign-in, or at once
   after "upgrade now", and the next session that you open tells you its outcome.
+- An add-on can show a number beside the label of its dashboard tab, such as the count of unread
+  reports, with the new optional field `count` of `AddonTab`.
 - `[release] steps` of `yesmerge.toml` opts a project into the weekly release. From Sunday 06:00,
   the runner pass files one issue a week with the label `release`, whose worker releases the project
   by the steps of the named document. YesMerge releases itself by `docs/releasing.md`.

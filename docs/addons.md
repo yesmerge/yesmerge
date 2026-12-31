@@ -84,6 +84,11 @@ tab bar lists the tabs of the add-ons in name order, before the Terms tab. The l
 the chosen project as the query parameter `project`. The path of a tab is taken as the path of a
 route is, as the section *Routes* says.
 
+`count` is an optional function without arguments that returns a number, such as the count of unread
+reports. The tab bar shows the number in red beside the label, and shows nothing for 0. Each page of
+the dashboard calls the function, so read only what is quick to read. When the function raises, the
+dashboard logs the error with its traceback, and shows no number.
+
 The endpoint of a tab is a FastAPI endpoint function that answers GET only. It returns an
 `AddonPage`: the title, the HTML of the header choices, such as a project list, the HTML of the page
 body, the change count of the add-on's view, and `read_at`, the moment of the oldest data of the
