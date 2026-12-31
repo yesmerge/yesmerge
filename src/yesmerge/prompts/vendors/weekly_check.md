@@ -42,7 +42,7 @@ Search every earlier report in the folder of `$report_file` and the issues of $r
 ## The report
 
 6. Write the report to `$report_file` every week, also when nothing changed. Create its folder first. Put these parts in the report, in this order, and write "none this week" in a part that has nothing to report:
-   1. The line `**Needs you:** yes, <short reason>` or the line `**Needs you:** no`, in exactly this format, because a program reads the line. Write yes when the report recommends any change to the project, or needs the human in another way. Write no when nothing relevant changed.
+   1. The line `**Needs you:** yes, <short reason>` or the line `**Needs you:** no`, in exactly this format, because a program reads the line. Write yes when the report recommends any change to the project, or needs the human in another way. Write no in every other case, such as a new feature that fits the project but has no place to change.
    2. What needs the human, each with its one action.
    3. What changed at each vendor since $since, with a link to the vendor's page. Name also each vendor without a change.
    4. The new features, the recommendations and the best practices that fit the project, each with what the project would gain.
