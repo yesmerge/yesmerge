@@ -15,7 +15,9 @@ Check the AI vendors that <repo> uses for the changes since <since>, file one ba
    - a change in a subscription limit, such as the usage limit of a Claude Code plan
    - a change in the price of a pinned model
    - a new model, a new effort level, a change in an API that the project calls, or a new feature that would improve the project, such as a cache
-   - a new or changed recommendation or best practice that fits how the project uses the vendor, such as advice on the prompts of a pinned model
+   - a new recommendation or best practice that fits how the project uses the vendor
+
+   A guide does not say when its advice changed. So count as a change also each place where the project differs from what a page or a guide says today, such as a wrong price of a pinned model or a prompt that goes against the vendor's advice.
 
 ## The issues
 
@@ -30,7 +32,9 @@ An edit of a model id is clear when the vendor names the successor model.
 
 A new feature, a recommendation or a best practice asks for a task only when you can name the specific place in the project to change, such as one prompt file. Write every other one only into the report.
 
-5. File a backlog issue for each task with `yesmerge backlog file`. Add `--label <human_action_label>` for a decision. Add `--label <urgent_label>` for a task that the retirement date of a pinned model asks for. Name a stop of the PR for the human only in an issue whose PR matches an item that `yesmerge doctor --project .` prints at `human`. Write in the issue of a clear task:
+Read the newest earlier report in the folder of `<report_file>`, when one exists, and search the issues of <repo>, open and closed. A change that an earlier report or an issue already names asks for no new task.
+
+5. File a backlog issue for each task with `yesmerge backlog file`, without asking the human first. Add `--label <human_action_label>` for a decision. Add `--label <urgent_label>` for a task that the retirement date of a pinned model asks for. Name a stop of the PR for the human only in an issue whose PR matches an item that `yesmerge doctor --project .` prints at `human`. Write in the issue of a clear task:
    - the exact edit
    - each step of the edit in its order, such as a CLI upgrade before the edit of the model id
    - for an edit of a model id:
@@ -46,7 +50,7 @@ A new feature, a recommendation or a best practice asks for a task only when you
    3. What changed at each vendor since <since>, with a link to the vendor's page. Name also each vendor without a change.
    4. The new features, the recommendations and the best practices that fit the project, each with what the project would gain.
    5. The issues filed, each with its number, its title and its kind.
-   6. What you considered and left out, each with the reason.
+   6. What you considered and left out, each with the reason, such as a change that an earlier report names.
 
 ## The close
 
