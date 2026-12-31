@@ -137,7 +137,8 @@ def test_words_that_match_no_message_refuse() -> None:
 
 def test_words_typed_only_elsewhere_refuse_and_the_refusal_names_each_folder_once() -> None:
     outside = [message(folder=Path(folder), minutes_ago=ago) for folder, ago in (("/a", 3), ("/a", 2), ("/b", 1))]
-    with pytest.raises(YesMergeError, match="typed those words in /a and /b, outside every"):
+    named = re.escape(f"typed those words in {Path('/a')} and {Path('/b')}, outside every")
+    with pytest.raises(YesMergeError, match=named):
         the_quoted_message(QuotedMessages(counted=(message(kind="bg"),), elsewhere=tuple(outside)))
     assert the_quoted_message(QuotedMessages(counted=(message(),), elsewhere=tuple(outside))) == message()
 

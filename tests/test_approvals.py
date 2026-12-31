@@ -90,15 +90,16 @@ def test_a_background_prompt_never_counts_and_a_queued_message_does(
 def test_a_message_of_the_calling_session_counts_whatever_its_folder(  # noqa: PLR0913 -- pytest passes each fixture as its own argument
     database: sqlite3.Connection, human: Human, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    human.says("approved", session="s-calling", folder=Path("/elsewhere"))
+    elsewhere = Path("/elsewhere")
+    human.says("approved", session="s-calling", folder=elsewhere)
     monkeypatch.setenv(CALLER_SESSION_VARIABLE, "s-another")
     assert main(["approve", "7", "--quote", "approved"]) == 1
-    assert "typed those words in /elsewhere, outside" in capsys.readouterr().err
+    assert f"typed those words in {elsewhere}, outside" in capsys.readouterr().err
     monkeypatch.setenv(CALLER_SESSION_VARIABLE, "s-calling")
     assert main(["approve", "7", "--quote", "approved"]) == 0
-    human.says("hold 8", session="s-calling", folder=Path("/elsewhere"))
+    human.says("hold 8", session="s-calling", folder=elsewhere)
     assert main(["hold", "8", "--quote", "hold 8"]) == 0
-    human.says("a prompt", session="s-calling", folder=Path("/elsewhere"), kind="bg")
+    human.says("a prompt", session="s-calling", folder=elsewhere, kind="bg")
     assert main(["approve", "9", "--quote", "a prompt"]) == 1
     assert "a message of a background session never counts" in capsys.readouterr().err
     assert rows(database) == [(7, "yes", "approved", "s-calling", "abc"), (8, "hold", "hold 8", "s-calling", None)]
