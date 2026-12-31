@@ -28,7 +28,8 @@ from yesmerge.models import (
 )
 from yesmerge.names import MARKETPLACE, PLUGIN_ID, TOOL_NAME
 from yesmerge.origins import processes, transcripts
-from yesmerge.origins.command import CommandTimedOutError, run, run_until, shown_command, unreadable
+from yesmerge.origins.child_processes import shown_command
+from yesmerge.origins.command import CommandTimedOutError, run, run_until, unreadable
 from yesmerge.origins.jsonl import read_records
 
 SESSION_LIST = ("claude", "agents", "--json")

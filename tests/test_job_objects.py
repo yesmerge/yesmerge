@@ -15,7 +15,8 @@ import pytest
 from programs import ends_within
 
 from yesmerge.origins import job_objects
-from yesmerge.origins.command import KILLED_EXIT_STATUS, RunTimedOutError, run_to_log
+from yesmerge.origins.child_processes import KILLED_EXIT_STATUS
+from yesmerge.origins.command import RunTimedOutError, run_to_log
 from yesmerge.store.tool_runs import RunPurpose
 
 only_on_windows = pytest.mark.skipif(sys.platform != "win32", reason="Job objects exist only on Windows")

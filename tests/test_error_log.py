@@ -19,7 +19,7 @@ from yesmerge.cli.error_log import (
 )
 from yesmerge.models import YesMergeError
 from yesmerge.origins import github
-from yesmerge.origins.command import shown_command
+from yesmerge.origins.child_processes import shown_command
 from yesmerge.store.logs import LogLevel
 
 #: What gh printed for the read of the open issues of one project on 2026-12-18.

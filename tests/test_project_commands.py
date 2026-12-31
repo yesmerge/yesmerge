@@ -18,7 +18,7 @@ from programs import KILL_SIGNAL, PRIORITIES_OF_A_FAMILY, has_run_priority, proc
 from tool_run_lines import tool_runs
 
 from yesmerge.models import YesMergeError
-from yesmerge.origins.command import KILLED_EXIT_STATUS
+from yesmerge.origins.child_processes import KILLED_EXIT_STATUS
 from yesmerge.project import Step, commands
 from yesmerge.project.commands import FAILURE_OUTPUT_CHARACTERS, run_step
 

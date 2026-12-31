@@ -45,7 +45,7 @@ from yesmerge.models import Project, YesMergeError
 from yesmerge.models.github import ChangedFile
 from yesmerge.models.reviews import Vendor
 from yesmerge.models.usage import ONE_WEEK_VENDORS, Sample
-from yesmerge.origins import agent_clis, command, git, github, processes
+from yesmerge.origins import agent_clis, child_processes, command, git, github, processes
 from yesmerge.project import ProjectConfig, load_project_config
 from yesmerge.store.connection import Connection
 from yesmerge.store.evidence import evidence_at
@@ -313,14 +313,14 @@ def _authorization_flags(authorization: Quote | None) -> list[str]:
 def _run_the_installed_release(request: LaunchRequest, earlier: EarlierLaunches) -> NoReturn:
     """Replace this launch of the one reviewer run of `request` with the same launch run by the release
     installed now, which starts the next launch of the run after its `earlier` launches, as
-    `command.replace_this_process` says. The new process keeps the output file, so the round's launch
+    `child_processes.replace_this_process` says. The new process keeps the output file, so the round's launch
     waits for it as before."""
     assert request.vendor is not None, "a launch of one reviewer run names its vendor"
     flags = [IN_THIS_PROCESS_FLAG, *([SUBSTITUTE_FLAG] if earlier.substitute else [])]
     for end in earlier.ends:
         flags += [FAILED_END_FLAG, end]
     arguments = launch_arguments(request, RoundRun(request.vendor, request.reuse))
-    command.replace_this_process(_LAUNCH_PROGRAM[0], [*_LAUNCH_PROGRAM, *arguments, *flags])
+    child_processes.replace_this_process(_LAUNCH_PROGRAM[0], [*_LAUNCH_PROGRAM, *arguments, *flags])
 
 
 def exit_status(output: Path) -> int | None:

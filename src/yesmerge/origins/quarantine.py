@@ -9,7 +9,8 @@ import stat
 from pathlib import Path
 
 from yesmerge.models import YesMergeError
-from yesmerge.origins.command import run, run_to_its_end, shown_command, unreadable
+from yesmerge.origins.child_processes import shown_command
+from yesmerge.origins.command import run, run_to_its_end, unreadable
 
 QUARANTINE_FLAG = "com.apple.quarantine"
 #: The words by which `xattr -p` reports a file without the flag. `xattr` exits 1 for that and for a

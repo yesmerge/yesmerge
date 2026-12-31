@@ -15,8 +15,9 @@ from programs import write_program
 from yesmerge.models import HEADLESS_PERMISSION_MODE, ClaudeSession, YesMergeError
 from yesmerge.names import PLUGIN_ID
 from yesmerge.origins import claude, transcripts
+from yesmerge.origins.child_processes import shown_command
 from yesmerge.origins.claude import install_plugin, plugin_row
-from yesmerge.origins.command import CommandTimedOutError, shown_command
+from yesmerge.origins.command import CommandTimedOutError
 
 #: The row of the plugin and one built-in row of `claude plugin list --json`, recorded on 2026-12-16
 #: with Claude Code 2.1.348 in a folder whose settings do not enable the plugin, trimmed.

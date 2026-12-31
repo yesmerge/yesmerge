@@ -82,8 +82,8 @@ from yesmerge.models.human_list import HumanTiers
 from yesmerge.models.reviews import FixDisposition, NewReviewFinding, NewReviewRun, RunRole, Vendor
 from yesmerge.models.usage import FailedRow, Sample
 from yesmerge.models.work import Intake, NewWorkItem
-from yesmerge.origins import agent_clis, antigravity, claude, codex, command, git, github, processes
-from yesmerge.origins.command import KILLED_EXIT_STATUS
+from yesmerge.origins import agent_clis, antigravity, child_processes, claude, codex, command, git, github, processes
+from yesmerge.origins.child_processes import KILLED_EXIT_STATUS
 from yesmerge.origins.command import run_to_log as real_run_to_log
 from yesmerge.project import TiersSection
 from yesmerge.prompts import PACKAGE_PROMPTS, filled_prompt
@@ -632,8 +632,8 @@ def exit_status_of_launch(arguments: list[str]) -> int:
 
 
 class RelaunchEnded(BaseException):  # noqa: N818 -- the end of the replaced process, not an error
-    """The end of a launch that the fake `command.replace_this_process` of `relaunches_in_this_process`
-    ran in this process, with the exit status of that launch. A real `command.replace_this_process`
+    """The end of a launch that the fake `child_processes.replace_this_process` of `relaunches_in_this_process`
+    ran in this process, with the exit status of that launch. A real `child_processes.replace_this_process`
     returns to no caller, so the exception derives from `BaseException`, which no `except Exception`
     of the code catches."""
 
@@ -644,7 +644,7 @@ class RelaunchEnded(BaseException):  # noqa: N818 -- the end of the replaced pro
 
 @pytest.fixture(autouse=True)
 def relaunches_in_this_process(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fake the `command.replace_this_process` with which a launch hands its next launch to the
+    """Fake the `child_processes.replace_this_process` with which a launch hands its next launch to the
     installed release: run the `yesmerge` command line of the new process in this process, and end with
     its exit status."""
 
@@ -652,7 +652,7 @@ def relaunches_in_this_process(monkeypatch: pytest.MonkeyPatch) -> None:
         assert path == sys.executable
         raise RelaunchEnded(main(list(arguments[arguments.index("review") :])))
 
-    monkeypatch.setattr(command, "replace_this_process", replace_this_process)
+    monkeypatch.setattr(child_processes, "replace_this_process", replace_this_process)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1539,7 +1539,7 @@ def test_a_failed_run_in_review_2_gets_no_substitute_whose_agent_cli_is_not_on_t
 
 
 class Restarted(Exception):  # noqa: N818 -- the end of the process, not an error
-    """The `command.replace_this_process` of a launch that replaced its process with the installed
+    """The `child_processes.replace_this_process` of a launch that replaced its process with the installed
     release."""
 
 
@@ -1584,7 +1584,7 @@ def restarts(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
         restarted.append(list(arguments))
         raise Restarted
 
-    monkeypatch.setattr(command, "replace_this_process", replace_this_process)
+    monkeypatch.setattr(child_processes, "replace_this_process", replace_this_process)
     return restarted
 
 
