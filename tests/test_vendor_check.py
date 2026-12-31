@@ -195,6 +195,7 @@ def test_the_check_lists_and_files_in_the_issue_repository(  # noqa: PLR0913 -- 
     assert capsys.readouterr().out.splitlines()[-1].endswith(f"vendors: filed {min(repositories)}#1: {TITLE}")
     body = fake_github.issues[1][1]
     assert (f"cd {shlex.quote(str(project[1].primary_checkout))} && yesmerge backlog file" in body) == mapped
+    assert (f"cd {shlex.quote(str(project[1].primary_checkout))} && yesmerge attention notify" in body) == mapped
     assert (f"lives in the private repository {REPORTS}" in body) == mapped
     assert f"`gh issue close <this issue's number> --repo {min(repositories)} --comment" in body
 
