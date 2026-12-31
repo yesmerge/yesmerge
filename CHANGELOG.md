@@ -25,6 +25,10 @@ as the notes of the GitHub release.
   after "upgrade now", and the next session that you open tells you its outcome.
 - An add-on can show a number beside the label of its dashboard tab, such as the count of unread
   reports, with the new optional field `count` of `AddonTab`.
+- The weekly vendor check also reads the vendors' prompting, migration and best-practice guides, and
+  looks for new features that would improve the project. It writes a report every week to
+  `~/.local/share/yesmerge/vendor-reports/<owner>/<repo>/<the Sunday>.md`, and sends its notice also in
+  a week without a change.
 - `[release] steps` of `yesmerge.toml` opts a project into the weekly release. From Sunday 06:00,
   the runner pass files one issue a week with the label `release`, whose worker releases the project
   by the steps of the named document. YesMerge releases itself by `docs/releasing.md`.

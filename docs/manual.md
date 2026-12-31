@@ -2049,6 +2049,15 @@ public repository, or on a failed read, the step files nothing, prints why, and 
 next pass. Each signature row keeps the repository of its issue, so the step reads, labels and
 comments on that issue there, also after the table changes.
 
+The vendor step files the week's vendor-check issue, from Sunday 06:00, for each project whose
+`yesmerge.toml` holds a `[vendors]` section. The issue's worker reads the news and the guides of the AI
+vendors that the project uses, and files one backlog issue for the work that each change asks for. A new
+feature, a recommendation or a best practice gets an issue only when the worker can name the place in
+the project to change. The worker writes the week's report every week, to
+`~/.local/share/yesmerge/vendor-reports/<owner>/<repo>/<the Sunday>.md`. The report holds the line
+`**Needs you:** yes, <short reason>` or `**Needs you:** no`. The worker also sends a notice every week,
+which links the vendor-check issue, so a week without the notice means that the check failed.
+
 A moved issue is an issue that a project's issue repository holds, apart from the project's own
 repository. The text of a moved health review and of a moved vendor check names the project's
 repository and its primary checkout. Their worker runs in the checkout of the issue repository,

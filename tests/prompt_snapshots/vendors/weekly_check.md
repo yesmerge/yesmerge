@@ -1,4 +1,4 @@
-Check the AI vendors that <repo> uses for the changes since <since>, and file one backlog issue for the work that each change asks for. Follow the steps of this issue in place of the development cycle. The check only files issues: change no file, and open no PR.<moved_issue>
+Check the AI vendors that <repo> uses for the changes since <since>, file one backlog issue for the work that each change asks for, and write the report of the week. Follow the steps of this issue in place of the development cycle. Write only the report file of step 6, and open no PR.<moved_issue>
 
 ## The vendors and their pins
 
@@ -8,13 +8,14 @@ Check the AI vendors that <repo> uses for the changes since <since>, and file on
 
 ## The changes
 
-4. Read the model, changelog, deprecation and pricing pages of each vendor for these changes since <since>:
+4. Read the model, changelog, deprecation and pricing pages of each vendor, and its prompting, migration and best-practice guides, for these changes since <since>:
    - the retirement date of a pinned model
    - the successor of a pinned model
    - a CLI release that a successor needs, or that changes a flag that the project uses
    - a change in a subscription limit, such as the usage limit of a Claude Code plan
    - a change in the price of a pinned model
-   - a new model, a new effort level, a change in an API that the project calls, or a new feature that replaces project code, such as a cache
+   - a new model, a new effort level, a change in an API that the project calls, or a new feature that would improve the project, such as a cache
+   - a new or changed recommendation or best practice that fits how the project uses the vendor, such as advice on the prompts of a pinned model
 
 ## The issues
 
@@ -27,6 +28,8 @@ Give each task one of two kinds:
 
 An edit of a model id is clear when the vendor names the successor model.
 
+A new feature, a recommendation or a best practice asks for a task only when you can name the specific place in the project to change, such as one prompt file. Write every other one only into the report.
+
 5. File a backlog issue for each task with `yesmerge backlog file`. Add `--label <human_action_label>` for a decision. Add `--label <urgent_label>` for a task that the retirement date of a pinned model asks for. Name a stop of the PR for the human only in an issue whose PR matches an item that `yesmerge doctor --project .` prints at `human`. Write in the issue of a clear task:
    - the exact edit
    - each step of the edit in its order, such as a CLI upgrade before the edit of the model id
@@ -35,10 +38,20 @@ An edit of a model id is clear when the vendor names the successor model.
      - that the worker of the issue posts on its PR one output of the old model and one of the new model, on the same prompt
    - the command of the project's own measurement of how well a model does its job, such as an eval run, when the project's `CLAUDE.md` or `AGENTS.md` names one
 
+## The report
+
+6. Write the report to `<report_file>` every week, also when nothing changed. Create its folder first. Put these parts in the report, in this order, and write "none this week" in a part that has nothing to report:
+   1. The line `**Needs you:** yes, <short reason>` or the line `**Needs you:** no`, in exactly this format, because a program reads the line. Write yes when the report recommends any change to the project, or needs the human in another way. Write no when nothing relevant changed.
+   2. What needs the human, each with its one action.
+   3. What changed at each vendor since <since>, with a link to the vendor's page. Name also each vendor without a change.
+   4. The new features, the recommendations and the best practices that fit the project, each with what the project would gain.
+   5. The issues filed, each with its number, its title and its kind.
+   6. What you considered and left out, each with the reason.
+
 ## The close
 
-6. Write a comment of at most 10 lines that names each vendor checked and each issue filed, with its number and its kind.
-7. When you filed one or more issues, post the comment with `yesmerge attention notify <notice_key> --text "<the comment>"`.
-8. Close this issue with `gh issue close <this issue's number> --repo <issue_repo> --comment "<the comment>"`.
-9. Close YesMerge's record of your work with `yesmerge work close backlog/<this issue's number> --outcome resolved`.
-10. End the turn with `GATE: done`.
+7. Write a comment of at most 10 lines. Say in its first line whether the report needs the human, and why. Then name each vendor checked, each issue filed with its number and its kind, and the report file `<report_file>`.
+8. Send the comment every week, also when nothing changed, with `yesmerge attention notify <notice_key> --text "<the comment>" --link https://github.com/<issue_repo>/issues/<this issue's number>`. The human reads a week without this notice as a failed check.
+9. Close this issue with `gh issue close <this issue's number> --repo <issue_repo> --comment "<the comment>"`.
+10. Close YesMerge's record of your work with `yesmerge work close backlog/<this issue's number> --outcome resolved`.
+11. End the turn with `GATE: done`.
