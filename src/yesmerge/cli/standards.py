@@ -591,13 +591,16 @@ def _selected_output_style(home: Path) -> dict[Path, bytes]:
 
 
 def _another_file_holds_style(path: Path) -> bool:
-    """Whether a file beside `path` has a `name:` line with the name of the output style of `path`.
-    Claude Code finds a style by that line, whatever the file's name."""
-    name_line = re.compile(rf"""^name:\s*["']?{re.escape(path.stem)}["']?\s*$""", re.MULTILINE)
+    """Whether the front matter of a file beside `path`, other than a link to `path`, has a `name:`
+    line with the name of the output style of `path`. Claude Code finds a style by that line, whatever
+    the file's name."""
+    name_line = re.compile(
+        rf"""\A---\n(?:(?!---$).*\n)*name:[ \t]*["']?{re.escape(path.stem)}["']?[ \t]*$""", re.MULTILINE
+    )
     return any(
-        name_line.search(other.read_text(encoding="utf-8", errors="replace"))
+        name_line.match(other.read_text(encoding="utf-8", errors="replace"))
         for other in path.parent.glob("*.md")
-        if other != path
+        if other.is_file() and other.resolve() != path.resolve()
     )
 
 

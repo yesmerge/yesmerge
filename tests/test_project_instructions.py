@@ -406,6 +406,7 @@ def test_install_keeps_the_output_style_that_the_user_settings_name_when_it_remo
         ("plain-writing", "---\nname: plain-writing\n---\nmy text\n", ["mine.md"]),
         ("plain-writing", '---\nname: "plain-writing"\n---\nmy text\n', ["mine.md"]),
         ("plain-writing", "---\nname: plain-writing-2\n---\nmy text\n", ["mine.md", "plain-writing.md"]),
+        ("plain-writing", "---\nname: mine\n---\nname: plain-writing\n", ["mine.md", "plain-writing.md"]),
         ("yesmerge:plain-writing", None, []),
         ("Explanatory", None, []),
         (None, None, []),
@@ -416,6 +417,7 @@ def test_install_keeps_the_output_style_that_the_user_settings_name_when_it_remo
         "own-copy",
         "own-copy-with-a-quoted-name",
         "own-file-of-another-name",
+        "own-file-with-the-name-in-its-text",
         "style-of-the-plugin",
         "built-in-style",
         "no-name",
@@ -437,6 +439,21 @@ def test_install_without_old_parts_writes_the_selected_output_style_that_no_othe
         own_file.write_text(own_copy)
     install(home)
     assert old_parts(home)["output styles"] == styles
+
+
+@only_on_posix
+def test_install_keeps_the_selected_output_style_beside_a_link_to_it_a_broken_link_and_a_folder(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("YESMERGE_DB", str(tmp_path / "missing.db"))
+    select_output_style(home, "plain-writing")
+    install(home)
+    styles = home / ".claude" / "output-styles"
+    (styles / "alias.md").symlink_to(styles / "plain-writing.md")
+    (styles / "broken.md").symlink_to(styles / "missing.md")
+    (styles / "folder.md").mkdir()
+    install(home)
+    assert (styles / "plain-writing.md").is_file()
 
 
 def test_the_doctor_checks_the_selected_output_style_once_the_old_parts_are_gone(
