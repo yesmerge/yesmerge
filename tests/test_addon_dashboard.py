@@ -152,6 +152,45 @@ def test_the_page_of_an_addon_tab_stands_in_the_frame(installed_samples: Install
     assert page.index("/static/poll.js") < page.index(SCRIPT_URL)
 
 
+def tab_bar_of(count: Callable[[], int] | None, monkeypatch: pytest.MonkeyPatch) -> str:
+    """The tab bar of the Terms tab beside one add-on whose tab has `count`."""
+    tab = AddonTab(label="Counted", path="/counted", hint="", endpoint=sample_page, count=count)
+    loaded = LoadedAddon(name="counted", version="1", addon=Addon(tabs=(tab,)))
+    monkeypatch.setattr(addons, "installed_addons", only_installed(loaded))
+    page = dashboard_client(server.create_app()).get("/terms")
+    assert page.status_code == 200
+    return page.text.split('<nav class="layout-switch"', 1)[1].split("</nav>", 1)[0]
+
+
+@pytest.mark.usefixtures("board_database")
+@pytest.mark.parametrize(
+    ("count", "shown"),
+    [
+        (None, "Counted</a>"),
+        (lambda: 0, "Counted</a>"),
+        (lambda: 3, 'Counted <span class="pill tab-count">3</span></a>'),
+    ],
+)
+def test_the_tab_bar_shows_the_count_of_an_addon_tab_above_0(
+    count: Callable[[], int] | None, shown: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert shown in tab_bar_of(count, monkeypatch)
+
+
+@pytest.mark.usefixtures("board_database")
+def test_a_failing_count_shows_no_number_and_logs_its_traceback(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken() -> int:
+        raise RuntimeError("the sample cannot count")
+
+    with caplog.at_level(logging.ERROR, logger=server.__name__):
+        assert "Counted</a>" in tab_bar_of(broken, monkeypatch)
+    [record] = caplog.records
+    assert record.getMessage() == "the add-on counted failed to count for the tab /counted"
+    assert record.exc_info is not None
+
+
 @pytest.mark.usefixtures("board_database")
 def test_a_failing_renderer_shows_one_line_and_logs_its_traceback(
     installed_samples: InstallSamples, caplog: pytest.LogCaptureFixture

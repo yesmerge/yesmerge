@@ -22,7 +22,7 @@ from starlette.datastructures import URL
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from yesmerge import tool_version
-from yesmerge.addons import AddonPage, LoadedAddon, PageSlotContext, TaskRowKey
+from yesmerge.addons import AddonPage, AddonTab, LoadedAddon, PageSlotContext, TaskRowKey
 from yesmerge.cli.addons import log_failure, usable_addons
 from yesmerge.cli.approvals import lift_hold_label, mirror_comment
 from yesmerge.cli.backlog import drop_issue, finish_step, hold_issue
@@ -228,6 +228,18 @@ def _add_addon_routes(app: FastAPI, dashboard: _Dashboard, loaded: LoadedAddon) 
 def _row_keys(every: ProjectRows) -> tuple[TaskRowKey, ...]:
     """The repository and the branch of each row of `every`, the rows of the shown projects."""
     return tuple(TaskRowKey(repository=row.repo, branch=row.branch) for _, rows in every for row in rows)
+
+
+def _tab_count(loaded: LoadedAddon, tab: AddonTab) -> int:
+    """The number beside the label of the add-on's tab, or 0, which the tab bar leaves out, when the tab
+    has no count or its count raises."""
+    if tab.count is None:
+        return 0
+    try:
+        return tab.count()
+    except Exception:  # noqa: BLE001 -- an add-on's failure of any kind leaves the page whole
+        _LOG.exception("the add-on %s failed to count for the tab %s", loaded.name, tab.path)
+        return 0
 
 
 def _slot_html(loaded: LoadedAddon, context: PageSlotContext) -> str:
@@ -461,6 +473,7 @@ class _Dashboard:
         template_globals = cast("dict[str, object]", self.templates.env.globals)
         template_globals["addons"] = self.addons
         template_globals["addon_static_path"] = _static_path
+        template_globals["addon_tab_count"] = _tab_count
         template_globals["addon_cells"] = any("tasks.rows" in loaded.addon.page_slots for loaded in self.addons)
         # Every page marks a dashboard on another database than the live one, so that the human does
         # not read its old rows as the live state.
