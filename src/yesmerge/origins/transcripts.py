@@ -284,33 +284,6 @@ def human_messages(since: datetime, projects_root: Path = TRANSCRIPTS) -> list[H
     return sorted(turns, key=lambda turn: turn.at)
 
 
-def message_texts(projects_root: Path, since: datetime) -> list[str]:
-    """The words of each message that a session under `projects_root` took at `since` or later,
-    without the attached notices: each message that the human typed, and also each prompt of a
-    `claude -p` turn, which `human_messages` leaves out. A meta record counts as no message. A message
-    that is a notice of the CLI, such as a `<task-notification>`, counts as a message. A message that
-    two copies of a transcript hold counts once, by its `uuid`."""
-    messages = {
-        uuid: words
-        for path in every_transcript(projects_root)
-        for uuid, words in read_records(path, partial(_message_words, since=since))
-        if words
-    }
-    return list(messages.values())
-
-
-def _message_words(line: bytes, since: datetime) -> tuple[str, str]:
-    """The `uuid` and the words of the message of a user record at `since` or later, or two empty
-    texts for every other line, such as a tool result."""
-    kind = _Line.model_validate_json(line)
-    if kind.type != "user" or kind.uuid is None:
-        return "", ""
-    user = _UserLine.model_validate_json(line)
-    if user.is_meta or user.timestamp < since:
-        return "", ""
-    return kind.uuid, _ATTACHED_NOTICE.sub("", _text(user.message.content)).strip()
-
-
 def readable_tail(  # noqa: PLR0913 -- one model of `window` and `agent_id` would serve only the Usage tab's call
     session_id: str,
     limit: int,

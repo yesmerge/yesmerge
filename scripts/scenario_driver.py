@@ -12,17 +12,7 @@ The driver plays the human through the four scenario issues G1 to G4 of section 
 issues, types the yes and the hold into interactive `claude` sessions when the gate waits for them,
 and then prints one `pass` or `fail` line per check of section 3.11. It exits 1 when a check fails.
 It imports nothing of YesMerge, because uv's tool folder keeps YesMerge apart. It calls `yesmerge`,
-`gh`, `git`, `go` and `claude`, and reads the transcripts of Claude Code.
-
-The driver of the benchmark, `benchmark/human.py`, runs two parts of it in the container of a
-trajectory of the arm `yesmerge`, with Python's standard library only:
-
-    python3 - <the primary checkout> --trust-only
-    python3 - <the primary checkout> --answer <the message>
-
-`--trust-only` answers the first-run screens and the trust question of the checkout and of its
-worktrees folder. `--answer` types the message into a new session in the checkout, and waits for
-the turn-end line of its turn. Each exits 1 when its session fails."""
+`gh`, `git`, `go` and `claude`, and reads the transcripts of Claude Code."""
 
 import argparse
 import base64
@@ -802,16 +792,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Play the human through the four scenario issues of the Go sample.")
     parser.add_argument("checkout", type=Path, help="the primary checkout of the Go sample")
     parser.add_argument("--limit", type=float, default=DEFAULT_LIMIT_MINUTES, help="the run's time limit in minutes")
-    only = parser.add_mutually_exclusive_group()
-    only.add_argument("--trust-only", action="store_true", help="only trust the checkout and its worktrees folder")
-    only.add_argument("--answer", metavar="MESSAGE", help="only type MESSAGE into a new session in the checkout")
     options = parser.parse_args(arguments)
     checkout: Path = options.checkout.resolve()
     deadline = time.monotonic() + options.limit * 60
-    if options.answer is not None:
-        return 0 if answer(checkout, options.answer, deadline) else 1
-    if options.trust_only:
-        return 0 if trust_the_checkout(checkout, deadline) else 1
     if read_json(["gh", "issue", "list", "--state", "all", "--limit", "1", "--json", "number"], checkout) != []:
         raise SystemExit("fail new repository: the repository holds an issue already, or gh failed")
     write_data_file()
