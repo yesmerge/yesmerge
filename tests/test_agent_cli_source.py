@@ -41,6 +41,19 @@ AGY_AT_THE_USAGE_LIMIT = (
     f"error: Individual quota reached. Please upgrade your subscription. {AGY_RESET}\n"
     'AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached.","error_code":429}\n',
 )
+#: The standard output and the standard error of the prompt of `codex` at the usage limit on 2026-12-30,
+#: without the lines of the header. Codex exited 1.
+CODEX_AT_THE_USAGE_LIMIT = (
+    "",
+    "OpenAI Codex v0.180.0\n--------\nuser\nReply with exactly: OK\n"
+    + (
+        "ERROR: You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit "
+        "https://chatgpt.com/settings/usage to purchase more credits or try again at 6:30 PM.\n"
+    )
+    * 2,
+)
+#: What the prompt of `codex` printed on its standard error on 2026-12-31, without a sign-in. Codex exited 1.
+CODEX_WITHOUT_A_SIGN_IN = "Error: Not logged in. Run `codex login` or set CODEX_API_KEY.\n"
 #: The answer of the prompt of `agy` that stopped with another error.
 AGY_OTHER_ERROR = (
     '{"conversation_id":"","status":"ERROR","response":"","error":"The model is unavailable.",'
@@ -337,6 +350,8 @@ def test_the_sign_ins_run_one_prompt_per_cli_each_in_a_folder_of_its_own(
         ("agy", finished(3, *AGY_AT_THE_USAGE_LIMIT), "WARNING", "stopped at the usage limit"),
         ("agy", finished(0, *AGY_AT_THE_USAGE_LIMIT), "WARNING", "stopped at the usage limit"),
         ("agy", finished(3, AGY_OTHER_ERROR), "ERROR", "exited 3"),
+        ("codex", finished(1, *CODEX_AT_THE_USAGE_LIMIT), "WARNING", "stopped at the usage limit"),
+        ("codex", finished(1, "", CODEX_WITHOUT_A_SIGN_IN), "ERROR", "exited 1"),
         ("codex", finished(1, *AGY_AT_THE_USAGE_LIMIT), "ERROR", "exited 1"),
     ],
 )

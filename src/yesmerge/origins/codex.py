@@ -29,6 +29,13 @@ WEB_SEARCH = "live"
 #: version, which it writes at its start. Each reviewer log of 2026-11-14 whose `codex exec` hung at
 #: its start held 0 bytes after 3600 s.
 FIRST_OUTPUT_SECONDS = 60
+#: The start of the last line of a log, before a token count, when Codex stopped at the usage limit of
+#: the subscription.
+_USAGE_LIMIT_LINE = "ERROR: You’ve hit your usage limit"
+#: The line by which Codex announces the token count of a run on the next line, such as `107,903`. A finished
+#: run prints its answer after the count. A run that used tokens before it stopped at the usage limit ends its
+#: log with the count, as the log of a Codex run showed on 2026-11-19.
+_TOKEN_COUNT_LINE = "tokens used"
 
 
 class ExecRun(FrozenModel):
@@ -56,6 +63,22 @@ def session_id_of_log(log: str) -> str | None:
     line = next((line for line in log.splitlines() if "session id" in line), None)
     found = None if line is None else _SESSION_ID.search(line)
     return None if found is None else found.group()
+
+
+def at_usage_limit(log: str) -> bool:
+    """Whether the text of a run's log says that the run stopped at the usage limit of the
+    subscription. The log also holds the text that the run read, such as a diff, so only the last line
+    before the token count can say it."""
+    return _last_line_before_token_count(log).startswith(_USAGE_LIMIT_LINE)
+
+
+def _last_line_before_token_count(log: str) -> str:
+    """The last line of `log` that holds more than white space, or the empty string. A token count that
+    ends the log, the line `_TOKEN_COUNT_LINE` and the count, does not count as a line."""
+    lines = [line for line in log.splitlines() if line.strip()]
+    if lines[-2:-1] == [_TOKEN_COUNT_LINE] and lines[-1].replace(",", "").isdigit():
+        lines = lines[:-2]
+    return lines[-1] if lines else ""
 
 
 class _Totals(BaseModel):

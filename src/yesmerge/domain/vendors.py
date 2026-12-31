@@ -23,9 +23,7 @@ class VendorRules:
     `session_id_at_start` marks a CLI that starts with the session id that YesMerge gives it. A CLI
     without it names its own id in its log. `fetches_the_base` marks a run that cannot fetch the base
     branch itself, so that the launch fetches the branch for the run's diff. `log_names_denied_calls`
-    marks a log that names each call the reviewer's settings file denied. `usage_limit_line` is the
-    start of the last line of the log, before a token count, when the vendor's CLI stopped at the usage limit of the
-    subscription, or None when YesMerge knows no such line. `commands_denied` marks a run
+    marks a log that names each call the reviewer's settings file denied. `commands_denied` marks a run
     whose settings deny every command and every file write, in place of a sandbox. The launch gives
     such a run the PR's diff as a file, and drops its findings when the checkout changed during the run.
     `substitute` is the vendor whose run substitutes a failed run of round 2. `round1_required` marks the run that round 1 cannot
@@ -44,7 +42,6 @@ class VendorRules:
     session_id_at_start: bool
     fetches_the_base: bool
     log_names_denied_calls: bool
-    usage_limit_line: str | None
     commands_denied: bool
     substitute: Vendor
     round1_required: bool
@@ -67,7 +64,6 @@ VENDORS: dict[Vendor, VendorRules] = {
         session_id_at_start=True,
         fetches_the_base=False,
         log_names_denied_calls=True,
-        usage_limit_line=None,
         commands_denied=False,
         substitute="codex",
         round1_required=True,
@@ -85,7 +81,6 @@ VENDORS: dict[Vendor, VendorRules] = {
         session_id_at_start=False,
         fetches_the_base=True,
         log_names_denied_calls=False,
-        usage_limit_line="ERROR: You’ve hit your usage limit",
         commands_denied=False,
         substitute="claude",
         round1_required=False,
@@ -107,7 +102,6 @@ VENDORS: dict[Vendor, VendorRules] = {
         session_id_at_start=False,
         fetches_the_base=True,
         log_names_denied_calls=False,
-        usage_limit_line=None,
         commands_denied=True,
         substitute="claude",
         round1_required=False,

@@ -29,10 +29,6 @@ FailedEnd = Literal["start", "timeout", "no-output", "memory", "denied", "quota"
 _MEMORY_KILL = None if current_platform() == "windows" else -signal.SIGKILL
 #: The text by which `claude.log` says that the settings file of the reviewer refused a call.
 _DENIED_CALL = "has been denied"
-#: The line by which Codex announces the token count of a run on the next line, such as `107,903`. A finished
-#: run prints its answer after the count. A run that used tokens before it stopped at the usage limit ends its
-#: log with the count, as the log of a Codex run showed on 2026-11-19.
-_TOKEN_COUNT_LINE = "tokens used"
 #: The count of launches that ended under memory pressure after which the launch starts the challenger.
 MEMORY_LAUNCH_LIMIT = 3
 
@@ -69,9 +65,9 @@ class EarlierLaunches:
 def failed_end(run: ArmRun, log: str) -> FailedEnd:
     """How the failed launch of `run` ended, by its exit status, by whether YesMerge killed the run at
     its time limit or at its first-output limit, and by the text of its `log`. Only a log that the
-    vendor table marks names a denied call, such as the log of a Claude run. A Codex log also holds
-    the text that the reviewer read, such as the diff, so only the log's last line before its token
-    count can name the usage limit."""
+    vendor table marks names a denied call, such as the log of a Claude run. A run that stopped at the
+    usage limit ends in `error` here, because `at_usage_limit` of `yesmerge.cli.vendor_origins` reads
+    that stop."""
     if run.timed_out:
         return "timeout"
     if run.no_first_output:
@@ -79,8 +75,6 @@ def failed_end(run: ArmRun, log: str) -> FailedEnd:
     if run.exit_status == _MEMORY_KILL:
         return "memory"
     rules = VENDORS[run.vendor]
-    if rules.usage_limit_line is not None and _last_line_before_token_count(log).startswith(rules.usage_limit_line):
-        return "quota"
     return "denied" if rules.log_names_denied_calls and _DENIED_CALL in log else "error"
 
 
@@ -88,15 +82,6 @@ def run_status(end: FailedEnd) -> RunStatus:
     """The status of the review run that a failed launch with `end` records: `timeout` and `quota` keep
     their name, and every other end records `error`."""
     return _STATUS_OF_END.get(end, "error")
-
-
-def _last_line_before_token_count(log: str) -> str:
-    """The last line of `log` that holds more than white space, or the empty string. A token count that
-    ends the log, the line `_TOKEN_COUNT_LINE` and the count, does not count as a line."""
-    lines = [line for line in log.splitlines() if line.strip()]
-    if lines[-2:-1] == [_TOKEN_COUNT_LINE] and lines[-1].replace(",", "").isdigit():
-        lines = lines[:-2]
-    return lines[-1] if lines else ""
 
 
 def launches_again(run: FailedRun, ends: Sequence[FailedEnd], newest_model: str) -> bool:

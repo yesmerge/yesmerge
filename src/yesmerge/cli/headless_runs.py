@@ -428,9 +428,9 @@ def _on_its_week(started: ChallengeRun, failed: RunReport | None) -> ChallengeRu
 
 
 def stopped_at_usage_limit(model: str, log: str) -> bool:
-    """Whether the run of `model` whose log holds the text `log` stopped at the usage limit, as the
-    answer that the vendor's CLI printed says. False for a vendor whose printed answer says no such
-    thing, such as Claude."""
+    """Whether the run of `model` whose log holds the text `log` stopped at the usage limit, as
+    `at_usage_limit` of the vendor's origin reads the log. False for a vendor without such a reader,
+    such as Claude."""
     origin = _vendor_origin(model)
     reads = None if origin is None else origin.at_usage_limit
     return reads is not None and reads(log)

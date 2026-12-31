@@ -53,8 +53,7 @@ class VendorOrigin:
     records of Claude Code cover. YesMerge stops a run whose logs are still empty after `first_output_seconds`. The value is None for
     a CLI without such a limit, such as `claude -p`.
     `at_usage_limit` says from the text of a run's log whether the run stopped at the usage limit of the
-    subscription, for a CLI whose printed answer says it, such as `agy`. It is None for a CLI whose last
-    line of the log says it, as `usage_limit_line` of `yesmerge.domain.vendors` names the line.
+    subscription, and is None for a CLI without such a reader, such as `claude -p`.
     `servers_unavailable` says from the text of a run's log whether the servers of the run's model were
     unavailable, for a CLI whose printed answer says it, such as `agy`, and is None for every other CLI."""
 
@@ -252,7 +251,7 @@ VENDOR_ORIGINS: dict[Vendor, VendorOrigin] = {
         usage_by_model=_codex_usage,
         session_usage=_codex_session_usage,
         first_output_seconds=codex.FIRST_OUTPUT_SECONDS,
-        at_usage_limit=None,
+        at_usage_limit=codex.at_usage_limit,
         servers_unavailable=None,
     ),
     "gemini": VendorOrigin(

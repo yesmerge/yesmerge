@@ -160,7 +160,7 @@ AGENT_CLIS = (
         team_id="2DC432GLL2",
         install_folder_above=1,
         sign_in_failure_level="ERROR",
-        at_usage_limit=None,
+        at_usage_limit=codex.at_usage_limit,
     ),
     AgentCli(
         name="agy",
