@@ -28,6 +28,10 @@ jobs:
   tests:
     if: github.repository_owner == 'yesmerge'
     timeout-minutes: 35
+    # GitHub often finds no machine for a macOS job, and such a job must not turn the run red. No run has shown
+    # yet that `continue-on-error` covers a job that GitHub cancelled in the queue. It hides a macOS job that
+    # really failed too, so the job `results` turns the run red for that job.
+    continue-on-error: &macos_only ${{ matrix.os == 'macos-latest' }}
     strategy:
       # Each platform reports its own failures, also when another platform fails.
       fail-fast: false
@@ -89,6 +93,7 @@ jobs:
   platform-check:
     if: github.repository_owner == 'yesmerge'
     timeout-minutes: 10
+    continue-on-error: *macos_only
     strategy:
       fail-fast: false
       matrix:
@@ -164,10 +169,11 @@ jobs:
       - name: Uninstall YesMerge, and check that nothing is left behind
         run: uv run python scripts/platform_check.py uninstall
 
-  # GitHub cancels a macOS job that finds no hosted machine within 15 minutes, and the whole run then counts as
-  # failed. This job warns on each job that was cancelled before its first step, which a person can also cause.
+  # GitHub cancels a macOS job that finds no hosted machine within 15 minutes. This job warns on each job that
+  # was cancelled before its first step, which a person can also cause.
   # The job is red when a job of the run failed, and also when a step of this job fails, which its log then shows.
-  # So a red run with a green job results had no failed job.
+  # Only this job turns the run red for a macOS job that failed, because `continue-on-error` hides the failure
+  # from the run. A red run with a green job results had no failed job.
   # A pull request runs no macOS job.
   results:
     if: always() && github.event_name == 'push' && github.repository_owner == 'yesmerge'
