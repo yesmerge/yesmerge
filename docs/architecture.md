@@ -566,7 +566,8 @@ Commands that read, print or set up:
   `log-error` issue for the new error signatures, and once a week files the direction issues of the
   signal `repeated-problems` of the week before.
 - vendor step: the step of the pass, after the health step, that files the weekly `vendor-check`
-  issue of each project whose `yesmerge.toml` holds a `[vendors]` section.
+  issue of each project whose `yesmerge.toml` holds a `[vendors]` section. The issue's worker writes the
+  week's vendor report, `~/.local/share/yesmerge/vendor-reports/<owner>/<repo>/<report Sunday>.md`.
 - release step: the step of the pass, after the vendor step, that files the weekly `release` issue of
   each project whose `yesmerge.toml` holds a `[release]` section. Its worker follows the document
   that `[release] steps` names, which is `docs/releasing.md` in this repository.

@@ -1,8 +1,9 @@
 """The vendor step of the runner pass, for a project whose `yesmerge.toml` holds a `[vendors]` section.
 From Sunday 06:00, the step files the week's vendor-check issue once, as
 `yesmerge.cli.weekly_issue` says. The issue's body is the prompt `vendors/weekly_check.md`, and an
-ordinary worker of the runner follows it: the worker checks the AI vendors that the project uses, and
-files one backlog issue for each change that it finds. The prompt names the day since which the
+ordinary worker of the runner follows it: the worker checks the AI vendors that the project uses,
+files one backlog issue for the work that each change asks for, writes the week's report file below
+`VENDOR_REPORTS`, and sends a notice every week. The prompt names the day since which the
 worker reads the vendors' pages: the local day on which the newest vendor-check issue closed as
 completed. In a moved issue, the prompt names the project's public repository and its primary
 checkout, from which the worker reads the code, files each task and sends the notice."""
@@ -20,6 +21,7 @@ from yesmerge.config import issue_repository
 from yesmerge.domain.backlog import HUMAN_ACTION_LABEL, URGENT_LABEL
 from yesmerge.domain.health import MovedIssue, ReportWeek, report_week
 from yesmerge.models.github import ListedIssue
+from yesmerge.names import TOOL_NAME
 from yesmerge.project import VendorsSection
 from yesmerge.prompts import filled_prompt
 
@@ -28,6 +30,9 @@ VENDOR_CHECK_LABEL = "vendor-check"
 #: The row of `health_cursors` that holds the first day of the newest week whose vendor-check issue
 #: the step filed or found.
 VENDOR_CURSOR = "vendor check"
+#: The folder of the vendor reports, with one folder per repository below it, as the prompt names it. An
+#: add-on that shows the reports reads the files `<owner>/<repo>/<report Sunday>.md` of this folder.
+VENDOR_REPORTS = f"~/.local/share/{TOOL_NAME}/vendor-reports"
 #: How far back the first check of a project reads the vendors' pages.
 FIRST_CHECK_SPAN = timedelta(days=90)
 #: The name that starts each line that the step prints.
@@ -75,6 +80,7 @@ class VendorCheck:
             pin_files=pin_files_text(self.section.pin_files),
             human_action_label=HUMAN_ACTION_LABEL,
             urgent_label=URGENT_LABEL,
+            report_file=f"{VENDOR_REPORTS}/{self.repo}/{check_day}.md",
             notice_key=f"vendor-check:{check_day}",
             issue_repo=self.repo if self.moved is None else self.moved.issue_repo,
             moved_issue=self._moved_text(),
