@@ -4,7 +4,7 @@ This page explains each feature of YesMerge: what the feature does, why it exist
 you control and where it stops. [The README](../README.md) and [yesmerge.dev](https://yesmerge.dev)
 give the short tour. [The manual](manual.md) describes each command, setting and file.
 
-The features stand in the order of the development cycle. Each stage below names its letter in the
+The features stand in the order of the development cycle. Each stage below names its place in the
 cycle standard, the document that the agents follow.
 
 | Stage | Features |
@@ -27,6 +27,9 @@ This map shows the parts and where they run:
 </picture>
 
 ## Plan
+
+The sections *Working a backlog issue*, *Splitting a goal* and *Filing a backlog issue* of the cycle
+standard.
 
 ### Backlog on GitHub
 
@@ -263,8 +266,9 @@ Each PR has a tier. A PR at tier auto merges without you. A PR at tier human wai
 - **You control**: Most items take `human` or `auto`. You can add your own items, such as each change
   under `src/billing/`. A new project starts with `approve_every_pr = true`, so every PR waits for you
   until you remove the line.
-- **Limits**: The gate itself finds a protected path, a migration file and a binary file. For an item in
-  words, such as "significant changes in the UI", it relies on the judgment of the agent.
+- **Limits**: The gate itself finds a protected path, a path of your own items and a binary file. For
+  every other item, such as a schema migration or a UI change, it relies on the judgment of the agent.
+  Add your migrations folder as an own item, and the gate stops each migration.
 - **More**: *[Who approves what](manual.md#who-approves-what)* of the manual.
 
 ### Yes in your own words
@@ -356,7 +360,8 @@ An escape is a defect that a merged PR brought, and that a later PR repaired.
 - **How it works**: Each repair PR names the PR that brought the defect, the stage that should have caught
   it and the cause. The gate refuses a repair PR without this line. `yesmerge escapes` prints the rate per
   tier, the causes and the stages.
-- **You control**: The rate tells you which item of the tier list to switch.
+- **You control**: Compare the rate of tier auto with the rate of tier human. Then read the PRs that
+  brought the defects, and decide which items of the tier list to switch.
 - **Limits**: A defect that nobody noticed is not counted, so the true rate is at least the printed rate.
 - **More**: *[Deliveries](manual.md#deliveries)* of the manual.
 
@@ -437,7 +442,8 @@ YesMerge keeps every fact of the cycle in one SQLite file on your machine.
 - **Why**: You can ask why a PR merged, months later, and no server of ours holds the answer.
 - **How it works**: The file holds the evidence, the findings, the approvals, the deliveries and the
   escapes. A daily job backs it up. `yesmerge sql --readonly` runs your own query.
-- **You control**: `yesmerge uninstall` lists what YesMerge wrote, and removes it with `--yes`.
+- **You control**: `yesmerge uninstall --yes` keeps these records. `yesmerge uninstall --yes --purge`
+  also removes the database, the logs and the machine config.
 - **Limits**: Two machines share no records. The model vendors still get your code from the agents.
 - **More**: *[The backup, the logs and the read-only
   query](manual.md#the-backup-the-logs-and-the-read-only-query)* of the manual.

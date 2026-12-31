@@ -44,6 +44,6 @@
 <text x="846.0" y="262.0" font-size="13" font-weight="normal" text-anchor="start" fill="#9198a1">after your yes</text>
 <path d="M400,318 L400,350 L91,350 L91,205" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#head)"/>
 <text x="245.0" y="343.0" font-size="13" font-weight="normal" text-anchor="middle" fill="#9198a1">a failed check goes back to the agent</text>
-<text x="560.0" y="344.0" font-size="13" font-weight="normal" text-anchor="start" fill="#9198a1">Tier human by default: a schema migration, a destructive operation, a secret,</text>
-<text x="560.0" y="362.0" font-size="13" font-weight="normal" text-anchor="start" fill="#9198a1">spending, a UI change, a binary file, a change to the agents' own rules.</text>
+<text x="560.0" y="344.0" font-size="13" font-weight="normal" text-anchor="start" fill="#9198a1">Tier human by default, such as: a schema migration, a destructive operation,</text>
+<text x="560.0" y="362.0" font-size="13" font-weight="normal" text-anchor="start" fill="#9198a1">a secret, spending, a UI change, a binary file, a change to the agents' own rules.</text>
 </svg>

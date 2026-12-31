@@ -15,16 +15,22 @@ function show(selected) {
   }
 }
 
+// The address follows the visitor's choice, so that a copied link opens the same stage.
+function select(tab) {
+  history.replaceState(null, "", tab.getAttribute("href"));
+  show(tab);
+}
+
 function step(event) {
   const move = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
   const position = tabs.indexOf(event.currentTarget);
   if (event.key === " ") {
     event.preventDefault();
-    show(event.currentTarget);
+    select(event.currentTarget);
   } else if (move) {
     event.preventDefault();
     const next = tabs[(position + move + tabs.length) % tabs.length];
-    show(next);
+    select(next);
     next.focus();
   }
 }
@@ -47,8 +53,7 @@ for (const tab of tabs) {
   tab.addEventListener("keydown", step);
   tab.addEventListener("click", (event) => {
     event.preventDefault();
-    history.replaceState(null, "", tab.getAttribute("href"));
-    show(tab);
+    select(tab);
   });
 }
 show(tabs.find((tab) => panelOf(tab).id === FIRST_STAGE));
