@@ -1,7 +1,6 @@
 """The job `results` of `.github/workflows/tests.yml`: it shows which jobs of the run failed and which jobs
 never started. GitHub cancels a job that finds no hosted machine, such as a macOS job
-after 15 minutes in the queue, and the whole run then counts as failed. Such a job ends `cancelled`
-before its first step, so no test ran on it. A job that a person cancelled before its first step looks
+after 15 minutes in the queue. Such a job ends `cancelled` before its first step, so no test ran on it. A job that a person cancelled before its first step looks
 the same, so the script names both as a job that never started.
 
 The script reads the jobs of the run from standard input, as `gh api --paginate --slurp` prints the
