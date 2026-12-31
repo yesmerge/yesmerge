@@ -693,3 +693,66 @@ def test_a_schtasks_or_powershell_call_that_replaces_changes_or_deletes_a_job_of
     command: str, rule: str, guard_context: GuardContext
 ) -> None:
     assert verdict_of(command, guard_context) == ("warn" if rule else "allow", rule)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "launchctl bootout gui/501/com.yesmerge.runner",
+        "launchctl bootout gui/$(id -u)/com.yesmerge.runner 2>/dev/null || true",
+        'launchctl bootout "gui/$(id -u)/com.yesmerge.runner"',
+        "launchctl bootout gui/`id -u`/com.yesmerge.runner",
+        "launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.yesmerge.backup.plist",
+        "bash -c 'launchctl bootout gui/$(id -u)/com.yesmerge.runner'",
+        "for job in runner backup; do launchctl bootout gui/501/com.yesmerge.$job; done",
+        "launchctl disable user/501/com.yesmerge.dashboard",
+        "launchctl unload -w ~/Library/LaunchAgents/com.yesmerge.runner.plist",
+        "/bin/launchctl remove com.yesmerge.runner",
+        "launchctl bootout gui/501",
+        "launchctl bootout gui/$(id -u)",
+        "launchctl unload ~/Library/LaunchAgents",
+        "launchctl unload ~/Library/LaunchAgents/*.plist",
+        "systemctl --user disable --now yesmerge-runner.timer",
+        "systemctl --user stop yesmerge-dashboard",
+        "systemctl stop --user other.service yesmerge-backup.timer",
+        "systemctl --user --runtime mask yesmerge-runner.service",
+        "systemctl --user stop 'yesmerge*'",
+        "systemctl --user stop '*.timer'",
+    ],
+)
+def test_a_launchctl_or_systemctl_call_that_stops_a_job_of_yesmerge_is_warned(
+    command: str, guard_context: GuardContext
+) -> None:
+    assert verdict_of(command, guard_context) == ("warn", "scheduled-task")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "launchctl",
+        "launchctl list",
+        "launchctl list | grep com.yesmerge.",
+        "launchctl print gui/501/com.yesmerge.runner",
+        "launchctl print gui/$(id -u)/com.yesmerge.runner",
+        "launchctl print-disabled gui/501",
+        "launchctl kickstart -k gui/501/com.yesmerge.dashboard",
+        "launchctl bootout",
+        "launchctl bootout gui/501/com.shopapp.yesmerge",
+        "launchctl bootout gui/501 ~/Library/LaunchAgents/com.shopapp.web.plist",
+        "launchctl bootout gui/$(id -u)/com.shopapp.web; launchctl print gui/501/com.yesmerge.runner",
+        "launchctl bootout gui/501/com.yesmerge.runner --help",
+        "systemctl",
+        "systemctl --user",
+        "systemctl --user status yesmerge-runner.timer",
+        "systemctl --user show yesmerge-runner.service --property=ActiveState",
+        "systemctl --user list-timers 'yesmerge-*'",
+        "systemctl --user restart yesmerge-dashboard.service",
+        "systemctl --user stop",
+        "systemctl --user stop shop-web.service",
+        "systemctl stop yesmerge-runner.timer",
+    ],
+)
+def test_a_launchctl_or_systemctl_call_that_stops_no_job_of_yesmerge_is_allowed(
+    command: str, guard_context: GuardContext
+) -> None:
+    assert verdict_of(command, guard_context) == ("allow", "")
