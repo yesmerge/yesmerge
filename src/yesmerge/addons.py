@@ -60,8 +60,8 @@ class AddonTab(FrozenModel):
     its endpoint, a FastAPI endpoint function that returns an `AddonPage`. The core puts the page in
     the page frame. The tab bar lists the tabs of the add-ons in name order, before the Terms tab.
     `count` returns the number that the tab bar shows beside the label, such as the count of unread
-    reports. The tab bar shows no number for 0 and for a tab without `count`. Each page of the
-    dashboard calls `count`, so it must return fast."""
+    reports. The tab bar shows the number only when it is above 0. Each page of the dashboard
+    calls `count`, so it must return fast."""
 
     label: str = Field(min_length=1)
     path: str = Field(pattern=_PATH_PATTERN)
