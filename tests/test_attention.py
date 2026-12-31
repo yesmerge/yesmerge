@@ -66,7 +66,7 @@ def test_a_notice_of_a_key_goes_once_with_its_text(
     text = "PR #641 waits for your yes"
     assert run(capsys, "notify", "pr:641", "--text", text) == "pr:641: sent the banner and the Slack line"
     assert run(capsys, "notify", "pr:641", "--text", text) == "pr:641: its notice went out already"
-    assert fake_desktop.banners == fake_slack.lines == [text]
+    assert fake_desktop.banners == fake_slack.lines == [f"acme/widget: {text}"]
     notified = item("pr:641")
     assert notified is not None
     assert notified.notified_at is not None
@@ -83,7 +83,7 @@ def test_a_report_without_a_webhook_exits_0_and_names_the_missing_slack_variable
         "health-report:2026-11-16: found no Slack webhook in SLACK_YESMERGE_REPORTS_WEBHOOK_URL, so the notice"
         " reaches no Slack channel"
     )
-    assert fake_desktop.banners == ["the week"]
+    assert fake_desktop.banners == ["acme/widget: the week"]
 
 
 @pytest.mark.parametrize(
@@ -107,7 +107,7 @@ def test_a_decision_notice_names_the_branch_of_the_sessions_newest_lease(  # noq
     add_lease("s-2", "plan/T9", 5)
     stop_key = stop_item_key(item_key, DECISION)
     assert run(capsys, "notify", "--session", "s-1", "--text", DECISION) == f"{stop_key}: sent the banner"
-    assert fake_desktop.banners == [f"{DECISION} ({item_key})"]
+    assert fake_desktop.banners == [f"acme/widget: {DECISION} ({item_key})"]
     assert item(stop_key) is not None
 
 
@@ -126,7 +126,10 @@ def test_a_decision_of_a_new_text_is_a_new_stop_and_the_same_text_goes_once(
     later = "a second decision waits for you"
     for text in (DECISION, DECISION, later):
         run(capsys, "notify", "--session", "s-1", "--text", text)
-    assert fake_desktop.banners == [f"{DECISION} (decision:plan/T7)", f"{later} (decision:plan/T7)"]
+    assert fake_desktop.banners == [
+        f"acme/widget: {DECISION} (decision:plan/T7)",
+        f"acme/widget: {later} (decision:plan/T7)",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -192,7 +195,7 @@ def test_a_link_gives_the_notice_of_a_key_the_button_of_the_report(
     printed = run(capsys, "notify", "health-report:2026-11-29", "--text", "a summary", "--link", page)
     assert printed == "health-report:2026-11-29: sent the banner and the Slack line"
     button = {"type": "button", "text": {"type": "plain_text", "text": "Open the report"}, "url": page}
-    section = {"type": "section", "text": {"type": "plain_text", "text": "a summary"}}
+    section = {"type": "section", "text": {"type": "plain_text", "text": "acme/widget: a summary"}}
     assert fake_slack.blocks == [[section, {"type": "actions", "elements": [button]}]]
 
 

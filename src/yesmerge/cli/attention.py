@@ -14,7 +14,8 @@ from yesmerge.store.notice_clocks import decision_key
 def notify(  # noqa: PLR0913 -- a bundle of the five arguments would serve only this one command
     key: str | None, session_id: str | None, text: str, notice_class: NoticeClass | None, link: str | None
 ) -> int:
-    """Send the item's notice, once per item. The item of a decision is one stop of the named
+    """Send the item's notice, once per item. Each notice starts with the project's repository, because
+    every project shares the Slack channels and the banner. The item of a decision is one stop of the named
     session, named by the text, so a new text sends a new notice. The notice of a decision ends with
     the key the session resolves to, which names the branch of its newest lease, and has the class
     Needs you. The notice of a key has the class Report, because the prompts that name a key send
@@ -26,18 +27,19 @@ def notify(  # noqa: PLR0913 -- a bundle of the five arguments would serve only 
         raise YesMergeError("--link names the report of a key, so a notice of --session takes no --link")
     timeout = load_machine_config().call_timeout_seconds
     with project_database() as (connection, project):
+        project_text = f"{project.repo}: {text}"
         if session_id is not None:
             waits_for = decision_key(connection, project.id, session_id)
             item_key = stop_item_key(waits_for, text)
             notice = Notice(
                 item_key=item_key,
-                text=f"{text} ({waits_for})",
+                text=f"{project_text} ({waits_for})",
                 notice_class=notice_class or NoticeClass.NEEDS_YOU,
             )
         elif key is not None:
             notice = Notice(
                 item_key=key,
-                text=text,
+                text=project_text,
                 notice_class=notice_class or NoticeClass.REPORT,
                 link=None if link is None else NoticeLink(name="the report", url=link),
             )
