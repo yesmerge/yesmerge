@@ -1866,7 +1866,8 @@ such id, so its notice links no session. A failed read goes to the hook log, and
 without the session.
 
 At its end, each runner pass that is not a dry run sends the notice of each launch note of each
-project whose runner switch is on, under the item `launch:<branch>`. The pass skips a note
+project whose runner switch is on, under the item `launch:<branch>`. The notice starts with the
+project's repository, such as `acme/widget: backlog/12 did not launch`. The pass skips a note
 when the branch has no open work item and the branch's newest work item closed after the note was
 written. It also skips
 every throttled note, because a throttle ends without the human. The runner throttles a launch at

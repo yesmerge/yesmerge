@@ -56,15 +56,18 @@ def send_launch_notice(connection: Connection, project: Project, note: LaunchNot
     """Send the notice of the launch note, once per note and kind. A capped branch needs the human,
     and a failed launch is only to watch. Return False when a send failed."""
     notice_class = NoticeClass.NEEDS_YOU if note.kind == "capped" else NoticeClass.WATCH
-    notice = Notice(item_key=launch_item_key(note.branch), text=_launch_notice_text(note), notice_class=notice_class)
+    notice = Notice(
+        item_key=launch_item_key(note.branch), text=_launch_notice_text(project, note), notice_class=notice_class
+    )
     return send_notice(connection, project, notice, timeout)
 
 
-def _launch_notice_text(note: LaunchNote) -> str:
-    """The notice of a launch note, with the last line of its reason, which names what failed."""
+def _launch_notice_text(project: Project, note: LaunchNote) -> str:
+    """The notice of a launch note, with the last line of its reason, which names what failed. The notice
+    starts with the project's repository, because every project shares the Slack channels and the banner."""
     last_line = note.reason.rsplit("\n", 1)[-1]
     reason = last_line if len(last_line) <= _REASON_CHARACTERS else f"{last_line[: _REASON_CHARACTERS - 1]}…"
-    text = f"{note.branch} did not launch, {note.kind} since {local_time(note.since)}: {reason}"
+    text = f"{project.repo}: {note.branch} did not launch, {note.kind} since {local_time(note.since)}: {reason}"
     if note.kind == "capped":
         return f"{text}. Only the human clears it: yesmerge note clear {note.branch} --reason <why>"
     return text
