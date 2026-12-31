@@ -1,11 +1,9 @@
 """The helpers that run a container of Docker: the calls of Docker, the wait for the container's
 systemd, the token files that the container gets, and the quote of a failed output.
 
-`scripts/linux_scenario.py` and the benchmark's driver, `benchmark/`, import every helper.
-`scripts/platform_check.py` imports `last_lines` for its case lines too. Each program imports this
-module by its name `container_tools`. The scripts find it beside themselves. The benchmark finds it
-because the editable install of `uv run` puts `scripts/` on the path, as `dev-mode-dirs` of
-`pyproject.toml` says."""
+`scripts/linux_scenario.py` imports the helpers, and `scripts/platform_check.py` imports `last_lines`
+for its case lines too. Each script imports this module by its name `container_tools`, and finds it
+beside itself."""
 
 import subprocess
 from pathlib import Path
