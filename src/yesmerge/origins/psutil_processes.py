@@ -74,8 +74,7 @@ def working_folders(timeout: float) -> dict[int, Path]:
 
 
 def socket_inputs(timeout: float) -> set[int]:
-    """The pid of each process of this user whose link `/proc/<pid>/fd/0` names a socket. Windows gives
-    no such reading, so the set is empty there."""
+    """The pid of each process of this user whose link `/proc/<pid>/fd/0` names a socket."""
     del timeout
     if current_platform() == "windows":
         return set()
@@ -86,8 +85,7 @@ def socket_inputs(timeout: float) -> set[int]:
 def stack_tops(pids: Sequence[int], timeout: float) -> dict[int, str]:
     """The top frames from `/proc/<pid>/wchan`, the kernel function in which the process waits: `read`
     for a wait in a read of a socket, and the function's name for any other wait, such as
-    `hrtimer_nanosleep`. The file gives `0` for a process that waits in no kernel function. Windows
-    gives no such reading, so the map is empty there."""
+    `hrtimer_nanosleep`. The file gives `0` for a process that waits in no kernel function."""
     del timeout
     if current_platform() == "windows":
         return {}
@@ -125,7 +123,6 @@ def physical_memory(timeout: float) -> PhysicalMemory:
 
 
 def memory_pressure(timeout: float) -> None:
-    """None, because Linux and Windows have no level that matches the one of macOS."""
     del timeout
 
 

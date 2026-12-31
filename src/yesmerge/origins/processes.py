@@ -67,8 +67,9 @@ def stack_tops(pids: Sequence[int], timeout: float) -> dict[int, str]:
 
 
 def holders(file: Path, timeout: float) -> set[int]:
-    """The pid of each process that holds the file open or runs it as its program. A file that does not
-    exist has none."""
+    """The pid of each process that holds the file open or runs it as its program. On macOS the reading
+    covers every process that this user may read, and elsewhere the processes of this user. A file that
+    does not exist has none."""
     return _readings().holders(file, timeout)
 
 
@@ -129,8 +130,8 @@ def is_alive(pid: int, started_at: datetime, timeout: float) -> bool:
 
 
 def footprints(timeout: float) -> dict[int, int]:
-    """The memory in bytes that each process holds, by pid: the physical footprint on macOS, and the
-    unique set size elsewhere."""
+    """The memory in bytes that a process holds, by pid: the physical footprint of every process on the
+    machine on macOS, and the unique set size of each process of this user elsewhere."""
     return _readings().footprints(timeout)
 
 
