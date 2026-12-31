@@ -22,7 +22,7 @@ from yesmerge.domain.guard.production import (
     production_psql,
     production_read,
 )
-from yesmerge.domain.guard.scheduled_jobs import scheduled_task_change, words_past_substitution
+from yesmerge.domain.guard.scheduled_jobs import scheduled_task_change
 from yesmerge.domain.guard.shell import SimpleCommand, simple_commands
 from yesmerge.domain.guard.state import (
     dashboard_approve,
@@ -85,6 +85,11 @@ UNREAD = Verdict(decision="allow", rule=GUARD_UNREAD_RULE, reason="the guard can
 #: The word that makes a program print its usage and exit, so a simple command that holds it gets
 #: no warning.
 HELP_WORD = "--help"
+#: The substitution that names the user in a target of `launchctl`, such as
+#: `gui/$(id -u)/com.yesmerge.runner`, and the variable of the shell with the same value. The reader ends
+#: a simple command at a substitution, so the guard reads the variable in its place.
+_USER_ID_COMMAND = "$(id -u)"
+_USER_ID_VARIABLE = "$UID"
 
 
 def judge_call(tool_name: str, tool_input: Mapping[str, object], context: GuardContext) -> Verdict:
@@ -112,19 +117,16 @@ def judge_command(command: str, context: GuardContext) -> Verdict:
     """The strongest verdict over the simple commands of `command`, each judged in the folder where
     it runs, and of the rule `public-text`, which also reads the heredocs of `command`. A command that
     the reader cannot split is allowed and logged."""
-    commands = simple_commands(command, context)
+    commands = simple_commands(command.replace(_USER_ID_COMMAND, _USER_ID_VARIABLE), context)
     if commands is None:
         return UNREAD
-    verdicts = [
-        _judge_simple(simple, words_past_substitution(commands, index)) for index, simple in enumerate(commands)
-    ]
-    return strongest([*verdicts, public_text(command, commands)]) or ALLOW
+    return strongest([*(_judge_simple(simple) for simple in commands), public_text(command, commands)]) or ALLOW
 
 
-def _judge_simple(command: SimpleCommand, whole_words: list[str]) -> Verdict:
-    """The strongest verdict of every rule on one simple command, whose `whole_words` also hold the words
-    after a substitution that cut the command. A command that holds `--help` gets no warning, a production
-    read gets no warning of a production rule, and the refuse rules still judge both."""
+def _judge_simple(command: SimpleCommand) -> Verdict:
+    """The strongest verdict of every rule on one simple command. A command that holds `--help` gets no
+    warning, a production read gets no warning of a production rule, and the refuse rules still judge
+    both."""
     words, context = command.words, command.context
     written = [Path(target) for target in write_targets(command)]
     destroyed = [Path(target) for target in destroy_targets(command)]
@@ -142,7 +144,7 @@ def _judge_simple(command: SimpleCommand, whole_words: list[str]) -> Verdict:
             plugin_removal(words),
             live_database(words, context),
             dashboard_approve(words),
-            scheduled_task_change(whole_words),
+            scheduled_task_change(words),
             git_write(words, context),
             github(words, context),
             production_migration(words, context),

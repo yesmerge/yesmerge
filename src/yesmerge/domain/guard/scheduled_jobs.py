@@ -4,7 +4,6 @@ the Task Scheduler of Windows, `launchctl` for launchd and `systemctl --user` fo
 
 import re
 
-from yesmerge.domain.guard.shell import SimpleCommand
 from yesmerge.domain.guard.verdicts import RuleText, Verdict, warn
 from yesmerge.names import TOOL_NAME
 
@@ -63,17 +62,6 @@ _SCHEDULED_TASK = RuleText(
     consequence="The job then stops or runs another program, with no pull request and no review by the human.",
     route="Run `yesmerge service install` or `yesmerge service uninstall`, which change every job together.",
 )
-
-
-def words_past_substitution(commands: list[SimpleCommand], index: int) -> list[str]:
-    """The words of the simple command at `index`. When a substitution cut the command, the words after
-    the substitution follow, as `com.yesmerge.runner` of `launchctl bootout gui/$(id -u)/com.yesmerge.runner`.
-    The reader gives the one command inside the substitution, then the rest, whose first word it reads as
-    a program's name, without its folder. When nothing follows the substitution, the words of the next
-    command follow instead."""
-    command = commands[index]
-    rest = commands[index + 2 : index + 3] if command.cut_by_substitution else []
-    return [*command.words, *(word for later in rest for word in later.words)]
 
 
 def scheduled_task_change(words: list[str]) -> Verdict | None:
