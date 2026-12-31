@@ -75,7 +75,7 @@ def notify(capsys: pytest.CaptureFixture[str]) -> tuple[bool, str, str]:
 
 
 def notice(branch: str, kind: str = "failed", reason: str = FAILED) -> str:
-    return f"{branch} did not launch, {kind} since {local_time(SINCE)}: {reason}"
+    return f"acme/widget: {branch} did not launch, {kind} since {local_time(SINCE)}: {reason}"
 
 
 def failed_sends(temporary_state: Path) -> list[dict[str, str]]:
