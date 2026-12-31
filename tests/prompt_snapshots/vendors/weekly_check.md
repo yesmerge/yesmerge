@@ -1,4 +1,4 @@
-Check the AI vendors that <repo> uses for the changes since <since>, file one backlog issue for the work that each change asks for, and write the report of the week. Follow the steps of this issue in place of the development cycle. Write only the report file of step 6, and open no PR.<moved_issue>
+Check the AI vendors that <repo> uses for the changes since <since>. File one backlog issue for the work that each change asks for, and write the report of the week. Follow the steps of this issue in place of the development cycle. Write only the report file of step 6, and open no PR.<moved_issue>
 
 ## The vendors and their pins
 
@@ -17,7 +17,7 @@ Check the AI vendors that <repo> uses for the changes since <since>, file one ba
    - a new model, a new effort level, a change in an API that the project calls, or a new feature that would improve the project, such as a cache
    - a new recommendation or best practice that fits how the project uses the vendor
 
-   A guide does not say when its advice changed. So count as a change also each place where the project differs from what a page or a guide says today, such as a wrong price of a pinned model or a prompt that goes against the vendor's advice.
+   A guide does not say when its advice changed. So count as a change also each place where the project differs from what a page or a guide says today. Examples are a wrong price of a pinned model and a prompt that goes against the vendor's advice.
 
 ## The issues
 
@@ -30,7 +30,7 @@ Give each task one of two kinds:
 
 An edit of a model id is clear when the vendor names the successor model.
 
-A new feature, a recommendation or a best practice asks for a task only when you can name the specific place in the project to change, such as one prompt file. Write every other one only into the report.
+A new feature, a recommendation or a best practice asks for a task only when you can name the place in the project to change, such as one prompt file. Write every other one only into the report.
 
 Read the newest earlier report in the folder of `<report_file>`, when one exists, and search the issues of <repo>, open and closed. A change that an earlier report or an issue already names asks for no new task.
 

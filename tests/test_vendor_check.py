@@ -85,7 +85,7 @@ def test_the_first_pass_of_the_week_files_the_check_s_issue_once(
     assert title == TITLE
     assert fake_github.labels[1] == ["backlog", VENDOR_CHECK_LABEL]
     assert "`[vendors] pin_files` of `yesmerge.toml` names the files that hold pins: `src/app/models.py`." in body
-    assert "uses for the changes since 2026-06-29, file one backlog issue" in body
+    assert "uses for the changes since 2026-06-29. File one backlog issue" in body
     assert "`yesmerge attention notify vendor-check:2026-09-27 --text" in body
     assert "Add `--label urgent` for a task that the retirement date of a pinned model asks for." in body
     assert "- clear: every other task." in body
@@ -99,7 +99,7 @@ def test_the_check_reads_the_vendors_since_the_local_day_of_the_last_completed_c
     fake_github.put_issue(check_issue(2, "closed as not planned", LAST_CHECK_CLOSED + timedelta(days=3)))
     check(project, ProjectConfig(vendors=VENDORS))
     _, body = fake_github.issues[3]
-    assert "uses for the changes since 2026-09-21, file one backlog issue" in body
+    assert "uses for the changes since 2026-09-21. File one backlog issue" in body
     assert "best-practice guides, for these changes since 2026-09-21:" in body
 
 
