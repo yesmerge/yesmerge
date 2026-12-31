@@ -32,9 +32,9 @@ from yesmerge.store.projects import project_of_repo
 
 def answer(target: PullReference, quote: Quote) -> int:
     """Post the human's message that the quote names on the issue or PR `target` of the current folder's
-    project or of another registered project, and record the comment as the human's answer. The message
-    may belong to a checkout of either project. A quote that names no message of the human refuses, as
-    `yesmerge approve` refuses, and posts nothing."""
+    project or of another registered project, and record the comment as the human's answer. The quote
+    check takes both projects as the command's projects. A quote that names no message of the human
+    refuses, as `yesmerge approve` refuses, and posts nothing."""
     timeout = load_machine_config().call_timeout_seconds
     number = target.number
     with project_database() as (connection, current):

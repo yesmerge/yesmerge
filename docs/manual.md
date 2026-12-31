@@ -2617,10 +2617,13 @@ command acts on the project whose repository holds the current folder.
 
 The quote check finds the human's message behind the words an agent quotes. The whole message
 must equal the quote, with each run of whitespace read as one space. The human typed it in the
-last 24 hours, in an interactive session, in a folder of a worktree of one of the command's projects:
-the current folder's project, and for `yesmerge approve` the project of each PR it names. A message
-typed while the model worked counts. A message of a background session never counts. When the
-words are several messages, the refusal lists the time of each, and `--said-at <time>` names one.
+last 24 hours, in an interactive session. A message of the session that runs the command counts,
+whatever folder the session stood in. So does a message that a forked session copied from its first
+session, when the forked session runs the command. A message of another session counts only in a
+folder of a worktree of one of the command's projects: the current folder's project, and for
+`yesmerge approve` the project of each PR or issue it names. The refusal of a message in another
+folder names the folder. A message typed while the model worked counts. A message of a background
+session never counts. When the words are several messages, the refusal lists the time of each, and `--said-at <time>` names one.
 
 - `yesmerge approve <pr>... --quote <words> [--said-at <time>]` records the yes of one message on
   every PR it approved, with each PR's head read live from GitHub. A PR is a number of the current
@@ -2643,7 +2646,7 @@ words are several messages, the refusal lists the time of each, and `--said-at <
 decision brief. The command checks the quote as `yesmerge approve` checks it, posts your whole message
 on issue or PR `<number>` of the current folder's project, and records the comment in the table
 `human_answers`. `<number>` can also be `<owner>/<repo>#<number>` of another registered project. The
-quote check then finds your message in the checkouts of both projects. An agent posts the comment, so only the recorded row proves that the
+quote check then also finds your message in the checkouts of both projects. An agent posts the comment, so only the recorded row proves that the
 comment holds your words. `yesmerge comments` and the prompt of a resumed worker mark such a comment
 `the human, checked by yesmerge answer`, while its text stays as the command posted it.
 

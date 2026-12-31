@@ -1,9 +1,9 @@
 """`yesmerge approve`, `hold` and `approval show`: the human's yes and hold of PRs. Each command
 acts on the project whose repository holds the current folder. `approve` and `hold` find the work
 item of a PR through `work_item_of_pr` of `yesmerge.cli.work_items`, and `approval show` through
-`numbered_work_item_of_pr`. `approve` also takes a PR of another registered project. The quote check finds the human's message in the transcripts of the checkouts
-of the command's projects: the current folder's project, and the project of each PR `approve`
-names."""
+`numbered_work_item_of_pr`. `approve` also takes a PR of another registered project. The quote check
+finds the human's message in the calling session, or in a checkout of the command's projects: the
+current folder's project, and the project of each PR or issue that the command names."""
 
 import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -26,7 +26,8 @@ from yesmerge.domain.approvals import (
     issue_yes_items,
     items_text,
     listed_text,
-    quoted_messages,
+    matching_messages,
+    split_by_place,
     the_quoted_message,
     walked_issues,
 )
@@ -46,6 +47,7 @@ from yesmerge.models.approvals import (
     NewHold,
     NewIssueDecision,
     NewYes,
+    QuotedMessages,
 )
 from yesmerge.models.deliveries import DeliveryFacts
 from yesmerge.models.github import IssueReference, PullReference
@@ -69,9 +71,9 @@ _CLOCK = "%H:%M"
 
 def approve(prs: Sequence[PullReference], quote: Quote) -> int:
     """Record the yes of the quoted message on each PR, with the PR's head read live from GitHub.
-    The PRs may belong to several registered projects. The message may belong to a checkout of the
-    current folder's project or of any PR's project. The command checks every PR before it writes
-    any."""
+    The PRs may belong to several registered projects. The quote check takes the current folder's
+    project and each PR's project as the command's projects. The command checks every PR before it
+    writes any."""
     timeout = load_machine_config().call_timeout_seconds
     now = datetime.now(UTC)
     with project_database() as (connection, current):
@@ -105,9 +107,9 @@ def approve(prs: Sequence[PullReference], quote: Quote) -> int:
 def approve_issues(issues: Sequence[PullReference], quote: Quote, named: Sequence[int]) -> int:
     """Record the yes of the quoted message on each issue, which covers each PR of the issue and of
     every issue below it, except in a project whose `approve_every_pr` is true. The yes covers the
-    default items and the items `named`. The message may belong to a checkout of the
-    current folder's project or of any issue's project. After each row, remove the label `hold` from
-    the issue and post the comment that mirrors the row."""
+    default items and the items `named`. The quote check takes the current folder's project and
+    each issue's project as the command's projects. After each row, remove the label `hold` from the
+    issue and post the comment that mirrors the row."""
     timeout = load_machine_config().call_timeout_seconds
     now = datetime.now(UTC)
     covered = issue_yes_items(named)
@@ -141,7 +143,9 @@ def hold_issues(issues: Sequence[PullReference], quote: Quote | None) -> int:
     now = datetime.now(UTC)
     with project_database() as (connection, current):
         by_project = _issues_by_project(connection, current, issues)
-        typed = [] if quote is None else interactive_messages(_quoted([current, *by_project], quote, now, timeout))
+        typed = (
+            [] if quote is None else interactive_messages(_quoted([current, *by_project], quote, now, timeout).counted)
+        )
         caller = os.environ.get(CALLER_SESSION_VARIABLE, "")
         message = _words(typed[0]) if len(typed) == 1 else HumanWords(said_at=now, words="", said_in_session=caller)
         decision = NewIssueDecision(
@@ -259,7 +263,7 @@ def hold(prs: Sequence[int], quote: Quote | None) -> int:
     now = datetime.now(UTC)
     with project_database() as (connection, project):
         items = {pr: work_item_of_pr(connection, project, pr, timeout) for pr in dict.fromkeys(prs)}
-        typed = [] if quote is None else interactive_messages(_quoted([project], quote, now, timeout))
+        typed = [] if quote is None else interactive_messages(_quoted([project], quote, now, timeout).counted)
         request = NewHold(
             message=_words(typed[0]) if len(typed) == 1 else None,
             caller_session=os.environ.get(CALLER_SESSION_VARIABLE, ""),
@@ -305,27 +309,26 @@ def human_words(quote: Quote | None) -> HumanWords | None:
 
 
 def checked_human_words(quote: Quote) -> HumanWords:
-    """The message of the human that the quote names in a checkout of the current folder's project,
-    checked as `approve` checks it."""
+    """The message of the human that the quote names for the current folder's project, checked as
+    `approve` checks it."""
     with project_database() as (_, project):
         return checked_words_of_project(project, quote)
 
 
 def checked_words_of_project(project: Project, quote: Quote) -> HumanWords:
-    """The message of the human that the quote names in a checkout of `project`, checked as `approve`
-    checks it."""
+    """The message of the human that the quote names for `project`, checked as `approve` checks it."""
     return _words(quoted_message_of_project(project, quote))
 
 
 def quoted_message_of_project(project: Project, quote: Quote) -> HumanMessage:
-    """The whole message of the human that the quote names in a checkout of `project`, refused as
+    """The whole message of the human that the quote names for `project`, refused as
     `the_quoted_message` refuses."""
     return quoted_message_of_projects([project], quote)
 
 
 def quoted_message_of_projects(projects: Iterable[Project], quote: Quote) -> HumanMessage:
-    """The whole message of the human that the quote names in a checkout of one of `projects`,
-    refused as `the_quoted_message` refuses."""
+    """The whole message of the human that the quote names in the calling session or in a checkout of
+    one of `projects`, refused as `the_quoted_message` refuses."""
     return the_quoted_message(_quoted(projects, quote, datetime.now(UTC), load_machine_config().call_timeout_seconds))
 
 
@@ -335,10 +338,12 @@ def _checked_words(projects: Iterable[Project], quote: Quote, now: datetime, tim
     return _words(the_quoted_message(_quoted(projects, quote, now, timeout)))
 
 
-def _quoted(projects: Iterable[Project], quote: Quote, now: datetime, timeout: float) -> list[HumanMessage]:  # noqa: PLR0913
-    """The messages of the window that the quote matches, in the checkouts of the projects."""
+def _quoted(projects: Iterable[Project], quote: Quote, now: datetime, timeout: float) -> QuotedMessages:  # noqa: PLR0913
+    """The messages of the window that the quote matches, split by whether they lie in the calling
+    session or in a checkout of the projects."""
     checkouts = [folder for project in projects for folder in git.worktree_folders(project.primary_checkout, timeout)]
-    return quoted_messages(transcripts.human_messages(now - QUOTE_WINDOW), quote, now, checkouts)
+    matching = matching_messages(transcripts.human_messages(now - QUOTE_WINDOW), quote, now)
+    return split_by_place(matching, checkouts, os.environ.get(CALLER_SESSION_VARIABLE))
 
 
 def _pull_name(current: Project, project: Project, number: int) -> str:

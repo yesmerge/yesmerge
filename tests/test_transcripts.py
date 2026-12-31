@@ -749,6 +749,17 @@ def test_the_human_messages_are_those_of_every_session_since_a_time_each_once(pr
     assert [message.at for message in transcripts.human_messages(AT["absorbed"], projects)][0] == AT["absorbed"]
 
 
+@pytest.mark.parametrize("copied_session", ["659e4c87", "f1"], ids=["first-session-kept", "session-rewritten"])
+def test_a_message_that_a_forked_session_copied_is_one_message_that_both_sessions_hold(
+    tmp_path: Path, copied_session: str
+) -> None:
+    copied = LINES["typed"].replace('"sessionId":"659e4c87"', f'"sessionId":"{copied_session}"')
+    write_lines(tmp_path / "-src-widget" / "659e4c87.jsonl", [LINES["typed"]], time.time())
+    write_lines(tmp_path / "-src-widget" / "f1.jsonl", [copied], time.time())
+    (message,) = transcripts.human_messages(AT["typed"], tmp_path)
+    assert message.held_by == {"659e4c87", "f1"}
+
+
 def test_a_last_line_the_cli_is_still_writing_is_left_out(tmp_path: Path) -> None:
     path = tmp_path / "transcript.jsonl"
     path.write_text(f"{LINES['typed']}\n{LINES['closing'][:40]}")

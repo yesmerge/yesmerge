@@ -36,6 +36,18 @@ class HumanMessage(FrozenModel):
     #: The transcript's own `sessionKind`, such as `bg` for a background session. None for an
     #: interactive session.
     session_kind: str | None
+    #: The sessions whose transcripts hold the message: the session of the message, and each session
+    #: forked from it, whose transcript copies the message. Empty in a message read from one line of a
+    #: transcript, which does not name the file.
+    held_by: frozenset[str] = frozenset()
+
+
+class QuotedMessages(FrozenModel):
+    """The messages of the human that a quote matches, split by whether their place counts."""
+
+    counted: tuple[HumanMessage, ...]
+    #: The messages of another session in a folder outside every checkout of the command's projects.
+    elsewhere: tuple[HumanMessage, ...]
 
 
 class HumanWords(FrozenModel):
