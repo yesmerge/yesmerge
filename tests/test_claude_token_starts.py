@@ -93,17 +93,15 @@ COVERED_STARTERS = {
     ("origins/command.py", "answer_line"),
     ("origins/command.py", "run_until"),
     ("origins/command.py", "run_or_leave_running"),
-    ("origins/command.py", "start_detached"),
     ("origins/command.py", "_shell_status"),
 }
 #: The functions of the package that start a process and never start an agent CLI, each with the
 #: reason.
 STARTERS_OF_NO_AGENT_CLI = {
-    ("origins/command.py", "replace_this_process"): "each caller replaces this process with YesMerge itself",
-    (
-        "origins/command.py",
-        "_start_detached_on_windows",
-    ): "it starts the wrapper whose `_shell_status` starts the command",
+    ("origins/posix_children.py", "replace_this_process"): "each caller replaces this process with YesMerge itself",
+    ("origins/windows_children.py", "replace_this_process"): "each caller replaces this process with YesMerge itself",
+    ("origins/posix_children.py", "start_wrapper"): "it starts the wrapper whose `_shell_status` starts the command",
+    ("origins/windows_children.py", "start_wrapper"): "it starts the wrapper whose `_shell_status` starts the command",
     ("project/commands.py", "run_step"): "it runs a step of the project's `yesmerge.toml` in the project's shell",
     ("origins/claude_setup_token.py", "setup_token_run"): "it starts only `claude setup-token`, which keeps the token",
     ("origins/uv_tool.py", "run_command"): "it starts only uv and the installed program `yesmerge`",

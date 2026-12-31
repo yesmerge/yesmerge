@@ -49,9 +49,8 @@ from yesmerge.models.evidence import CheckName, EvidenceCheck
 from yesmerge.models.github import ADDED_STATUS, NO_SUB_ISSUES, Comment, IssueCloseReason, SubIssueCount
 from yesmerge.models.tier_changes import Tier
 from yesmerge.models.work import Claim, Intake, NewWorkItem
-from yesmerge.origins import command as origin_command
+from yesmerge.origins import child_processes, processes
 from yesmerge.origins import git as origin_git
-from yesmerge.origins import processes
 from yesmerge.project import Step, commands
 from yesmerge.store.deliveries import write_migration_files
 from yesmerge.store.evidence import put_evidence_check
@@ -432,7 +431,7 @@ def test_a_deploy_that_migrates_the_database_hands_the_later_steps_to_the_instal
         raise ReplacedError
 
     monkeypatch.setattr(deliver_command, "run_step", deploy_and_migrate)
-    monkeypatch.setattr(origin_command, "replace_this_process", replaced)
+    monkeypatch.setattr(child_processes, "replace_this_process", replaced)
     capsys.readouterr()
     with pytest.raises(ReplacedError):
         main(["deliver", "7"])

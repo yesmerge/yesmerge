@@ -28,8 +28,8 @@ import re
 from dataclasses import dataclass, field
 
 from yesmerge.domain.runner import WORKER_SIGNED_OUT
+from yesmerge.origins.child_processes import shown_command
 from yesmerge.origins.claude import SESSION_LIST
-from yesmerge.origins.command import shown_command
 from yesmerge.origins.connection import LOST_CONNECTION
 from yesmerge.origins.github import SERVER_FAILURE_STATUS
 from yesmerge.store.logs import LogLevel

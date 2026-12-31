@@ -18,13 +18,12 @@ from typing import Literal
 
 from yesmerge.models import FrozenModel, YesMergeError
 from yesmerge.origins import antigravity, codex, processes, quarantine
+from yesmerge.origins.child_processes import KILLED_EXIT_STATUS, shown_command
 from yesmerge.origins.command import (
     DETACHED_EXIT_LINE,
-    KILLED_EXIT_STATUS,
     CommandTimedOutError,
     detached_exit_status,
     run_to_its_end,
-    shown_command,
     start_detached,
 )
 from yesmerge.origins.connection import LOST_CONNECTION, NETWORK_PROBE_TIMEOUT_SECONDS

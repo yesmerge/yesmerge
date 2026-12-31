@@ -68,7 +68,7 @@ from yesmerge.models.deliveries import (
 from yesmerge.models.gate import CheckOutcome
 from yesmerge.models.github import PullRequest
 from yesmerge.models.work import BranchLease, WorkItem
-from yesmerge.origins import claude, command, git, github, processes
+from yesmerge.origins import child_processes, claude, git, github, processes
 from yesmerge.project import (
     DeliverCommand,
     ProjectConfig,
@@ -134,8 +134,8 @@ def deliver(pr: int) -> int:
 
 def run_the_installed_release() -> NoReturn:
     """Replace this process with the same command line run by the release installed now, as
-    `command.replace_this_process` says. The new process resumes the delivery at its step."""
-    command.replace_this_process(sys.executable, sys.orig_argv)
+    `child_processes.replace_this_process` says. The new process resumes the delivery at its step."""
+    child_processes.replace_this_process(sys.executable, sys.orig_argv)
 
 
 def _refuse_a_working_holder(connection: Connection, item: WorkItem, job_markers: Sequence[str]) -> None:

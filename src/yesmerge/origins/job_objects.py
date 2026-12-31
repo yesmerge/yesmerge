@@ -1,6 +1,6 @@
 """The Job objects of Windows, through `ctypes`: a Job object groups a child with every process that
-the child starts, so that one call ends them all. `yesmerge.origins.command` holds the one caller.
-Every function runs only on Windows."""
+the child starts, so that one call ends them all. `yesmerge.origins.windows_children` holds the one
+caller. Every function runs only on Windows."""
 
 import ctypes
 import sys

@@ -6,8 +6,8 @@ from collections.abc import Container, Mapping, Sequence
 from pathlib import Path
 
 from yesmerge.models import YesMergeError
-from yesmerge.origins.command import ChildGroup, at_low_priority, close_group, end_group, join_group, new_group
-from yesmerge.platform import current_platform, project_shell
+from yesmerge.origins.child_processes import ChildGroup, GroupSettings, at_low_priority, start_group
+from yesmerge.platform import project_shell
 from yesmerge.project import Step, format_duration
 from yesmerge.store.tool_runs import EndedRun, RunPurpose, log_ended_run
 
@@ -34,31 +34,39 @@ def run_step(  # noqa: PLR0913 -- a bundle of the step's options would change ev
     step. The error of such an exit ends with the end of the step's standard output and then the end
     of its error output, because a test runner names its failing test on standard output while a
     wrapper such as `uv` writes to the error output. The step runs in a group of its own, a session
-    on POSIX, as `new_group` says, so that a timeout or an interruption ends every process of the
+    on POSIX, as `GroupSettings` says, so that a timeout or an interruption ends every process of the
     group, and not only `bash`. On POSIX, a child that starts a session of its own escapes the
     group. On Windows, no child leaves the step's Job object. On POSIX, the step also inherits the
     open file descriptors of `inherited_descriptors`, so that a lock such as the test slot's stays
     held until the step exits. A step that exited or timed out gets its line in the log of tool
     runs, with `pr`, the PR that the step serves, or None. With `low_priority`, the step and each of
-    its children run at low OS priority, as `at_low_priority` and `new_group` say."""
+    its children run at low OS priority, as `GroupSettings` says."""
     shell_command = [*project_shell(), step.run]
     launched_command = at_low_priority(shell_command) if low_priority else shell_command
     try:
-        process = subprocess.Popen(
-            launched_command,
-            cwd=folder,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            env=environment,
-            pass_fds=() if current_platform() == "windows" else inherited_descriptors,
-            **new_group(own_session=True, low_priority=low_priority),
+        group = start_group(
+            lambda options: subprocess.Popen(
+                launched_command,
+                cwd=folder,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                env=environment,
+                **options,
+            ),
+            shell_command,
+            # Git Bash asks to break away for each program that it starts, so a Job object that allowed
+            # it would let the programs of a timed-out step run on.
+            GroupSettings(
+                own_session=True,
+                low_priority=low_priority,
+                allow_breakaway=False,
+                inherited_descriptors=inherited_descriptors,
+            ),
         )
     except OSError as error:
         raise YesMergeError(f"step {step.name} could not start in {folder}: {error}") from error
-    # Git Bash asks to break away for each program that it starts, so a Job object that allowed it
-    # would let the programs of a timed-out step run on.
-    group = join_group(process, shell_command, allow_breakaway=False)
+    process = group.process
     started = time.monotonic()
     limit = step.timeout.total_seconds()
 
@@ -84,7 +92,7 @@ def run_step(  # noqa: PLR0913 -- a bundle of the step's options would change ev
         _end_step(group)
         raise
     finally:
-        close_group(group, wait_until=None)
+        group.close()
     log_the_end(timed_out=False)
     if process.returncode not in accepted_exit_codes:
         stripped = (stream.strip() for stream in (stdout, stderr))
@@ -97,6 +105,6 @@ def _end_step(group: ChildGroup[str]) -> None:
     """End every process of the step's `group`, on POSIX with SIGTERM, the grace and SIGKILL, and reap
     the step's shell. The reap waits for the shell alone and closes the pipes, because a child in a
     session of its own may hold the pipes open after the end of the group."""
-    end_group(group, TERMINATION_GRACE_SECONDS)
+    group.end(TERMINATION_GRACE_SECONDS)
     with group.process:
         group.process.wait()

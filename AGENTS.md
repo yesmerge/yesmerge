@@ -23,5 +23,10 @@ When a file of your reading list is missing, stop and ask the human to run
 
 The list of this project's building blocks is `docs/architecture.md`.
 
+**Platforms.** Write a small difference between macOS, Linux and Windows, such as a path, as one
+check inside one function. Write a mechanism that differs, such as the group of a child process, as
+one module per platform behind one interface, such as `src/yesmerge/origins/child_processes.py`.
+`tests/test_platform_checks.py` lists the files that may ask for the platform.
+
 A PR that repairs a broken setup, a security problem or lost data releases at once: follow the
 section *An urgent release* of `docs/releasing.md`.

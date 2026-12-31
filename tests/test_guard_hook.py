@@ -1052,6 +1052,7 @@ LEAN_PACKAGES = (
     "yesmerge.hooks",
     "yesmerge.models",
     "yesmerge.names",
+    "yesmerge.origins.child_processes",
     "yesmerge.origins.command",
     "yesmerge.origins.git",
     "yesmerge.platform",

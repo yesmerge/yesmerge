@@ -30,7 +30,10 @@ standard, a skill or a prompt gives to `--label`.
   command running after its reader closed the pipe, such as `head` in `yesmerge complete | head`.
 - `src/yesmerge/origins/`: one module per outside system, such as git, GitHub, Claude Code or
   launchd. `launchd.py`, `systemd.py` and `task_scheduler.py` are the schedulers of the scheduled
-  jobs, behind the interface `Scheduler` of `src/yesmerge/cli/service.py`.
+  jobs, behind the interface `Scheduler` of `src/yesmerge/cli/service.py`. `child_processes.py` starts,
+  groups, detaches and ends child processes. It chooses `posix_children.py` or `windows_children.py`,
+  and `command.py` runs each program through it. `windows_programs.py` finds the program that Windows
+  starts for a command, such as node for the npm shim `codex.cmd`.
 - `src/yesmerge/job_entry.py`: the program `yesmerge-job`, which runs each scheduled job of the Task
   Scheduler on Windows without a console window, and writes the job's output into its log files.
 - `src/yesmerge/hooks/`: the Claude Code hooks, such as the guard.

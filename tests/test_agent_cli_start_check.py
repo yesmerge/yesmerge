@@ -17,7 +17,7 @@ from runner_error_lines import runner_errors
 from yesmerge.models import YesMergeError
 from yesmerge.origins import agent_clis, quarantine
 from yesmerge.origins.agent_clis import FailedStart, clear_quarantine, failed_start, on_the_path
-from yesmerge.origins.command import KILLED_EXIT_STATUS
+from yesmerge.origins.child_processes import KILLED_EXIT_STATUS
 from yesmerge.store.logs import log_folder
 from yesmerge.store.quarantine_flags import QUARANTINE_FLAGS_LOG
 

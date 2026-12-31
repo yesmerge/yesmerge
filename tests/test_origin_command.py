@@ -26,12 +26,11 @@ from programs import (
 from tool_run_lines import tool_runs
 
 from yesmerge.models import YesMergeError
+from yesmerge.origins import child_processes, job_objects, posix_children, windows_children, windows_programs
 from yesmerge.origins import command as command_module
-from yesmerge.origins import job_objects
+from yesmerge.origins.child_processes import KILLED_EXIT_STATUS, GroupSettings
 from yesmerge.origins.command import (
     DETACHED_EXIT_LINE,
-    KILLED_EXIT_STATUS,
-    ChildGroup,
     CommandTimedOutError,
     DetachedStart,
     NoFirstOutputError,
@@ -48,7 +47,9 @@ from yesmerge.origins.command import (
     run_until,
     start_detached,
 )
+from yesmerge.origins.posix_children import PosixGroup
 from yesmerge.origins.processes import holders, lineage, process_table
+from yesmerge.origins.windows_children import JobGroup
 from yesmerge.store.tool_runs import RunPurpose
 
 #: The purpose of each logged run of these tests.
@@ -674,7 +675,7 @@ def test_the_kill_of_a_group_whose_every_process_is_an_unreaped_zombie_returns_t
     process groups nor zombies."""
     process = subprocess.Popen(["sh", "-c", "exit 5"], process_group=0)
     os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
-    assert command_module._ended_group(ChildGroup(process, None)) == 5  # pyright: ignore[reportPrivateUsage]
+    assert command_module._ended_group(PosixGroup(process)) == 5  # pyright: ignore[reportPrivateUsage]
 
 
 @pytest.mark.parametrize(
@@ -786,14 +787,14 @@ def test_a_server_that_a_signal_kills_before_its_answer_gets_a_line_in_the_log_o
 
 @pytest.fixture
 def as_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Let the command module take the Windows branch of each choice by the platform."""
-    monkeypatch.setattr(command_module, "current_platform", lambda: "windows")
+    """Let each start of a child take the module of Windows."""
+    monkeypatch.setattr(child_processes, "current_platform", lambda: "windows")
 
 
 @pytest.fixture
 def as_on_posix(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Let the command module take the POSIX branch of each choice by the platform."""
-    monkeypatch.setattr(command_module, "current_platform", lambda: "linux")
+    """Let each start of a child take the module of POSIX."""
+    monkeypatch.setattr(child_processes, "current_platform", lambda: "linux")
 
 
 #: The text of a shim that pnpm writes, which starts node by `%~dp0` and not by `%_prog%`.
@@ -831,10 +832,10 @@ def test_on_windows_a_shim_that_npm_did_not_write_runs_through_cmd(  # noqa: PLR
 ) -> None:
     shim = str(write_shim(tmp_path / folder, name, PNPM_SHIM))
     quoted = f'"{shim}"' if " " in shim else shim
-    monkeypatch.setattr(command_module, "program_on_path", lambda _program, path=None: shim)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    monkeypatch.setattr(windows_programs, "program_on_path", lambda _program, path=None: shim)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
     monkeypatch.setenv("COMSPEC", "C:/Windows/cmd.exe")
     assert (
-        command_module.runnable(["codex", "exec", "Reply with exactly: OK"])
+        child_processes.runnable(["codex", "exec", "Reply with exactly: OK"])
         == f'"C:/Windows/cmd.exe" /d /s /c "{quoted} exec "Reply with exactly: OK""'
     )
 
@@ -846,8 +847,8 @@ def test_on_windows_a_program_runs_by_its_full_path(monkeypatch: pytest.MonkeyPa
         paths.append(path)
         return "C:/Git/cmd/git.exe"
 
-    monkeypatch.setattr(command_module, "program_on_path", on_the_path)
-    assert command_module.runnable(["codex", "exec", "Reply with exactly: OK"], {"PATH": "C:/npm"}) == [
+    monkeypatch.setattr(windows_programs, "program_on_path", on_the_path)
+    assert child_processes.runnable(["codex", "exec", "Reply with exactly: OK"], {"PATH": "C:/npm"}) == [
         "C:/Git/cmd/git.exe",
         "exec",
         "Reply with exactly: OK",
@@ -859,15 +860,15 @@ def test_on_windows_a_program_that_the_path_does_not_hold_raises_as_its_start_wo
     monkeypatch: pytest.MonkeyPatch, as_on_windows: None
 ) -> None:
     """Windows would search the current folder for the bare name, so the name never reaches the start."""
-    monkeypatch.setattr(command_module, "program_on_path", lambda _program, path=None: None)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    monkeypatch.setattr(windows_programs, "program_on_path", lambda _program, path=None: None)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
     with pytest.raises(FileNotFoundError, match="no folder of the PATH holds the program: 'codex'"):
-        command_module.runnable(["codex", "exec", "-"], {"PATH": "C:/npm"})
+        child_processes.runnable(["codex", "exec", "-"], {"PATH": "C:/npm"})
 
 
 def test_on_windows_a_run_of_a_program_that_the_path_does_not_hold_names_the_program(
     monkeypatch: pytest.MonkeyPatch, as_on_windows: None, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(command_module, "program_on_path", lambda _program, path=None: None)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    monkeypatch.setattr(windows_programs, "program_on_path", lambda _program, path=None: None)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
     with pytest.raises(
         YesMergeError, match=re.escape("`codex --version` could not start: [Errno 2] no folder of the PATH")
     ):
@@ -908,10 +909,10 @@ def test_on_windows_an_npm_shim_runs_its_script_on_node_with_every_argument_unch
         searched.append((name, path))
         return str(shim) if name == "codex" else node_on_path
 
-    monkeypatch.setattr(command_module, "program_on_path", on_the_path)
+    monkeypatch.setattr(windows_programs, "program_on_path", on_the_path)
     prompt = 'Review "Fix A & B"\nat 100% | ^ <in >out !x!\r\n'
     node = str(tmp_path / "node.exe") if expected_node == "beside" else expected_node
-    assert command_module.runnable(["codex", "exec", prompt], {"PATH": "C:/npm"}) == [
+    assert child_processes.runnable(["codex", "exec", prompt], {"PATH": "C:/npm"}) == [
         node,
         str(tmp_path / CODEX_SCRIPT),
         "exec",
@@ -927,9 +928,9 @@ def test_on_windows_an_npm_shim_without_a_node_on_the_path_raises_as_its_start_w
     shim = str(write_shim(tmp_path, "codex.cmd", NPM_SHIM))
     (tmp_path / CODEX_SCRIPT).parent.mkdir(parents=True)
     (tmp_path / CODEX_SCRIPT).write_text("", encoding="utf-8")
-    monkeypatch.setattr(command_module, "program_on_path", lambda name, path=None: shim if name == "codex" else None)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    monkeypatch.setattr(windows_programs, "program_on_path", lambda name, path=None: shim if name == "codex" else None)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
     with pytest.raises(FileNotFoundError, match="no folder of the PATH holds the program: 'node.exe'"):
-        command_module.runnable(["codex", "exec", "-"])
+        child_processes.runnable(["codex", "exec", "-"])
 
 
 @pytest.mark.parametrize(
@@ -948,13 +949,13 @@ def test_on_windows_a_shim_that_names_no_script_file_alone_refuses_a_prompt_of_m
     if script_written:
         (tmp_path / CODEX_SCRIPT).parent.mkdir(parents=True)
         (tmp_path / CODEX_SCRIPT).write_text("", encoding="utf-8")
-    monkeypatch.setattr(command_module, "program_on_path", lambda _program, path=None: shim)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    monkeypatch.setattr(windows_programs, "program_on_path", lambda _program, path=None: shim)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
     with pytest.raises(YesMergeError, match=re.escape(f"`{shim}` runs through cmd, which would change")):
-        command_module.runnable(["codex", "exec", "two\nlines"])
+        child_processes.runnable(["codex", "exec", "two\nlines"])
 
 
 def test_on_posix_a_program_runs_as_the_command_names_it(as_on_posix: None) -> None:
-    assert command_module.runnable(["codex", "exec", "-"]) == ["codex", "exec", "-"]
+    assert child_processes.runnable(["codex", "exec", "-"]) == ["codex", "exec", "-"]
 
 
 @pytest.mark.parametrize(
@@ -962,24 +963,22 @@ def test_on_posix_a_program_runs_as_the_command_names_it(as_on_posix: None) -> N
     [(False, {"process_group": 0}), (True, {"start_new_session": True})],
     ids=["process-group", "session"],
 )
-def test_on_posix_a_new_group_is_a_process_group_or_a_session(
-    as_on_posix: None, own_session: bool, options: dict[str, object]
-) -> None:
-    assert command_module.new_group(own_session=own_session) == options
+def test_on_posix_a_new_group_is_a_process_group_or_a_session(own_session: bool, options: dict[str, object]) -> None:
+    assert posix_children.group_options(GroupSettings(own_session=own_session)) == options
 
 
 @pytest.mark.parametrize(("low_priority", "priority_class"), [(False, 0), (True, 0x00004000)], ids=["normal", "low"])
 def test_on_windows_a_new_group_starts_the_child_suspended_without_a_window(
-    as_on_windows: None, low_priority: bool, priority_class: int
+    low_priority: bool, priority_class: int
 ) -> None:
     suspended_without_window = 0x00000200 | 0x08000000 | 0x00000004
-    assert command_module.new_group(own_session=True, low_priority=low_priority) == {
+    assert windows_children.group_options(GroupSettings(own_session=True, low_priority=low_priority)) == {
         "creationflags": suspended_without_window | priority_class
     }
 
 
 def test_on_posix_a_command_at_low_priority_runs_under_nice(as_on_posix: None) -> None:
-    assert command_module.at_low_priority(["bash", "-lc", "make test"]) == [
+    assert child_processes.at_low_priority(["bash", "-lc", "make test"]) == [
         "nice",
         "-n",
         "10",
@@ -990,7 +989,7 @@ def test_on_posix_a_command_at_low_priority_runs_under_nice(as_on_posix: None) -
 
 
 def test_on_windows_a_command_at_low_priority_stays_as_it_is(as_on_windows: None) -> None:
-    assert command_module.at_low_priority(["bash", "-lc", "make test"]) == ["bash", "-lc", "make test"]
+    assert child_processes.at_low_priority(["bash", "-lc", "make test"]) == ["bash", "-lc", "make test"]
 
 
 @pytest.mark.parametrize("low_priority", [False, True], ids=["normal", "low"])
@@ -1030,7 +1029,7 @@ def test_on_windows_a_child_that_cannot_join_a_job_object_ends_and_raises(
     monkeypatch.setattr(job_objects, "job_of_suspended", refused)
     process = subprocess.Popen(python_command(SLEEPER))
     with pytest.raises(YesMergeError, match=re.escape("`sleep 30` could not join a Job object: [Errno 5] Access")):
-        command_module.join_group(process, ["sleep", "30"])
+        child_processes.start_group(lambda _options: process, ["sleep", "30"], GroupSettings())
     assert process.returncode is not None
 
 
@@ -1059,13 +1058,13 @@ def fake_jobs(monkeypatch: pytest.MonkeyPatch) -> FakeJobObjects:
     jobs = FakeJobObjects(empties_after=2)
     for name in ("end_job", "active_processes", "close_job"):
         monkeypatch.setattr(job_objects, name, getattr(jobs, name))
-    monkeypatch.setattr(command_module, "_GROUP_CHECK_SECONDS", 0)
+    monkeypatch.setattr(windows_children, "_GROUP_CHECK_SECONDS", 0)
     return jobs
 
 
 def test_the_end_of_a_group_on_windows_ends_its_job_object_with_the_killed_status(fake_jobs: FakeJobObjects) -> None:
-    command_module.end_group(ChildGroup(subprocess.Popen(python_command(SUCCEEDS)), job=41), grace_seconds=5)
-    assert fake_jobs.calls == [("end", command_module.KILLED_EXIT_STATUS)]
+    JobGroup(subprocess.Popen(python_command(SUCCEEDS)), job=41).end(grace_seconds=5)
+    assert fake_jobs.calls == [("end", KILLED_EXIT_STATUS)]
 
 
 @pytest.mark.parametrize(
@@ -1079,14 +1078,14 @@ def test_the_close_of_a_group_on_windows_waits_until_its_job_object_is_empty_or_
     process = subprocess.Popen(python_command(SUCCEEDS))
     process.wait()
     wait_until = None if wait_seconds is None else time.monotonic() + wait_seconds
-    command_module.close_group(ChildGroup(process, job=41), wait_until=wait_until)
+    JobGroup(process, job=41).close(wait_until=wait_until)
     assert fake_jobs.calls == calls
 
 
 def test_the_close_of_a_group_on_posix_does_nothing(fake_jobs: FakeJobObjects) -> None:
     process = subprocess.Popen(python_command(SUCCEEDS))
     process.wait()
-    command_module.close_group(ChildGroup(process, job=None), wait_until=math.inf)
+    PosixGroup(process).close(wait_until=math.inf)
     assert fake_jobs.calls == []
 
 
@@ -1095,17 +1094,17 @@ def test_the_close_of_a_group_on_posix_does_nothing(fake_jobs: FakeJobObjects) -
     [
         ("print('notice'); print('answer one'); print('after')", CALL_TIMEOUT, "answer one"),
         ("import sys; print('notice'); sys.stdout.write('answer')", CALL_TIMEOUT, None),
-        (NOTICE_SLEEPER, 0.2, CommandTimedOutError),
+        (NOTICE_SLEEPER, 0.2, TimeoutError),
     ],
     ids=["answer", "end-before-the-answer", "no-answer"],
 )
 def test_the_reader_of_windows_gives_the_first_answer_of_its_lines(
-    source: str, deadline: float, answer: str | type[CommandTimedOutError] | None
+    source: str, deadline: float, answer: str | type[TimeoutError] | None
 ) -> None:
     """The reader of Windows reads the lines by a thread, and a last line without its end is no line."""
     with subprocess.Popen(python_command(source), stdout=subprocess.PIPE) as server:
         assert server.stdout is not None
-        lines = command_module._lines_by_thread(server.stdout, time.monotonic() + deadline)  # pyright: ignore[reportPrivateUsage]
+        lines = windows_children.output_lines(server.stdout, time.monotonic() + deadline)
         if isinstance(answer, type):
             with pytest.raises(answer):
                 command_module._first_answer(lines, is_the_answer)  # pyright: ignore[reportPrivateUsage]
@@ -1153,7 +1152,7 @@ def test_on_windows_the_replacement_of_this_process_exits_with_the_status_of_the
     as_on_windows: None,
 ) -> None:
     with pytest.raises(SystemExit) as raised:
-        command_module.replace_this_process(sys.executable, ["python", "-c", "raise SystemExit(4)"])
+        child_processes.replace_this_process(sys.executable, ["python", "-c", "raise SystemExit(4)"])
     assert raised.value.code == 4
 
 
@@ -1162,7 +1161,7 @@ def test_on_windows_a_child_that_joins_its_job_object_keeps_the_job_s_handle(
 ) -> None:
     monkeypatch.setattr(job_objects, "job_of_suspended", lambda _pid, **_options: 41)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
     process = subprocess.Popen(python_command(SUCCEEDS))
-    assert command_module.join_group(process, ["true"]) == ChildGroup(process, 41)
+    assert child_processes.start_group(lambda _options: process, ["true"], GroupSettings()) == JobGroup(process, 41)
     process.wait()
 
 
@@ -1293,14 +1292,14 @@ def test_on_windows_a_shim_path_or_argument_that_cmd_would_change_raises(  # noq
     monkeypatch: pytest.MonkeyPatch, as_on_windows: None, tmp_path: Path, folder: str, argument: str
 ) -> None:
     shim = str(write_shim(tmp_path / folder, "codex.cmd", PNPM_SHIM))
-    monkeypatch.setattr(command_module, "program_on_path", lambda _program, path=None: shim)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    monkeypatch.setattr(windows_programs, "program_on_path", lambda _program, path=None: shim)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
     with pytest.raises(YesMergeError, match=re.escape(f"`{shim}` runs through cmd, which would change")):
-        command_module.runnable(["codex", "exec", argument])
+        child_processes.runnable(["codex", "exec", argument])
 
 
 def test_on_windows_a_program_file_takes_any_argument(monkeypatch: pytest.MonkeyPatch, as_on_windows: None) -> None:
-    monkeypatch.setattr(command_module, "program_on_path", lambda _program, path=None: "C:/Program Files/codex.exe")  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
-    assert command_module.runnable(["codex", "exec", "two\nlines & more"]) == [
+    monkeypatch.setattr(windows_programs, "program_on_path", lambda _program, path=None: "C:/Program Files/codex.exe")  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    assert child_processes.runnable(["codex", "exec", "two\nlines & more"]) == [
         "C:/Program Files/codex.exe",
         "exec",
         "two\nlines & more",
@@ -1343,16 +1342,16 @@ def test_the_answer_line_on_windows_reads_by_a_thread_and_ends_the_group(  # noq
     """On Windows the server read takes the reader by a thread. On POSIX, the group of POSIX stands in
     for the Job object, because POSIX starts no Job object."""
     readers: list[str] = []
-    real_reader = command_module._lines_by_thread  # pyright: ignore[reportPrivateUsage]
+    real_reader = windows_children.output_lines
 
-    def lines_by_thread(output: IO[bytes], deadline: float) -> Iterator[bytes]:
+    def output_lines(output: IO[bytes], deadline: float) -> Iterator[bytes]:
         readers.append("thread")
         return real_reader(output, deadline)
 
-    monkeypatch.setattr(command_module, "_lines_by_thread", lines_by_thread)
+    monkeypatch.setattr(windows_children, "output_lines", output_lines)
     if sys.platform != "win32":
-        monkeypatch.setattr(command_module, "new_group", lambda **_options: {"start_new_session": True})  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
-        monkeypatch.setattr(command_module, "join_group", lambda process, _command: ChildGroup(process, None))  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+        monkeypatch.setattr(windows_children, "group_options", posix_children.group_options)
+        monkeypatch.setattr(windows_children, "joined_group", posix_children.joined_group)
     server = python_command(source)
     if answer.startswith("answer"):
         assert command_module.answer_line(server, "request\n", CALL_TIMEOUT, is_the_answer) == answer
