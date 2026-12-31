@@ -34,7 +34,7 @@ A new feature, a recommendation or a best practice asks for a task only when you
 
 Read the newest earlier report in the folder of `<report_file>`, when one exists, and search the issues of <repo>, open and closed. A change that an earlier report or an issue already names asks for no new task.
 
-5. File a backlog issue for each task with `yesmerge backlog file`, without asking the human first. Add `--label <human_action_label>` for a decision. Add `--label <urgent_label>` for a task that the retirement date of a pinned model asks for. Name a stop of the PR for the human only in an issue whose PR matches an item that `yesmerge doctor --project .` prints at `human`. Write in the issue of a clear task:
+5. File a backlog issue for each task with `yesmerge backlog file`. Add `--label <human_action_label>` for a decision. Add `--label <urgent_label>` for a task that the retirement date of a pinned model asks for. Name a stop of the PR for the human only in an issue whose PR matches an item that `yesmerge doctor --project .` prints at `human`. Write in the issue of a clear task:
    - the exact edit
    - each step of the edit in its order, such as a CLI upgrade before the edit of the model id
    - for an edit of a model id:
@@ -55,7 +55,7 @@ Read the newest earlier report in the folder of `<report_file>`, when one exists
 ## The close
 
 7. Write a comment of at most 10 lines. Say in its first line whether the report needs the human, and why. Then name each vendor checked, each issue filed with its number and its kind, and the report file `<report_file>`.
-8. Send the comment every week, also when nothing changed, with `yesmerge attention notify <notice_key> --text "<the comment>" --link https://github.com/<issue_repo>/issues/<this issue's number>`. The human reads a week without this notice as a failed check.
+8. Send the comment every week, also when nothing changed, with `yesmerge attention notify <notice_key> --text "<the comment>" --link https://github.com/<issue_repo>/issues/<this issue's number>`.
 9. Close this issue with `gh issue close <this issue's number> --repo <issue_repo> --comment "<the comment>"`.
 10. Close YesMerge's record of your work with `yesmerge work close backlog/<this issue's number> --outcome resolved`.
 11. End the turn with `GATE: done`.
