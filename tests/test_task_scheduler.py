@@ -117,6 +117,7 @@ def _name(task: str) -> str:
 def scheduler(monkeypatch: pytest.MonkeyPatch) -> FakeTaskScheduler:
     fake = FakeTaskScheduler()
     monkeypatch.setattr(task_scheduler, "run", fake.run)
+    monkeypatch.setattr("yesmerge.origins.wsl.run", fake.run)
     monkeypatch.setattr(service, "current_platform", lambda: "windows")
     return fake
 

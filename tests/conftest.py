@@ -100,6 +100,7 @@ from yesmerge.origins import (
     systemd,
     task_scheduler,
     transcripts,
+    wsl,
 )
 from yesmerge.origins import connection as network
 from yesmerge.origins.command import CommandTimedOutError
@@ -453,6 +454,7 @@ def no_launchd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(launchd, "run", refuse)
     monkeypatch.setattr(systemd, "run", refuse)
     monkeypatch.setattr(task_scheduler, "run", refuse)
+    monkeypatch.setattr(wsl, "run", refuse)
 
 
 @pytest.fixture(autouse=True)
