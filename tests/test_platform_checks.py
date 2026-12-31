@@ -31,7 +31,7 @@ PLATFORM_CHECKS = {
     "hooks/upgrade_steps.py": "the answer of an upgrade, which Windows installs at the next sign-in",
     "cli/doctor.py": "the line of the platform, and what WSL2 and Windows need",
     "cli/inbox.py": "the open of a session in the Claude app",
-    "cli/parser.py": "the choice between the upgrade of Windows at the next sign-in and the install at once",
+    "cli/parser.py": "the choice between the upgrade at the next sign-in of Windows and the install at once",
     "cli/service.py": "the choice of the scheduler, and the task that keeps WSL2 running",
     "cli/standards.py": "the link of a skill, and the old Claude Code parts",
     "cli/test_slots.py": "the removal of a ticket that another process holds open",

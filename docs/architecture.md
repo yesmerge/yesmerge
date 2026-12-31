@@ -99,10 +99,11 @@ standard, a skill or a prompt gives to `--label`.
   `paused` of the job's scheduler. The plugin's launcher, `plugin/hooks/yesmerge-hook`, holds each
   guard call while the install marker `installing` stands beside the database. The guard logs a
   marker older than its life once, at ERROR, in `src/yesmerge/hooks/stale_marker.py`.
-- The upgrade of native Windows, in `src/yesmerge/cli/windows_upgrade.py`: there
+- The upgrade of YesMerge on native Windows, in `src/yesmerge/cli/windows_upgrade.py`:
   `yesmerge upgrade <version>` registers the one-time task `\YesMerge\upgrade` of
-  `src/yesmerge/origins/task_scheduler.py`. The task runs the install of
-  `src/yesmerge/cli/upgrade.py` at the next sign-in from uv's cache, with `--from-cache`.
+  `src/yesmerge/origins/task_scheduler.py`. At the next sign-in, the task runs `from_cache` of this
+  module from uv's cache, with `--from-cache`. `from_cache` calls `install_newer` of
+  `src/yesmerge/cli/upgrade.py`.
 - `scripts/write_plugin_styles.py`: writes the plugin's output styles from the standards.
 - `docs/releasing.md`: the steps of the weekly and of the urgent release of YesMerge on PyPI, which
   the worker of the release issue follows. Only that worker moves the branch `release`, which points

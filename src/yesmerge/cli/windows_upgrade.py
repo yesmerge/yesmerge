@@ -1,4 +1,4 @@
-"""The upgrade of native Windows at the next sign-in.
+"""The upgrade of YesMerge on native Windows, at the next sign-in.
 
 On native Windows, a process of the tool holds its files, so `yesmerge upgrade <version>` installs
 nothing itself. It checks that uv can run the release from its cache, registers the upgrade task of
