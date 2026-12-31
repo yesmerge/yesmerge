@@ -1,37 +1,49 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="420" viewBox="0 0 1000 420" role="img" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1070" height="376" viewBox="0 0 1070 376" role="img" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <title>The gate of YesMerge and its two tiers</title>
 <defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9198a1"/></marker></defs>
-<rect x="20" y="175" width="130" height="80" rx="8" fill="#151b23" stroke="#9198a1" stroke-width="1.5"/>
-<text x="85.0" y="211.5" font-size="14.5" font-weight="600" text-anchor="middle" fill="#e6edf3">Pull request</text>
-<text x="85.0" y="231.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">with its tier line</text>
-<rect x="190" y="40" width="330" height="310" rx="8" fill="#0d2847" stroke="#4493f8" stroke-width="1.5"/>
-<text x="355" y="74" font-size="15" font-weight="600" text-anchor="middle" fill="#e6edf3">The gate</text>
-<text x="355" y="94" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">every check passes at the PR&#x27;s head</text>
-<text x="214" y="134" font-size="12.5" font-weight="normal" text-anchor="start" fill="#e6edf3">✓  Evidence at the PR&#x27;s last commit:</text>
-<text x="234" y="160" font-size="12.5" font-weight="normal" text-anchor="start" fill="#e6edf3">the tests, the coverage of the</text>
-<text x="234" y="186" font-size="12.5" font-weight="normal" text-anchor="start" fill="#e6edf3">changed lines, the end-to-end check</text>
-<text x="214" y="212" font-size="12.5" font-weight="normal" text-anchor="start" fill="#e6edf3">✓  No open must-fix finding of a reviewer</text>
-<text x="214" y="238" font-size="12.5" font-weight="normal" text-anchor="start" fill="#e6edf3">✓  An answer to each direction check</text>
-<text x="214" y="264" font-size="12.5" font-weight="normal" text-anchor="start" fill="#e6edf3">✓  No hold on the PR or on its issue</text>
-<text x="214" y="290" font-size="12.5" font-weight="normal" text-anchor="start" fill="#e6edf3">✓  The last delivery passed its probes</text>
-<path d="M150,215 L188,215" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
-<rect x="570" y="60" width="190" height="90" rx="8" fill="#0f2e1a" stroke="#3fb950" stroke-width="1.5"/>
-<text x="665.0" y="101.5" font-size="14.5" font-weight="600" text-anchor="middle" fill="#e6edf3">Tier auto</text>
-<text x="665.0" y="121.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">merges without you</text>
-<rect x="570" y="230" width="190" height="90" rx="8" fill="#3a2a06" stroke="#d29922" stroke-width="1.5"/>
-<text x="665.0" y="271.5" font-size="14.5" font-weight="600" text-anchor="middle" fill="#e6edf3">Tier human</text>
-<text x="665.0" y="291.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">waits for your yes</text>
-<rect x="810" y="160" width="170" height="90" rx="8" fill="#151b23" stroke="#9198a1" stroke-width="1.5"/>
-<text x="895.0" y="193.5" font-size="14.5" font-weight="600" text-anchor="middle" fill="#e6edf3">Delivery</text>
-<text x="895.0" y="213.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">merge, deploy,</text>
-<text x="895.0" y="229.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">probes</text>
-<path d="M520,105 L568,105" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
-<path d="M520,275 L568,275" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
-<path d="M760,105 L808,190" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
-<path d="M760,275 L808,220" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
-<text x="800" y="280" font-size="11.5" font-weight="normal" text-anchor="middle" fill="#9198a1">after your yes</text>
-<text x="570" y="350" font-size="12" font-weight="normal" text-anchor="start" fill="#9198a1">A PR waits for you when it matches the</text>
-<text x="570" y="367" font-size="12" font-weight="normal" text-anchor="start" fill="#9198a1">tier-human list: such as a schema migration,</text>
-<text x="570" y="384" font-size="12" font-weight="normal" text-anchor="start" fill="#9198a1">a secret, a destructive operation or a change</text>
-<text x="570" y="401" font-size="12" font-weight="normal" text-anchor="start" fill="#9198a1">to the process documents.</text>
+<rect x="16" y="118" width="150" height="84" rx="8" fill="#151b23" stroke="#9198a1" stroke-width="1.5"/>
+<text x="91.0" y="148.0" font-size="15" font-weight="600" text-anchor="middle" fill="#e6edf3">Pull request</text>
+<text x="91.0" y="168.0" font-size="13" font-weight="normal" text-anchor="middle" fill="#9198a1">with its tier in</text>
+<text x="91.0" y="185.0" font-size="13" font-weight="normal" text-anchor="middle" fill="#9198a1">the first line</text>
+<rect x="214" y="16" width="372" height="300" rx="8" fill="#272115" stroke="#d29922" stroke-width="1.5"/>
+<text x="400.0" y="44.0" font-size="16" font-weight="600" text-anchor="middle" fill="#e6edf3">The gate</text>
+<text x="400.0" y="64.0" font-size="13" font-weight="normal" text-anchor="middle" fill="#9198a1">every check must pass, among them:</text>
+<text x="232.0" y="92.0" font-size="14" font-weight="600" text-anchor="start" fill="#3fb950">✓</text>
+<text x="252.0" y="92.0" font-size="13.5" font-weight="normal" text-anchor="start" fill="#e6edf3">At the last commit: linter, tests and the</text>
+<text x="252.0" y="109.0" font-size="13.5" font-weight="normal" text-anchor="start" fill="#e6edf3">coverage of the changed lines</text>
+<text x="232.0" y="134.0" font-size="14" font-weight="600" text-anchor="start" fill="#3fb950">✓</text>
+<text x="252.0" y="134.0" font-size="13.5" font-weight="normal" text-anchor="start" fill="#e6edf3">At the last commit: an end-to-end check</text>
+<text x="232.0" y="159.0" font-size="14" font-weight="600" text-anchor="start" fill="#3fb950">✓</text>
+<text x="252.0" y="159.0" font-size="13.5" font-weight="normal" text-anchor="start" fill="#e6edf3">The CI jobs that you named are green</text>
+<text x="232.0" y="184.0" font-size="14" font-weight="600" text-anchor="start" fill="#3fb950">✓</text>
+<text x="252.0" y="184.0" font-size="13.5" font-weight="normal" text-anchor="start" fill="#e6edf3">No open must-fix finding of a reviewer</text>
+<text x="232.0" y="209.0" font-size="14" font-weight="600" text-anchor="start" fill="#3fb950">✓</text>
+<text x="252.0" y="209.0" font-size="13.5" font-weight="normal" text-anchor="start" fill="#e6edf3">An answer to each direction check</text>
+<text x="232.0" y="234.0" font-size="14" font-weight="600" text-anchor="start" fill="#3fb950">✓</text>
+<text x="252.0" y="234.0" font-size="13.5" font-weight="normal" text-anchor="start" fill="#e6edf3">No hold on the PR or on its issue</text>
+<text x="232.0" y="259.0" font-size="14" font-weight="600" text-anchor="start" fill="#3fb950">✓</text>
+<text x="252.0" y="259.0" font-size="13.5" font-weight="normal" text-anchor="start" fill="#e6edf3">No merge conflict</text>
+<text x="232.0" y="284.0" font-size="14" font-weight="600" text-anchor="start" fill="#3fb950">✓</text>
+<text x="252.0" y="284.0" font-size="13.5" font-weight="normal" text-anchor="start" fill="#e6edf3">The probes of the last delivery passed</text>
+<path d="M168,160 L211,160" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
+<rect x="640" y="44" width="176" height="76" rx="8" fill="#12261e" stroke="#3fb950" stroke-width="1.5"/>
+<text x="728.0" y="78.5" font-size="15" font-weight="600" text-anchor="middle" fill="#e6edf3">Tier auto</text>
+<text x="728.0" y="98.5" font-size="13" font-weight="normal" text-anchor="middle" fill="#9198a1">merges without you</text>
+<rect x="640" y="200" width="176" height="76" rx="8" fill="#272115" stroke="#d29922" stroke-width="1.5"/>
+<text x="728.0" y="234.5" font-size="15" font-weight="600" text-anchor="middle" fill="#e6edf3">Tier human</text>
+<text x="728.0" y="254.5" font-size="13" font-weight="normal" text-anchor="middle" fill="#9198a1">waits for your yes</text>
+<path d="M588,82 L637,82" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
+<path d="M588,238 L637,238" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
+<rect x="872" y="100" width="152" height="120" rx="8" fill="#151b23" stroke="#9198a1" stroke-width="1.5"/>
+<text x="948.0" y="139.5" font-size="15" font-weight="600" text-anchor="middle" fill="#e6edf3">Delivery</text>
+<text x="948.0" y="159.5" font-size="13" font-weight="normal" text-anchor="middle" fill="#9198a1">tests on the merged</text>
+<text x="948.0" y="176.5" font-size="13" font-weight="normal" text-anchor="middle" fill="#9198a1">result, merge,</text>
+<text x="948.0" y="193.5" font-size="13" font-weight="normal" text-anchor="middle" fill="#9198a1">deploy, probes</text>
+<path d="M818,82 C850,82 846,132 869,134" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
+<path d="M818,238 C850,238 846,188 869,186" fill="none" stroke="#9198a1" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="846.0" y="262.0" font-size="13" font-weight="normal" text-anchor="start" fill="#9198a1">after your yes</text>
+<path d="M400,318 L400,350 L91,350 L91,205" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#head)"/>
+<text x="245.0" y="343.0" font-size="13" font-weight="normal" text-anchor="middle" fill="#9198a1">a failed check goes back to the agent</text>
+<text x="560.0" y="344.0" font-size="13" font-weight="normal" text-anchor="start" fill="#9198a1">Tier human by default: a schema migration, a destructive operation, a secret,</text>
+<text x="560.0" y="362.0" font-size="13" font-weight="normal" text-anchor="start" fill="#9198a1">spending, a UI change, a binary file, a change to the agents' own rules.</text>
 </svg>

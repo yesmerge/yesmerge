@@ -154,7 +154,10 @@ standard, a skill or a prompt gives to `--label`.
   to the branch `plugin-directory`, which Anthropic's plugin directory follows.
 - `scripts/directory_plugin.py`: writes the plugin of one release, with the version of its tag, for
   that branch.
-- `website/`: the pages of `yesmerge.dev`, as plain HTML files with one stylesheet. A post is the file
+- `docs/features.md`: the reference of the features, one section per feature. The README and
+  `website/index.html` link to its sections, and `tests/test_features_document.py` checks the links.
+- `website/`: the pages of `yesmerge.dev`, as plain HTML files. `style.css` styles every page.
+  `home.css` and `cycle.js`, the wheel of the cycle, serve only the home page. A post is the file
   `website/posts/<the post's name>/index.html`, with a link on the home page `website/index.html`.
   Links between the pages are relative, so that the site also works below `yesmerge.github.io/yesmerge/`.
 - `.github/workflows/website.yml`: publishes `website/` to GitHub Pages at each push to main that

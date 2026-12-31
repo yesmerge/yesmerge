@@ -5,108 +5,82 @@
 YesMerge is a free command-line tool and a Claude Code plugin. It runs your coding agents through a
 development cycle, from a GitHub issue to a checked delivery in production. A safe change merges
 without you once its tests, its end-to-end check and its reviews pass. A risky change, such as a
-schema migration or a secret, waits for your yes. You can configure what is safe and what is risky.
+schema migration or a secret, waits for your yes. You decide what is safe and what is risky.
 
 <img alt="A terminal recording of 20 seconds. The gate fails a PR with a schema migration, because it finds no yes. The command yesmerge approve records the yes, and the gate then passes. The command yesmerge deliver merges the PR." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/gate-recording.gif">
 
-The recording is a real run. In your project, you type the yes into a session, and the session
-then records it and delivers the PR.
+The recording is a real run on the sample project. In your project, you type the yes into a Claude Code
+session, and the session records it and delivers the PR.
+
+[The website](https://yesmerge.dev) shows the cycle as an interactive diagram. YesMerge is an alpha:
+commands and settings still change.
+
+## Is it for you?
+
+**Use YesMerge when** agents already write much of your code, and reading every PR has become your
+bottleneck. It fits a developer or a small team with a project that:
+
+- runs in production and will live for months or years
+- is on GitHub, has automated tests, and deploys with a command
+- has a backlog of many small tasks, such as fixes, upgrades and features
+
+**Skip YesMerge when** one of these holds:
+
+- You build a prototype or a script that you throw away. Claude Code alone is faster.
+- You do not write software yourself. YesMerge asks you to judge risky changes.
+- The project has no tests, and you do not plan to add them. The gate would check almost nothing.
+- Only a person can check the result, such as the feel of a game.
+- You need named approvers or a second approver.
+- You have no Claude plan, your code is not on GitHub, or your code may not go to Anthropic.
+
+## The cycle
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/cycle-dark.svg">
-  <img alt="The cycle: an issue, a worker builds the branch, the evidence, the review by Claude, Codex and Gemini, the gate, the delivery and the production check. A defect found later goes back as an issue, and its repair names the PR that brought it." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/cycle-light.svg">
+  <img alt="The development cycle as a ring of eight stages. Plan: GitHub issues hold the tasks, and the runner starts a worker for each one. Design: only for an architectural change. Build: one agent, one branch, one worktree, and a guard that stops shortcuts. Test: the tests, the coverage and an end-to-end check, stored for the exact commit. Review: fresh agents of up to three vendors. Merge: a safe PR merges alone, and a risky PR waits for your yes. Deploy: your deploy and your probes, and the next merge waits for them. Operate: a check in production, and new errors go back to the plan as issues. Design and Merge can wait for your yes." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/cycle-light.svg">
 </picture>
 
-## How it works
+| What you get | How it works |
+|---|---|
+| **Work goes on without you** | [The runner](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#runner) starts a Claude Code session for each issue that waits. It keeps a share of [your weekly limit](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#usage-pacing) for you. |
+| **"Done" means checked** | YesMerge runs your tests itself, and stores [the evidence](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#evidence) for the exact commit. An agent also [runs the change](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#end-to-end-check) as a user would. |
+| **A second pair of eyes** | [Reviewers](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#independent-reviewers) of Claude, Codex and Gemini read the PR with a fresh context. Codex and Gemini are optional. |
+| **You read only the risky PRs** | [Two tiers](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#two-tiers) split the PRs by a list that you edit. A yes counts only when it quotes [a whole message that you typed](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#yes-in-your-own-words). |
+| **Help for an agent that is stuck** | A signal, such as the third failed fix, starts [a fresh agent](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#direction-check) that asks whether the approach is wrong. |
+| **A deploy that stops the line** | The next PR merges only after [the probes](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#stop-at-a-broken-deploy) of the last one pass. A probe is one check of production that your own command runs. |
+| **A check that the change works** | After the deploy, an agent [looks in production](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#production-check) at whether the change does what its issue asked for. |
+| **Errors that become tasks** | [The health monitor](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#health-monitor) reads your logs, and files an issue for each new kind of error. |
+| **An honest count of the defects** | Each repair names the PR that brought the defect. So YesMerge prints its own [escape rate](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#escape-tracking), the share of PRs that brought a defect. |
 
-Each task is a GitHub issue. The runner, a scheduled job on your machine, starts a worker for the
-issue. A worker is a headless Claude Code session that builds one issue on its own branch and opens
-a PR. The worker records the evidence: the project's tests, the coverage of the changed lines and an
-end-to-end check of the change. Reviewers of up to three vendors then read the PR.
-`yesmerge deliver` merges the PR through the gate, deploys it and runs your probes. A probe is one
-check that your `[deliver] verify` command runs against production after a deploy. Last, an agent
-checks in production that the change does what its issue asked for.
+[The feature reference](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md) explains each
+feature, what you control and where it stops.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/system-dark.svg">
-  <img alt="The map: on your machine, the runner starts workers, the workers call reviewers, and the yesmerge command records the evidence, runs the gate and delivers. A SQLite database, a dashboard and a health monitor sit beside it. GitHub holds the issues and the PRs, and production gets the deploy and the probes." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/system-light.svg">
-</picture>
-
-A guard, a hook in every session, stops an agent that takes a shortcut, such as `gh pr merge` or a
-push to the default branch. One SQLite file on your machine holds every fact of the cycle. GitHub
-holds the work.
-
-## The gate and its two tiers
+## The gate
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/gate-dark.svg">
-  <img alt="The gate: a PR passes when its evidence, its reviews, its direction checks and the last delivery are in order. A PR at tier auto then merges without you. A PR at tier human waits for your yes." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/gate-light.svg">
+  <img alt="The gate. A PR passes when every check passes, among them: the linter, the tests, the coverage and an end-to-end check at the last commit, the named CI jobs, no open must-fix finding, an answer to each direction check, no hold, no merge conflict, and the probes of the last delivery. A failed check goes back to the agent. A PR at tier auto then merges without you. A PR at tier human waits for your yes. The delivery tests the merged result, merges, deploys and runs the probes." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/gate-light.svg">
 </picture>
 
-Every PR has a tier. A PR at tier auto merges without you when every check of the gate passes. A PR
-at tier human waits for your yes. The tier-human list decides the tier: a schema migration, a
-secret, a destructive operation and a change to the agents' instructions are on it, among others.
-You can switch most items to `auto`, and add your own items, such as a path like `src/billing/`.
+The gate is code, and not a rule in a prompt. In a new project, every PR waits for your yes until you
+remove one line of `yesmerge.toml`. So you can watch the cycle before you let it merge.
 
-Your yes is a message that you type in a Claude Code session, such as "yes, merge #4". The tool
-records a yes only when the recorded quote equals a whole message of yours.
+## How it compares
 
-## For one developer
+Most parts of YesMerge exist somewhere else, and some tools do a part better. YesMerge joins the
+parts into one cycle that ends in production and counts its own mistakes.
 
-One developer gets the process of a whole team.
-
-- **A backlog that works while you sleep.** The runner starts a worker on each issue that waits.
-- **A merge without you, with evidence.** A PR at tier auto merges only with its tests, its
-  end-to-end check and its reviews at its last commit.
-- **One yes for a whole goal.** A yes on a parent issue covers the PRs of its sub-issues. A few
-  kinds of risk, such as a design spec, always ask again.
-- **An honest count of the bugs.** An escape is a defect that a merged PR brought, and that a
-  later PR repaired. Each repair PR names the PR that brought the defect, the stage that should
-  have caught it and the cause. So the tool prints its own escape rate.
-- **A second opinion when an agent is stuck.** A measured signal, such as the third failed fix,
-  starts a fresh agent that asks whether the direction of the PR is wrong.
-- **A stop at a broken deploy.** The next PR merges only after the probes of the last delivery
-  passed in production.
-- **Bugs that file themselves.** The health monitor reads your project's logs, files an issue for
-  each new kind of error, and a worker repairs it.
-- **No team plan.** The tool runs on your machine, with your own Claude plan.
-
-A check of the closest tools on 2026-12-14 found four of these in no other tool. The four are the
-escape rate, the yes that must quote your own message, the second opinion and the stop at a broken
-deploy. A README can leave out a feature, so the check proves no absence.
-
-## Using it in a team
-
-Each developer installs YesMerge on their own machine, with their own Claude plan, and works on the
-same repository. The team shares the rules at once, because the rules are files of the repository:
-`yesmerge.toml`, `AGENTS.md` and the project's own instruction files.
-
-- **Evidence, and not only an opinion.** A review says that the code looks right. The gate also asks
-  for the tests, the coverage of the changed lines and an end-to-end check, all at the PR's last
-  commit. Just before the merge, the tool runs the tests again on the PR merged with the newest
-  default branch.
-- **Reviewers of three vendors.** Claude, Codex and Gemini review a PR independently. In a
-  benchmark of the tool's own PRs, a Codex run added more serious defects to a Claude run than a
-  second Claude run did.
-- **A check of the change in production.** CI/CD shows that the deploy worked. YesMerge also checks
-  that this change works.
-
-YesMerge does not replace CI/CD:
-
-| The question | Who answers it |
+| Pick | When |
 |---|---|
-| Do the tests pass? | CI. YesMerge also runs them itself, because it reads no CI result. |
-| Did the deploy succeed, and does the service answer? | CD. YesMerge runs your probes after each deploy. |
-| Does this PR's change do in production what its issue asked for? | YesMerge. An agent looks at the real page, rows or log lines, and records what it saw. |
-| May the next PR merge? | YesMerge holds it until the probes of the last delivery pass. |
+| Claude Code alone | you have a single task, a new project or a prototype |
+| Claude Code with [Superpowers](https://github.com/obra/superpowers) | you sit beside the agent, and want better designs and tests from it |
+| [Claude Ship](https://code.claude.com/docs/en/claude-ship) | your team is on a Claude Team or Enterprise plan, and needs approval by policy |
+| Copilot cloud agent with GitHub rules | your team wants everything in GitHub, with named approvers |
+| [CodeRabbit](https://docs.coderabbit.ai) | you want reviews on GitLab, Bitbucket or Azure DevOps, or in the cloud |
+| YesMerge | agents work through your backlog without you, and you answer for what reaches production |
 
-Four limits hold today:
-
-- The yes on a risky PR is the yes of the developer at that machine. The tool knows no named
-  approvers and no second approver.
-- Only one machine may run the runner.
-- Only the machine that built a PR can deliver it.
-- Each dashboard shows only its own machine.
+[The comparison on the website](https://yesmerge.dev/#compare) goes through 13 points for each tool,
+with its sources and its date.
 
 ## Quick start
 
@@ -187,6 +161,16 @@ project took part.
   vendors: Anthropic, OpenAI or Google.
 - **No usage data goes to the maintainer.** YesMerge sends no telemetry.
 
+Four more limits hold today:
+
+- The yes on a risky PR is the yes of the developer at that machine. The tool knows no named
+  approvers and no second approver.
+- Only one machine may run the runner.
+- Only the machine that built a PR can deliver it.
+- Each dashboard shows only its own machine.
+
+YesMerge does not replace CI/CD. It runs your deploy command, and can wait for your CI jobs.
+
 YesMerge works with Claude Code, Codex and the Antigravity CLI. It is not affiliated with Anthropic,
 OpenAI, Google or GitHub.
 
@@ -201,6 +185,9 @@ human, and answers for the code.
 
 ## Documentation
 
+- [yesmerge.dev](https://yesmerge.dev): the cycle as an interactive diagram, and the full comparison.
+- [The features](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md): what each feature does, how it works, what
+  you control and where it stops.
 - [The setup guide](https://github.com/yesmerge/yesmerge/blob/release/docs/setup.md): the order of the setup steps, who takes each
   step, and the questions of the setup.
 - [The manual](https://github.com/yesmerge/yesmerge/blob/release/docs/manual.md): each command, setting and file.
