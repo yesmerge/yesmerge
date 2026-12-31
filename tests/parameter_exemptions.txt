@@ -81,7 +81,6 @@ src/yesmerge/cli/worktree_cleanup.py: _left_worktree(checkout, worktree, steps, 
 src/yesmerge/cli/worktree_cleanup.py: _tear_down(checkout, worktree, steps, timeout)
 src/yesmerge/cli/worktree_cleanup.py: clean_up(checkout, steps, branch, timeout)
 src/yesmerge/dashboard/board.py: _board(project, facts, issues, worktrees)
-src/yesmerge/domain/approvals.py: quoted_messages(messages, quote, now, checkouts)
 src/yesmerge/domain/backlog.py: backlog_wait(issue, body, blocking, now)
 src/yesmerge/domain/board.py: _plan_board_of_graph(name, graph, rows, paths)
 src/yesmerge/domain/board.py: runs_as_a_worker(session, last_progress_at, processes, now, project_markers)

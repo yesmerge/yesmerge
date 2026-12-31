@@ -136,11 +136,16 @@ The human's yes and hold live in two tables. `approvals` holds the rows of a PR,
 ### The recording of a yes
 
 `yesmerge approve` records a yes only when the quote is a whole message that the human typed.
-`quoted_messages` and `the_quoted_message` of `src/yesmerge/domain/approvals.py` decide:
+`matching_messages`, `split_by_place` and `the_quoted_message` of
+`src/yesmerge/domain/approvals.py` decide:
 
 - The quote must equal the whole message, with each run of whitespace read as one space.
-- The message must be said within `QUOTE_WINDOW` before the recording, in a folder of a checkout of
-  the command's projects.
+- The message must be said within `QUOTE_WINDOW` before the recording.
+- A message that the transcript of the calling session holds counts, whatever its folder. The
+  transcript of a forked session also holds the messages that it copied from the first session.
+- A message of another session counts only in a folder of a checkout of the command's projects. This
+  rule stops an agent from using a yes that the human gave in an unrelated project. The refusal of
+  such a message names its folder.
 - A message of a background session never counts as the human's words.
 - When the words match several messages of the human, the command refuses and lists each message,
   and `--said-at` names one.

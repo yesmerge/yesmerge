@@ -14,12 +14,20 @@ from yesmerge.domain.approvals import (
     checked_items,
     covering_kinds,
     issue_yes_items,
-    quoted_messages,
+    matching_messages,
+    split_by_place,
     the_quoted_message,
     walked_issues,
 )
 from yesmerge.models import YesMergeError
-from yesmerge.models.approvals import ApprovalRecord, ApprovalResolution, Decision, HumanMessage, IssueApproval
+from yesmerge.models.approvals import (
+    ApprovalRecord,
+    ApprovalResolution,
+    Decision,
+    HumanMessage,
+    IssueApproval,
+    QuotedMessages,
+)
 from yesmerge.models.github import Issue, IssueReference
 
 NOW = datetime(2026, 9, 26, 9, 30, tzinfo=UTC)
@@ -31,12 +39,21 @@ def message(  # noqa: PLR0913
     words: str = "go ahead", minutes_ago: float = 5, folder: Path = WIDGET, kind: str | None = None
 ) -> HumanMessage:
     return HumanMessage(
-        words=words, at=NOW - timedelta(minutes=minutes_ago), session_id="s-1", folder=folder, session_kind=kind
+        words=words,
+        at=NOW - timedelta(minutes=minutes_ago),
+        session_id="s-1",
+        folder=folder,
+        session_kind=kind,
+        held_by=frozenset({"s-1", "s-fork"}),
     )
 
 
 def found(typed: HumanMessage, quote: str = "go ahead") -> bool:
-    return quoted_messages([typed], Quote(words=quote, said_at=None), NOW, CHECKOUTS) == [typed]
+    return matching_messages([typed], Quote(words=quote, said_at=None), NOW) == [typed]
+
+
+def counted(*messages: HumanMessage) -> QuotedMessages:
+    return QuotedMessages(counted=messages, elsewhere=())
 
 
 @pytest.mark.parametrize(
@@ -54,15 +71,42 @@ def test_a_quote_matches_a_message_whose_whole_text_equals_it(quote: str, matche
         (message(minutes_ago=24 * 60), True),
         (message(minutes_ago=24 * 60 + 1), False),
         (message(minutes_ago=-1), False),
-        (message(folder=WIDGET / "docs"), True),
-        (message(folder=Path("/src/worktrees/T1")), True),
-        (message(folder=Path("/src/widget-copy")), False),
-        (message(folder=Path("/src")), False),
     ],
-    ids=["24-hours-ago", "older", "in-the-future", "a-folder-of-a-checkout", "a-worktree", "a-sibling", "a-parent"],
+    ids=["24-hours-ago", "older", "in-the-future"],
 )
-def test_a_message_counts_within_24_hours_and_in_a_checkout_of_the_project(typed: HumanMessage, matches: bool) -> None:
+def test_a_message_matches_within_24_hours(typed: HumanMessage, matches: bool) -> None:
     assert found(typed) == matches
+
+
+@pytest.mark.parametrize(
+    ("folder", "calling_session", "counts"),
+    [
+        (WIDGET / "docs", "s-other", True),
+        (Path("/src/worktrees/T1"), None, True),
+        (Path("/src/widget-copy"), "s-other", False),
+        (Path("/src"), "s-other", False),
+        (Path("/src"), None, False),
+        (Path("/src"), "s-1", True),
+        (Path("/src"), "s-fork", True),
+    ],
+    ids=[
+        "a-folder-of-a-checkout",
+        "a-worktree",
+        "a-sibling",
+        "a-parent",
+        "a-parent-outside-a-session",
+        "a-parent-in-the-calling-session",
+        "a-parent-in-the-first-session-of-the-calling-fork",
+    ],
+)
+def test_a_message_counts_in_the_calling_session_or_in_a_checkout_of_the_project(
+    folder: Path, calling_session: str | None, counts: bool
+) -> None:
+    typed = message(folder=folder)
+    expected = (
+        QuotedMessages(counted=(typed,), elsewhere=()) if counts else QuotedMessages(counted=(), elsewhere=(typed,))
+    )
+    assert split_by_place([typed], CHECKOUTS, calling_session) == expected
 
 
 def test_several_messages_refuse_and_the_time_the_refusal_prints_picks_one(jerusalem_time: None) -> None:
@@ -70,23 +114,33 @@ def test_several_messages_refuse_and_the_time_the_refusal_prints_picks_one(jerus
     with pytest.raises(
         YesMergeError, match="those words are 2 messages of the human; name one with --said-at"
     ) as refusal:
-        the_quoted_message(quoted_messages([earlier, later], Quote(words="go ahead", said_at=None), NOW, CHECKOUTS))
+        the_quoted_message(counted(earlier, later))
     printed = re.findall(r"(\S+) in session s-1", str(refusal.value))
     assert printed == ["2026-09-26T12:00:00+03:00", "2026-09-26T12:28:00+03:00"]
     quote = Quote(words="go ahead", said_at=datetime.fromisoformat(printed[1]))
-    assert the_quoted_message(quoted_messages([earlier, later], quote, NOW, CHECKOUTS)) == later
+    assert the_quoted_message(counted(*matching_messages([earlier, later], quote, NOW))) == later
 
 
 def test_a_message_of_a_background_session_never_counts() -> None:
     background = message(kind="bg")
     with pytest.raises(YesMergeError, match="only in a background session.*never counts as the human's words"):
-        the_quoted_message([background])
-    assert the_quoted_message([background, message()]) == message()
+        the_quoted_message(counted(background))
+    with pytest.raises(YesMergeError, match="only in a background session"):
+        the_quoted_message(QuotedMessages(counted=(), elsewhere=(background,)))
+    assert the_quoted_message(counted(background, message())) == message()
 
 
 def test_words_that_match_no_message_refuse() -> None:
     with pytest.raises(YesMergeError, match="those words are no whole message that the human typed"):
-        the_quoted_message([])
+        the_quoted_message(counted())
+
+
+def test_words_typed_only_elsewhere_refuse_and_the_refusal_names_each_folder_once() -> None:
+    outside = [message(folder=Path(folder), minutes_ago=ago) for folder, ago in (("/a", 3), ("/a", 2), ("/b", 1))]
+    named = re.escape(f"typed those words in {Path('/a')} and {Path('/b')}, outside every")
+    with pytest.raises(YesMergeError, match=named):
+        the_quoted_message(QuotedMessages(counted=(message(kind="bg"),), elsewhere=tuple(outside)))
+    assert the_quoted_message(QuotedMessages(counted=(message(),), elsewhere=tuple(outside))) == message()
 
 
 def row(decision: Decision, minute: int) -> ApprovalRecord:

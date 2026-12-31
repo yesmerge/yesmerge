@@ -278,10 +278,25 @@ def usage_by_model(session_id: str, start: datetime, end: datetime, projects_roo
 
 def human_messages(since: datetime, projects_root: Path = TRANSCRIPTS) -> list[HumanTurn]:
     """The messages the human typed into any session at `since` or later, oldest first, each once,
-    from every transcript changed since then. The transcript of a subagent holds none."""
+    from every transcript changed since then, with the sessions whose transcripts hold it. The
+    transcript of a subagent holds none. The transcript of a forked session copies the messages of the
+    first session with their uuids. A copy names either the first session or the forked one, so only
+    the file name says for certain which session holds the message. A copy can also carry the session
+    kind of the forked session, so the record of the transcript that was created first counts. On
+    Linux, a fork can show the creation time of the first session. A record of a background session
+    then counts, so that a prompt never becomes the human's words."""
     changed = [path for path in projects_root.glob("*/*.jsonl") if path.stat().st_mtime >= since.timestamp()]
-    turns = [record for record in _conversation(changed) if isinstance(record, HumanTurn) and record.at >= since]
-    return sorted(turns, key=lambda turn: turn.at)
+    copies: dict[str, list[tuple[datetime, bool, HumanTurn]]] = {}
+    holders: dict[str, set[str]] = {}
+    for path in changed:
+        created = created_at(path)
+        for record in read_records(path, parse_record):
+            if isinstance(record, HumanTurn) and record.at >= since:
+                copies.setdefault(record.uuid, []).append((created, record.session_kind is None, record))
+                holders.setdefault(record.uuid, set()).add(path.stem)
+    first = {uuid: min(found, key=lambda copy: copy[:2])[2] for uuid, found in copies.items()}
+    held = [turn.model_copy(update={"held_by": frozenset(holders[uuid])}) for uuid, turn in first.items()]
+    return sorted(held, key=lambda turn: turn.at)
 
 
 def readable_tail(  # noqa: PLR0913 -- one model of `window` and `agent_id` would serve only the Usage tab's call

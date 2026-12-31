@@ -19,6 +19,7 @@ from yesmerge.models.approvals import (
     Decision,
     HumanMessage,
     IssueApproval,
+    QuotedMessages,
     ResolutionKind,
     WorkItemApproval,
 )
@@ -49,23 +50,34 @@ class Quote(FrozenModel):
     said_at: AwareDatetime | None
 
 
-def quoted_messages(  # noqa: PLR0913
-    messages: Iterable[HumanMessage], quote: Quote, now: datetime, checkouts: Sequence[Path]
-) -> list[HumanMessage]:
+def matching_messages(messages: Iterable[HumanMessage], quote: Quote, now: datetime) -> list[HumanMessage]:
     """The messages whose whole text equals the quote, each run of whitespace read as one space,
-    said within `QUOTE_WINDOW` before `now` and not after it, in a folder of one of the `checkouts`
-    of the command's projects, and at the quote's time when it names one. A message of a background
-    session is among them, so that a refusal can say that such a message never counts as the human's
-    words."""
+    said within `QUOTE_WINDOW` before `now` and not after it, and at the quote's time when it names
+    one. A message of a background session is among them, so that a refusal can say that such a
+    message never counts as the human's words."""
     wanted = _one_line(quote.words)
     return [
         message
         for message in messages
         if _one_line(message.words) == wanted
         and now - QUOTE_WINDOW <= message.at <= now
-        and any(message.folder.is_relative_to(checkout) for checkout in checkouts)
         and quote.said_at in (None, message.at)
     ]
+
+
+def split_by_place(
+    messages: Iterable[HumanMessage], checkouts: Sequence[Path], calling_session: str | None
+) -> QuotedMessages:
+    """The messages split by whether their place counts. A message counts when the transcript of the
+    calling session holds it, whatever its folder. A message of another session counts only in a
+    folder of one of the `checkouts` of the command's projects, so that an agent cannot use a yes that
+    the human gave in an unrelated project. `calling_session` is None outside a Claude session."""
+    counted: list[HumanMessage] = []
+    elsewhere: list[HumanMessage] = []
+    for message in messages:
+        in_checkout = any(message.folder.is_relative_to(checkout) for checkout in checkouts)
+        (counted if calling_session in message.held_by or in_checkout else elsewhere).append(message)
+    return QuotedMessages(counted=tuple(counted), elsewhere=tuple(elsewhere))
 
 
 def interactive_messages(messages: Iterable[HumanMessage]) -> list[HumanMessage]:
@@ -74,10 +86,11 @@ def interactive_messages(messages: Iterable[HumanMessage]) -> list[HumanMessage]
     return [message for message in messages if message.session_kind is None]
 
 
-def the_quoted_message(messages: Sequence[HumanMessage]) -> HumanMessage:
-    """The one interactive message among the messages `quoted_messages` found. Several refuse, and
-    the refusal lists each message's local time, which `--said-at` accepts, and its session."""
-    typed = interactive_messages(messages)
+def the_quoted_message(quoted: QuotedMessages) -> HumanMessage:
+    """The one interactive message whose place counts. Several refuse, and the refusal lists each
+    message's local time, which `--said-at` accepts, and its session. When the human typed the words
+    only in a place that does not count, the refusal names each folder."""
+    typed = interactive_messages(quoted.counted)
     if len(typed) == 1:
         return typed[0]
     if typed:
@@ -85,14 +98,21 @@ def the_quoted_message(messages: Sequence[HumanMessage]) -> HumanMessage:
             f"{message.at.astimezone().isoformat()} in session {message.session_id}" for message in typed
         )
         raise YesMergeError(f"those words are {len(typed)} messages of the human; name one with --said-at: {listed}")
-    if messages:
+    if outside := interactive_messages(quoted.elsewhere):
+        folders = listed_text([str(folder) for folder in dict.fromkeys(message.folder for message in outside)])
+        raise YesMergeError(
+            f"the human typed those words in {folders}, outside every checkout of the command's projects; run the "
+            "command in the session that holds the message, or ask the human to say the words in the session that "
+            "runs the command"
+        )
+    if quoted.counted or quoted.elsewhere:
         raise YesMergeError(
             "those words were typed only in a background session, and a message of a background session never "
             "counts as the human's words"
         )
     raise YesMergeError(
-        f"those words are no whole message that the human typed in a checkout of the command's projects in the last "
-        f"{QUOTE_HOURS} hours; quote the human's message whole, and only once the human said it"
+        f"those words are no whole message that the human typed in the last {QUOTE_HOURS} hours; quote the human's "
+        "message whole, and only once the human said it"
     )
 
 
