@@ -50,7 +50,7 @@ bottleneck. It fits a developer or a small team with a project that:
 | **A deploy that stops the line** | The next PR merges only after [the probes](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#stop-at-a-broken-deploy) of the last one pass. A probe is one check of production that your own command runs. |
 | **A check that the change works** | After the deploy, an agent [looks in production](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#production-check) at whether the change does what its issue asked for. |
 | **Errors that become tasks** | [The health monitor](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#health-monitor) reads your logs, and files an issue for each new kind of error. |
-| **An honest count of the defects** | An escape is a defect that a merged PR brought. Each repair names that PR. So YesMerge prints its own [escape rate](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#escape-tracking), the share of PRs that brought one. |
+| **An honest count of the defects** | An escape is a defect that a merged PR brought, and that a later PR repaired. Each repair names the PR that brought it. So YesMerge prints its own [escape rate](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#escape-tracking), the share of PRs that brought one. |
 
 [The feature reference](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md) explains each
 feature, what you control and where it stops.
