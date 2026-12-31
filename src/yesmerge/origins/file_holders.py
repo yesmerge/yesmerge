@@ -1,7 +1,7 @@
 """The processes that hold a file on Windows, through `ctypes`. The file system keeps a list of the
 processes that hold each file open, and of each process that runs the file as its program.
 `NtQueryInformationFile` reads that list in milliseconds, with no lookup of a name, so it misses no
-holder under load. `yesmerge.origins.processes` holds the one caller. Every function runs only on
+holder under load. `yesmerge.origins.psutil_processes` holds the one caller. Every function runs only on
 Windows."""
 
 import ctypes
