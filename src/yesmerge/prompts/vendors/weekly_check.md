@@ -29,7 +29,7 @@ An edit of a model id is clear when the vendor names the successor model.
 
 A new feature, a recommendation or a best practice asks for a task only when you can name the place in the project to change, such as one prompt file. Write every other one only into the report.
 
-Read the newest earlier report in the folder of `$report_file`, when one exists, and search the issues of $repo, open and closed. A change that an earlier report or an issue already names asks for no new task.
+Search every earlier report in the folder of `$report_file` and the issues of $repo, open and closed. A change that an earlier report or an issue already names asks for no new task.
 
 5. File a backlog issue for each task with `yesmerge backlog file`. Add `--label $human_action_label` for a decision. Add `--label $urgent_label` for a task that the retirement date of a pinned model asks for. Name a stop of the PR for the human only in an issue whose PR matches an item that `yesmerge doctor --project .` prints at `human`. Write in the issue of a clear task:
    - the exact edit

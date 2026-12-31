@@ -2056,7 +2056,8 @@ place where the project differs from what a page or a guide says today, such as 
 a change. A new feature, a recommendation or a best practice gets an issue only when the worker can name
 the place in the project to change. A change that an earlier report or an issue names gets no second
 issue. The worker writes the week's report every week, to
-`~/.local/share/yesmerge/vendor-reports/<owner>/<repo>/<the Sunday>.md`. The report holds the line
+`~/.local/share/yesmerge/vendor-reports/<owner>/<repo>/<report Sunday>.md`. The report Sunday is the
+Sunday from whose 06:00 the step files the issue. The report holds the line
 `**Needs you:** yes, <short reason>` or `**Needs you:** no`. The worker also sends a notice every week,
 which links the vendor-check issue, so a week without the notice means that the check failed.
 
