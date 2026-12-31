@@ -14,7 +14,8 @@ PLATFORM_CHECKS = {
     "config/__init__.py": "the command of VS Code",
     "store/connection.py": "the file lock",
     "origins/child_processes.py": "the choice of the module that starts and ends child processes",
-    "origins/processes.py": "the readings of the processes and of the memory",
+    "origins/processes.py": "the choice of the module that reads the processes and the memory",
+    "origins/psutil_processes.py": "the holders of a file, and the readings that Windows lacks",
     "origins/desktop.py": "the banner, the file manager and the program that opens an address",
     "origins/agent_clis.py": "the exit status of a killed CLI, and the quarantine of macOS",
     "origins/claude_setup_token.py": "the terminal of `claude setup-token`",
@@ -31,10 +32,10 @@ PLATFORM_CHECKS = {
     "hooks/upgrade_steps.py": "the answer of an upgrade, which Windows installs at the next sign-in",
     "cli/doctor.py": "the line of the platform, and what WSL2 and Windows need",
     "cli/inbox.py": "the open of a session in the Claude app",
+    "cli/parser.py": "the choice between the upgrade at the next sign-in of Windows and the install at once",
     "cli/service.py": "the choice of the scheduler, and the task that keeps WSL2 running",
     "cli/standards.py": "the link of a skill, and the old Claude Code parts",
     "cli/test_slots.py": "the removal of a ticket that another process holds open",
-    "cli/upgrade.py": "the upgrade of Windows at the next sign-in",
     "cli/worker_start.py": "the case of a variable's name",
 }
 #: The modules that only the one module behind their name may import, by the name of the module.
@@ -43,6 +44,9 @@ ONE_IMPORTER = {
     "windows_children": "origins/child_processes.py",
     "windows_programs": "origins/windows_children.py",
     "job_objects": "origins/windows_children.py",
+    "macos_processes": "origins/processes.py",
+    "psutil_processes": "origins/processes.py",
+    "file_holders": "origins/psutil_processes.py",
 }
 #: The attributes of the standard library that name the platform, by module.
 PLATFORM_ATTRIBUTES = {("sys", "platform"), ("os", "name"), ("platform", "system")}

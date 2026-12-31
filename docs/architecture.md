@@ -30,10 +30,13 @@ standard, a skill or a prompt gives to `--label`.
   command running after its reader closed the pipe, such as `head` in `yesmerge complete | head`.
 - `src/yesmerge/origins/`: one module per outside system, such as git, GitHub, Claude Code or
   launchd. `launchd.py`, `systemd.py` and `task_scheduler.py` are the schedulers of the scheduled
-  jobs, behind the interface `Scheduler` of `src/yesmerge/cli/service.py`. `child_processes.py` starts,
+  jobs, behind the interface `Scheduler` of `src/yesmerge/cli/service.py`. `wsl.py` holds the task of
+  Windows that keeps a WSL2 distribution running. `child_processes.py` starts,
   groups, detaches and ends child processes. It chooses `posix_children.py` or `windows_children.py`,
   and `command.py` runs each program through it. `windows_programs.py` finds the program that Windows
-  starts for a command, such as node for the npm shim `codex.cmd`.
+  starts for a command, such as node for the npm shim `codex.cmd`. `processes.py` reads the processes
+  and the memory of the machine, and ends processes. It chooses `macos_processes.py`, or
+  `psutil_processes.py` for Linux, WSL2 and Windows.
 - `src/yesmerge/job_entry.py`: the program `yesmerge-job`, which runs each scheduled job of the Task
   Scheduler on Windows without a console window, and writes the job's output into its log files.
 - `src/yesmerge/hooks/`: the Claude Code hooks, such as the guard.
@@ -98,10 +101,12 @@ standard, a skill or a prompt gives to `--label`.
   That install also serves the deploy of `scripts/release.py`. It pauses each loaded job with
   `paused` of the job's scheduler. The plugin's launcher, `plugin/hooks/yesmerge-hook`, holds each
   guard call while the install marker `installing` stands beside the database. The guard logs a
-  marker older than its life once, at ERROR, in `src/yesmerge/hooks/stale_marker.py`. On native Windows,
+  marker older than its life once, at ERROR, in `src/yesmerge/hooks/stale_marker.py`.
+- The upgrade of YesMerge on native Windows, in `src/yesmerge/cli/windows_upgrade.py`:
   `yesmerge upgrade <version>` registers the one-time task `\YesMerge\upgrade` of
-  `src/yesmerge/origins/task_scheduler.py`, which runs the install at the next sign-in from uv's
-  cache, with `--from-cache`.
+  `src/yesmerge/origins/task_scheduler.py`. At the next sign-in, the task runs `from_cache` of this
+  module from uv's cache, with `--from-cache`. `from_cache` calls `install_newer` of
+  `src/yesmerge/cli/upgrade.py`.
 - `scripts/write_plugin_styles.py`: writes the plugin's output styles from the standards.
 - `docs/releasing.md`: the steps of the weekly and of the urgent release of YesMerge on PyPI, which
   the worker of the release issue follows. Only that worker moves the branch `release`, which points
@@ -346,7 +351,7 @@ Under systemd, the job `runner` is the user units `yesmerge-runner.service` and
 only while the user is signed in. Under both, the variable `YESMERGE_JOB` names the job in its
 process. In WSL2, `service install` also registers the task `\YesMerge\wsl-<the distribution>` of
 the Task Scheduler of Windows, which keeps the distribution running, as `keep_running` of
-`src/yesmerge/origins/task_scheduler.py` says. Add a recurring task as a step of the runner pass, such as the health step,
+`src/yesmerge/origins/wsl.py` says. Add a recurring task as a step of the runner pass, such as the health step,
 in place of a new job.
 
 - `com.yesmerge.runner`: `yesmerge runner pass` every 300 seconds, in

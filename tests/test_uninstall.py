@@ -15,7 +15,7 @@ from yesmerge.cli.runner_lock import runner_lock
 from yesmerge.config import paths
 from yesmerge.models import YesMergeError
 from yesmerge.names import PLUGIN_ID
-from yesmerge.origins import agent_clis, claude, launchd, task_scheduler
+from yesmerge.origins import agent_clis, claude, launchd, task_scheduler, wsl
 from yesmerge.store.connection import open_database
 from yesmerge.store.projects import add_project
 
@@ -169,6 +169,7 @@ def test_in_wsl_the_command_removes_a_keeper_task_without_its_jobs(
     keeper = f"wsl-{DISTRIBUTION}"
     scheduler.states, scheduler.results = {keeper: "Running"}, {keeper: 0}
     monkeypatch.setattr(task_scheduler, "run", scheduler.run)
+    monkeypatch.setattr(wsl, "run", scheduler.run)
     task_file = task_scheduler.definition_folder() / f"{keeper}.xml"
     task_file.parent.mkdir()
     task_file.touch()

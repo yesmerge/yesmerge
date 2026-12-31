@@ -1,14 +1,14 @@
 """The Task Scheduler origin, the scheduler of native Windows: the task of each job in the folder
 `TASK_FOLDER` of the Task Scheduler, the state of each registered task, and the registration,
-removal and restart of a task, through `schtasks` and the PowerShell module `ScheduledTasks`. Inside
-WSL2 it registers the task that keeps the distribution running, through the same programs of Windows.
+removal and restart of a task, through `schtasks` and the PowerShell module `ScheduledTasks`.
+`yesmerge.origins.wsl` registers the task that keeps a WSL2 distribution running through this module.
 
 Each task runs only while its user is signed in, with the logon type `InteractiveToken`, so the
 tool stores no password. A task of a job runs the program `JOB_PROGRAM`, which opens no console
 window, and that program reads the job's environment and log folder from the job's launch file.
 
 The upgrade task `UPGRADE_TASK` runs a Windows upgrade once, at the next logon of the user who said
-yes, as `yesmerge.cli.upgrade` says."""
+yes, as `yesmerge.cli.windows_upgrade` says."""
 
 import ctypes
 import subprocess
@@ -44,7 +44,7 @@ JOB_PROGRAM = f"{TOOL_NAME}-job.exe"
 TASKS_FOLDER = STATE_FOLDER / "scheduled-tasks"
 #: The program of the Task Scheduler. WSL2 runs a program of Windows only by its file name.
 _SCHTASKS = "schtasks.exe"
-_POWERSHELL = ("powershell.exe", "-NoProfile", "-NonInteractive", "-Command")
+POWERSHELL = ("powershell.exe", "-NoProfile", "-NonInteractive", "-Command")
 #: The name, the state and the last result of each task of `TASK_FOLDER`, as one JSON array. The reads
 #: take PowerShell, because `schtasks /Query` names its columns in the language of Windows. The read
 #: lists every task and keeps those of the folder, because `Get-ScheduledTask -TaskPath` fails on a
@@ -75,31 +75,14 @@ _SECONDS_PER_MINUTE = 60
 #: The name format `NameSamCompatible` of `GetUserNameExW`: the domain or the machine, then the user.
 _NAME_SAM_COMPATIBLE = 2
 #: The start of the name of the task that keeps a WSL2 distribution running, such as `wsl-Ubuntu`.
-_KEEPER_PREFIX = "wsl-"
+KEEPER_PREFIX = "wsl-"
 #: The name of the one-time task of a Windows upgrade. Its process deletes the task.
 UPGRADE_TASK = "upgrade"
-#: The program of the keeper task: the console host without a window. A task in the user's desktop
-#: session opens a window for a console program, such as `wsl.exe`, unless this host runs it.
-_HIDDEN_CONSOLE = "%SystemRoot%\\System32\\conhost.exe"
-_HEADLESS = "--headless"
-#: The command of the keeper task in the distribution. WSL2 stops a distribution seconds after the last
-#: call of `wsl.exe` into it ends, and the jobs of systemd do not count as such a call.
-_HOLD_DISTRIBUTION = ("sleep", "infinity")
-#: This user as the Task Scheduler names a user, read inside WSL2. PowerShell writes UTF-8, so that a
-#: name outside ASCII reads right.
-_READ_WINDOWS_USER = (
-    "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Security.Principal.WindowsIdentity]::GetCurrent().Name"
-)
-#: The program of WSL2 that turns a Linux path into the path by which Windows reads the file.
-_WSLPATH = ("wslpath", "-w")
-#: Ends each process of Windows whose command line is `{command_line}`, and fails when one still runs.
-#: A process that ends on its own meanwhile, such as the second `wsl.exe` of a keeper, is no failure.
-_END_PROCESSES = (
-    "$ErrorActionPreference = 'Stop'; "
-    "$found = {{ Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -eq '{command_line}' }} }}; "
-    "& $found | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}; "
-    "if (& $found) {{ throw 'a process of the keeper task still runs' }}"
-)
+#: The program of the keeper task and of the upgrade task: the console host without a window. A task in
+#: the user's desktop session opens a window for a console program, such as `wsl.exe`, unless this host
+#: runs it.
+HIDDEN_CONSOLE = "%SystemRoot%\\System32\\conhost.exe"
+HEADLESS = "--headless"
 
 
 class TaskLaunch(BaseModel):
@@ -124,7 +107,7 @@ class _TaskState(BaseModel):
 _TASK_LIST = TypeAdapter(list[_TaskState])
 
 
-class _TaskProgram(BaseModel):
+class TaskProgram(BaseModel):
     """What a task runs: its program, the program's arguments and working folder, and the task's
     description. A task of a job has no description of its own: its description names the tool's
     arguments and the job's schedule."""
@@ -155,12 +138,12 @@ def definition_files(job_name: str, folder: Path) -> list[Path]:
 def write(job: ScheduledJob, settings: JobSettings) -> list[Path]:
     """Write the task XML and the launch file of the job into the folder `definitions` of `settings`."""
     task_file, launch_file = definition_files(job.name, settings.definitions)
-    program = _TaskProgram(
+    program = TaskProgram(
         command=str(settings.program.with_name(JOB_PROGRAM)),
         arguments=(job.name, *job.arguments),
         working_folder=settings.working_folder,
     )
-    _write_task(task_file, _task(job, _user_id(), program))
+    write_task(task_file, task_xml(job, _user_id(), program))
     launch = TaskLaunch(environment=settings.job_environment(job), logs=settings.logs)
     launch_file.write_text(launch.model_dump_json(indent=2) + "\n", encoding="utf-8")
     return [task_file, launch_file]
@@ -187,13 +170,13 @@ def read_launch(job_name: str) -> TaskLaunch:
         raise YesMergeError(f"{unreadable_launch}: {type(error).__name__}") from error
 
 
-def _write_task(path: Path, task: ElementTree.Element) -> None:
+def write_task(path: Path, task: ElementTree.Element) -> None:
     """Write the task XML into `path` in UTF-16 with its byte order mark, which `schtasks /Create /XML`
     reads."""
     ElementTree.ElementTree(task).write(path, encoding="utf-16", xml_declaration=True)
 
 
-def _task(job: ScheduledJob, user_id: str, program: _TaskProgram) -> ElementTree.Element:
+def task_xml(job: ScheduledJob, user_id: str, program: TaskProgram) -> ElementTree.Element:
     """The task of the job, which runs `program` as the user `user_id`."""
     triggers = _triggers(job, user_id)  # first, so that a job without a schedule raises its own error
     task = ElementTree.Element("Task", version="1.2", xmlns=_TASK_NAMESPACE)
@@ -285,11 +268,11 @@ def install(job: ScheduledJob, settings: JobSettings, timeout: float) -> list[Pa
     if not program.is_file():
         raise YesMergeError(f"the tasks run {program}, which does not exist; install the tool again with uv")
     written = write(job, settings)
-    _register(job, str(written[0]), timeout)
+    register(job, str(written[0]), timeout)
     return written
 
 
-def _register(job: ScheduledJob, task_file: str, timeout: float) -> None:
+def register(job: ScheduledJob, task_file: str, timeout: float) -> None:
     """End the running process of the job's old task, register the task of `task_file` over the old
     one, and start an always-on job at once. `task_file` is the path by which Windows reads the file."""
     _end_running(job.name, _task_states(timeout), timeout)
@@ -307,15 +290,15 @@ def install_upgrade_task(command: tuple[str, ...], timeout: float) -> None:
     The task XML goes to a temporary folder, because `jobs_registered` counts each task XML of
     `definition_folder` as a job."""
     job = ScheduledJob(name=UPGRADE_TASK, arguments=())
-    program = _TaskProgram(
+    program = TaskProgram(
         description=f"{TOOL_NAME} installs a new release at the next sign-in",
-        command=_HIDDEN_CONSOLE,
-        arguments=(_HEADLESS, *command),
+        command=HIDDEN_CONSOLE,
+        arguments=(HEADLESS, *command),
     )
     with tempfile.TemporaryDirectory() as folder:
         task_file = Path(folder) / f"{UPGRADE_TASK}.xml"
-        _write_task(task_file, _task(job, _user_id(), program))
-        _register(job, str(task_file), timeout)
+        write_task(task_file, task_xml(job, _user_id(), program))
+        register(job, str(task_file), timeout)
 
 
 def elevated() -> bool:
@@ -343,61 +326,14 @@ def delete_upgrade_task(timeout: float) -> None:
     run((_SCHTASKS, "/Delete", "/TN", label(UPGRADE_TASK), "/F"), timeout)
 
 
-def keeper_name(distribution: str) -> str:
-    """The name of the task that keeps the WSL2 distribution `distribution` running, such as
-    `wsl-Ubuntu`."""
-    return f"{_KEEPER_PREFIX}{distribution}"
-
-
-def keep_running(distribution: str, timeout: float) -> list[Path]:
-    """Inside the WSL2 distribution `distribution`, write and register the task that keeps the
-    distribution running, and start it at once. Return the written task XML. The task runs a hidden
-    `wsl.exe` that holds the distribution, at each logon of this Windows user and again within 300
-    seconds of any exit, such as after `wsl --shutdown`."""
-    job = ScheduledJob(name=keeper_name(distribution), arguments=(), always_on=True)
-    program = _TaskProgram(
-        description=f"{TOOL_NAME} keeps the WSL2 distribution {distribution} running for its scheduled jobs",
-        command=_HIDDEN_CONSOLE,
-        arguments=(_HEADLESS, *_keeper_command(distribution)),
-    )
-    task_file = definition_files(job.name, definition_folder())[0]
-    task_file.parent.mkdir(parents=True, exist_ok=True)
-    _write_task(task_file, _task(job, run((*_POWERSHELL, _READ_WINDOWS_USER), timeout), program))
-    _end_keeper(distribution, timeout)
-    _register(job, run((*_WSLPATH, str(task_file)), timeout), timeout)
-    return [task_file]
-
-
-def stop_keeping_running(distribution: str, timeout: float) -> list[Path]:
-    """Inside the WSL2 distribution `distribution`, delete the task that keeps the distribution running,
-    end its `wsl.exe`, and then remove the task XML, so that a failed end leaves the file for a second
-    removal. Return the removed task XML."""
-    _unregister(keeper_name(distribution), timeout)
-    _end_keeper(distribution, timeout)
-    return remove_existing(definition_files(keeper_name(distribution), definition_folder()))
-
-
-def _keeper_command(distribution: str) -> tuple[str, ...]:
-    """The command of Windows that the keeper task of `distribution` runs without a window."""
-    return ("wsl.exe", "--distribution", distribution, "--exec", *_HOLD_DISTRIBUTION)
-
-
-def _end_keeper(distribution: str, timeout: float) -> None:
-    """End each `wsl.exe` of the keeper task of `distribution`, found by its command line.
-    `schtasks /End` ends only the console host of the task, and its `wsl.exe` would hold the
-    distribution on."""
-    command_line = subprocess.list2cmdline(_keeper_command(distribution)).replace("'", "''")
-    run((*_POWERSHELL, _END_PROCESSES.format(command_line=command_line)), timeout)
-
-
 def remove(job_name: str, timeout: float) -> list[Path]:
     """End the job's running process, delete its task, and remove its files from `definition_folder`.
     Return the removed files."""
-    _unregister(job_name, timeout)
+    unregister(job_name, timeout)
     return remove_existing(definition_files(job_name, definition_folder()))
 
 
-def _unregister(job_name: str, timeout: float) -> None:
+def unregister(job_name: str, timeout: float) -> None:
     """End the running process of the job's task, and delete the task, when the task exists."""
     states = _task_states(timeout)
     if job_name in states:
@@ -420,7 +356,7 @@ def loaded_jobs(timeout: float) -> dict[str, LoadedJob]:
     return {
         name: LoadedJob(running=state.state == RUNNING, last_exit_status=_exit_status(state))
         for name, state in _loaded_tasks(timeout).items()
-        if not name.startswith(_KEEPER_PREFIX) and name != UPGRADE_TASK
+        if not name.startswith(KEEPER_PREFIX) and name != UPGRADE_TASK
     }
 
 
@@ -432,7 +368,7 @@ def _loaded_tasks(timeout: float) -> dict[str, _TaskState]:
 
 def _task_states(timeout: float) -> dict[str, _TaskState]:
     """Each registered task of `TASK_FOLDER` by its name."""
-    command = (*_POWERSHELL, _READ_TASKS)
+    command = (*POWERSHELL, _READ_TASKS)
     return {state.name: state for state in parse_task_states(run(command, timeout), command)}
 
 
