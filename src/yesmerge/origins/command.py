@@ -25,8 +25,8 @@ from yesmerge.origins.child_processes import (
     GroupSettings,
     at_low_priority,
     detached_options,
+    forked_and_is_the_parent,
     is_signal_status,
-    leaves_the_starter,
     output_lines,
     runnable,
     shown_command,
@@ -181,7 +181,7 @@ def run_detached(arguments: Sequence[str]) -> None:
     as a shell gives it: 128 + n for a kill by the signal n, 127 for a program that does not exist,
     and 126 for a program that cannot run, whose error the wrapper prints first."""
     start_text, *command = arguments
-    if leaves_the_starter():
+    if forked_and_is_the_parent():
         return
     status = _shell_status(command)
     log_detached_end([start_text, str(status)])

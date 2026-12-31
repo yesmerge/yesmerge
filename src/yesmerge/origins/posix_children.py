@@ -101,7 +101,7 @@ def start_wrapper(wrapper: Sequence[str], folder: Path, output: IO[str]) -> int:
     ).returncode
 
 
-def leaves_the_starter() -> bool:
+def forked_and_is_the_parent() -> bool:
     return os.fork() != 0
 
 

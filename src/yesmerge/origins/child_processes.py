@@ -81,7 +81,7 @@ class ChildProcesses(Protocol):
 
     def start_wrapper(self, wrapper: Sequence[str], folder: Path, output: IO[str]) -> int: ...
 
-    def leaves_the_starter(self) -> bool: ...
+    def forked_and_is_the_parent(self) -> bool: ...
 
     def without_window(self) -> StartOptions: ...
 
@@ -144,11 +144,11 @@ def start_wrapper(wrapper: Sequence[str], folder: Path, output: IO[str]) -> int:
     return _mechanisms().start_wrapper(wrapper, folder, output)
 
 
-def leaves_the_starter() -> bool:
-    """Whether this process, the first process of a detached wrapper, must exit at once. On POSIX the
-    wrapper forks here, and goes on in the child, outside the starter's process tree. On Windows the
-    wrapper goes on in this process."""
-    return _mechanisms().leaves_the_starter()
+def forked_and_is_the_parent() -> bool:
+    """Fork this process on POSIX, and return True in the parent and False in the child. The parent, the
+    first process of a detached wrapper, must then exit at once, and the wrapper goes on in the child,
+    outside the starter's process tree. On Windows nothing forks, and the call returns False."""
+    return _mechanisms().forked_and_is_the_parent()
 
 
 def without_window() -> StartOptions:

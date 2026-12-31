@@ -119,7 +119,7 @@ def start_wrapper(wrapper: Sequence[str], folder: Path, output: IO[str]) -> int:
     return 0
 
 
-def leaves_the_starter() -> bool:
+def forked_and_is_the_parent() -> bool:
     return False
 
 

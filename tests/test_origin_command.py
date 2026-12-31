@@ -1350,8 +1350,8 @@ def test_the_answer_line_on_windows_reads_by_a_thread_and_ends_the_group(  # noq
 
     monkeypatch.setattr(windows_children, "output_lines", output_lines)
     if sys.platform != "win32":
-        monkeypatch.setattr(windows_children, "group_options", posix_children.group_options)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
-        monkeypatch.setattr(windows_children, "joined_group", posix_children.joined_group)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+        monkeypatch.setattr(windows_children, "group_options", posix_children.group_options)
+        monkeypatch.setattr(windows_children, "joined_group", posix_children.joined_group)
     server = python_command(source)
     if answer.startswith("answer"):
         assert command_module.answer_line(server, "request\n", CALL_TIMEOUT, is_the_answer) == answer

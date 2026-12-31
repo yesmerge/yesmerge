@@ -1,8 +1,5 @@
-"""The code asks for its platform only in the files of `PLATFORM_CHECKS`. A small difference between the
-platforms, such as a path or one command, stands in one function of such a file. A mechanism that
-differs, such as the start of a child process, stands in one module per platform behind one
-interface, such as `yesmerge.origins.child_processes`. So the workflow code runs the same on every
-platform."""
+"""The code asks for its platform only in the files of `PLATFORM_CHECKS`, and only one module imports each
+module of a platform, as `ONE_IMPORTER` names it."""
 
 import ast
 from pathlib import Path
