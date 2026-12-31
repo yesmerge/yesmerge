@@ -11,6 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from yesmerge.models import YesMergeError, validation_problems
 
+#: The key of a settings file that names the output style of a session.
+OUTPUT_STYLE_KEY = "outputStyle"
+
 
 class _Hook(BaseModel):
     model_config = ConfigDict(extra="allow")

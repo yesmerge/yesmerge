@@ -368,7 +368,12 @@ While the install keeps the old parts, it writes them:
   coding standard.
 
 On macOS and Linux, once every registered project loads the plugin, the install removes each old part, and prints one
-line per removed part. A database that the install cannot read keeps the old parts. The settings
+line per removed part. The install keeps one output style: the style of YesMerge that the key `outputStyle`
+of `~/.claude/settings.json` names, such as `plain-writing`. A session outside a YesMerge project loads no
+plugin, so it finds the style only in `~/.claude/output-styles/`. The install writes the file of this style
+again at each run, also when the file is missing, and prints one line `output style kept: <the reason>`. When
+another file of that folder holds a style of the same name, such as your own copy, the install writes no
+file, and removes its own. A database that the install cannot read keeps the old parts. The settings
 files of a Claude reviewer and a Claude challenger choose the plugin's output style
 `yesmerge:yesmerge-reader`.
 
@@ -401,7 +406,8 @@ writes below `FOLDER` instead of the home folder. The `deploy` command of `scrip
 of the release. It prints a warning for each link of a skill that the install would write and that
 does not point at the installed skill folder, such as a link of `codex` after you installed `codex`.
 While the install keeps the old Claude Code parts, the doctor checks them too, and warns when
-`~/.claude/settings.json` lacks that `MessageDisplay` entry. The doctor always warns for a missing
+`~/.claude/settings.json` lacks that `MessageDisplay` entry. Once the old parts are gone, the doctor still
+checks the output style that the install keeps. The doctor always warns for a missing
 `SessionStart`, `Stop` or `SessionEnd` entry. The doctor names each
 reviewer CLI that the PATH does not find, `codex` or `agy`. Such a missing CLI fails nothing in the
 doctor, because round 1 then skips the run of that vendor.

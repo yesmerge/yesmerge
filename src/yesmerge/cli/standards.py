@@ -2,13 +2,15 @@
 folder, and the links of the skills for Codex and for the Antigravity CLI when the PATH finds their
 CLI. While a registered project does not enable the Claude Code plugin, or does not load it, the
 install also writes the old Claude Code parts. Once every registered project loads the plugin, the
-install removes them. The install always writes the entries of `SESSION_HOOKS`. Last
-comes the check of each registered project's instruction files.
+install removes them, except an output style that the user settings file names. The install always
+writes the entries of `SESSION_HOOKS`. Last comes the check of each registered project's instruction
+files.
 `yesmerge doctor` prints the warnings of this module about the installed files and the links.
 `yesmerge standards link`: the markdown link of each named place of the standards, the skills and
 the prompts of this release."""
 
 import os
+import re
 import shutil
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
@@ -17,6 +19,7 @@ from typing import NamedTuple
 from yesmerge.cli import guard_install, plugin_check, project_instructions, session_hooks_install
 from yesmerge.config import MachineConfig, load_machine_config
 from yesmerge.config.claude_settings import (
+    OUTPUT_STYLE_KEY,
     add_entry,
     entry_hooks,
     event_entries,
@@ -136,9 +139,9 @@ def install(home: Path | None) -> int:
     Codex and for the Antigravity CLI when the PATH finds their CLI. While `old_parts_reasons` names a
     reason, print each reason, and write the old Claude Code parts: the links of the skills for Claude
     Code, the hook's script, the output styles, the hook's `MessageDisplay` entry and the guard's
-    entry. Otherwise remove the old parts. Then write each entry of
-    `SESSION_HOOKS`. Before anything is written, refuse a path of a link that
-    exists and is not a link into the installed folder. A user settings file that is not JSON settings
+    entry. Otherwise remove the old parts, except the output style of `_selected_output_style`, which
+    gets the text of this release. Then write each entry of `SESSION_HOOKS`. Before anything is written,
+    refuse a path of a link that exists and is not a link into the installed folder. A user settings file that is not JSON settings
     is refused before anything is written. Last, print the warnings of the check of each registered
     project's instruction files, and `yesmerge doctor` as the next step."""
     home = (home or HOME).expanduser().resolve()
@@ -165,7 +168,11 @@ def install(home: Path | None) -> int:
         _add_message_display_entry(settings_path)
         guard_install.write_entry(settings_path)
     else:
-        remove_old_parts(home, kept_events=tuple(SESSION_HOOKS))
+        selected_style = _selected_output_style(home)
+        for path in selected_style:
+            print(f"output style kept: the key {OUTPUT_STYLE_KEY} of {settings_path} names {path.stem}")
+        write_files(selected_style)
+        remove_old_parts(home, kept_events=tuple(SESSION_HOOKS), kept_files=tuple(selected_style))
     session_hooks_install.write_entries(settings_path)
     for line in _registered_project_warnings():
         print(line)
@@ -220,10 +227,15 @@ def warnings(keep_old_parts: bool) -> list[str]:
     one line for each link of a skill that an install would write and that does not point at its
     installed folder. With `keep_old_parts`, the old Claude Code parts count among the installed files
     and the links, and one more line says when the user settings file lacks the hook's
-    `MessageDisplay` entry. One more line names each missing entry of
+    `MessageDisplay` entry. Without `keep_old_parts`, the output style of `_selected_output_style`
+    counts among the installed files. One more line names each missing entry of
     `SESSION_HOOKS`."""
-    old_files = _hook(HOME) | _output_styles(HOME) if keep_old_parts else {}
     found: list[str] = []
+    try:
+        old_files = _hook(HOME) | _output_styles(HOME) if keep_old_parts else _selected_output_style(HOME)
+    except YesMergeError as error:
+        old_files = dict[Path, bytes]()
+        found.append(f"warning: {error}")
     for path, content in (_standards(HOME) | skill_files(HOME) | old_files).items():
         if not path.is_file():
             found.append(f"warning: the installed file {path} is missing; {_INSTALL_COMMAND} writes it")
@@ -240,7 +252,7 @@ def warnings(keep_old_parts: bool) -> list[str]:
     settings_path = HOME / USER_SETTINGS_BELOW_HOME
     if keep_old_parts:
         found += _message_display_warnings(settings_path)
-    # Both checks give the same line for a settings file that cannot be read.
+    # Each check gives the same line for a settings file that cannot be read.
     return list(dict.fromkeys(found + session_hooks_install.warnings(settings_path)))
 
 
@@ -383,13 +395,15 @@ def installed_folder(home: Path) -> Path:
     return home / _INSTALLED_FOLDER
 
 
-def remove_old_parts(home: Path, kept_events: Sequence[SessionHookEvent] = ()) -> None:
+def remove_old_parts(home: Path, kept_events: Sequence[SessionHookEvent] = (), kept_files: Sequence[Path] = ()) -> None:
     """Remove each link of the skills folder of Claude Code that points into the installed skills
-    folder, the hook's script, the output styles, each hook's `MessageDisplay` entry, the guard's
-    entry, and the `SessionStart`, the `Stop` and the `SessionEnd` entry except those of `kept_events`.
-    Print one line per removed thing. The user settings file is read right before its write, as
-    `_add_message_display_entry` reads it."""
+    folder, the hook's script and the output styles except `kept_files`, each hook's `MessageDisplay`
+    entry, the guard's entry, and the `SessionStart`, the `Stop` and the `SessionEnd` entry except those
+    of `kept_events`. Print one line per removed thing. The user settings file is read right before its
+    write, as `_add_message_display_entry` reads it."""
     for path in _old_part_paths(home):
+        if path in kept_files:
+            continue
         path.unlink()
         print(f"removed: {path}")
     settings_path = home / USER_SETTINGS_BELOW_HOME
@@ -561,6 +575,30 @@ def _hook(home: Path) -> dict[Path, bytes]:
 
 def _output_styles(home: Path) -> dict[Path, bytes]:
     return output_styles_in(home / _OUTPUT_STYLES)
+
+
+def _selected_output_style(home: Path) -> dict[Path, bytes]:
+    """The output style of YesMerge that the user settings file names, by its file, or nothing when the
+    file names no such style. A session outside a YesMerge project loads no plugin, so only a file of
+    the user's output styles folder gives it the style. A style whose name another file of the folder
+    holds, such as a copy that the human made, needs no file of YesMerge."""
+    selected = read_settings(home / USER_SETTINGS_BELOW_HOME).get(OUTPUT_STYLE_KEY)
+    return {
+        path: content
+        for path, content in _output_styles(home).items()
+        if path.stem == selected and not _another_file_holds_style(path)
+    }
+
+
+def _another_file_holds_style(path: Path) -> bool:
+    """Whether a file beside `path` has a `name:` line with the name of the output style of `path`.
+    Claude Code finds a style by that line, whatever the file's name."""
+    name_line = re.compile(rf"""^name:\s*["']?{re.escape(path.stem)}["']?\s*$""", re.MULTILINE)
+    return any(
+        name_line.search(other.read_text(encoding="utf-8", errors="replace"))
+        for other in path.parent.glob("*.md")
+        if other != path
+    )
 
 
 def output_styles_in(folder: Path) -> dict[Path, bytes]:

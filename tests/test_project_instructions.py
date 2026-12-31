@@ -368,6 +368,90 @@ def test_install_removes_the_old_parts_once_every_registered_project_loads_the_p
     assert "removed" not in capsys.readouterr().out
 
 
+def select_output_style(home: Path, name: object) -> Path:
+    """Name the output style `name` in the user settings file below `home`, and return the file."""
+    settings_path = home / ".claude" / "settings.json"
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    settings: dict[str, object] = json.loads(settings_path.read_text()) if settings_path.exists() else {}
+    settings_path.write_text(json.dumps(settings | {"outputStyle": name}))
+    return settings_path
+
+
+def test_install_keeps_the_output_style_that_the_user_settings_name_when_it_removes_the_old_parts(
+    home: Path, registered_checkout: RegisteredCheckout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    install(home)
+    settings_path = select_output_style(home, "plain-writing")
+    style = home / ".claude" / "output-styles" / "plain-writing.md"
+    text = style.read_bytes()
+    style.write_text("the text of an earlier release")
+    commit_settings(registered_checkout.folder, (registered_checkout.folder / ".claude" / "settings.json").read_text())
+    capsys.readouterr()
+    install(home)
+    printed = capsys.readouterr().out
+    assert old_parts(home)["output styles"] == ["plain-writing.md"]
+    assert style.read_bytes() == text
+    assert f"output style kept: the key outputStyle of {settings_path} names plain-writing\n" in printed
+    assert f"removed: {style}" not in printed
+    assert json.loads(settings_path.read_text())["outputStyle"] == "plain-writing"
+    standards.remove_old_parts(home)
+    assert old_parts(home)["output styles"] == []
+
+
+@pytest.mark.parametrize(
+    ("selected", "own_copy", "styles"),
+    [
+        ("plain-writing", None, ["plain-writing.md"]),
+        ("yesmerge-reader", None, ["yesmerge-reader.md"]),
+        ("plain-writing", "---\nname: plain-writing\n---\nmy text\n", ["mine.md"]),
+        ("plain-writing", '---\nname: "plain-writing"\n---\nmy text\n', ["mine.md"]),
+        ("plain-writing", "---\nname: plain-writing-2\n---\nmy text\n", ["mine.md", "plain-writing.md"]),
+        ("yesmerge:plain-writing", None, []),
+        ("Explanatory", None, []),
+        (None, None, []),
+    ],
+    ids=[
+        "missing-file",
+        "another-style",
+        "own-copy",
+        "own-copy-with-a-quoted-name",
+        "own-file-of-another-name",
+        "style-of-the-plugin",
+        "built-in-style",
+        "no-name",
+    ],
+)
+def test_install_without_old_parts_writes_the_selected_output_style_that_no_other_file_holds(  # noqa: PLR0913 -- the fixtures and the case
+    home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    selected: str | None,
+    own_copy: str | None,
+    styles: list[str],
+) -> None:
+    monkeypatch.setenv("YESMERGE_DB", str(tmp_path / "missing.db"))
+    select_output_style(home, selected)
+    if own_copy is not None:
+        own_file = home / ".claude" / "output-styles" / "mine.md"
+        own_file.parent.mkdir()
+        own_file.write_text(own_copy)
+    install(home)
+    assert old_parts(home)["output styles"] == styles
+
+
+def test_the_doctor_checks_the_selected_output_style_once_the_old_parts_are_gone(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(standards, "HOME", home)
+    settings_path = select_output_style(home, "plain-writing")
+    style = home / ".claude" / "output-styles" / "plain-writing.md"
+    missing = f"warning: the installed file {style} is missing; `yesmerge standards install` writes it"
+    assert missing in standards.warnings(keep_old_parts=False)
+    settings_path.write_text('{"outputStyle": ')
+    unreadable = [line for line in standards.warnings(keep_old_parts=False) if "is not a settings file" in line]
+    assert len(unreadable) == 1
+
+
 def test_install_without_a_registered_project_writes_no_old_part(  # noqa: PLR0913 -- the fixtures
     home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
