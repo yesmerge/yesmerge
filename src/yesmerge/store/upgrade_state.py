@@ -1,9 +1,10 @@
 """The upgrade state file, `upgrade.json` in the folder of the database. It holds the record of a pin
 that has not ended, the newest release of the daily check, the end of a snooze of the offer, the yes
 of a Windows upgrade that waits for the next sign-in, and the outcome of the last Windows upgrade, as
-`yesmerge.cli.upgrade` says. A write goes to a new file, which then replaces the old one, so that a
-reader never sees half a file. Each change holds the lock file `upgrade.lock` beside the state file
-from its read to its write, so that two changes at once keep the fields of both.
+`yesmerge.cli.upgrade` and `yesmerge.cli.windows_upgrade` say. A write goes to a new file, which then
+replaces the old one, so that a reader never sees half a file. Each change holds the lock file
+`upgrade.lock` beside the state file from its read to its write, so that two changes at once keep the
+fields of both.
 
 A claim is a file beside the state file that one session start of a day creates, such as
 `upgrade-offer-2026-12-24`. The operating system lets only one creation of a file pass, so only one

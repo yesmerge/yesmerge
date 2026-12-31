@@ -63,6 +63,7 @@ from yesmerge.cli import (
     uninstall,
     upgrade,
     usage,
+    windows_upgrade,
     work,
     worker_token,
     worktrees_entry,
@@ -90,6 +91,7 @@ from yesmerge.models.notices import NoticeClass
 from yesmerge.models.reviews import PriorRound, RunRole, Vendor
 from yesmerge.models.tier_changes import AgentDemotionTrigger, PromotionGround, Tier
 from yesmerge.models.work import Intake
+from yesmerge.platform import current_platform
 from yesmerge.project.templates import SAMPLE_FOLDERS
 
 _HUNDRED_PERCENT = 100.0
@@ -501,8 +503,10 @@ def _run_upgrade(arguments: argparse.Namespace) -> int:
     version: str | None = arguments.version
     if version is not None:
         if arguments.from_cache is not None:
-            return upgrade.from_cache(version, arguments.from_cache)
-        return upgrade.install(version, now=arguments.now)
+            return windows_upgrade.from_cache(version, arguments.from_cache)
+        if current_platform() == "windows":
+            return windows_upgrade.approve(version, now=arguments.now)
+        return upgrade.install(version)
     if arguments.now or arguments.from_cache is not None:
         raise YesMergeError("--now and --from-cache go only with a version")
     if arguments.pin:
