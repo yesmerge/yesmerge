@@ -30,10 +30,13 @@ standard, a skill or a prompt gives to `--label`.
   command running after its reader closed the pipe, such as `head` in `yesmerge complete | head`.
 - `src/yesmerge/origins/`: one module per outside system, such as git, GitHub, Claude Code or
   launchd. `launchd.py`, `systemd.py` and `task_scheduler.py` are the schedulers of the scheduled
-  jobs, behind the interface `Scheduler` of `src/yesmerge/cli/service.py`. `child_processes.py` starts,
+  jobs, behind the interface `Scheduler` of `src/yesmerge/cli/service.py`. `wsl.py` holds the task of
+  Windows that keeps a WSL2 distribution running. `child_processes.py` starts,
   groups, detaches and ends child processes. It chooses `posix_children.py` or `windows_children.py`,
   and `command.py` runs each program through it. `windows_programs.py` finds the program that Windows
-  starts for a command, such as node for the npm shim `codex.cmd`.
+  starts for a command, such as node for the npm shim `codex.cmd`. `processes.py` reads the processes
+  and the memory of the machine, and ends processes. It chooses `macos_processes.py`, or
+  `psutil_processes.py` for Linux, WSL2 and Windows.
 - `src/yesmerge/job_entry.py`: the program `yesmerge-job`, which runs each scheduled job of the Task
   Scheduler on Windows without a console window, and writes the job's output into its log files.
 - `src/yesmerge/hooks/`: the Claude Code hooks, such as the guard.
@@ -348,7 +351,7 @@ Under systemd, the job `runner` is the user units `yesmerge-runner.service` and
 only while the user is signed in. Under both, the variable `YESMERGE_JOB` names the job in its
 process. In WSL2, `service install` also registers the task `\YesMerge\wsl-<the distribution>` of
 the Task Scheduler of Windows, which keeps the distribution running, as `keep_running` of
-`src/yesmerge/origins/task_scheduler.py` says. Add a recurring task as a step of the runner pass, such as the health step,
+`src/yesmerge/origins/wsl.py` says. Add a recurring task as a step of the runner pass, such as the health step,
 in place of a new job.
 
 - `com.yesmerge.runner`: `yesmerge runner pass` every 300 seconds, in
