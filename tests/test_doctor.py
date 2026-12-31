@@ -2,6 +2,7 @@ import json
 import re
 import shlex
 import sqlite3
+import subprocess
 import sys
 from collections.abc import Callable, Generator, Mapping, Sequence
 from datetime import UTC, datetime
@@ -275,6 +276,17 @@ def test_doctor_on_windows_with_git_for_windows_exits_zero(
     monkeypatch.setattr("yesmerge.platform.program_on_path", found)
     assert main(["doctor"]) == 0
     assert "Git for Windows" not in capsys.readouterr().out
+
+
+def test_the_tests_of_the_doctor_on_windows_pass_in_a_process_of_their_own() -> None:
+    """In the process of the whole suite, an earlier test can load a module that these tests need."""
+    tests = [
+        test_doctor_on_windows_without_git_for_windows_names_it_and_exits_one,
+        test_doctor_on_windows_with_git_for_windows_exits_zero,
+    ]
+    command = [sys.executable, "-m", "pytest", "-q", *(f"{__file__}::{test.__name__}" for test in tests)]
+    completed = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
 
 
 @pytest.mark.usefixtures("connection")
