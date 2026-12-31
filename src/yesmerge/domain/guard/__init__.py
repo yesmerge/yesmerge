@@ -22,6 +22,7 @@ from yesmerge.domain.guard.production import (
     production_psql,
     production_read,
 )
+from yesmerge.domain.guard.scheduled_jobs import scheduled_task_change
 from yesmerge.domain.guard.shell import SimpleCommand, simple_commands
 from yesmerge.domain.guard.state import (
     dashboard_approve,
@@ -30,7 +31,6 @@ from yesmerge.domain.guard.state import (
     machine_config_folder,
     plugin_removal,
     plugin_settings_edit,
-    scheduled_task_change,
     settings_edit,
     settings_shell_write,
     tool_install,
