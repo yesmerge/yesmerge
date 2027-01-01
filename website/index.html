@@ -252,13 +252,13 @@
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#design-spec-and-plan">Design spec and plan</a><span>An architectural change starts with a text whose head you read in minutes.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#direction-check">Direction check</a><span>A fresh agent asks whether the approach is wrong, for example after the third failed fix.</span></li>
         </ul>
-        <p class="you"><strong>Your part.</strong> You read the head of a design when it holds a question or a new part. Most tasks need no design.</p>
+        <p class="you"><strong>Your part.</strong> You read the head of a design when you agreed on no direction before, or when it holds a question or a new part. Most tasks need no design.</p>
       </section>
       <section class="panel" id="stage-build" aria-labelledby="title-build">
         <h3 id="title-build"><span class="step">3</span> Build</h3>
         <p class="trouble"><strong>What goes wrong without it.</strong> Agents step on each other's files, or merge around the process.</p>
         <ul class="features">
-          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#workers">Background agents</a><span>One agent per issue, in a Claude Code session, a branch and a worktree of its own.</span></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#workers">Background agents</a><span>One agent per issue, with a branch and a worktree of its own.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#guard">Guard</a><span>A hook judges each command, and stops a shortcut such as a push to the default branch.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#standards-and-skills">Standards and skills</a><span>Each agent starts with the same written rules.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#complexity-budget">Complexity budget</a><span>A Python PR that adds too much complexity gets a pass that simplifies it.</span></li>
@@ -299,7 +299,7 @@
         <p class="trouble"><strong>What goes wrong without it.</strong> Three PRs merge onto a broken deploy, and nobody knows which one broke it.</p>
         <ul class="features">
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#delivery">Delivery</a><span>One command tests the merged result, merges, deploys, migrates and runs your probes.</span></li>
-          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#stop-at-a-broken-deploy">Stop at a broken deploy</a><span>The next PR waits until the probes of the last one pass.</span></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#stop-at-a-broken-deploy">Stop at a broken deploy</a><span>The next PR waits until the probes of the last one pass, or an agent closes the failed delivery.</span></li>
         </ul>
         <p class="you"><strong>Your part.</strong> You give the deploy command and the probes once.</p>
       </section>

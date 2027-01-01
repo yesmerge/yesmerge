@@ -113,8 +113,9 @@ For an architectural change, an agent writes a design spec and a plan before any
 - **How it works**: The spec starts with a head of at most 500 words: the problem, the proposal, the new
   parts, the size and the open questions. Reviewers read the spec as they read code. After the merge,
   each task of the plan becomes an issue.
-- **You control**: You read only the head. The spec waits for you when it holds an open question, a
-  mockup or a new component that you did not agree to.
+- **You control**: You read only the head. The spec waits for you when you agreed on no direction
+  before it. It also waits when it holds an open question, a mockup or a new component that you did not
+  agree to.
 - **Limits**: The agent decides whether a change is architectural, by the rule of the cycle standard.
 - **More**: The skill [writing-design-specs](../plugin/skills/writing-design-specs/SKILL.md).
 
@@ -228,7 +229,8 @@ Reviewers with a fresh context read the PR. They come from up to three vendors.
   code. The reviewers do not see each other's findings. A serious accepted finding starts a second round.
 - **You control**: `[review.round1]` of `yesmerge.toml` picks the vendors. Codex and Gemini need their
   own command-line tools and plans.
-- **Limits**: With Claude alone, a model reviews its own family. In our own data, three reviewers
+- **Limits**: At tier auto, a PR that changes only documents under `docs/` gets no review, unless it is a
+  design spec. With Claude alone, a model reviews its own family. In our own data, three reviewers
   together named 12 of 41 code defects that later escaped.
 - **More**: *[Reviews](manual.md#reviews)* of the manual.
 
@@ -285,7 +287,7 @@ An agent can record your yes only by quoting a whole message that you typed.
 - **How it works**: You type a message such as "yes, merge #4" in a Claude Code session. The agent quotes
   the message, and YesMerge looks for it in the session's transcript. A message of a background
   session never counts, and neither does a message older than 24 hours.
-- **You control**: A yes covers one PR, or a goal with its sub-issues.
+- **You control**: A yes covers each PR that your message approves, or a goal with its sub-issues.
 - **Limits**: YesMerge knows one human per machine. It has no named approvers and no second approver.
 - **More**: *[Approvals and holds](manual.md#approvals-and-holds)* of the manual.
 
@@ -326,8 +328,8 @@ After a merge, no other PR of the project merges until the probes pass or an age
 - **How it works**: The gate of the next PR reads the last delivery, and fails while its probes have not
   passed. An agent then closes the failed delivery with its cause, which lets the PR of the repair merge.
 - **You control**: Your probes decide what "works" means.
-- **Limits**: A project without a verify command has no probes, so nothing stops. YesMerge does not roll
-  back a deploy.
+- **Limits**: Without a verify command no probe runs, so only a failed deploy or migration stops the next
+  merge. YesMerge does not roll back a deploy.
 - **More**: *[Deliveries](manual.md#deliveries)* of the manual.
 
 ## Operate
