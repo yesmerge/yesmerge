@@ -24,9 +24,6 @@ commands and settings still change.
 - The project runs in production and will live for months or years.
 - You have a backlog of many small tasks, such as fixes, upgrades and features.
 - Reading every PR has become your bottleneck.
-- You do not trust an agent to follow every rule every time, and you still want it to work without you.
-  YesMerge checks the important rules in code. The guard stops a wrong command and shows the agent the
-  right way, and the gate stops a merge without proof.
 
 **Skip it when:**
 
@@ -61,23 +58,27 @@ commands and settings still change.
 [The feature reference](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md) explains each
 feature, what you control and where it stops.
 
-## The gate
+## Agents make mistakes. YesMerge catches them in code.
+
+A rule in a prompt is only a request: an agent follows it most of the time, and not every time. So
+YesMerge checks the important rules in code, at two points: before a command runs, and before a PR
+merges.
+
+- **[The guard](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#guard) blocks a command that
+  nothing can undo**, such as `docker volume rm`. Only you can run it.
+- **The guard warns about a risky command, and names the right way.** For `gh pr merge`, the right way is
+  `yesmerge deliver`. The agent takes it, or gives a reason, which YesMerge records. With a reason, the
+  command runs once.
+- **[The gate](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#gate) lets no PR merge without
+  proof.** It reads the stored results for the last commit, and one failed check stops the merge.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/gate-dark.svg">
   <img alt="The gate. A PR passes when every check passes, among them: the linter, the tests, the coverage and an end-to-end check at the last commit, the named CI jobs, no open must-fix finding, an answer to each direction check, no hold, no merge conflict, and the probes of the last delivery. A failed check goes back to the agent. A PR at tier auto then merges without you. A PR at tier human waits for your yes. The delivery tests the merged result, merges, deploys and runs the probes." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/gate-light.svg">
 </picture>
 
-The gate is code, and not a rule in a prompt. In a new project, every PR waits for your yes until you
+In a new project, every PR waits for your yes until you
 remove one line of `yesmerge.toml`. So you can watch the cycle before you let it merge.
-
-## How it compares
-
-Most parts of YesMerge exist somewhere else, and some tools do a part better. YesMerge joins the
-parts into one free cycle that ends in production and counts its own mistakes.
-
-[The comparison on the website](https://yesmerge.dev/#compare) goes through 13 points for each tool,
-with its sources and its date.
 
 ## Quick start
 
@@ -152,6 +153,9 @@ own projects. No team and no outside project took part.
   the 36 PRs that add more than 50 to the cognitive complexity, the rates are 24 of 332, 7.2%, and 64 of
   916, 7.0%. Of those 36 PRs, 19 brought an escape. PRs that merged on a yes for their issue do not count
   here.
+- The guard gave 685 warnings in the operator's projects from 2026-10-05 to 2027-01-01. In 593 of these
+  cases, the agent did not repeat the command. Most of the warnings, 442, concerned one rule, on how an
+  agent reads the comments of an issue or a PR.
 - On code, a blind judge accepted 82% to 98% of the reviewers' findings, across three reviewer
   models and two judges, on 35 PRs.
 - The three reviewers together named 12 of 41 code escapes. So YesMerge does not rely on the review
@@ -181,7 +185,7 @@ human, and answers for the code.
 
 ## Documentation
 
-- [yesmerge.dev](https://yesmerge.dev): the cycle as an interactive diagram, and the full comparison.
+- [yesmerge.dev](https://yesmerge.dev): a demo of one feature from the request to production, and the cycle as an interactive diagram.
 - [The features](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md): what each feature does, how it works, what
   you control and where it stops.
 - [The setup guide](https://github.com/yesmerge/yesmerge/blob/release/docs/setup.md): the order of the setup steps, who takes each

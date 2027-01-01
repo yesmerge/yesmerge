@@ -114,20 +114,10 @@ body.home { max-width: none; padding: 0; }
 .fit ul { margin: 0; padding-left: 1.2rem; }
 .fit li + li { margin-top: 0.5rem; }
 
-.scroll { overflow-x: auto; margin: 1.5rem 0; border: 1px solid var(--border); border-radius: 0.5rem; }
-.compare { display: table; width: 100%; min-width: 66rem; border-collapse: separate; border-spacing: 0; font-size: 0.875rem; line-height: 1.4; }
-.compare th, .compare td { border: 0; border-bottom: 1px solid var(--border); padding: 0.7rem 0.75rem; vertical-align: top; }
-.compare tbody tr:last-child > * { border-bottom: 0; }
-.compare thead th { background: var(--panel); vertical-align: bottom; }
-.compare thead td { background: var(--panel); }
-.compare tr > :first-child { position: sticky; left: 0; width: 13rem; background: var(--panel); font-weight: 600; }
-.compare .ours { background: var(--green-panel); }
-.compare b { display: block; }
-.compare span { color: var(--muted); }
-.compare .yes b { color: var(--green); }
-.compare .partly b { color: var(--amber); }
-.compare .no b { color: var(--red); }
-.compare .unknown b { color: var(--muted); font-weight: 400; }
+.scene pre { margin: 0; white-space: pre-wrap; border: 1px solid var(--border); border-radius: 0.625rem; line-height: 1.6; }
+.scene pre .stop { color: var(--red); }
+.scene pre .warn { color: var(--amber); }
+.scene pre .pass { color: var(--green); }
 
 .home blockquote { max-width: 44rem; margin: 1.25rem 0; padding: 1rem 1.25rem; border-left: 4px solid var(--green); background: var(--panel); overflow-wrap: anywhere; }
 
@@ -145,6 +135,5 @@ body.home { max-width: none; padding: 0; }
   .on-phone { display: inline; }
   .pan { overflow-x: auto; }
   .pan img { width: 46rem; max-width: none; }
-  .compare tr > :first-child { width: 8.5rem; }
 }
 @media (prefers-reduced-motion: reduce) { .stage circle { transition: none; } }
