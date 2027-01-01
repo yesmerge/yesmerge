@@ -230,9 +230,10 @@ Reviewers with a fresh context read the PR. They come from up to three vendors.
   code. The reviewers do not see each other's findings. A serious accepted finding starts a second round.
 - **You control**: `[review.round1]` of `yesmerge.toml` picks the vendors. Codex and Gemini need their
   own command-line tools and plans.
-- **Limits**: At tier auto, a PR that changes only documents under `docs/` gets no review, unless it is a
-  design spec or `[checks] tested_documents` names a changed file. With Claude alone, a model reviews its own family. In our own data, three reviewers
-  together named 12 of 41 code defects that later escaped.
+- **Limits**: At tier auto, a PR that changes only documents under `docs/` gets no review, unless it is
+  a design spec or `[checks] tested_documents` names a changed file. With Claude alone, a model reviews
+  its own family. In our own data, three reviewers together named 12 of 41 code defects that later
+  escaped.
 - **More**: *[Reviews](manual.md#reviews)* of the manual.
 
 ### Triage of findings
