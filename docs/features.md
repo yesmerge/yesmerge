@@ -314,11 +314,11 @@ Stage G of the cycle standard.
 
 ### Stop at a broken deploy
 
-After a merge, no other PR of the project merges until the probes pass.
+After a merge, no other PR of the project merges until the probes pass or an agent closes the failed delivery.
 
 - **Why**: The cause of a broken deploy is easy to find while only one PR can be the cause.
 - **How it works**: The gate of the next PR reads the last delivery, and fails while its probes have not
-  passed. An agent then closes the delivery with the cause, and repairs the cause in a new PR.
+  passed. An agent then closes the failed delivery with its cause, which lets the PR of the repair merge.
 - **You control**: Your probes decide what "works" means.
 - **Limits**: A project without a verify command has no probes, so nothing stops. YesMerge does not roll
   back a deploy.
@@ -358,9 +358,8 @@ An escape is a defect that a merged PR brought, and that a later PR repaired.
 
 - **Why**: You can trust merges without you only when you know how often they go wrong.
 - **How it works**: Each repair PR names the PR that brought the defect, the stage that should have caught
-  it and the cause. The gate refuses the PR without this line when its issue has the label
-  `escape` or `log-error`. `yesmerge escapes` prints the rate per
-  tier, the causes and the stages.
+  it and the cause. The gate refuses the PR of a backlog issue with the label `escape` or
+  `log-error` without this line. `yesmerge escapes` prints the rate per tier, the causes and the stages.
 - **You control**: Compare the rate of tier auto with the rate of tier human. Then read the PRs that
   brought the defects, and decide which items of the tier list to switch.
 - **Limits**: A defect that nobody noticed is not counted, so the true rate is at least the printed rate.
