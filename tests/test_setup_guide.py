@@ -26,7 +26,7 @@ def command_defects(words: list[str]) -> list[str]:
     each flag that the named command lacks."""
     parser = command_parser()
     position = 0
-    while (choices := subcommands(parser)) and position < len(words):
+    while (choices := subcommands(parser)) and position < len(words) and not words[position].startswith(FLAG_PREFIX):
         if words[position] not in choices:
             return [f"yesmerge {' '.join(words)}: {words[position]} is no command"]
         parser = choices[words[position]]
@@ -53,6 +53,8 @@ def test_each_command_of_the_guide_exists_in_the_parser() -> None:
         (["project", "set", "acme/widget", "--runner", "on"], []),
         (["project", "launch"], ["yesmerge project launch: launch is no command"]),
         (["doctor", "--projects", "."], ["yesmerge doctor --projects .: --projects is no flag"]),
+        (["inbox", "--all"], []),
+        (["inbox", "--every"], ["yesmerge inbox --every: --every is no flag"]),
         (["setup"], ["yesmerge setup: setup is no command"]),
     ],
 )

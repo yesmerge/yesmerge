@@ -367,7 +367,8 @@ The health monitor reads the logs of your project and files an issue for the new
   cycle.
 - **You control**: `[health]` of `yesmerge.toml` names the log files or the commands to read, and the
   levels that count as errors.
-- **Limits**: The monitor runs only while your machine is on. It is no replacement for an alerting system.
+- **Limits**: The monitor reads nothing until `[health]` names a log and the runner is on. It runs only while
+  your machine is on. It is no replacement for an alerting system.
 - **More**: *[The health monitor](manual.md#the-health-monitor)* of the manual.
 
 ### Escape tracking
@@ -392,7 +393,7 @@ The dashboard shows each task, its state and what waits for you.
 - **Why**: With many agents at work, you need one place that says what needs you.
 - **How it works**: The dashboard is a page on your own machine, with one row per task. A button opens the
   session or the PR that waits. In Claude Code, the question "what needs me?" gives the same list, and
-  `yesmerge inbox` prints it in a terminal.
+  `yesmerge inbox --all --tree` prints it in a terminal.
 - **You control**: You can start, hold or drop a task from its row.
 - **Limits**: Each dashboard shows only its own machine.
 - **More**: *[The dashboard](manual.md#the-dashboard)* of the manual.
