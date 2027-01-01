@@ -136,6 +136,8 @@ body.home { max-width: none; padding: 0; }
 .numbers strong { display: block; color: var(--text); font-size: 2rem; line-height: 1.2; letter-spacing: -0.02em; }
 .home blockquote { max-width: 44rem; margin: 1.25rem 0; padding: 1rem 1.25rem; border-left: 4px solid var(--green); background: var(--panel); overflow-wrap: anywhere; }
 
+.on-phone { display: none; }
+
 @media (max-width: 56rem) {
   .cycle, .scene { grid-template-columns: minmax(0, 1fr); }
   .cycle { gap: 2rem; }
@@ -145,6 +147,7 @@ body.home { max-width: none; padding: 0; }
 @media (max-width: 40rem) {
   html { scroll-padding-top: 1rem; }
   .bar { position: static; }
+  .on-phone { display: inline; }
   .pan { overflow-x: auto; }
   .pan img { width: 46rem; max-width: none; }
   .compare tr > :first-child { width: 8.5rem; }

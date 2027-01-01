@@ -266,9 +266,14 @@ NARROW = """
   .task-table col:not(.col-id, .col-title, .col-status), .tasks tr > :is(:nth-child(1), :nth-child(n + 5)) { display: none; }
   col.col-id { width: 52px !important; }
   col.col-status { width: 172px !important; }
+  .task-group[data-group=up-next] ~ .task-group { display: none; }
 """
-#: The chart scales with the page, so a phone needs larger words.
-LARGE_WORDS = ".usage-chart > svg text { font-size: 20px !important; }"
+#: The chart scales with the page, so a phone needs larger words. The word "now" stays small enough to stand
+#: above the red line.
+LARGE_WORDS = """
+  .usage-chart > svg text { font-size: 20px !important; }
+  .usage-chart > svg text.now-label { font-size: 15px !important; }
+"""
 #: What stands above the first element and below the last element of each picture.
 HIDE_THE_REST = """
   #board-header > :not(nav, #header-chips), .graph-legend,

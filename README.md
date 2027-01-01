@@ -157,7 +157,7 @@ project took part.
   not stop an agent that works around it on purpose.
 - **You answer for what the agents do.** That covers each command they run and each change they
   merge.
-- **Your code goes to the agents' vendors.** The workers and the reviewers send your code to their
+- **Your code goes to the agents' vendors.** The agents that build and review send your code to their
   vendors: Anthropic, OpenAI or Google.
 - **No usage data goes to the maintainer.** YesMerge sends no telemetry.
 

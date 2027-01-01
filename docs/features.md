@@ -58,8 +58,8 @@ The runner is a scheduled job on your machine that starts a worker for each task
   why.
 - **You control**: The runner switch and the backlog switch both start off. The daily cap limits the
   new tasks of one day, 30 by default. Without the runner, `yesmerge runner launch` starts one worker.
-- **Limits**: Your machine must be on. Only one machine may run the runner. A launch needs 3 GB of free
-  memory by default.
+- **Limits**: Your machine must be on. Only one machine may run the runner. A launch leaves 3 GB of
+  memory free by default, beside the memory that each running worker can still take.
 - **More**: *[The runner switch, the backlog switch and the daily
   cap](manual.md#the-runner-switch-the-backlog-switch-and-the-daily-cap)* of the manual.
 
@@ -69,10 +69,12 @@ Usage pacing keeps a share of your weekly Claude limit for you.
 
 - **Why**: Without a limit, the workers can spend your week's usage before you open a session.
 - **How it works**: The runner reads the used share of the weekly and the five-hour limit before its
-  first launch. It starts no worker when the use runs ahead of twice the even pace of the week.
+  first launch. It starts no worker when the use runs ahead of twice the even pace of the week, or
+  reaches the reserve or the five-hour ceiling.
 - **You control**: `[usage]` of the machine config sets the reserve, 20% of the remaining week by
   default, the pace and the five-hour ceiling.
-- **Limits**: The rule limits no launch when its newest reading is older than an hour.
+- **Limits**: When the newest reading is older than an hour, only an answer of Anthropic that the limit is
+  reached still stops a launch.
 - **More**: *[Usage pacing](manual.md#usage-pacing)* of the manual.
 
 ### Goals and sub-issues
@@ -244,7 +246,7 @@ The worker answers each finding, and does not apply findings blindly.
 
 ## Merge
 
-Stage F of the cycle standard, and the first step of stage G.
+Stage F of the cycle standard, and stage G step 2, deliver the PR.
 
 ### Gate
 
