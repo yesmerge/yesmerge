@@ -18,24 +18,26 @@ commands and settings still change.
 
 ## Is it for you?
 
-**Use YesMerge when** agents already write much of your code, and reading every PR has become your
-bottleneck. It fits a developer or a small team with a project that:
+**Use it when:**
 
-- runs in production and will live for months or years
-- has a backlog of many small tasks, such as fixes, upgrades and features
+- You are a developer, alone or in a small team, and Claude Code already writes much of your code.
+- The project runs in production and will live for months or years.
+- You have a backlog of many small tasks, such as fixes, upgrades and features.
+- Reading every PR has become your bottleneck.
+- You do not trust an agent to follow every rule every time, and you still want it to work without you.
+  YesMerge checks the important rules in code. The guard stops a wrong command and shows the agent the
+  right way, and the gate stops a merge without proof.
 
-It also fits when you do not trust an agent to follow every rule every time, and still want it to work
-without you. YesMerge checks the important rules in code: the guard stops a wrong command, and the gate
-stops a merge without proof.
+**Skip it when:**
 
-**Skip YesMerge when** one of these holds:
-
-- You build a prototype or a script that you throw away. Claude Code alone is faster.
+- You build a prototype, a weekend project or a script that you throw away. Claude Code alone is faster.
 - You have little experience with software, and want an app without thinking about its code. A
   vibe-coding tool fits you better, because YesMerge asks you to judge risky changes.
 - A person must check every change, because a regulator asks for it or because one mistake costs too
-  much. You would lose the main advantage of YesMerge: the work that needs nobody.
-- You have no Claude plan, your code is not on GitHub, or your code may not go to Anthropic.
+  much. YesMerge can wait for your yes on every PR, but then you lose its main advantage: the work that
+  needs nobody.
+- You have no Claude plan, your code is not on GitHub, or your code may not go to an AI vendor such as
+  Anthropic.
 
 ## The cycle
 
@@ -47,14 +49,13 @@ stops a merge without proof.
 | What you get | How it works |
 |---|---|
 | **Work goes on without you** | [The runner](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#runner) starts an agent in the background for each issue that waits. It keeps a share of [your weekly limit](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#usage-pacing) for you. |
-| **"Done" means checked** | YesMerge runs your tests itself, and stores [the evidence](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#evidence) for the exact commit. An agent also [runs the change](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#end-to-end-check) as a user would. |
+| **"Done" means it works in production** | YesMerge runs your tests itself, and stores [the evidence](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#evidence) for the exact commit. An agent also [runs the change](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#end-to-end-check) as a user would. After the deploy, an agent [checks in production](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#production-check) that the change does its job. |
 | **A second pair of eyes** | [Reviewers](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#independent-reviewers) of Claude, Codex and Gemini read the PR with a fresh context. Codex and Gemini are optional. |
-| **You read only the risky PRs** | [Two tiers](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#two-tiers) split the PRs by a list that you edit. A PR at tier auto merges without you, and a PR at tier human waits for your yes. An agent can record your yes only by quoting [a whole message that you typed](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#yes-in-your-own-words). |
+| **You read fewer PRs** | [Two tiers](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#two-tiers) split the PRs by a list that you edit. A PR at tier auto merges without you, and a PR at tier human waits for your yes. An agent can record your yes only by quoting [a whole message that you typed](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#yes-in-your-own-words). |
 | **Help for an agent that is stuck** | A signal, such as the third failed fix, starts [a fresh agent](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#direction-check) that asks whether the approach is wrong. |
 | **A deploy that stops the line** | The next PR merges only after [the probes](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#stop-at-a-broken-deploy) of the last one pass, or after an agent closes the failed delivery. A probe is one check of production that your own command runs. |
-| **A check that the change works** | After the deploy, an agent [looks in production](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#production-check) at whether the change does what its issue asked for. |
-| **Errors that get fixed** | [The health monitor](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#health-monitor) reads your logs every five minutes, and files an issue for the new kinds of error. An agent starts to fix it, also at night. |
-| **An honest count of the defects** | An escape is a defect that a merged PR brought, and that a later PR repaired. Each repair names the PR that brought it. So YesMerge prints its own [escape rate](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#escape-tracking), the share of PRs that brought one. |
+| **An error at 3:00, a fix before you wake up** | [The health monitor](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#health-monitor) reads your logs every five minutes, and files an issue for the new kinds of error. An agent starts to fix it. A risky fix still waits for you. |
+| **You know how often it fails** | An escape is a defect that a merged PR brought, and that a later PR repaired. Each repair names the PR that brought it. So YesMerge prints its own [escape rate](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#escape-tracking), the share of PRs that brought one. |
 
 [The feature reference](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md) explains each
 feature, what you control and where it stops.
@@ -72,7 +73,7 @@ remove one line of `yesmerge.toml`. So you can watch the cycle before you let it
 ## How it compares
 
 Most parts of YesMerge exist somewhere else, and some tools do a part better. YesMerge joins the
-parts into one cycle that ends in production and counts its own mistakes.
+parts into one free cycle that ends in production and counts its own mistakes.
 
 [The comparison on the website](https://yesmerge.dev/#compare) goes through 13 points for each tool,
 with its sources and its date.
@@ -86,16 +87,13 @@ with its sources and its date.
 | WSL2 | systemd |
 | native Windows | the Task Scheduler |
 
-macOS has the most use so far. The tests of a whole cycle on real Linux and Windows machines are
-still under way.
-
 *Before you install* of [the
 manual](https://github.com/yesmerge/yesmerge/blob/release/docs/manual.md#before-you-install) lists the
 programs, the accounts and the free memory that YesMerge needs.
 
 To set up YesMerge for your own project, open Claude Code in the project's folder, and type this
 sentence. Claude installs what the machine lacks, and asks you only what it cannot read from
-the project:
+the project. When the project has no tests yet, the setup files them as the first task:
 
 > Set up YesMerge for this project as https://github.com/yesmerge/yesmerge/blob/release/docs/setup.md says.
 
@@ -139,9 +137,10 @@ own projects. No team and no outside project took part.
 - 1,187 PRs of YesMerge's own repository merged through the gate from 2026-09-27 to 2026-12-10.
 - 810 of them, 68%, merged at tier auto, without the operator's yes.
 - 64 of 824 reviewed PRs merged before 2026-11-13 later brought an escape, 7.8%. A defect that
-  nobody noticed yet is no escape, so the true rate is at least 7.8%. The health monitor found 17 of
-  these 64 escapes in the logs. Agents found at least 16 more while they tested, reviewed or checked
-  other work.
+  nobody noticed yet is no escape, so the true rate is at least 7.8%. YesMerge itself found at least
+  33 of these 64 escapes. The health monitor found 17 in the logs, and agents found 16 while they
+  tested, reviewed or checked other work. The record of the other 31 names an audit, a session with
+  the operator or no source.
 - 37 errors from the logs of the operator's three projects, up to 2027-01-01, got a fix in the code
   with no human approval. The median time from the first log line to production was 36 minutes. Of the
   11 errors that came between midnight and 6:00, 10 were fixed within an hour. A further 48 merged
@@ -151,26 +150,14 @@ own projects. No team and no outside project took part.
 - The three reviewers together named 12 of 41 code escapes. So YesMerge does not rely on the review
   alone: the tests, the end-to-end check, the production check and the health monitor each look too.
 
-## Safety and limits
+## What YesMerge does not do
 
-- **Agents act on your behalf.** Agents run commands on your machine, push branches and merge code.
-- **The guard is no security boundary.** The guard protects against a mistake of an agent. It does
-  not stop an agent that works around it on purpose.
-- **You answer for what the agents do.** That covers each command they run and each change they
-  merge.
-- **Your code goes to the agents' vendors.** The agents that build and review send your code to their
-  vendors: Anthropic, OpenAI or Google.
-- **No usage data goes to the maintainer.** YesMerge sends no telemetry.
+- **It does not run in a cloud.** Your machine must be on, and only one machine may start the agents.
+- **It does not replace your CI/CD.** It calls your deploy command, and can wait for your CI jobs. When
+  you have no CI/CD yet, ask for it: an agent builds it like any other task.
 
-Four more limits hold today:
-
-- The yes on a risky PR is the yes of the developer at that machine. The tool knows no named
-  approvers and no second approver.
-- Only one machine may run the runner.
-- Only the machine that built a PR can deliver it.
-- Each dashboard shows only its own machine.
-
-YesMerge does not replace CI/CD. It runs your deploy command, and can wait for your CI jobs.
+Agents run commands on your machine and merge code for you. [Read what protects you, and where your
+code goes](https://github.com/yesmerge/yesmerge/blob/main/SECURITY.md).
 
 YesMerge works with Claude Code, Codex and the Antigravity CLI. It is not affiliated with Anthropic,
 OpenAI, Google or GitHub.

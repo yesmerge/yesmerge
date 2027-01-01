@@ -19,10 +19,10 @@
     <a class="brand" href="#top"><img src="logo.svg" alt="" width="28" height="28">YesMerge</a>
     <nav aria-label="Sections">
       <a href="#demo">See it work</a>
+      <a href="#numbers">What you get</a>
       <a href="#cycle">The cycle</a>
       <a href="#fit">Is it for you?</a>
       <a href="#compare">Compare</a>
-      <a href="#numbers">Numbers</a>
       <a href="#start">Start</a>
       <a href="https://github.com/yesmerge/yesmerge">GitHub</a>
     </nav>
@@ -194,16 +194,25 @@
       <p class="note">The screens are the real dashboard with the data of an invented shop.</p>
     </section>
 
-    <section class="benefits" aria-label="What you get">
-      <div><h2>You read fewer PRs</h2><p>In YesMerge's own repository, 68% of 1,187 PRs merged automatically. Only
-        the rest waited for a human.</p></div>
-      <div><h2>“Done” means it works in production</h2><p>YesMerge stores the tests and an end-to-end check for the
-        exact commit. Then it deploys, runs your probes, and looks at whether the change does its job.</p></div>
-      <div><h2>An error at 3:00, a fix before you wake up</h2><p>YesMerge reads your logs every five minutes. A new
-        error becomes an issue, and an agent fixes it. Half of <a href="#numbers">37 such fixes</a> were live within
-        36 minutes, with no human approval. A risky fix still waits for you.</p></div>
-      <div><h2>You know how often it fails</h2><p>Each repair names the PR that brought the defect. So you see the
-        rate, and decide what may merge alone.</p></div>
+    <section id="numbers">
+      <h2>What you get, in numbers</h2>
+      <div class="benefits">
+        <div><strong>68%</strong><h3>You read fewer PRs</h3><p>In YesMerge's own repository, 810 of 1,187 PRs merged
+          automatically, with no human approval. Only the rest waited for a human.</p></div>
+        <div><strong>4 checks</strong><h3>“Done” means it works in production</h3><p>No single check finds every
+          defect. So a change passes your tests, an end-to-end check and a review before the merge. After the deploy, an
+          agent checks in production that the change does its job.</p></div>
+        <div><strong>36 minutes</strong><h3>An error at 3:00, a fix before you wake up</h3><p>YesMerge reads your logs
+          every five minutes, and an agent starts to fix a new error. Half of 37 such fixes were live within 36 minutes
+          of the first log line, with no human approval. At night, 10 of 11 errors were fixed within an hour. A risky
+          fix still waits for you.</p></div>
+        <div><strong>7.8%</strong><h3>You know how often it fails</h3><p>Of 824 reviewed PRs, 64 later turned out to bring
+          a defect. YesMerge itself found at least 33 of these defects: 17 in the logs, and 16 while agents worked on
+          something else. Each repair names the PR that brought the defect, so you can decide what may merge
+          alone.</p></div>
+      </div>
+      <p class="note">The numbers come from one operator's own projects, up to 1 January 2027. No outside project took part.
+        <a href="https://github.com/yesmerge/yesmerge#the-numbers">How we counted</a></p>
     </section>
 
     <section id="cycle">
@@ -361,7 +370,8 @@
             <li>A person must check every change, because a regulator asks for it or because one mistake costs too
               much. YesMerge can wait for your yes on every PR, but then you lose its main advantage: the work that
               needs nobody.</li>
-            <li>You have no Claude plan, your code is not on GitHub, or your code may not go to Anthropic.</li>
+            <li>You have no Claude plan, your code is not on GitHub, or your code may not go to an AI vendor such as
+              Anthropic.</li>
           </ul>
         </div>
       </div>
@@ -406,30 +416,17 @@
         <a href="https://docs.coderabbit.ai/">CodeRabbit</a>.</p>
     </section>
 
-    <section id="numbers">
-      <h2>The numbers, and their limits</h2>
-      <p>They come from one operator's own projects. No outside project took part. The first three cover YesMerge's own
-        repository up to 11 December 2026. The last one covers the logs of three projects up to 1 January 2027.</p>
-      <div class="numbers">
-        <div><strong>1,187</strong> PRs merged through the gate in eleven weeks</div>
-        <div><strong>68%</strong> of them merged automatically, with no human approval</div>
-        <div><strong>7.8%</strong> of 824 reviewed PRs, 64 in all, later turned out to bring a defect. The health
-          monitor found 17 of these defects, and agents found at least 16 more while they tested, reviewed or checked other
-          work. The true rate is at least 7.8%</div>
-        <div><strong>36 minutes</strong> from the first log line of an error to its fix in production, the median of 37
-          fixes with no human approval. Of the 11 errors that came between midnight and 6:00, 10 were fixed within an
-          hour</div>
-      </div>
-      <p>No single check finds every defect, and an AI review does not either. So a change passes your tests, an
-        end-to-end check and a review before the merge, and a check in production after it. The health monitor then
-        watches for what they all missed.</p>
-      <h3>What YesMerge does not do</h3>
+    <section id="limits">
+      <h2>What YesMerge does not do</h2>
       <ul>
         <li><strong>It does not run in a cloud.</strong> Your machine must be on, and only one machine may start the
           agents.</li>
         <li><strong>It does not replace your CI/CD.</strong> It calls your deploy command, and can wait for your CI
-          jobs.</li>
+          jobs. When you have no CI/CD yet, ask for it: an agent builds it like any other task.</li>
       </ul>
+      <p>Agents run commands on your machine and merge code for you. <a
+        href="https://github.com/yesmerge/yesmerge/blob/main/SECURITY.md">Read what protects you, and where your code
+        goes</a>.</p>
     </section>
 
     <section id="start">

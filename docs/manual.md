@@ -13,6 +13,9 @@ the machine has them.
 YesMerge needs these programs and accounts on the machine. `yesmerge doctor` checks each row whose
 last column names it, and exits 1 when a required row fails.
 
+macOS has the most use so far. The tests of a whole cycle on real Linux and Windows machines are still
+under way.
+
 | What | Why YesMerge needs it | Checked by |
 |---|---|---|
 | macOS, Linux or WSL2 with systemd, or native Windows | the scheduled jobs run under launchd on macOS, under systemd on Linux and WSL2, and under the Task Scheduler on native Windows | `yesmerge doctor` checks systemd on WSL2 |
