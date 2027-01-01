@@ -4,6 +4,10 @@ This page explains each feature of YesMerge: what the feature does, why it exist
 you control and where it stops. [The README](../README.md) and [yesmerge.dev](https://yesmerge.dev)
 give the short tour. [The manual](manual.md) describes each command, setting and file.
 
+Three words name the work. An agent is the one who does a task. A session is the Claude Code
+conversation in which an agent works, and which you can open, read and answer. A worker is an agent that
+YesMerge starts in the background.
+
 The features stand in the order of the development cycle. Each stage below names its place in the
 cycle standard, the document that the agents follow.
 
@@ -130,7 +134,7 @@ Stages A and C of the cycle standard.
 
 ### Workers
 
-A worker is a headless Claude Code session that builds one issue on its own branch.
+Each worker builds one issue on its own branch.
 
 - **Why**: Several tasks run at once, and none touches your checkout or another task.
 - **How it works**: Each worker gets a git worktree, made ready by the `[setup]` steps of the project.

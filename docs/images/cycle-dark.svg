@@ -14,7 +14,7 @@
 <text x="625.0" y="83.9" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">1</text>
 <text x="625.0" y="101.9" font-size="15" font-weight="600" text-anchor="middle" fill="#e6edf3">Plan</text>
 <text x="810.0" y="75.9" font-size="13.5" font-weight="normal" text-anchor="start" fill="#e6edf3">GitHub issues hold the tasks.</text>
-<text x="810.0" y="92.9" font-size="13.5" font-weight="normal" text-anchor="start" fill="#e6edf3">The runner starts a worker for each</text>
+<text x="810.0" y="92.9" font-size="13.5" font-weight="normal" text-anchor="start" fill="#e6edf3">The runner starts an agent for each</text>
 <text x="810.0" y="109.9" font-size="13.5" font-weight="normal" text-anchor="start" fill="#e6edf3">one, within your weekly usage limit.</text>
 <path d="M774.1,195.0 L802,195.0" fill="none" stroke="#3d444d" stroke-width="1.5"/>
 <circle cx="731.1" cy="195.0" r="43" fill="#272115" stroke="#d29922" stroke-width="2"/>
@@ -41,7 +41,7 @@
 <text x="475.0" y="446.1" font-size="12" font-weight="normal" text-anchor="middle" fill="#9198a1">5</text>
 <text x="475.0" y="464.1" font-size="15" font-weight="600" text-anchor="middle" fill="#e6edf3">Review</text>
 <text x="290.0" y="438.1" font-size="13.5" font-weight="normal" text-anchor="end" fill="#e6edf3">Fresh agents of up to three vendors</text>
-<text x="290.0" y="455.1" font-size="13.5" font-weight="normal" text-anchor="end" fill="#e6edf3">read the PR. The worker answers</text>
+<text x="290.0" y="455.1" font-size="13.5" font-weight="normal" text-anchor="end" fill="#e6edf3">read the PR. The agent answers</text>
 <text x="290.0" y="472.1" font-size="13.5" font-weight="normal" text-anchor="end" fill="#e6edf3">each finding.</text>
 <path d="M325.9,345.0 L298,345.0" fill="none" stroke="#3d444d" stroke-width="1.5"/>
 <circle cx="368.9" cy="345.0" r="43" fill="#272115" stroke="#d29922" stroke-width="2"/>

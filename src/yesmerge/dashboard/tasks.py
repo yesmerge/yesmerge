@@ -65,10 +65,10 @@ BulkAction = Literal["approve", "start", "step", "hold", "drop"]
 #: human for `inbox_rules.STALE_AFTER` or longer, or it is done.
 Tone = Literal["active", "idle", "stale", "done"]
 GROUP_TITLES: dict[Group, tuple[str, str]] = {
-    "needs-you": ("Needs you", "most rows unblocked first, then the longest wait"),
-    "running": ("Running", "a session works on it now"),
-    "up-next": ("Up next", "ready to start, in the order the runner starts them"),
-    "waiting": ("Waiting", "on another row, on a time, on a check, or on a step outside the runner"),
+    "needs-you": ("Needs you", "the task that holds up the most other tasks comes first"),
+    "running": ("Running", "an agent works on it now"),
+    "up-next": ("Up next", "ready to start, in this order"),
+    "waiting": ("Waiting", "for another task, a time, a check, or a step outside the runner"),
     "done": ("Done", "the merged and closed sub-issues of the open plans"),
 }
 GROUP_COLORS: dict[Group, Color] = {

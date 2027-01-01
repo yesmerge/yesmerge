@@ -145,6 +145,8 @@ body.home { max-width: none; padding: 0; }
 @media (max-width: 40rem) {
   html { scroll-padding-top: 1rem; }
   .bar { position: static; }
+  .pan { overflow-x: auto; }
+  .pan img { width: 46rem; max-width: none; }
   .compare tr > :first-child { width: 8.5rem; }
 }
 @media (prefers-reduced-motion: reduce) { .stage circle { transition: none; } }

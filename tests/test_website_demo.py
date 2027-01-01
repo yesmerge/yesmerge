@@ -20,7 +20,15 @@ def demo_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
 @pytest.mark.parametrize(
     ("number", "status"),
-    [(121, "Done"), (122, "Merged · checking"), (123, "Approve"), (124, "Running"), (125, "Blocked"), (126, "Blocked")],
+    [
+        (121, "Done"),
+        (122, "Done"),
+        (123, "Merged · checking"),
+        (124, "Approve"),
+        (125, "Running"),
+        (126, "Running"),
+        (127, "Blocked"),
+    ],
 )
 def test_the_plan_of_the_demo_shows_the_states_of_the_page(demo_client: TestClient, number: int, status: str) -> None:
     rows = by_branch(board_rows(demo_client, group_by="plan"))

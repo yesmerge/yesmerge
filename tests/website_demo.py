@@ -60,23 +60,28 @@ class Task(NamedTuple):
     tier: Tier
 
 
-STORE = Task(121, "Store gift cards and their balance", (), "human")
-SELL = Task(122, "Sell a gift card in the shop", (121,), "human")
-PAY = Task(123, "Pay with a gift card at the checkout", (121,), "human")
-EMAIL = Task(124, "Email the gift card to its receiver", (121,), "auto")
-BALANCE = Task(125, "Show the balance in the customer's account", (123,), "human")
-REFUND = Task(126, "Refund an order to its gift card", (122, 123), "auto")
-TASKS = (STORE, SELL, PAY, EMAIL, BALANCE, REFUND)
-#: The backlog issues outside the goal, which wait for the next passes of the runner.
-TIME_ZONE = Task(118, "Receipts show the wrong time zone", (), "auto")
-UPGRADE = Task(119, "Upgrade the payment library", (), "auto")
+CODES = Task(121, "Create gift card codes that nobody can guess", (), "auto")
+STORE = Task(122, "Store gift cards and their balance", (121,), "human")
+SELL = Task(123, "Sell a gift card in the shop", (122,), "human")
+PAY = Task(124, "Pay with a gift card at the checkout", (122,), "human")
+EMAIL = Task(125, "Email the gift card to its receiver", (122,), "auto")
+BALANCE = Task(126, "Show the balance in the customer's account", (122,), "human")
+REFUND = Task(127, "Refund an order to its gift card", (123, 124), "auto")
+TASKS = (CODES, STORE, SELL, PAY, EMAIL, BALANCE, REFUND)
+#: The merged tasks of the goal, each with its PR and the time since its merge.
+DONE = {CODES: (128, 6 * HOUR), STORE: (129, 3 * HOUR)}
+#: The tasks on which an agent works now, each with its PR.
+RUNNING = {EMAIL: 132, BALANCE: 133}
+#: The backlog issue outside the goal, which waits for the next pass of the runner.
+TIME_ZONE = Task(119, "Receipts show the wrong time zone", (), "auto")
+#: The time since the plan was filed.
+FILED = 8 * HOUR
 
 
-def _listed(task: Task, *, done: bool) -> ListedIssue:
-    opened = NOW - 2 * DAY
-    issue = samples.sub_issue(
-        task.number, *task.after, closing="closed as completed" if done else None, opened=opened, closed=NOW - 20 * HOUR
-    )
+def _listed(task: Task) -> ListedIssue:
+    _, merged = DONE.get(task, (0, timedelta()))
+    closing = "closed as completed" if task in DONE else None
+    issue = samples.sub_issue(task.number, *task.after, closing=closing, opened=NOW - FILED, closed=NOW - merged)
     return issue.model_copy(update={"title": task.title, "repo": REPO, "parent": GOAL})
 
 
@@ -86,7 +91,7 @@ def _backlog_issue(task: Task, parent: int | None) -> BacklogIssue:
         title=task.title,
         body=item_body(ItemText(why="why", where="where", source="source", after=task.after)),
         labels=("backlog",),
-        created_at=NOW - 2 * DAY,
+        created_at=NOW - FILED,
         parent=parent,
         sub_issues=samples.NO_SUB_ISSUES,
         author="acme",
@@ -119,10 +124,17 @@ def _merged(task: Task, pr: int) -> BranchFacts:
 
 
 def shop_board(project: Project) -> dashboard_board.ProjectBoard:
-    """The board of the shop: one task of the goal is done, one is merged, one waits for the yes, one runs
-    and two are blocked."""
+    """The board of the shop: two tasks of the goal are done, one is merged, one waits for the yes, two run
+    and one is blocked."""
     branches = {
-        STORE: _facts(STORE, 20 * HOUR, pull_requests=(samples.pull(128, merged=True),)),
+        task: _facts(task, merged, pull_requests=(samples.pull(pr, merged=True),))
+        for task, (pr, merged) in DONE.items()
+    }
+    branches |= {
+        task: _facts(task, MINUTE, pull_requests=(samples.pull(pr),), holder=samples.RUNS, worker_activity="working")
+        for task, pr in RUNNING.items()
+    }
+    branches |= {
         SELL: _merged(SELL, 130),
         PAY: _facts(
             PAY,
@@ -133,35 +145,32 @@ def shop_board(project: Project) -> dashboard_board.ProjectBoard:
             holder=samples.IDLE,
             last_turn=samples.turn("GATE: approval #131", at=NOW - 12 * MINUTE),
         ),
-        EMAIL: _facts(
-            EMAIL, MINUTE, pull_requests=(samples.pull(132),), holder=samples.RUNS, worker_activity="working"
-        ),
     }
     pulls = tuple(
         samples.open_pull(
             number, backlog_branch(task.number), created=NOW - 2 * HOUR, updated=NOW - 12 * MINUTE
         ).model_copy(update={"title": task.title})
-        for number, task in ((131, PAY), (132, EMAIL))
+        for task, number in ((PAY, 131), *RUNNING.items())
     )
     goal = IssuePlanFacts(
         parent=GOAL,
         name=f"#{GOAL} {GOAL_TITLE}",
-        sub_issues=tuple(_listed(task, done=task is STORE) for task in TASKS),
+        sub_issues=tuple(_listed(task) for task in TASKS),
     )
     facts = samples.board_facts(
         {backlog_branch(task.number): found for task, found in branches.items()}, pulls, issue_plans=(goal,)
     ).model_copy(update={"now": NOW})
     parent = _backlog_issue(Task(GOAL, GOAL_TITLE, (), "human"), None).model_copy(
-        update={"sub_issues": SubIssueCount(total=len(TASKS), closed=1)}
+        update={"sub_issues": SubIssueCount(total=len(TASKS), closed=len(DONE))}
     )
     issues = [
         parent,
-        *(_backlog_issue(task, GOAL) for task in TASKS if task is not STORE),
-        *(_backlog_issue(task, None) for task in (TIME_ZONE, UPGRADE)),
+        *(_backlog_issue(task, GOAL) for task in TASKS if task not in DONE),
+        _backlog_issue(TIME_ZONE, None),
     ]
     built = dashboard_board._board(project, facts, issues, {})  # pyright: ignore[reportPrivateUsage]
     return built.model_copy(
-        update={"backlog_line": (TIME_ZONE.number, UPGRADE.number), "blocking_named_items": frozenset({122, 123})}
+        update={"backlog_line": (TIME_ZONE.number,), "blocking_named_items": frozenset({SELL.number, PAY.number})}
     )
 
 
@@ -225,9 +234,19 @@ def serve(folder: Path) -> str:
     return f"http://{HOST}:{listener.getsockname()[1]}"
 
 
+class Callout(NamedTuple):
+    """A bubble in a picture, with a dashed arrow to the first element of `target`. `right` and `down` give the
+    place of the bubble's top left corner, from the center of that element."""
+
+    text: str
+    target: str
+    right: int
+    down: int
+
+
 class Picture(NamedTuple):
     """A screenshot of a page: its name, its address, the page's width, the elements at its top and at its
-    bottom, and the extra styles of the page."""
+    bottom, the extra styles of the page and the bubbles."""
 
     name: str
     path: str
@@ -235,10 +254,12 @@ class Picture(NamedTuple):
     top: str
     bottom: str
     styles: str = ""
+    callouts: tuple[Callout, ...] = ()
 
 
 TABLE = ".task-table-scroll"
 CHART = ".usage-chart > svg"
+BAND = ".graph-band"
 #: A phone cannot show the nine columns of the table in a readable size, so its pictures keep three.
 NARROW = """
   .task-table { min-width: 0 !important; }
@@ -250,28 +271,75 @@ NARROW = """
 LARGE_WORDS = ".usage-chart > svg text { font-size: 20px !important; }"
 #: What stands above the first element and below the last element of each picture.
 HIDE_THE_REST = """
-  #board-header > :not(nav, #header-chips),
-  details[data-group=up-next] ~ *, details:has(> .plan-heading) ~ *, .usage-chart > :not(svg) { display: none !important; }
+  #board-header > :not(nav, #header-chips), .graph-legend,
+  .graph-band ~ .graph-band, .usage-chart > :not(svg) { display: none !important; }
 """
-#: The numbers that the page explains below the picture of the plan, by the issue of the row.
-MARKERS = {str(task.number): marker for marker, task in enumerate((STORE, SELL, PAY, EMAIL, BALANCE), start=1)}
-MARKER_STYLES = """
-  .demo-marker { display: inline-block; width: 19px; height: 19px; margin-left: 7px; border-radius: 50%; text-align: center;
-    background: #cf222e; color: #fff; font-size: 12px; font-weight: 700; line-height: 19px; vertical-align: middle; }
+#: The numbers that the page explains below the picture of the plan, by the issue of the card.
+MARKERS = {str(task.number): marker for marker, task in enumerate((CODES, SELL, PAY, EMAIL, REFUND), start=1)}
+ANNOTATION_STYLES = """
+  .demo-marker { position: absolute; z-index: 5; width: 21px; height: 21px; border-radius: 50%; text-align: center;
+    background: #cf222e; color: #fff; font-size: 13px; font-weight: 700; line-height: 21px; }
+  .demo-callout { position: absolute; z-index: 5; padding: 3px 9px; border: 1px solid var(--grey); border-radius: 8px;
+    background: var(--bg); font-size: 12.5px; line-height: 1.35; white-space: pre; }
+  .demo-arrows { position: absolute; z-index: 5; left: 0; top: 0; overflow: visible; pointer-events: none; }
+  .demo-arrows path { fill: none; stroke: var(--grey); stroke-width: 1.25; }
+  .demo-arrows .line { stroke-dasharray: 4 3; }
 """
+#: Put the number of each marker on the corner of its card.
 ADD_MARKERS = """(markers) => {
   for (const [issue, number] of Object.entries(markers)) {
+    const card = document.querySelector(`.graph-card[data-branch="backlog/${issue}"]`).getBoundingClientRect();
     const marker = Object.assign(document.createElement("span"), { className: "demo-marker", textContent: number });
-    document.querySelector(`.task-row[data-branch="backlog/${issue}"] .status`).after(marker);
+    marker.style.left = `${card.left + scrollX - 9}px`;
+    marker.style.top = `${card.top + scrollY - 9}px`;
+    document.body.append(marker);
   }
 }"""
+#: Draw each bubble, and its arrow from the point of the bubble that is nearest to the target.
+ADD_CALLOUTS = """(callouts) => {
+  const nearest = (value, low, high) => Math.min(Math.max(value, low), high);
+  document.body.insertAdjacentHTML("beforeend", '<svg class="demo-arrows" width="1" height="1"></svg>');
+  const arrows = document.querySelector(".demo-arrows");
+  for (const [text, selector, right, down] of callouts) {
+    const found = document.querySelector(selector).getBoundingClientRect();
+    const target = { x: found.x + scrollX + found.width / 2, y: found.y + scrollY + found.height / 2 };
+    const bubble = Object.assign(document.createElement("span"), { className: "demo-callout", textContent: text });
+    bubble.style.left = `${target.x + right}px`;
+    bubble.style.top = `${target.y + down}px`;
+    document.body.append(bubble);
+    const from = {
+      x: nearest(target.x, target.x + right, target.x + right + bubble.offsetWidth),
+      y: nearest(target.y, target.y + down, target.y + down + bubble.offsetHeight),
+    };
+    const gap = 3;
+    const to = {
+      x: nearest(from.x, target.x - found.width / 2 - gap, target.x + found.width / 2 + gap),
+      y: nearest(from.y, target.y - found.height / 2 - gap, target.y + found.height / 2 + gap),
+    };
+    const angle = Math.atan2(to.y - from.y, to.x - from.x);
+    const wing = (turn) => `${to.x - 7 * Math.cos(angle + turn)},${to.y - 7 * Math.sin(angle + turn)}`;
+    arrows.insertAdjacentHTML("beforeend", `<path class="line" d="M${from.x},${from.y} L${to.x},${to.y}"/>
+      <path d="M${wing(0.45)} L${to.x},${to.y} L${wing(-0.45)}"/>`);
+  }
+}"""
+ROW = '.task-row[data-branch="backlog/{}"]'
+BOARD_CALLOUTS = (
+    Callout(
+        "Click Approve: the agent's Claude Code session opens, and you answer there.",
+        f"{ROW.format(PAY.number)} .status",
+        60,
+        -113,
+    ),
+    Callout("Click a PR number: the PR opens on GitHub.", f"{ROW.format(EMAIL.number)} td:nth-child(7) a", -330, -59),
+    Callout("Click an issue number: the issue opens on GitHub.", f"{ROW.format(TIME_ZONE.number)} .row-id a", 262, -61),
+)
+GRAPH_CALLOUTS = (Callout("Merged and deployed\nwithout you.", '.graph-card[data-branch="backlog/121"]', -70, 110),)
 #: The space around the element that a picture shows.
 PADDING = 10
 PICTURES_OF_THE_DEMO = (
-    Picture("board", "/board?group_by=next", 1120, "nav", "details[data-group=up-next]"),
+    Picture("board", "/board?group_by=next", 1120, "nav", "details[data-group=done]", callouts=BOARD_CALLOUTS),
     Picture("board-phone", "/board?group_by=next", 430, TABLE, "details[data-group=up-next]", NARROW),
-    Picture("plan", "/board?group_by=plan", 1120, TABLE, "details.task-group"),
-    Picture("plan-phone", "/board?group_by=plan", 430, TABLE, "details.task-group", NARROW),
+    Picture("graph", "/board?view=graph&done=true", 1000, BAND, BAND, callouts=GRAPH_CALLOUTS),
     Picture("usage", "/usage", 1120, CHART, CHART),
     Picture("usage-phone", "/usage", 1120, CHART, CHART, LARGE_WORDS),
 )
@@ -304,10 +372,12 @@ def take_pictures(address: str, folder: Path) -> None:
                 size = {"width": picture.width, "height": 800}
                 page = browser.new_page(viewport=size, color_scheme=look, device_scale_factor=2)
                 page.goto(address + picture.path, wait_until="networkidle")
-                page.add_style_tag(content=HIDE_THE_REST + MARKER_STYLES + picture.styles)
-                if "group_by=plan" in picture.path:
-                    page.locator(".merged-toggle").first.click()
+                page.add_style_tag(content=HIDE_THE_REST + ANNOTATION_STYLES + picture.styles)
+                if "group_by=next" in picture.path:
+                    page.locator("details[data-group=done]").evaluate("(group) => { group.open = true; }")
+                if "view=graph" in picture.path:
                     page.evaluate(ADD_MARKERS, MARKERS)
+                page.evaluate(ADD_CALLOUTS, picture.callouts)
                 _write(page, picture, folder / f"{picture.name}-{look}.png")
                 page.close()
         browser.close()

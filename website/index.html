@@ -39,10 +39,10 @@
       </div>
       <figure class="shot">
         <picture>
-          <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="demo/board-phone-dark.webp" width="836" height="956">
-          <source media="(max-width: 40rem)" srcset="demo/board-phone-light.webp" width="836" height="956">
+          <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="demo/board-phone-dark.webp" width="836" height="914">
+          <source media="(max-width: 40rem)" srcset="demo/board-phone-light.webp" width="836" height="914">
           <source media="(prefers-color-scheme: dark)" srcset="demo/board-dark.webp">
-          <img src="demo/board-light.webp" width="2216" height="1096" alt="The Tasks tab of the dashboard, with the rows of three groups. Needs you: “Pay with a gift card at the checkout”, with the button Approve. Running: “Email the gift card to its receiver”. Up next: two small tasks that wait for their turn.">
+          <img src="demo/board-light.webp" width="2216" height="1756" alt="The Tasks tab of the dashboard, with the tasks in five groups. Needs you: “Pay with a gift card at the checkout”, with the button Approve, which opens the agent’s Claude Code session. Running: two tasks at the same time. Up next: one task. Waiting: three. Done: two. The number of an issue or a PR opens it on GitHub.">
         </picture>
         <figcaption>The dashboard on your own machine: what needs you, what runs, and what comes next. The shop is
           invented, and the screen is real.</figcaption>
@@ -67,20 +67,21 @@
             <p class="me"><b>You</b>Customers ask for gift cards. They should buy one in the shop, and pay with it at the
               checkout.</p>
             <div class="agent"><b>Claude</b>
-              <p>I propose one goal with six tasks, one PR each:</p>
+              <p>I propose one goal with seven tasks, one PR each:</p>
               <ol>
-                <li>Store gift cards and their balance</li>
-                <li>Sell a gift card in the shop <i>after 1</i></li>
-                <li>Pay with a gift card at the checkout <i>after 1</i></li>
-                <li>Email the gift card to its receiver <i>after 1</i></li>
-                <li>Show the balance in the customer's account <i>after 3</i></li>
-                <li>Refund an order to its gift card <i>after 2 and 3</i></li>
+                <li>Create gift card codes that nobody can guess</li>
+                <li>Store gift cards and their balance <i>after 1</i></li>
+                <li>Sell a gift card in the shop <i>after 2</i></li>
+                <li>Pay with a gift card at the checkout <i>after 2</i></li>
+                <li>Email the gift card to its receiver <i>after 2</i></li>
+                <li>Show the balance in the customer's account <i>after 2</i></li>
+                <li>Refund an order to its gift card <i>after 3 and 4</i></li>
               </ol>
               <p>A card can pay a part of an order, and the credit card pays the rest. Shall I file the plan?</p>
             </div>
             <p class="me"><b>You</b>Yes, file it. But show me the checkout before it merges.</p>
             <div class="agent"><b>Claude</b>
-              <p>Filed as issue #120, with the sub-issues #121 to #126. The first worker starts within five
+              <p>Filed as issue #120, with the sub-issues #121 to #127. The first agent starts within five
                 minutes.</p>
             </div>
           </div>
@@ -91,30 +92,30 @@
       <div class="scene wide">
         <div class="tell">
           <h3><span class="step">2</span> The agents work, and you watch or do something else</h3>
-          <p>The next day, the dashboard shows the plan. Each task runs in a session of its own, and starts when the
-            tasks before it are done.</p>
+          <p>An agent works on each task, and several agents work at the same time. A task starts when the tasks it
+            depends on are done. Later that day, the plan looks like this:</p>
         </div>
-        <figure class="shot">
+        <figure class="shot pan">
         <picture>
-          <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="demo/plan-phone-dark.webp" width="836" height="1080">
-          <source media="(max-width: 40rem)" srcset="demo/plan-phone-light.webp" width="836" height="1080">
-          <source media="(prefers-color-scheme: dark)" srcset="demo/plan-dark.webp">
-          <img src="demo/plan-light.webp" width="2216" height="982" loading="lazy" alt="The plan “Gift cards: buy one, and pay with it” on the dashboard, with six tasks. One is done, one is merged and waits for its check in production, one waits for approval, one runs, and two are blocked.">
+          <source media="(prefers-color-scheme: dark)" srcset="demo/graph-dark.webp">
+          <img src="demo/graph-light.webp" width="1976" height="716" loading="lazy" alt="The Graph view of the plan “Gift cards: buy one, and pay with it”, with an arrow from each task to the tasks that depend on it. Two tasks are done, and the first one merged without the user. One is merged and waits for its check in production, one waits for approval, two run, and the refund is blocked.">
         </picture>
         </figure>
         <ol class="key">
-          <li><b>Done.</b> Merged, deployed and checked.</li>
+          <li><b>Done.</b> Nothing in this change was on your list of risky changes. So YesMerge tested it, reviewed
+            it, merged it and deployed it without you.</li>
           <li><b>Merged · checking.</b> Customers have it. An agent still has to see that it does its job.</li>
-          <li><b>Approve.</b> Built, tested and reviewed. It waits for you, and two tasks wait for it.</li>
-          <li><b>Running.</b> An agent works on it now.</li>
-          <li><b>Blocked.</b> It starts by itself after the checkout is done.</li>
+          <li><b>Approve.</b> Built, tested and reviewed. You click Approve, and answer the agent in Claude Code, as
+            step 3 shows.</li>
+          <li><b>Running.</b> Two agents work on two tasks at the same time.</li>
+          <li><b>Blocked.</b> It starts by itself when the two tasks it depends on are done.</li>
         </ol>
       </div>
 
       <div class="scene">
         <div class="tell">
           <h3><span class="step">3</span> You click Approve, and decide</h3>
-          <p>The button opens the session that built the PR. Its last message tells you what changed, why it waits for
+          <p>The button opens the Claude Code session of the agent that built the PR. Its last message tells you what changed, why it waits for
             you, and what the review found.</p>
           <p>Ask it anything. This PR merges only after your yes.</p>
         </div>
@@ -142,9 +143,9 @@
       <div class="scene">
         <div class="tell">
           <h3><span class="step">4</span> It reaches production, and an agent looks</h3>
-          <p>The same session merges, deploys and runs your probes. Then it looks at the real result, because a green
+          <p>The same agent merges, deploys and runs your probes. Then it looks at the real result, because a green
             deploy does not show that a feature works.</p>
-          <p>The next task that waited for the checkout starts by itself.</p>
+          <p>The refund task waited for the checkout. It now starts by itself.</p>
         </div>
         <figure class="session">
           <div class="talk">
@@ -161,9 +162,9 @@
 
       <div class="scene wide">
         <div class="tell">
-          <h3><span class="step">5</span> The agents leave a part of your Claude limit to you</h3>
+          <h3><span class="step">5</span> You can monitor your Claude subscription usage</h3>
           <p>The Usage tab shows how much of your weekly limit is used. Above the red line, YesMerge starts no new
-            task.</p>
+            task, so a part of the limit stays yours.</p>
         </div>
         <figure class="shot">
         <picture>
@@ -176,8 +177,7 @@
             each merged PR.</figcaption>
         </figure>
       </div>
-      <p class="note">The screens are the real dashboard with the data of an invented shop. The pictures for a phone show
-        fewer columns.</p>
+      <p class="note">The screens are the real dashboard with the data of an invented shop.</p>
     </section>
 
     <section class="benefits" aria-label="What you get">
@@ -226,7 +226,7 @@
         <p class="trouble"><strong>What goes wrong without it.</strong> Agents start only when you start them, or they start everything at once.</p>
         <ul class="features">
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#backlog-on-github">Backlog on GitHub</a><span>Each task is an issue. An issue can wait for another issue.</span></li>
-          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#runner">Runner</a><span>A scheduled job starts one worker per waiting task, up to a daily cap.</span></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#runner">Runner</a><span>A scheduled job starts one agent per waiting task, up to a daily cap.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#usage-pacing">Usage pacing</a><span>The runner keeps a share of your weekly Claude limit for you.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#goals-and-sub-issues">Goals and sub-issues</a><span>A large change becomes small PRs, and one yes can cover them.</span></li>
         </ul>
@@ -245,12 +245,12 @@
         <h3 id="title-build"><span class="step">3</span> Build</h3>
         <p class="trouble"><strong>What goes wrong without it.</strong> Agents step on each other's files, or merge around the process.</p>
         <ul class="features">
-          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#workers">Workers</a><span>One headless Claude Code session per issue, each on its own branch and worktree.</span></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#workers">Background agents</a><span>One agent per issue, in a Claude Code session, a branch and a worktree of its own.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#guard">Guard</a><span>A hook judges each command, and stops a shortcut such as a push to the default branch.</span></li>
-          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#standards-and-skills">Standards and skills</a><span>Each session starts with the same written rules.</span></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#standards-and-skills">Standards and skills</a><span>Each agent starts with the same written rules.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#complexity-budget">Complexity budget</a><span>A Python PR that adds too much complexity gets a pass that simplifies it.</span></li>
         </ul>
-        <p class="you"><strong>Your part.</strong> Nothing, unless a worker asks you a question.</p>
+        <p class="you"><strong>Your part.</strong> Nothing, unless an agent asks you a question.</p>
       </section>
       <section class="panel" id="stage-test" aria-labelledby="title-test">
         <h3 id="title-test"><span class="step">4</span> Test</h3>
@@ -266,7 +266,7 @@
         <p class="trouble"><strong>What goes wrong without it.</strong> The agent that wrote the code tells you that the code is good.</p>
         <ul class="features">
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#independent-reviewers">Independent reviewers</a><span>Claude, Codex and Gemini read the PR with a fresh context. Codex and Gemini are optional.</span></li>
-          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#triage-of-findings">Triage of findings</a><span>The worker answers each finding: fixed, or declined with a reason.</span></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#triage-of-findings">Triage of findings</a><span>The agent answers each finding: fixed, or declined with a reason.</span></li>
         </ul>
         <p class="you"><strong>Your part.</strong> You can read each finding and its answer on the PR.</p>
       </section>
@@ -435,7 +435,7 @@
         use so far. Open Claude Code in the folder of your project, and type this sentence:</p>
       <blockquote>Set up YesMerge for this project as
         https://github.com/yesmerge/yesmerge/blob/release/docs/setup.md says.</blockquote>
-      <p>The session installs what is missing, and asks you what it cannot read from the project. In a new project,
+      <p>Claude installs what is missing, and asks you what it cannot read from the project. In a new project,
         every PR waits for your yes until you remove one line. So you can watch the cycle before you let it merge.</p>
       <p>Do you want to see it first? <a href="https://github.com/yesmerge/yesmerge#quick-start">Try the sample
         project</a>: a small fix merges alone, and a schema migration waits for you.</p>

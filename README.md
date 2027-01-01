@@ -10,7 +10,7 @@ schema migration or a secret, waits for your yes. You decide what is safe and wh
 <img alt="A terminal recording of 20 seconds. The gate fails a PR with a schema migration, because it finds no yes. The command yesmerge approve records the yes, and the gate then passes. The command yesmerge deliver merges the PR." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/gate-recording.gif">
 
 The recording is a real run on the sample project. In your project, you type the yes into a Claude Code
-session, and the session records it and delivers the PR.
+session, and the agent records it and delivers the PR.
 
 [The website](https://yesmerge.dev) shows the cycle as an interactive diagram. YesMerge is an alpha:
 commands and settings still change.
@@ -37,12 +37,12 @@ bottleneck. It fits a developer or a small team with a project that:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/cycle-dark.svg">
-  <img alt="The development cycle as a ring of eight stages. Plan: GitHub issues hold the tasks, and the runner starts a worker for each one. Design: only for an architectural change. Build: one agent, one branch, one worktree, and a guard that stops shortcuts. Test: the tests, the coverage and an end-to-end check, stored for the exact commit. Review: fresh agents of up to three vendors. Merge: a safe PR merges alone, and a risky PR waits for your yes. Deploy: your deploy and your probes, and the next merge waits for them. Operate: a check in production, and new errors go back to the plan as issues. Design and Merge can wait for your yes." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/cycle-light.svg">
+  <img alt="The development cycle as a ring of eight stages. Plan: GitHub issues hold the tasks, and the runner starts an agent for each one. Design: only for an architectural change. Build: one agent, one branch, one worktree, and a guard that stops shortcuts. Test: the tests, the coverage and an end-to-end check, stored for the exact commit. Review: fresh agents of up to three vendors. Merge: a safe PR merges alone, and a risky PR waits for your yes. Deploy: your deploy and your probes, and the next merge waits for them. Operate: a check in production, and new errors go back to the plan as issues. Design and Merge can wait for your yes." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/cycle-light.svg">
 </picture>
 
 | What you get | How it works |
 |---|---|
-| **Work goes on without you** | [The runner](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#runner) starts a worker, a Claude Code session of its own, for each issue that waits. It keeps a share of [your weekly limit](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#usage-pacing) for you. |
+| **Work goes on without you** | [The runner](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#runner) starts an agent in the background for each issue that waits. It keeps a share of [your weekly limit](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#usage-pacing) for you. |
 | **"Done" means checked** | YesMerge runs your tests itself, and stores [the evidence](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#evidence) for the exact commit. An agent also [runs the change](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#end-to-end-check) as a user would. |
 | **A second pair of eyes** | [Reviewers](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#independent-reviewers) of Claude, Codex and Gemini read the PR with a fresh context. Codex and Gemini are optional. |
 | **You read only the risky PRs** | [Two tiers](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#two-tiers) split the PRs by a list that you edit. A PR at tier auto merges without you, and a PR at tier human waits for your yes. An agent can record your yes only by quoting [a whole message that you typed](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#yes-in-your-own-words). |
@@ -99,7 +99,7 @@ manual](https://github.com/yesmerge/yesmerge/blob/release/docs/manual.md#before-
 programs, the accounts and the free memory that YesMerge needs.
 
 To set up YesMerge for your own project, open Claude Code in the project's folder, and type this
-sentence. The session installs what the machine lacks, and asks you only what it cannot read from
+sentence. Claude installs what the machine lacks, and asks you only what it cannot read from
 the project:
 
 > Set up YesMerge for this project as https://github.com/yesmerge/yesmerge/blob/release/docs/setup.md says.
@@ -124,8 +124,8 @@ yesmerge runner launch backlog/2       # the number of the second issue
 yesmerge board                         # shows the PR that waits for you
 ```
 
-When a launch prints `throttled` and the free memory, run it again after the first worker ends. When
-no worker runs yet, close other programs, or lower the limit as [the
+When a launch prints `throttled` and the free memory, run it again after the first agent ends. When
+no agent runs yet, close other programs, or lower the limit as [the
 manual](https://github.com/yesmerge/yesmerge/blob/release/docs/manual.md#the-memory-of-a-launch) says. Read the
 waiting PR, run `claude` in `~/tasklist`, and type your yes with the number of the PR, such as
 "yes, merge #4".

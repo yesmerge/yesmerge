@@ -398,7 +398,7 @@ def _worker(branch: BranchFacts) -> Look | None:
     if holder.wedge is not None:
         return Look(label="wedged", color="red", title=holder.wedge)
     if holder.runs_as_worker:
-        return Look(label="running", color="blue", title="a background session in a turn holds the branch")
+        return Look(label="running", color="blue", title="an agent works on it in the background")
     if holder.interactive:
         return Look(label="interactive", color="blue", title="an interactive session holds the branch")
     return Look(label="not running", color="grey", title="the session that holds the branch is not in a turn")
