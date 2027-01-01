@@ -42,7 +42,7 @@
           <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="demo/board-phone-dark.webp" width="836" height="956">
           <source media="(max-width: 40rem)" srcset="demo/board-phone-light.webp" width="836" height="956">
           <source media="(prefers-color-scheme: dark)" srcset="demo/board-dark.webp">
-          <img src="demo/board-light.webp" width="2216" height="1096" alt="The Tasks tab of the dashboard, in four groups. Needs you: “Pay with a gift card at the checkout”, with the button Approve. Running: “Email the gift card to its receiver”. Up next: two small tasks that wait for their turn.">
+          <img src="demo/board-light.webp" width="2216" height="1096" alt="The Tasks tab of the dashboard, with the rows of three groups. Needs you: “Pay with a gift card at the checkout”, with the button Approve. Running: “Email the gift card to its receiver”. Up next: two small tasks that wait for their turn.">
         </picture>
         <figcaption>The dashboard on your own machine: what needs you, what runs, and what comes next. The shop is
           invented, and the screen is real.</figcaption>
@@ -116,7 +116,7 @@
           <h3><span class="step">3</span> You click Approve, and decide</h3>
           <p>The button opens the session that built the PR. Its last message tells you what changed, why it waits for
             you, and what the review found.</p>
-          <p>Ask it anything. Only your own typed yes lets this PR merge.</p>
+          <p>Ask it anything. This PR merges only after your yes.</p>
         </div>
         <figure class="session">
           <div class="talk">
@@ -276,7 +276,7 @@
         <ul class="features">
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#gate">Gate</a><span>A list of checks in code. One failed check stops the merge.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#two-tiers">Two tiers</a><span>A safe PR merges alone. A risky PR, such as a schema migration, waits for you.</span></li>
-          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#yes-in-your-own-words">Yes in your own words</a><span>A yes counts only when it quotes a whole message that you typed.</span></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#yes-in-your-own-words">Yes in your own words</a><span>An agent can record your yes only by quoting a whole message that you typed.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#hold">Hold</a><span>One word from you stops any PR.</span></li>
         </ul>
         <p class="you"><strong>Your part.</strong> You read the risky PRs, and type a yes such as “yes, merge #4”.</p>
@@ -367,7 +367,7 @@
           <tr><th scope="row">Review by a fresh agent</th><td class="yes ours"><b>Yes</b><span>up to three vendors, each on its own</span></td><td class="yes"><b>Yes</b><span>Claude; Codex by a plugin</span></td><td class="yes"><b>Yes</b><span>Claude; Codex by a plugin</span></td><td class="yes"><b>Yes</b><span>several Claude agents</span></td><td class="yes"><b>Yes</b><span>a mix of models</span></td><td class="yes"><b>Yes</b><span>several models</span></td></tr>
           <tr><th scope="row">No merge without tests and an end-to-end check of the last commit</th><td class="yes ours"><b>Yes</b><span>both are stored records</span></td><td class="partly"><b>Partly</b><span>when you build it with hooks</span></td><td class="partly"><b>Partly</b><span>as instructions to the agent</span></td><td class="partly"><b>Partly</b><span>with GitHub's required checks</span></td><td class="yes"><b>Yes</b><span>when your CI has an end-to-end job</span></td><td class="partly"><b>Partly</b><span>Verify tests the running app, and never blocks a merge</span></td></tr>
           <tr><th scope="row">Safe PRs merge alone, risky PRs wait</th><td class="yes ours"><b>Yes</b><span>by a list that you edit</span></td><td class="partly"><b>Partly</b><span>no tiers; auto mode stops a merge that nobody approved</span></td><td class="partly"><b>Partly</b><span>Superpowers asks you about each merge</span></td><td class="yes"><b>Yes</b><span>by a policy file, with GitHub auto-merge</span></td><td class="partly"><b>Partly</b><span>by file path</span></td><td class="yes"><b>Yes</b><span>by a risk level</span></td></tr>
-          <tr><th scope="row">Your yes must match your own words</th><td class="yes ours"><b>Yes</b><span>a whole message that you typed</span></td><td class="partly"><b>Partly</b><span>a model judges what you said</span></td><td class="partly"><b>Partly</b><span>a model judges what you said</span></td><td class="partly"><b>Partly</b><span>a GitHub review or a command</span></td><td class="partly"><b>Partly</b><span>a GitHub review</span></td><td class="partly"><b>Partly</b><span>a review or a Slack button</span></td></tr>
+          <tr><th scope="row">An agent's record of your yes must match your words</th><td class="yes ours"><b>Yes</b><span>a whole message that you typed</span></td><td class="partly"><b>Partly</b><span>a model judges what you said</span></td><td class="partly"><b>Partly</b><span>a model judges what you said</span></td><td class="partly"><b>Partly</b><span>a GitHub review or a command</span></td><td class="partly"><b>Partly</b><span>a GitHub review</span></td><td class="partly"><b>Partly</b><span>a review or a Slack button</span></td></tr>
           <tr><th scope="row">Deploy, probes, and a stop until they pass</th><td class="yes ours"><b>Yes</b><span>with your own commands</span></td><td class="partly"><b>Partly</b><span>a task can run checks after a deploy</span></td><td class="partly"><b>Partly</b><span>a task can run checks after a deploy</span></td><td class="unknown"><b>Not found</b></td><td class="partly"><b>Partly</b><span>environments control the deploy</span></td><td class="partly"><b>Partly</b><span>actions after the merge</span></td></tr>
           <tr><th scope="row">A check in production that the change does its job</th><td class="yes ours"><b>Yes</b><span>for each change that runs</span></td><td class="partly"><b>Partly</b><span>when you write the task</span></td><td class="partly"><b>Partly</b><span>when you write the task</span></td><td class="unknown"><b>Not found</b></td><td class="partly"><b>Partly</b><span>when you write the automation</span></td><td class="partly"><b>Partly</b><span>when you write the automation</span></td></tr>
           <tr><th scope="row">A rate of the defects that merged</th><td class="yes ours"><b>Yes</b><span>per tier, cause and stage</span></td><td class="partly"><b>Partly</b><span>finds PRs that brought bugs, gives no rate</span></td><td class="partly"><b>Partly</b><span>finds PRs that brought bugs, gives no rate</span></td><td class="unknown"><b>Not found</b></td><td class="unknown"><b>Not found</b></td><td class="unknown"><b>Not found</b></td></tr>

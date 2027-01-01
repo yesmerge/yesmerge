@@ -273,7 +273,7 @@ Each PR has a tier. A PR at tier auto merges without you. A PR at tier human wai
 
 ### Yes in your own words
 
-YesMerge records a yes only when the quote equals a whole message that you typed.
+An agent can record your yes only by quoting a whole message that you typed.
 
 - **Why**: An agent can misread "looks good so far" as an approval.
 - **How it works**: You type a message such as "yes, merge #4" in a Claude Code session. The agent quotes
@@ -318,7 +318,7 @@ After a merge, no other PR of the project merges until the probes pass.
 
 - **Why**: The cause of a broken deploy is easy to find while only one PR can be the cause.
 - **How it works**: The gate of the next PR reads the last delivery, and fails while its probes have not
-  passed. An agent then repairs the cause in a new PR, or closes the delivery with a reason.
+  passed. An agent then closes the delivery with the cause, and repairs the cause in a new PR.
 - **You control**: Your probes decide what "works" means.
 - **Limits**: A project without a verify command has no probes, so nothing stops. YesMerge does not roll
   back a deploy.
@@ -358,7 +358,8 @@ An escape is a defect that a merged PR brought, and that a later PR repaired.
 
 - **Why**: You can trust merges without you only when you know how often they go wrong.
 - **How it works**: Each repair PR names the PR that brought the defect, the stage that should have caught
-  it and the cause. The gate refuses a repair PR without this line. `yesmerge escapes` prints the rate per
+  it and the cause. The gate refuses the PR without this line when its issue has the label
+  `escape` or `log-error`. `yesmerge escapes` prints the rate per
   tier, the causes and the stages.
 - **You control**: Compare the rate of tier auto with the rate of tier human. Then read the PRs that
   brought the defects, and decide which items of the tier list to switch.

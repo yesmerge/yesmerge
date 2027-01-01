@@ -25,11 +25,11 @@ from sample_rows import insert
 from yesmerge.cli.dashboard import HOST
 from yesmerge.dashboard import board as dashboard_board
 from yesmerge.dashboard import server
-from yesmerge.dashboard.limits import DAILY_CAP, MEMORY, PACE, LimitBar, LimitBars
+from yesmerge.dashboard.limits import LimitBars
 from yesmerge.domain.backlog import ItemText, item_body
 from yesmerge.domain.kinds import backlog_branch
-from yesmerge.models import Project, ProjectSettings
-from yesmerge.models.board import BranchFacts, IssuePlanFacts, LastTurn, MergedTaskFacts
+from yesmerge.models import Project
+from yesmerge.models.board import BranchFacts, IssuePlanFacts
 from yesmerge.models.deliveries import DeliveryStep
 from yesmerge.models.github import BacklogIssue, ListedIssue, SubIssueCount
 from yesmerge.models.tier_changes import Tier
@@ -113,9 +113,7 @@ def _merged(task: Task, pr: int) -> BranchFacts:
     """A task whose PR merged and deployed, and whose production check is left."""
     row = samples.delivery(DeliveryStep.VERIFIED, pr_number=pr, branch=backlog_branch(task.number))
     row = row.model_copy(update={"merged_at": NOW - 25 * MINUTE, "deployed_at": NOW - 20 * MINUTE})
-    delivery = MergedTaskFacts(
-        row=row, owner_lives=False, pr_title=task.title, commands=(), lines_above=(), production_check=None
-    )
+    delivery = samples.merged_task(DeliveryStep.VERIFIED, row=row, pr_title=task.title)
     pulls = (samples.pull(pr, merged=True).model_copy(update={"title": task.title}),)
     return _facts(task, 18 * MINUTE, pull_requests=pulls, delivery=delivery)
 
@@ -123,12 +121,6 @@ def _merged(task: Task, pr: int) -> BranchFacts:
 def shop_board(project: Project) -> dashboard_board.ProjectBoard:
     """The board of the shop: one task of the goal is done, one is merged, one waits for the yes, one runs
     and two are blocked."""
-    asked = LastTurn(
-        turn_end_line="GATE: approval #131",
-        at=NOW - 12 * MINUTE,
-        text="The approval request.\n\nGATE: approval #131",
-        last_response=True,
-    )
     branches = {
         STORE: _facts(STORE, 20 * HOUR, pull_requests=(samples.pull(128, merged=True),)),
         SELL: _merged(SELL, 130),
@@ -139,7 +131,7 @@ def shop_board(project: Project) -> dashboard_board.ProjectBoard:
             gate=samples.gate(131, approval="want-of-yes"),
             clean_review=True,
             holder=samples.IDLE,
-            last_turn=asked,
+            last_turn=samples.turn("GATE: approval #131", at=NOW - 12 * MINUTE),
         ),
         EMAIL: _facts(
             EMAIL, MINUTE, pull_requests=(samples.pull(132),), holder=samples.RUNS, worker_activity="working"
@@ -171,20 +163,6 @@ def shop_board(project: Project) -> dashboard_board.ProjectBoard:
     return built.model_copy(
         update={"backlog_line": (TIME_ZONE.number, UPGRADE.number), "blocking_named_items": frozenset({122, 123})}
     )
-
-
-def shop_limits() -> LimitBars:
-    bar = LimitBar(label=MEMORY, figures="21.4/29.0 GB", share=0.74, hint="")
-    week = LimitBar(label=PACE, figures="52.0/92.3%", share=0.56, hint="")
-    cap = LimitBar(
-        label=DAILY_CAP,
-        scope=REPO,
-        figures="5/30",
-        share=0.17,
-        hint="",
-        settings=ProjectSettings(runner_enabled=True, backlog_auto_start=True),
-    )
-    return LimitBars(computed_at=NOW, machine_bars=(bar, week), daily_cap_bars=(cap,))
 
 
 def write_usage(connection: Connection) -> None:
@@ -223,14 +201,14 @@ def prepare(folder: Path) -> dict[str, object]:
         write_usage(connection)
     return {
         "every_project_board": lambda saved_only=False: (shop_board(project),),
-        "limit_bars": _limits_of_the_shop,
+        "limit_bars": _no_limits,
         # The banner of a test copy names a folder of this machine.
         "_test_copy": lambda: None,
     }
 
 
-def _limits_of_the_shop(machine: object, now: object) -> LimitBars:  # noqa: ARG001 -- the parameters of `limit_bars`
-    return shop_limits()
+def _no_limits(machine: object, now: object) -> LimitBars:  # noqa: ARG001 -- the parameters of `limit_bars`
+    return LimitBars(computed_at=NOW, machine_bars=(), daily_cap_bars=())
 
 
 def serve(folder: Path) -> str:
@@ -240,6 +218,8 @@ def serve(folder: Path) -> str:
         setattr(server, name, fake)
     listener = socket.socket()
     listener.bind((HOST, 0))
+    # From here on a request waits in the queue until the server runs.
+    listener.listen()
     running = uvicorn.Server(uvicorn.Config(server.create_app(warm=True), log_level="warning"))
     threading.Thread(target=running.run, kwargs={"sockets": [listener]}, daemon=True).start()
     return f"http://{HOST}:{listener.getsockname()[1]}"
@@ -323,8 +303,6 @@ def take_pictures(address: str, folder: Path) -> None:
             for picture in PICTURES_OF_THE_DEMO:
                 size = {"width": picture.width, "height": 800}
                 page = browser.new_page(viewport=size, color_scheme=look, device_scale_factor=2)
-                # The server builds the limit bars after the first page that asks for them.
-                page.goto(address + "/terms")
                 page.goto(address + picture.path, wait_until="networkidle")
                 page.add_style_tag(content=HIDE_THE_REST + MARKER_STYLES + picture.styles)
                 if "group_by=plan" in picture.path:
