@@ -43,7 +43,7 @@ commands and settings still change.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/cycle-dark.svg">
-  <img alt="The development cycle as a ring of eight stages. Plan: GitHub issues hold the tasks, and the runner starts an agent for each one. Design: only for an architectural change. Build: one agent, one branch, one worktree, and a guard that stops shortcuts. Test: the tests, the coverage and an end-to-end check, stored for the exact commit. Review: fresh agents of up to three vendors. Merge: a safe PR merges alone, and a risky PR waits for your yes. Deploy: your deploy and your probes, and the next merge waits for them. Operate: a check in production, and new errors go back to the plan as issues. Design and Merge can wait for your yes." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/cycle-light.svg">
+  <img alt="The development cycle as a ring of eight stages. Plan: GitHub issues hold the tasks, and the runner starts an agent for each one. Design: only for an architectural change. Build: one agent, one branch, one worktree, and a guard that stops shortcuts. Test: the tests, the coverage and an end-to-end check, stored for the exact commit. Review: fresh agents of up to three vendors. Merge: a safe PR merges alone, and a risky PR waits for your yes. Deploy: your deploy and your probes, and the next merge waits for them. Operate: a check in production, and new errors go back to the plan as issues. A PR can wait for your yes at Design and Merge." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/cycle-light.svg">
 </picture>
 
 | What you get | How it works |
@@ -56,6 +56,7 @@ commands and settings still change.
 | **A deploy that stops the line** | The next PR merges only after [the probes](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#stop-at-a-broken-deploy) of the last one pass, or after an agent closes the failed delivery. A probe is one check of production that your own command runs. |
 | **An error at 3:00, a fix before you wake up** | [The health monitor](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#health-monitor) reads your logs every five minutes, and files an issue for the new kinds of error. An agent starts to fix it. A risky fix still waits for you. |
 | **You know how often it fails** | An escape is a defect that a merged PR brought, and that a later PR repaired. Each repair names the PR that brought it. So YesMerge prints its own [escape rate](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#escape-tracking), the share of PRs that brought one. |
+| **Every step leaves a record, so you can ask** | YesMerge writes each test run, finding, approval, deploy and escape into [a database on your machine](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#local-records). So an agent can answer from your own numbers, such as whether the PRs that you approve bring fewer defects. |
 
 [The feature reference](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md) explains each
 feature, what you control and where it stops.
@@ -145,6 +146,12 @@ own projects. No team and no outside project took part.
   with no human approval. The median time from the first log line to production was 36 minutes. Of the
   11 errors that came between midnight and 6:00, 10 were fixed within an hour. A further 48 merged
   fixes mostly lowered the log level of a false alarm, and do not count here.
+- PRs with the operator's yes brought an escape more often than the others: 38 of 353, 10.8%, against 69
+  of 931 PRs that merged at tier auto, 7.4%. They merged from 2026-09-27 to 2026-12-17, and the records
+  were read on 2027-01-01. The operator gets the larger and riskier PRs, so the two groups differ. Without
+  the 36 PRs that add more than 50 to the cognitive complexity, the rates are 24 of 332, 7.2%, and 64 of
+  916, 7.0%. Of those 36 PRs, 19 brought an escape. PRs that merged on a yes for their issue do not count
+  here.
 - On code, a blind judge accepted 82% to 98% of the reviewers' findings, across three reviewer
   models and two judges, on 35 PRs.
 - The three reviewers together named 12 of 41 code escapes. So YesMerge does not rely on the review

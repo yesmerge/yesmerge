@@ -453,9 +453,11 @@ The agents can write on GitHub as a GitHub App, and not in your name.
 
 YesMerge keeps every fact of the cycle in one SQLite file on your machine.
 
-- **Why**: You can ask why a PR merged, months later, and no server of ours holds the answer.
+- **Why**: You can ask why a PR merged, months later, and whether the process works. An example is whether
+  the PRs that you approve bring fewer defects than the PRs that merge at tier auto.
 - **How it works**: The file holds the evidence, the findings, the approvals, the deliveries and the
-  escapes. A daily job backs it up. `yesmerge sql --readonly` runs your own query.
+  escapes. A daily job backs it up. `yesmerge sql --readonly` runs a query, so you can
+  ask an agent the question in plain words.
 - **You control**: `yesmerge uninstall --yes` keeps these records. `yesmerge uninstall --yes --purge`
   also removes the database, the logs and the machine config.
 - **Limits**: Two machines share no records. The model vendors still get your code from the agents.

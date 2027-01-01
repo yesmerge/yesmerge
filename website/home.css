@@ -101,11 +101,11 @@ body.home { max-width: none; padding: 0; }
 .panel h3 { margin: 0 0 0.75rem; font-size: 1.375rem; }
 .step { color: var(--muted); font-weight: 400; }
 .panel p { margin: 0 0 1rem; }
-.panel .you { margin: 0; padding: 0.75rem 1rem; border-radius: 0.5rem; background: var(--amber-panel); }
-.features { margin: 0 0 1.25rem; padding: 0; list-style: none; }
-.features li { padding: 0.6rem 0; border-top: 1px solid var(--border); }
-.features a { font-weight: 600; }
-.features span { display: block; color: var(--muted); }
+.panel h4 { margin: 0 0 0.25rem; color: var(--muted); font-size: 0.875rem; }
+.panel .nothing.you { background: var(--green-panel); }
+.panel .you { padding: 0.75rem 1rem; border-radius: 0.5rem; background: var(--amber-panel); }
+.features { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.25rem 0 0; padding: 0; list-style: none; }
+.features a { display: block; padding: 0.25rem 0.75rem; border: 1px solid var(--border); border-radius: 1rem; font-size: 0.9375rem; }
 
 .fit { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1.5rem; margin: 1.5rem 0; }
 .fit > div { padding: 1.25rem 1.5rem; border: 1px solid var(--border); border-top: 4px solid var(--green); border-radius: 0.5rem; }

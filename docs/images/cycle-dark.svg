@@ -68,8 +68,8 @@
 <text x="550.0" y="266.0" font-size="13.5" font-weight="normal" text-anchor="middle" fill="#9198a1">the guard</text>
 <text x="550.0" y="284.0" font-size="13.5" font-weight="normal" text-anchor="middle" fill="#9198a1">the stored records</text>
 <text x="550.0" y="302.0" font-size="13.5" font-weight="normal" text-anchor="middle" fill="#9198a1">the dashboard</text>
-<circle cx="252" cy="531" r="7" fill="#272115" stroke="#d29922" stroke-width="2"/>
-<text x="266.0" y="535.5" font-size="13" font-weight="normal" text-anchor="start" fill="#9198a1">can wait for your yes</text>
+<circle cx="212" cy="531" r="7" fill="#272115" stroke="#d29922" stroke-width="2"/>
+<text x="226.0" y="535.5" font-size="13" font-weight="normal" text-anchor="start" fill="#9198a1">a PR can wait for your yes</text>
 <path d="M424,531 L462,531" fill="none" stroke="#9198a1" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#head)"/>
 <text x="470.0" y="535.5" font-size="13" font-weight="normal" text-anchor="start" fill="#9198a1">a defect or a new error goes back to the backlog as an issue</text>
 </svg>
