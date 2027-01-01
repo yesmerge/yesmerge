@@ -2,15 +2,16 @@
 
 This page says how we counted the numbers of [the README](../README.md) and of
 [yesmerge.dev](https://yesmerge.dev). [The feature reference](features.md) explains each feature that
-the numbers name. An escape is a defect that a merged PR brought, and that a later PR repaired.
+the numbers name. An escape is a defect that a merged PR brought to the
+default branch. We count an escape when a later PR repairs it.
 
 A snapshot of 2026-12-11, except where a line names another date. One operator ran the tool on their
 own projects. No team and no outside project took part.
 
 - 1,187 PRs of YesMerge's own repository merged through the gate from 2026-09-27 to 2026-12-10.
 - 810 of them, 68%, merged at tier auto, without the operator's yes.
-- 64 of 824 reviewed PRs merged before 2026-11-13 later brought an escape, 7.8%. A defect that
-  nobody noticed yet is no escape, so the true rate is at least 7.8%. YesMerge itself found at least
+- 64 of 824 reviewed PRs merged before 2026-11-13 later brought an escape, 7.8%. We cannot
+  count a defect that nobody noticed yet, so the true rate is at least 7.8%. YesMerge itself found at least
   33 of these 64 escapes. The health monitor found 17 in the logs, and agents found 16 while they
   tested, reviewed or checked other work. The record of the other 31 names an audit, a session with
   the operator or no source.

@@ -67,7 +67,7 @@ Tone = Literal["active", "idle", "stale", "done"]
 GROUP_TITLES: dict[Group, tuple[str, str]] = {
     "needs-you": ("Needs you", "the task that holds up the most other tasks comes first"),
     "running": ("Running", "an agent works on it now"),
-    "up-next": ("Up next", "ready to start, in this order"),
+    "up-next": ("Up next", "ready to start"),
     "waiting": ("Waiting", "for another task, a time, a check, or a step outside the runner"),
     "done": ("Done", "the merged and closed sub-issues of the open plans"),
 }

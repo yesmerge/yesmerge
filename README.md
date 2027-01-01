@@ -31,7 +31,7 @@ YesMerge is an alpha: commands and settings still change.
 
 - **You read fewer PRs.** In YesMerge's own repository, 68% of 1,187 PRs merged automatically, by
   [a list of risky changes](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#two-tiers) that you edit.
-- **"Done" means it works in production.** A change passes [your tests](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#evidence),
+- **"Done" means it works in production.** A code change passes [your tests](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#evidence),
   [an end-to-end check](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#end-to-end-check) and [a review](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#independent-reviewers) before the
   merge. After the deploy, an agent [checks in production](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#production-check) that it does its job.
 - **An error at 3:00, a fix before you wake up.** [The health monitor](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#health-monitor) turns a new

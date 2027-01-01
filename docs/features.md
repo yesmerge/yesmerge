@@ -383,7 +383,7 @@ The health monitor reads the logs of your project and files an issue for the new
 
 ### Escape tracking
 
-An escape is a defect that a merged PR brought, and that a later PR repaired.
+An escape is a defect that a merged PR brought to the default branch.
 
 - **Why**: You can trust merges without you only when you know how often they go wrong.
 - **How it works**: Each repair PR names the PR that brought the defect, the stage that should have caught
