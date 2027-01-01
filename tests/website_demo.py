@@ -66,7 +66,7 @@ SELL = Task(123, "Sell a gift card in the shop", (122,), "human")
 PAY = Task(124, "Pay with a gift card at the checkout", (122,), "human")
 EMAIL = Task(125, "Email the gift card to its receiver", (122,), "auto")
 BALANCE = Task(126, "Show the balance in the customer's account", (122,), "human")
-REFUND = Task(127, "Refund an order to its gift card", (123, 124), "auto")
+REFUND = Task(127, "Refund an order to its gift card", (124,), "auto")
 TASKS = (CODES, STORE, SELL, PAY, EMAIL, BALANCE, REFUND)
 #: The merged tasks of the goal, each with its PR and the time since its merge.
 DONE = {CODES: (128, 6 * HOUR), STORE: (129, 3 * HOUR)}
@@ -260,6 +260,7 @@ class Picture(NamedTuple):
 TABLE = ".task-table-scroll"
 CHART = ".usage-chart > svg"
 BAND = ".graph-band"
+PLAN = "details.task-group"
 #: A phone cannot show the nine columns of the table in a readable size, so its pictures keep three.
 NARROW = """
   .task-table { min-width: 0 !important; }
@@ -274,30 +275,31 @@ LARGE_WORDS = """
   .usage-chart > svg text { font-size: 20px !important; }
   .usage-chart > svg text.now-label { font-size: 15px !important; }
 """
+#: The picture of the graph shows the button that opens the graph, and no other filter.
+ONLY_THE_VIEW_SWITCH = """
+  #filters-form > :not(.view-switch) { display: none !important; }
+"""
 #: What stands above the first element and below the last element of each picture.
 HIDE_THE_REST = """
   #board-header > :not(nav, #header-chips), .graph-legend,
-  .graph-band ~ .graph-band, .usage-chart > :not(svg) { display: none !important; }
+  details:has(> .plan-heading) ~ *, .graph-band ~ .graph-band, .usage-chart > :not(svg) { display: none !important; }
 """
-#: The numbers that the page explains below the picture of the plan, by the issue of the card.
+#: The numbers that the page explains below the picture of the plan, by the issue of the row.
 MARKERS = {str(task.number): marker for marker, task in enumerate((CODES, SELL, PAY, EMAIL, REFUND), start=1)}
 ANNOTATION_STYLES = """
-  .demo-marker { position: absolute; z-index: 5; width: 21px; height: 21px; border-radius: 50%; text-align: center;
-    background: #cf222e; color: #fff; font-size: 13px; font-weight: 700; line-height: 21px; }
+  .demo-marker { display: inline-block; width: 19px; height: 19px; margin-left: 7px; border-radius: 50%; text-align: center;
+    background: #cf222e; color: #fff; font-size: 12px; font-weight: 700; line-height: 19px; vertical-align: middle; }
   .demo-callout { position: absolute; z-index: 5; padding: 3px 9px; border: 1px solid var(--grey); border-radius: 8px;
     background: var(--bg); font-size: 12.5px; line-height: 1.35; white-space: pre; }
   .demo-arrows { position: absolute; z-index: 5; left: 0; top: 0; overflow: visible; pointer-events: none; }
   .demo-arrows path { fill: none; stroke: var(--grey); stroke-width: 1.25; }
   .demo-arrows .line { stroke-dasharray: 4 3; }
 """
-#: Put the number of each marker on the corner of its card.
+#: Put the number of each marker behind the status of its row.
 ADD_MARKERS = """(markers) => {
   for (const [issue, number] of Object.entries(markers)) {
-    const card = document.querySelector(`.graph-card[data-branch="backlog/${issue}"]`).getBoundingClientRect();
     const marker = Object.assign(document.createElement("span"), { className: "demo-marker", textContent: number });
-    marker.style.left = `${card.left + scrollX - 9}px`;
-    marker.style.top = `${card.top + scrollY - 9}px`;
-    document.body.append(marker);
+    document.querySelector(`.task-row[data-branch="backlog/${issue}"] .status`).after(marker);
   }
 }"""
 #: Draw each bubble, and its arrow from the point of the bubble that is nearest to the target.
@@ -338,13 +340,23 @@ BOARD_CALLOUTS = (
     Callout("Click a PR number: the PR opens on GitHub.", f"{ROW.format(EMAIL.number)} td:nth-child(7) a", -330, -59),
     Callout("Click an issue number: the issue opens on GitHub.", f"{ROW.format(TIME_ZONE.number)} .row-id a", 262, -61),
 )
-GRAPH_CALLOUTS = (Callout("Merged and deployed\nwithout you.", '.graph-card[data-branch="backlog/121"]', -70, 110),)
+GRAPH_CALLOUTS = (
+    Callout("Click Graph: the same tasks show as a dependency graph.", ".view-switch a[data-value=graph]", 75, -14),
+    Callout(
+        "In bold: the critical path, the longest\nchain of tasks that are not done yet.",
+        f'.graph-card[data-branch="{backlog_branch(REFUND.number)}"]',
+        -105,
+        110,
+    ),
+)
 #: The space around the element that a picture shows.
 PADDING = 10
 PICTURES_OF_THE_DEMO = (
     Picture("board", "/board?group_by=next", 1120, "nav", "details[data-group=done]", callouts=BOARD_CALLOUTS),
     Picture("board-phone", "/board?group_by=next", 430, TABLE, "details[data-group=up-next]", NARROW),
-    Picture("graph", "/board?view=graph&done=true", 1000, BAND, BAND, callouts=GRAPH_CALLOUTS),
+    Picture("plan", "/board?group_by=plan", 1120, TABLE, PLAN),
+    Picture("plan-phone", "/board?group_by=plan", 430, TABLE, PLAN, NARROW),
+    Picture("graph", "/board?view=graph&done=true", 1000, ".view-switch", BAND, ONLY_THE_VIEW_SWITCH, GRAPH_CALLOUTS),
     Picture("usage", "/usage", 1120, CHART, CHART),
     Picture("usage-phone", "/usage", 1120, CHART, CHART, LARGE_WORDS),
 )
@@ -356,9 +368,9 @@ def _write(page: Any, picture: Picture, taken: Path) -> None:
     top = page.locator(picture.top).first.bounding_box()
     bottom = page.locator(picture.bottom).first.bounding_box()
     clip = {
-        "x": top["x"] - PADDING,
+        "x": bottom["x"] - PADDING,
         "y": top["y"] - PADDING,
-        "width": top["width"] + 2 * PADDING,
+        "width": bottom["width"] + 2 * PADDING,
         "height": bottom["y"] + bottom["height"] - top["y"] + 2 * PADDING,
     }
     page.screenshot(path=taken, clip=clip, full_page=True)
@@ -380,7 +392,8 @@ def take_pictures(address: str, folder: Path) -> None:
                 page.add_style_tag(content=HIDE_THE_REST + ANNOTATION_STYLES + picture.styles)
                 if "group_by=next" in picture.path:
                     page.locator("details[data-group=done]").evaluate("(group) => { group.open = true; }")
-                if "view=graph" in picture.path:
+                if "group_by=plan" in picture.path:
+                    page.locator(".merged-toggle").first.click()
                     page.evaluate(ADD_MARKERS, MARKERS)
                 page.evaluate(ADD_CALLOUTS, picture.callouts)
                 _write(page, picture, folder / f"{picture.name}-{look}.png")

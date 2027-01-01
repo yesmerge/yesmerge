@@ -39,10 +39,10 @@
       </div>
       <figure class="shot">
         <picture>
-          <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="demo/board-phone-dark.webp" width="836" height="914">
-          <source media="(max-width: 40rem)" srcset="demo/board-phone-light.webp" width="836" height="914">
+          <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="demo/board-phone-dark.webp" width="832" height="914">
+          <source media="(max-width: 40rem)" srcset="demo/board-phone-light.webp" width="832" height="914">
           <source media="(prefers-color-scheme: dark)" srcset="demo/board-dark.webp">
-          <img src="demo/board-light.webp" width="2216" height="1756" alt="The Tasks tab of the dashboard, with the tasks in five groups. Needs you: “Pay with a gift card at the checkout”, with the button Approve, which opens the agent’s Claude Code session. Running: two tasks at the same time. Up next: one task. Waiting: three. Done: two. The number of an issue or a PR opens it on GitHub.">
+          <img src="demo/board-light.webp" width="2212" height="1726" alt="The Tasks tab of the dashboard, with the tasks in five groups. Needs you: “Pay with a gift card at the checkout”, with the button Approve, which opens the agent’s Claude Code session. Running: two tasks at the same time. Up next: one task. Waiting: three. Done: two. The number of an issue or a PR opens it on GitHub.">
         </picture>
         <figcaption>The dashboard on your own machine: what needs you, what runs, and what comes next. The shop is
           invented, and the screen is real.<span class="on-phone"> This picture leaves out some columns.</span></figcaption>
@@ -75,7 +75,7 @@
                 <li>Pay with a gift card at the checkout <i>after 2</i></li>
                 <li>Email the gift card to its receiver <i>after 2</i></li>
                 <li>Show the balance in the customer's account <i>after 2</i></li>
-                <li>Refund an order to its gift card <i>after 3 and 4</i></li>
+                <li>Refund an order to its gift card <i>after 4</i></li>
               </ol>
               <p>A card can pay a part of an order, and the credit card pays the rest. Shall I file the plan?</p>
             </div>
@@ -95,10 +95,12 @@
           <p>An agent works on each task, and several agents work at the same time. A task starts when the tasks it
             depends on are done. Later that day, the plan looks like this:</p>
         </div>
-        <figure class="shot pan">
+        <figure class="shot">
         <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="demo/graph-dark.webp">
-          <img src="demo/graph-light.webp" width="1976" height="716" loading="lazy" alt="The Graph view of the plan “Gift cards: buy one, and pay with it”, with an arrow from each task to the tasks that depend on it. Two tasks are done, and the first one merged without the user. One is merged and waits for its check in production, one waits for approval, two run, and the refund is blocked.">
+          <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="demo/plan-phone-dark.webp" width="832" height="1136">
+          <source media="(max-width: 40rem)" srcset="demo/plan-phone-light.webp" width="832" height="1136">
+          <source media="(prefers-color-scheme: dark)" srcset="demo/plan-dark.webp">
+          <img src="demo/plan-light.webp" width="2212" height="1068" loading="lazy" alt="The Tasks tab with the plan “Gift cards: buy one, and pay with it” and its seven tasks. Two are done, one is merged and waits for its check in production, one waits for approval, two run, and the refund is blocked. Red numbers from 1 to 5 mark the states that the list below explains.">
         </picture>
         </figure>
         <ol class="key">
@@ -108,8 +110,19 @@
           <li><b>Approve.</b> Built, tested and reviewed. You click Approve, and answer the agent in Claude Code, as
             step 3 shows.</li>
           <li><b>Running.</b> Two agents work on two tasks at the same time.</li>
-          <li><b>Blocked.</b> It starts by itself when the two tasks it depends on are done.</li>
+          <li><b>Blocked.</b> It starts by itself when the checkout, the task it depends on, is done.</li>
         </ol>
+        <div class="tell">
+          <p>You can also choose the graph: click Graph at the top of the Tasks tab. An arrow goes from each task to
+            the tasks that depend on it. The critical path, the chain that decides how soon the plan can finish, is in
+            bold. Here it starts at the bottleneck: the checkout, which waits for your yes.</p>
+        </div>
+        <figure class="shot pan">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="demo/graph-dark.webp">
+          <img src="demo/graph-light.webp" width="1976" height="758" loading="lazy" alt="The same plan after a click on the button Graph, with an arrow from each task to the tasks that depend on it. The critical path is in bold: the checkout, which waits for approval, and the refund, which depends on it.">
+        </picture>
+        </figure>
       </div>
 
       <div class="scene">
