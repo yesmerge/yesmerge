@@ -128,10 +128,6 @@ body.home { max-width: none; padding: 0; }
 .compare .no b { color: var(--red); }
 .compare .unknown b { color: var(--muted); font-weight: 400; }
 
-.pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem 2rem; margin: 0; }
-.pick dt { font-weight: 600; }
-.pick dd { margin: 0; color: var(--muted); }
-
 .numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1.5rem; margin: 1.5rem 0 2.5rem; color: var(--muted); }
 .numbers strong { display: block; color: var(--text); font-size: 2rem; line-height: 1.2; letter-spacing: -0.02em; }
 .home blockquote { max-width: 44rem; margin: 1.25rem 0; padding: 1rem 1.25rem; border-left: 4px solid var(--green); background: var(--panel); overflow-wrap: anywhere; }

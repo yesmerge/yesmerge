@@ -5,7 +5,8 @@
 YesMerge is a free command-line tool and a Claude Code plugin. It runs your coding agents through a
 development cycle, from a GitHub issue to a checked delivery in production. A safe change merges
 without you once its tests, its end-to-end check and its reviews pass. A risky change, such as a
-schema migration or a secret, waits for your yes. You decide what is safe and what is risky.
+schema migration or a secret, waits for your yes. You decide what is safe and what is risky. When
+your logs show a new error, an agent starts to fix it through the same cycle.
 
 <img alt="A terminal recording of 20 seconds. The gate fails a PR with a schema migration, because it finds no yes. The command yesmerge approve records the yes, and the gate then passes. The command yesmerge deliver merges the PR." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/gate-recording.gif">
 
@@ -21,16 +22,19 @@ commands and settings still change.
 bottleneck. It fits a developer or a small team with a project that:
 
 - runs in production and will live for months or years
-- is on GitHub, has automated tests, and deploys with a command
 - has a backlog of many small tasks, such as fixes, upgrades and features
+
+It also fits when you do not trust an agent to follow every rule every time, and still want it to work
+without you. YesMerge checks the important rules in code: the guard stops a wrong command, and the gate
+stops a merge without proof.
 
 **Skip YesMerge when** one of these holds:
 
 - You build a prototype or a script that you throw away. Claude Code alone is faster.
-- You do not write software yourself. YesMerge asks you to judge risky changes.
-- The project has no tests, and you do not plan to add them. The gate would check almost nothing.
-- Only a person can check the result, such as the feel of a game.
-- You need named approvers or a second approver.
+- You have little experience with software, and want an app without thinking about its code. A
+  vibe-coding tool fits you better, because YesMerge asks you to judge risky changes.
+- A person must check every change, because a regulator asks for it or because one mistake costs too
+  much. You would lose the main advantage of YesMerge: the work that needs nobody.
 - You have no Claude plan, your code is not on GitHub, or your code may not go to Anthropic.
 
 ## The cycle
@@ -49,7 +53,7 @@ bottleneck. It fits a developer or a small team with a project that:
 | **Help for an agent that is stuck** | A signal, such as the third failed fix, starts [a fresh agent](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#direction-check) that asks whether the approach is wrong. |
 | **A deploy that stops the line** | The next PR merges only after [the probes](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#stop-at-a-broken-deploy) of the last one pass, or after an agent closes the failed delivery. A probe is one check of production that your own command runs. |
 | **A check that the change works** | After the deploy, an agent [looks in production](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#production-check) at whether the change does what its issue asked for. |
-| **Errors that become tasks** | [The health monitor](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#health-monitor) reads your logs, and files an issue for each new kind of error. |
+| **Errors that get fixed** | [The health monitor](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#health-monitor) reads your logs every five minutes, and files an issue for each new kind of error. An agent starts to fix it, also at night. |
 | **An honest count of the defects** | An escape is a defect that a merged PR brought, and that a later PR repaired. Each repair names the PR that brought it. So YesMerge prints its own [escape rate](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#escape-tracking), the share of PRs that brought one. |
 
 [The feature reference](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md) explains each
@@ -69,15 +73,6 @@ remove one line of `yesmerge.toml`. So you can watch the cycle before you let it
 
 Most parts of YesMerge exist somewhere else, and some tools do a part better. YesMerge joins the
 parts into one cycle that ends in production and counts its own mistakes.
-
-| Pick | When |
-|---|---|
-| Claude Code alone | you have a single task, a new project or a prototype |
-| Claude Code with [Superpowers](https://github.com/obra/superpowers) | you sit beside the agent, and want better designs and tests from it |
-| [Claude Ship](https://code.claude.com/docs/en/claude-ship) | your team is on a Claude Team or Enterprise plan, and needs approval by policy |
-| Copilot cloud agent with GitHub rules | your team wants everything in GitHub, with named approvers |
-| [CodeRabbit](https://docs.coderabbit.ai) | you want reviews on GitLab, Bitbucket or Azure DevOps, or in the cloud |
-| YesMerge | agents work through your backlog without you, and you answer for what reaches production |
 
 [The comparison on the website](https://yesmerge.dev/#compare) goes through 13 points for each tool,
 with its sources and its date.
@@ -138,17 +133,23 @@ manual](https://github.com/yesmerge/yesmerge/blob/release/docs/manual.md#try-the
 
 ## The numbers
 
-A snapshot of 2026-12-11. One operator ran the tool on their own projects. No team and no outside
-project took part.
+A snapshot of 2026-12-11, except where a line names another date. One operator ran the tool on their
+own projects. No team and no outside project took part.
 
 - 1,187 PRs of YesMerge's own repository merged through the gate from 2026-09-27 to 2026-12-10.
 - 810 of them, 68%, merged at tier auto, without the operator's yes.
 - 64 of 824 reviewed PRs merged before 2026-11-13 later brought an escape, 7.8%. A defect that
-  nobody noticed yet is no escape, so the true rate is at least 7.8%.
+  nobody noticed yet is no escape, so the true rate is at least 7.8%. The health monitor found 17 of
+  these 64 escapes in the logs. Agents found at least 16 more while they tested, reviewed or checked
+  other work.
+- 37 errors from the logs of the operator's three projects, up to 2027-01-01, got a fix in the code
+  with no human approval. The median time from the first log line to production was 36 minutes. Of the
+  11 errors that came between midnight and 6:00, 10 were fixed within an hour. A further 48 merged
+  fixes mostly lowered the log level of a false alarm, and do not count here.
 - On code, a blind judge accepted 82% to 98% of the reviewers' findings, across three reviewer
   models and two judges, on 35 PRs.
-- The three reviewers together named 12 of 41 code escapes. The review is one layer, and the tests
-  and the end-to-end check carry most of the weight.
+- The three reviewers together named 12 of 41 code escapes. So YesMerge does not rely on the review
+  alone: the tests, the end-to-end check, the production check and the health monitor each look too.
 
 ## Safety and limits
 

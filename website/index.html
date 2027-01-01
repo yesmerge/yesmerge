@@ -32,7 +32,8 @@
       <div>
         <h1>Nothing merges without evidence. The risky changes wait for your yes.</h1>
         <p class="lead">YesMerge runs your Claude Code agents through a whole development cycle, from a GitHub
-          issue to a check in production. You read the few PRs that can hurt you, and not every PR.</p>
+          issue to a check in production. You read the few PRs that can hurt you, and not every PR. When your logs show
+          a new error, an agent starts to fix it.</p>
         <p class="actions"><a class="button" href="#start">Set it up</a>
           <a href="#demo">See it work</a></p>
         <p class="note">Free and open source, Apache 2.0. An alpha: commands and settings still change.</p>
@@ -194,20 +195,21 @@
     </section>
 
     <section class="benefits" aria-label="What you get">
-      <div><h2>You read fewer PRs</h2><p>In YesMerge's own repository, 68% of 1,187 PRs merged without the
-        maintainer. The rest waited for a yes.</p></div>
-      <div><h2>“Done” means checked</h2><p>The tool stores the tests, the coverage and an end-to-end check for the
-        exact commit. A claim in a chat counts for nothing.</p></div>
-      <div><h2>The work goes to production</h2><p>The cycle does not end at a PR. It deploys, runs your probes, and
-        looks at whether the change does its job.</p></div>
+      <div><h2>You read fewer PRs</h2><p>In YesMerge's own repository, 68% of 1,187 PRs merged automatically. Only
+        the rest waited for a human.</p></div>
+      <div><h2>“Done” means it works in production</h2><p>YesMerge stores the tests and an end-to-end check for the
+        exact commit. Then it deploys, runs your probes, and looks at whether the change does its job.</p></div>
+      <div><h2>An error at 3:00, a fix before you wake up</h2><p>YesMerge reads your logs every five minutes. A new
+        error becomes an issue, and an agent fixes it. Half of <a href="#numbers">37 such fixes</a> were live within
+        36 minutes, with no human approval. A risky fix still waits for you.</p></div>
       <div><h2>You know how often it fails</h2><p>Each repair names the PR that brought the defect. So you see the
         rate, and decide what may merge alone.</p></div>
     </section>
 
     <section id="cycle">
       <h2>One development cycle, eight stages</h2>
-      <p>This is the cycle that any software team knows. Pick a stage to see what goes wrong there when agents do
-        the work, and what YesMerge does about it.</p>
+      <p>This is the cycle that any software team knows. Pick a stage to see its goal, how YesMerge helps the agents
+        reach it, and how little is left for you.</p>
       <div class="cycle">
         <div class="wheel">
       <svg viewBox="0 0 500 500" aria-label="The eight stages of the cycle">
@@ -236,7 +238,7 @@
         <div class="panels">
       <section class="panel" id="stage-plan" aria-labelledby="title-plan">
         <h3 id="title-plan"><span class="step">1</span> Plan</h3>
-        <p class="trouble"><strong>What goes wrong without it.</strong> Agents start only when you start them, or they start everything at once.</p>
+        <p class="goal"><strong>The goal.</strong> Small, clear tasks wait in one list, and start in the right order.</p>
         <ul class="features">
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#backlog-on-github">Backlog on GitHub</a><span>Each task is an issue. An issue can wait for another issue.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#runner">Runner</a><span>A scheduled job starts one agent per waiting task, up to a daily cap.</span></li>
@@ -247,7 +249,7 @@
       </section>
       <section class="panel" id="stage-design" aria-labelledby="title-design">
         <h3 id="title-design"><span class="step">2</span> Design</h3>
-        <p class="trouble"><strong>What goes wrong without it.</strong> An agent writes a thousand lines before anyone sees that the idea was wrong.</p>
+        <p class="goal"><strong>The goal.</strong> A large change gets an agreed direction before anyone writes the code.</p>
         <ul class="features">
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#design-spec-and-plan">Design spec and plan</a><span>An architectural change starts with a text whose head you read in minutes.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#direction-check">Direction check</a><span>A fresh agent asks whether the approach is wrong, for example after the third failed fix.</span></li>
@@ -256,10 +258,10 @@
       </section>
       <section class="panel" id="stage-build" aria-labelledby="title-build">
         <h3 id="title-build"><span class="step">3</span> Build</h3>
-        <p class="trouble"><strong>What goes wrong without it.</strong> Agents step on each other's files, or merge around the process.</p>
+        <p class="goal"><strong>The goal.</strong> Several changes grow at the same time, and none disturbs another.</p>
         <ul class="features">
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#workers">Background agents</a><span>One agent per issue, with a branch and a worktree of its own.</span></li>
-          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#guard">Guard</a><span>A hook judges each command, and stops a shortcut such as a push to the default branch.</span></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#guard">Guard</a><span>It checks each command of an agent, stops a wrong one, such as a push to the default branch, and names the usual way.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#standards-and-skills">Standards and skills</a><span>Each agent starts with the same written rules.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#complexity-budget">Complexity budget</a><span>A Python PR that adds too much complexity gets a pass that simplifies it.</span></li>
         </ul>
@@ -267,7 +269,7 @@
       </section>
       <section class="panel" id="stage-test" aria-labelledby="title-test">
         <h3 id="title-test"><span class="step">4</span> Test</h3>
-        <p class="trouble"><strong>What goes wrong without it.</strong> “All tests pass”, says the agent. It ran half of them, two commits ago.</p>
+        <p class="goal"><strong>The goal.</strong> Every change is checked, and the proof belongs to the exact code that merges.</p>
         <ul class="features">
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#evidence">Evidence</a><span>YesMerge runs your linter, tests and coverage itself, and stores the results for the exact commit.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#end-to-end-check">End-to-end check</a><span>An agent runs the change as a user would, and records what it saw.</span></li>
@@ -276,7 +278,7 @@
       </section>
       <section class="panel" id="stage-review" aria-labelledby="title-review">
         <h3 id="title-review"><span class="step">5</span> Review</h3>
-        <p class="trouble"><strong>What goes wrong without it.</strong> The agent that wrote the code tells you that the code is good.</p>
+        <p class="goal"><strong>The goal.</strong> Somebody who did not write the change looks for its mistakes.</p>
         <ul class="features">
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#independent-reviewers">Independent reviewers</a><span>Claude, Codex and Gemini read the PR with a fresh context. Codex and Gemini are optional.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#triage-of-findings">Triage of findings</a><span>The agent answers each finding: fixed, or declined with a reason.</span></li>
@@ -285,7 +287,7 @@
       </section>
       <section class="panel" id="stage-merge" aria-labelledby="title-merge">
         <h3 id="title-merge"><span class="step">6</span> Merge</h3>
-        <p class="trouble"><strong>What goes wrong without it.</strong> You read every PR and become the bottleneck, or you read none and hope.</p>
+        <p class="goal"><strong>The goal.</strong> Your attention goes to the few changes that need it, and the others do not wait.</p>
         <ul class="features">
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#gate">Gate</a><span>A list of checks in code. One failed check stops the merge.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#two-tiers">Two tiers</a><span>A safe PR merges alone. A risky PR, such as a schema migration, waits for you.</span></li>
@@ -296,7 +298,7 @@
       </section>
       <section class="panel" id="stage-deploy" aria-labelledby="title-deploy">
         <h3 id="title-deploy"><span class="step">7</span> Deploy</h3>
-        <p class="trouble"><strong>What goes wrong without it.</strong> Three PRs merge onto a broken deploy, and nobody knows which one broke it.</p>
+        <p class="goal"><strong>The goal.</strong> Each merge reaches production, and a broken one stops the next.</p>
         <ul class="features">
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#delivery">Delivery</a><span>One command tests the merged result, merges, deploys, migrates and runs your probes.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#stop-at-a-broken-deploy">Stop at a broken deploy</a><span>The next PR waits until the probes of the last one pass, or an agent closes the failed delivery.</span></li>
@@ -305,17 +307,17 @@
       </section>
       <section class="panel" id="stage-operate" aria-labelledby="title-operate">
         <h3 id="title-operate"><span class="step">8</span> Operate</h3>
-        <p class="trouble"><strong>What goes wrong without it.</strong> The deploy is green, and the feature still does not work.</p>
+        <p class="goal"><strong>The goal.</strong> The change does its job for real users, and a new error gets fixed soon.</p>
         <ul class="features">
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#production-check">Production check</a><span>An agent looks at the real page, rows or logs, and records whether the change works.</span></li>
-          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#health-monitor">Health monitor</a><span>Each new kind of error in your logs becomes an issue.</span></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#health-monitor">Health monitor</a><span>Each new kind of error in your logs becomes an issue, and an agent starts to fix it.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#escape-tracking">Escape tracking</a><span>Each repair names the PR that brought the defect, so you see how often a merge goes wrong.</span></li>
         </ul>
-        <p class="you"><strong>Your part.</strong> You read the escape rate, and move the line between safe and risky.</p>
+        <p class="you"><strong>Your part.</strong> You see how often a merge went wrong, and decide what may merge alone.</p>
       </section>
       <section class="panel" id="stage-every" aria-labelledby="title-every">
         <h3 id="title-every">In every stage</h3>
-        <p class="trouble"><strong>What goes wrong without it.</strong> Ten agents work, and you do not know which one waits for you.</p>
+        <p class="goal"><strong>The goal.</strong> You see at a glance what runs, and what waits for you.</p>
         <ul class="features">
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#dashboard-and-inbox">Dashboard and inbox</a><span>One page on your machine shows each task and what needs you.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#notices">Notices</a><span>One message per question: on the desktop, in Slack or on your phone.</span></li>
@@ -342,9 +344,11 @@
           <ul>
             <li>You are a developer, alone or in a small team, and Claude Code already writes much of your code.</li>
             <li>The project runs in production and will live for months or years.</li>
-            <li>The project is on GitHub, has automated tests, and deploys with a command.</li>
             <li>You have a backlog of many small tasks, such as fixes, upgrades and features.</li>
             <li>Reading every PR has become your bottleneck.</li>
+            <li>You do not trust an agent to follow every rule every time, and you still want it to work without you.
+              YesMerge checks the important rules in code. The guard stops a wrong command and shows the agent the right
+              way, and the gate stops a merge without proof.</li>
           </ul>
         </div>
         <div class="bad">
@@ -352,17 +356,15 @@
           <ul>
             <li>You build a prototype, a weekend project or a script that you throw away. Claude Code alone is
               faster.</li>
-            <li>You do not write software yourself, and look for an app builder. YesMerge asks you to judge risky
-              changes.</li>
-            <li>The project has no tests, and you do not plan to add them. The gate would check almost nothing.</li>
-            <li>Only a person can check the result, such as the feel of a game or a device on a desk.</li>
-            <li>You need named approvers, a second approver or an audit for a regulator. YesMerge knows one human per
-              machine.</li>
+            <li>You have little experience with software, and want an app without thinking about its code. A vibe-coding
+              tool fits you better, because YesMerge asks you to judge risky changes.</li>
+            <li>A person must check every change, because a regulator asks for it or because one mistake costs too
+              much. YesMerge can wait for your yes on every PR, but then you lose its main advantage: the work that
+              needs nobody.</li>
             <li>You have no Claude plan, your code is not on GitHub, or your code may not go to Anthropic.</li>
           </ul>
         </div>
       </div>
-      <p>For a new project, start with Claude Code alone. Add YesMerge when the project gets its first real users.</p>
     </section>
 
     <section id="compare">
@@ -402,50 +404,38 @@
         <a href="https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets">GitHub
         rules</a>,
         <a href="https://docs.coderabbit.ai/">CodeRabbit</a>.</p>
-      <h3>Which one to pick</h3>
-      <dl class="pick">
-        <div><dt>Claude Code alone</dt><dd>for a single task, a new project or a prototype.</dd></div>
-        <div><dt>Claude Code with Superpowers</dt><dd>when you sit beside the agent and want better designs and tests
-          from it.</dd></div>
-        <div><dt>Claude Ship</dt><dd>for a team on a Claude Team or Enterprise plan that needs approval by policy.</dd></div>
-        <div><dt>Copilot and GitHub rules</dt><dd>for a team that wants everything in GitHub, with named approvers.</dd></div>
-        <div><dt>CodeRabbit</dt><dd>for reviews on GitLab, Bitbucket or Azure DevOps, or in the cloud.</dd></div>
-        <div><dt>YesMerge</dt><dd>when agents work through your backlog without you, and you answer for what reaches
-          production.</dd></div>
-      </dl>
     </section>
 
     <section id="numbers">
       <h2>The numbers, and their limits</h2>
-      <p>A snapshot of 11 December 2026, from one operator and YesMerge's own repository. No outside project took
-        part.</p>
+      <p>They come from one operator's own projects. No outside project took part. The first three cover YesMerge's own
+        repository up to 11 December 2026. The last one covers the logs of three projects up to 1 January 2027.</p>
       <div class="numbers">
         <div><strong>1,187</strong> PRs merged through the gate in eleven weeks</div>
-        <div><strong>68%</strong> of them merged without a yes of the maintainer</div>
-        <div><strong>7.8%</strong> of 824 reviewed PRs later turned out to bring a defect. The true rate is at least
-          this rate</div>
-        <div><strong>12 of 41</strong> escaped code defects were named by the three reviewers together, so a review
-          alone is not enough</div>
+        <div><strong>68%</strong> of them merged automatically, with no human approval</div>
+        <div><strong>7.8%</strong> of 824 reviewed PRs, 64 in all, later turned out to bring a defect. The log monitor
+          found 17 of these defects, and agents found at least 16 more while they tested, reviewed or checked other
+          work. The true rate is at least 7.8%</div>
+        <div><strong>36 minutes</strong> from the first log line of an error to its fix in production, the median of 37
+          fixes with no human approval. Of the 11 errors that came between midnight and 6:00, 10 were fixed within an
+          hour</div>
       </div>
+      <p>No single check finds every defect, and an AI review does not either. So a change passes your tests, an
+        end-to-end check and a review before the merge, and a check in production after it. The log monitor then
+        watches for what they all missed.</p>
       <h3>What YesMerge does not do</h3>
       <ul>
-        <li><strong>It does not promise better code.</strong> We have no measured result that agents write better code
-          with YesMerge than without it. It gives you evidence, control and a count.</li>
-        <li><strong>It is no security boundary.</strong> The guard stops the mistakes of an agent. It does not stop an
-          agent that works around it on purpose.</li>
         <li><strong>It does not run in a cloud.</strong> Your machine must be on, and only one machine may start the
           agents.</li>
         <li><strong>It does not replace your CI/CD.</strong> It calls your deploy command, and can wait for your CI
           jobs.</li>
-        <li><strong>It does not keep your code at home.</strong> The agents send your code to their vendors.
-          YesMerge itself sends no telemetry.</li>
       </ul>
     </section>
 
     <section id="start">
       <h2>Start</h2>
-      <p>You need a GitHub repository, a Claude plan such as Pro or Max, and macOS, Linux or Windows. macOS has the most
-        use so far. Open Claude Code in the folder of your project, and type this sentence:</p>
+      <p>You need a GitHub repository, a Claude plan such as Pro or Max, and macOS, Linux or Windows. When the
+        project has no tests yet, the setup files them as the first task. Open Claude Code in the folder of your project, and type this sentence:</p>
       <blockquote>Set up YesMerge for this project as
         https://github.com/yesmerge/yesmerge/blob/release/docs/setup.md says.</blockquote>
       <p>Claude installs what is missing, and asks you what it cannot read from the project. In a new project,
