@@ -18,6 +18,7 @@
   <header class="bar">
     <a class="brand" href="#top"><img src="logo.svg" alt="" width="28" height="28">YesMerge</a>
     <nav aria-label="Sections">
+      <a href="#demo">See it work</a>
       <a href="#cycle">The cycle</a>
       <a href="#fit">Is it for you?</a>
       <a href="#compare">Compare</a>
@@ -33,25 +34,150 @@
         <p class="lead">YesMerge runs your Claude Code agents through a whole development cycle, from a GitHub
           issue to a check in production. You read the few PRs that can hurt you, and not every PR.</p>
         <p class="actions"><a class="button" href="#start">Set it up</a>
-          <a href="#cycle">See the cycle</a></p>
+          <a href="#demo">See it work</a></p>
         <p class="note">Free and open source, Apache 2.0. An alpha: commands and settings still change.</p>
       </div>
-      <figure class="terminal">
-<pre><code>$ yesmerge gate check 3
-approval   <i class="fail">FAIL</i>  no yes recorded for #3
-evidence   <i class="pass">PASS</i>  precommit passed, tests passed,
-                 stage_d passed
-tier:human   <i class="fail">FAIL — not mergeable</i>
-
-$ yesmerge approve 3 --quote "yes, merge #3"
-recorded your yes on PR #3, from your message
-at 18:14
-
-$ yesmerge gate check 3
-tier:human   <i class="pass">PASS — mergeable</i></code></pre>
-        <figcaption>A schema migration waits for a yes. From a real run on the sample project, shortened.
-          <code>stage_d</code> is the end-to-end check.</figcaption>
+      <figure class="shot">
+        <picture>
+          <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="demo/board-phone-dark.webp" width="836" height="956">
+          <source media="(max-width: 40rem)" srcset="demo/board-phone-light.webp" width="836" height="956">
+          <source media="(prefers-color-scheme: dark)" srcset="demo/board-dark.webp">
+          <img src="demo/board-light.webp" width="2216" height="1096" alt="The Tasks tab of the dashboard, in four groups. Needs you: “Pay with a gift card at the checkout”, with the button Approve. Running: “Email the gift card to its receiver”. Up next: two small tasks that wait for their turn.">
+        </picture>
+        <figcaption>The dashboard on your own machine: what needs you, what runs, and what comes next. The shop is
+          invented, and the screen is real.</figcaption>
       </figure>
+    </section>
+
+    <section id="demo">
+      <h2>See it work: one feature, from a sentence to production</h2>
+      <p>A small shop wants gift cards. You write three short messages and read one
+        request for approval. The agents do the rest.</p>
+
+      <div class="scene">
+        <div class="tell">
+          <h3><span class="step">1</span> You ask, and agree on a plan</h3>
+          <p>You talk to Claude Code as you do today. A large wish becomes small tasks, and each task becomes one
+            PR.</p>
+          <p>One yes can cover the whole plan, and you can keep a part for yourself, as here the checkout. In a new
+            project, every PR waits for your yes until you change that.</p>
+        </div>
+        <figure class="session">
+          <div class="talk">
+            <p class="me"><b>You</b>Customers ask for gift cards. They should buy one in the shop, and pay with it at the
+              checkout.</p>
+            <div class="agent"><b>Claude</b>
+              <p>I propose one goal with six tasks, one PR each:</p>
+              <ol>
+                <li>Store gift cards and their balance</li>
+                <li>Sell a gift card in the shop <i>after 1</i></li>
+                <li>Pay with a gift card at the checkout <i>after 1</i></li>
+                <li>Email the gift card to its receiver <i>after 1</i></li>
+                <li>Show the balance in the customer's account <i>after 3</i></li>
+                <li>Refund an order to its gift card <i>after 2 and 3</i></li>
+              </ol>
+              <p>A card can pay a part of an order, and the credit card pays the rest. Shall I file the plan?</p>
+            </div>
+            <p class="me"><b>You</b>Yes, file it. But show me the checkout before it merges.</p>
+            <div class="agent"><b>Claude</b>
+              <p>Filed as issue #120, with the sub-issues #121 to #126. The first worker starts within five
+                minutes.</p>
+            </div>
+          </div>
+          <figcaption>An illustration of a Claude Code session.</figcaption>
+        </figure>
+      </div>
+
+      <div class="scene wide">
+        <div class="tell">
+          <h3><span class="step">2</span> The agents work, and you watch or do something else</h3>
+          <p>The next day, the dashboard shows the plan. Each task runs in a session of its own, and starts when the
+            tasks before it are done.</p>
+        </div>
+        <figure class="shot">
+        <picture>
+          <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="demo/plan-phone-dark.webp" width="836" height="1080">
+          <source media="(max-width: 40rem)" srcset="demo/plan-phone-light.webp" width="836" height="1080">
+          <source media="(prefers-color-scheme: dark)" srcset="demo/plan-dark.webp">
+          <img src="demo/plan-light.webp" width="2216" height="982" loading="lazy" alt="The plan “Gift cards: buy one, and pay with it” on the dashboard, with six tasks. One is done, one is merged and waits for its check in production, one waits for approval, one runs, and two are blocked.">
+        </picture>
+        </figure>
+        <ol class="key">
+          <li><b>Done.</b> Merged, deployed and checked.</li>
+          <li><b>Merged · checking.</b> Customers have it. An agent still has to see that it does its job.</li>
+          <li><b>Approve.</b> Built, tested and reviewed. It waits for you, and two tasks wait for it.</li>
+          <li><b>Running.</b> An agent works on it now.</li>
+          <li><b>Blocked.</b> It starts by itself after the checkout is done.</li>
+        </ol>
+      </div>
+
+      <div class="scene">
+        <div class="tell">
+          <h3><span class="step">3</span> You click Approve, and decide</h3>
+          <p>The button opens the session that built the PR. Its last message tells you what changed, why it waits for
+            you, and what the review found.</p>
+          <p>Ask it anything. Only your own typed yes lets this PR merge.</p>
+        </div>
+        <figure class="session">
+          <div class="talk">
+            <div class="agent"><b>Claude</b>
+              <p>PR #131 “Pay with a gift card at the checkout” waits for your approval.</p>
+              <p><strong>What changed.</strong> The checkout has a field for a gift card. The card pays first, and the
+                credit card pays the rest.</p>
+              <p><strong>Why it waits for you.</strong> You asked to see it, and it changes a page that customers
+                use.</p>
+              <p><strong>What I checked.</strong> All tests pass. I paid an order of €40 with a card of €25, and €15 went
+                to the credit card.</p>
+              <p><strong>What the review found.</strong> Two orders at the same moment could spend one card twice. I
+                fixed it, and added a test.</p>
+              <p><strong>A decision I made.</strong> The checkout refuses an expired card, and shows its date.</p>
+              <p>Shall I merge PR 131?</p>
+            </div>
+            <p class="me"><b>You</b>yes, merge #131</p>
+          </div>
+          <figcaption>An illustration, shorter than a real approval request.</figcaption>
+        </figure>
+      </div>
+
+      <div class="scene">
+        <div class="tell">
+          <h3><span class="step">4</span> It reaches production, and an agent looks</h3>
+          <p>The same session merges, deploys and runs your probes. Then it looks at the real result, because a green
+            deploy does not show that a feature works.</p>
+          <p>The next task that waited for the checkout starts by itself.</p>
+        </div>
+        <figure class="session">
+          <div class="talk">
+            <div class="agent"><b>Claude</b>
+              <p>PR #131 is merged and deployed, and the three probes pass.</p>
+              <p><strong>In production.</strong> I read the first order that a gift card paid. The card paid €25, its
+                balance is now €0, and the credit card paid the rest.</p>
+              <p>Nothing is left for you to do.</p>
+            </div>
+          </div>
+          <figcaption>An illustration of the note at the end of the task.</figcaption>
+        </figure>
+      </div>
+
+      <div class="scene wide">
+        <div class="tell">
+          <h3><span class="step">5</span> The agents leave a part of your Claude limit to you</h3>
+          <p>The Usage tab shows how much of your weekly limit is used. Above the red line, YesMerge starts no new
+            task.</p>
+        </div>
+        <figure class="shot">
+        <picture>
+          <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="demo/usage-phone-dark.webp" width="2156" height="870">
+          <source media="(max-width: 40rem)" srcset="demo/usage-phone-light.webp" width="2156" height="870">
+          <source media="(prefers-color-scheme: dark)" srcset="demo/usage-dark.webp">
+          <img src="demo/usage-light.webp" width="2156" height="870" loading="lazy" alt="A chart of one week. The blue line of used percent rises to 54 percent on the fifth day, and stays below the red dashed limit. Green diamonds mark thirteen merged PRs.">
+        </picture>
+          <figcaption>Blue: used so far. Red: the limit for a new task. Yellow: where the last six hours lead. Green:
+            each merged PR.</figcaption>
+        </figure>
+      </div>
+      <p class="note">The screens are the real dashboard with the data of an invented shop. The pictures for a phone show
+        fewer columns.</p>
     </section>
 
     <section class="benefits" aria-label="What you get">
