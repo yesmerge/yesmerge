@@ -145,7 +145,8 @@ Each worker builds one issue on its own branch.
   A lease, a database row, lets only one session write to a branch. The worker follows the cycle up to
   the delivery, or stops with a question for you.
 - **You control**: You can open the session of a worker, answer it and take over its branch.
-- **Limits**: A worker is always Claude Code. Codex and Antigravity only review.
+- **Limits**: A worker is always Claude Code. Codex and Antigravity review, and can propose
+  designs in a direction check.
 - **More**: *[Launch notes](manual.md#launch-notes)* of the manual.
 
 ### Guard
@@ -202,6 +203,8 @@ The evidence is the stored result of each check, tied to one commit of the PR.
 - **You control**: `[checks]` of `yesmerge.toml` names the commands. The gate asks for 80% coverage of the
   changed lines by default. `[checks] ci_jobs` adds GitHub Actions jobs that must be green.
 - **Limits**: The evidence is as good as your tests. A project without tests gets little from the gate.
+  A PR that changes only documents under `docs/` needs no evidence, unless `[checks] tested_documents`
+  names a changed file.
 - **More**: *[Evidence](manual.md#evidence)* of the manual.
 
 ### End-to-end check
@@ -230,7 +233,7 @@ Reviewers with a fresh context read the PR. They come from up to three vendors.
   code. The reviewers do not see each other's findings. A serious accepted finding starts a second round.
 - **You control**: `[review.round1]` of `yesmerge.toml` picks the vendors. Codex and Gemini need their
   own command-line tools and plans.
-- **Limits**: At tier auto, a PR that changes only documents under `docs/` gets no review, unless it is
+- **Limits**: At [tier auto](#two-tiers), a PR that changes only documents under `docs/` gets no review, unless it is
   a design spec or `[checks] tested_documents` names a changed file. With Claude alone, a model reviews
   its own family. In our own data, three reviewers together named 12 of 41 code defects that later
   escaped.
@@ -422,7 +425,7 @@ The agents read only the comments of the repository's owner, members and collabo
   each other read of comments there. The runner never starts work on a stranger's issue.
 - **You control**: You add a collaborator on GitHub.
 - **Limits**: The filter covers GitHub. Text from a web page or a package can still reach an agent.
-- **More**: *[The guard](manual.md#the-guard)* of the manual.
+- **More**: *[The commands](architecture.md#the-commands)* of the building blocks.
 
 ### Private text filter
 
