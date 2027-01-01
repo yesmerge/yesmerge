@@ -156,6 +156,7 @@ standard, a skill or a prompt gives to `--label`.
   that branch.
 - `docs/features.md`: the reference of the features, one section per feature. The README and
   `website/index.html` link to its sections, and `tests/test_features_document.py` checks the links.
+- `docs/numbers.md`: how the numbers of the README and of `website/index.html` were counted.
 - `website/`: the pages of `yesmerge.dev`, as plain HTML files. `style.css` styles every page.
   `home.css` and `cycle.js`, the wheel of the cycle, serve only the home page. The pictures in
   `website/demo/` are screenshots of the real dashboard over an invented project. Run

@@ -8,6 +8,11 @@ Three words name the work. An agent is the one who does a task. A session is the
 conversation in which an agent works, and which you can open, read and answer. A worker is an agent that
 YesMerge starts in the background.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/cycle-dark.svg">
+  <img alt="The development cycle as a ring of eight stages. Plan: GitHub issues hold the tasks, and the runner starts an agent for each one. Design: only for an architectural change. Build: one agent, one branch, one worktree, and a guard that stops shortcuts. Test: the tests, the coverage and an end-to-end check, stored for the exact commit. Review: fresh agents of up to three vendors. Merge: a safe PR merges alone, and a risky PR waits for your yes. Deploy: your deploy and your probes, and a failed deploy stops the next merge until an agent closes it. Operate: a check in production, and new errors go back to the plan as issues. A PR can wait for your yes at Design and Merge." src="images/cycle-light.svg">
+</picture>
+
 The features stand in the order of the development cycle. Each stage below names its place in the
 cycle standard, the document that the agents follow.
 
@@ -261,6 +266,11 @@ Stage F of the cycle standard, and stage G step 2, deliver the PR.
 
 The gate is a list of checks in code. A PR merges only when every check passes.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/gate-dark.svg">
+  <img alt="The gate. A PR passes when every check passes, among them: the linter, the tests, the coverage and an end-to-end check at the last commit, the named CI jobs, no open must-fix finding, an answer to each direction check, no hold, no merge conflict, and the probes of the last delivery. A failed check goes back to the agent. A PR at tier auto then merges without you. A PR at tier human waits for your yes. The delivery tests the merged result, merges, deploys and runs the probes." src="images/gate-light.svg">
+</picture>
+
 - **Why**: A rule in a prompt is a request. A check in code gives the same answer each time.
 - **How it works**: `yesmerge gate check` prints each check with its result and its reason. The checks
   cover the evidence, the CI jobs, the open findings, the direction checks, your yes, the migrations,
@@ -395,7 +405,8 @@ The dashboard shows each task, its state and what waits for you.
   session or the PR that waits. In Claude Code, the question "what needs me?" gives the same list, and
   `yesmerge inbox --all --tree` prints it in a terminal.
 - **You control**: You can start, hold or drop a task from its row.
-- **Limits**: Each dashboard shows only its own machine.
+- **Limits**: Each dashboard shows only its own machine. Some analysis views of the maintainer's own
+  setup are not released yet.
 - **More**: *[The dashboard](manual.md#the-dashboard)* of the manual.
 
 ### Notices

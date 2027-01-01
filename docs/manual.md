@@ -523,7 +523,13 @@ removes it, and `uv cache clean` removes the cache.
 
 The sample project is a small task list on SQLite. It shows one pass of the cycle without risk for
 a real repository: a small fix merges alone with its evidence, and a schema migration waits for
-your yes. You need `uv`, `git`, the GitHub CLI `gh` signed in, and Claude Code signed in.
+your yes. You need `uv`, `git`, the GitHub CLI `gh` signed in, and Claude Code signed in. The sample
+needs none of the scheduled jobs. It runs while `yesmerge doctor` warns, except when the doctor warns
+that `~/.config/yesmerge/worker.env` holds no `CLAUDE_CODE_OAUTH_TOKEN`.
+
+<img alt="A terminal recording of 20 seconds. The gate fails a PR with a schema migration, because it finds no yes. The command yesmerge approve records the yes, and the gate then passes. The command yesmerge deliver merges the PR." src="images/gate-recording.gif">
+
+The recording shows the migration of the sample: the gate waits for the yes, and the delivery follows.
 
 ```bash
 yesmerge sample create ~/tasklist

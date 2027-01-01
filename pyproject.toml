@@ -35,6 +35,7 @@ yesmerge = "yesmerge.entry:main"
 yesmerge-job = "yesmerge.job_entry:main"
 
 [project.urls]
+Homepage = "https://yesmerge.dev"
 Repository = "https://github.com/yesmerge/yesmerge"
 Issues = "https://github.com/yesmerge/yesmerge/issues"
 Changelog = "https://github.com/yesmerge/yesmerge/blob/main/CHANGELOG.md"
