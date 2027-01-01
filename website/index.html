@@ -3,24 +3,509 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>YesMerge</title>
-  <meta name="description" content="Nothing merges without evidence. The risky changes wait for your yes.">
+  <title>YesMerge: nothing merges without evidence</title>
+  <meta name="description" content="YesMerge runs your coding agents through a development cycle, from a GitHub issue to a checked delivery in production. Safe changes merge with evidence. Risky changes wait for your yes.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="YesMerge: nothing merges without evidence">
+  <meta property="og:description" content="YesMerge runs your coding agents through a development cycle, from a GitHub issue to a checked delivery in production. Safe changes merge with evidence. Risky changes wait for your yes.">
+  <meta property="og:url" content="https://yesmerge.dev/">
   <link rel="icon" type="image/svg+xml" href="logo.svg">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="home.css">
+  <script src="cycle.js" defer></script>
 </head>
-<body>
-  <main>
-    <h1><img class="logo" src="logo.svg" alt="" width="48" height="48">YesMerge</h1>
-    <p class="lead">Nothing merges without evidence. The risky changes wait for your yes.</p>
-    <p>YesMerge is a free command-line tool and a Claude Code plugin. It runs your coding agents through
-      a development cycle, from a GitHub issue to a checked delivery in production.</p>
-    <p>A safe change merges without you once its tests, its end-to-end check and its reviews pass. A
-      risky change, such as a schema migration or a secret, waits for your yes.</p>
-    <p>YesMerge is an alpha. <a href="https://github.com/yesmerge/yesmerge#readme">The README on GitHub</a>
-      says how it works and how to install it.</p>
+<body class="home">
+  <header class="bar">
+    <a class="brand" href="#top"><img src="logo.svg" alt="" width="28" height="28">YesMerge</a>
+    <nav aria-label="Sections">
+      <a href="#demo">See it work</a>
+      <a href="#cycle">The cycle</a>
+      <a href="#numbers">What you get</a>
+      <a href="#rules">The guard and the gate</a>
+      <a href="#fit">Is it for you?</a>
+      <a href="#start">Start</a>
+      <a href="https://github.com/yesmerge/yesmerge">GitHub</a>
+    </nav>
+  </header>
+  <main id="top">
+    <section class="hero">
+      <div>
+        <h1>Nothing merges without evidence. The risky changes wait for your yes.</h1>
+        <p class="lead">YesMerge runs your Claude Code agents through a whole development cycle, from a GitHub
+          issue to a check in production. You read the few PRs that can hurt you, and not every PR. When your logs show
+          a new error, an agent starts to fix it.</p>
+        <p class="actions"><a class="button" href="#start">Set it up</a>
+          <a href="#demo">See it work</a></p>
+        <p class="note">Free and open source, Apache 2.0. An alpha: commands and settings still change.</p>
+      </div>
+      <figure class="shot">
+        <picture>
+          <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="demo/board-phone-dark.webp" width="832" height="914">
+          <source media="(max-width: 40rem)" srcset="demo/board-phone-light.webp" width="832" height="914">
+          <source media="(prefers-color-scheme: dark)" srcset="demo/board-dark.webp">
+          <img src="demo/board-light.webp" width="2212" height="1726" alt="The Tasks tab of the dashboard, with the tasks in five groups. Needs you: “Pay with a gift card at the checkout”, with the button Approve, which opens the agent’s Claude Code session. Running: two tasks at the same time. Up next: one task. Waiting: three. Done: two. The number of an issue or a PR opens it on GitHub.">
+        </picture>
+        <figcaption>The dashboard on your own machine: what needs you, what runs, and what comes next. The shop is
+          invented, and the screen is real.<span class="on-phone"> This picture leaves out some columns and the groups Waiting and Done.</span></figcaption>
+      </figure>
+    </section>
+
+    <section id="demo">
+      <h2>See it work: one feature, from a sentence to production</h2>
+      <p>A small shop wants gift cards. You write three short messages and read one
+        request for approval. The agents do the rest.</p>
+
+      <div class="scene">
+        <div class="tell">
+          <h3><span class="step">1</span> You ask, and agree on a plan</h3>
+          <p>You talk to Claude Code as you do today. A large wish becomes small tasks, and each task becomes one
+            PR.</p>
+          <p>One yes can cover the whole plan, and you can keep a part for yourself, as here the checkout. In a new
+            project, every PR waits for your yes until you change that.</p>
+        </div>
+        <figure class="session">
+          <div class="talk">
+            <p class="me"><b>You</b>Customers ask for gift cards. They should buy one in the shop, and pay with it at the
+              checkout.</p>
+            <div class="agent"><b>Claude</b>
+              <p>I propose one goal with seven tasks, one PR each:</p>
+              <ol>
+                <li>Create gift card codes that nobody can guess</li>
+                <li>Store gift cards and their balance <i>after 1</i></li>
+                <li>Sell a gift card in the shop <i>after 2</i></li>
+                <li>Pay with a gift card at the checkout <i>after 2</i></li>
+                <li>Email the gift card to its receiver <i>after 2</i></li>
+                <li>Show the balance in the customer's account <i>after 2</i></li>
+                <li>Refund an order to its gift card <i>after 4</i></li>
+              </ol>
+              <p>A card can pay a part of an order, and the credit card pays the rest. Shall I file the plan?</p>
+            </div>
+            <p class="me"><b>You</b>Yes to the whole plan: file it and build it. But show me the checkout before it
+              merges.</p>
+            <div class="agent"><b>Claude</b>
+              <p>Filed as issue #120, with the sub-issues #121 to #127. The first agent starts within five
+                minutes.</p>
+            </div>
+          </div>
+          <figcaption>An illustration of a Claude Code session.</figcaption>
+        </figure>
+      </div>
+
+      <div class="scene wide">
+        <div class="tell">
+          <h3><span class="step">2</span> The agents work, and you watch or do something else</h3>
+          <p>An agent works on each task, and several agents work at the same time. A task starts when the tasks it
+            depends on are done. Later that day, the plan looks like this:</p>
+        </div>
+        <figure class="shot">
+        <picture>
+          <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="demo/plan-phone-dark.webp" width="832" height="1136">
+          <source media="(max-width: 40rem)" srcset="demo/plan-phone-light.webp" width="832" height="1136">
+          <source media="(prefers-color-scheme: dark)" srcset="demo/plan-dark.webp">
+          <img src="demo/plan-light.webp" width="2212" height="1068" loading="lazy" alt="The Tasks tab with the plan “Gift cards: buy one, and pay with it” and its seven tasks. Two are done, one is merged and waits for its check in production, one waits for approval, two run, and the refund is blocked. Red numbers from 1 to 5 mark the states that the list below explains.">
+        </picture>
+        </figure>
+        <ol class="key">
+          <li><b>Done.</b> Nothing in this change was on your list of risky changes. So YesMerge tested it, reviewed
+            it, merged it and deployed it without you.</li>
+          <li><b>Merged · checking.</b> It passed its tests, an end-to-end check and a review before the merge. Next,
+            an agent confirms the result once more, in the real shop.</li>
+          <li><b>Approve.</b> Built, tested and reviewed. You click Approve, and answer the agent in Claude Code, as
+            step 3 shows.</li>
+          <li><b>Running.</b> Two agents work on two tasks at the same time.</li>
+          <li><b>Blocked.</b> It starts by itself when the checkout, the task it depends on, is done.</li>
+        </ol>
+        <div class="tell">
+          <p>You can also choose the graph: click Graph at the top of the Tasks tab. An arrow goes from each task to
+            the tasks that depend on it. The critical path, the chain that decides how soon the plan can finish, is in
+            bold. Here it starts at the bottleneck: the checkout, which waits for your yes.</p>
+        </div>
+        <figure class="shot pan">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="demo/graph-dark.webp">
+          <img src="demo/graph-light.webp" width="1976" height="758" loading="lazy" alt="The same plan after a click on the button Graph, with an arrow from each task to the tasks that depend on it. The critical path is in bold: the checkout, which waits for approval, and the refund, which depends on it.">
+        </picture>
+        </figure>
+      </div>
+
+      <div class="scene">
+        <div class="tell">
+          <h3><span class="step">3</span> You click Approve, and decide</h3>
+          <p>The button opens the Claude Code session of the agent that built the PR. Its last message tells you what changed, why it waits for
+            you, and what the review found.</p>
+          <p>Ask it anything. This PR merges only after your yes.</p>
+        </div>
+        <figure class="session">
+          <div class="talk">
+            <div class="agent"><b>Claude</b>
+              <p>PR #131 “Pay with a gift card at the checkout” waits for your approval.</p>
+              <p><strong>What changed.</strong> The checkout has a field for a gift card. The card pays first, and the
+                credit card pays the rest.</p>
+              <p><strong>Why it waits for you.</strong> You asked to see it, and it changes a page that customers
+                use.</p>
+              <p><strong>What I checked.</strong> All tests pass. I paid an order of €40 with a card of €25, and €15 went
+                to the credit card.</p>
+              <p><strong>What the review found.</strong> Two orders at the same moment could spend one card twice. I
+                fixed it, and added a test.</p>
+              <p><strong>A decision I made.</strong> The checkout refuses an expired card, and shows its date.</p>
+              <p>Shall I merge PR 131?</p>
+            </div>
+            <p class="me"><b>You</b>yes, merge #131</p>
+          </div>
+          <figcaption>An illustration, shorter than a real approval request.</figcaption>
+        </figure>
+      </div>
+
+      <div class="scene">
+        <div class="tell">
+          <h3><span class="step">4</span> It reaches production, and an agent looks</h3>
+          <p>The same agent merges, deploys and runs your probes. It tested the feature before the merge, and now
+            confirms the result with a real order.</p>
+          <p>The refund task waited for the checkout. It now starts by itself.</p>
+        </div>
+        <figure class="session">
+          <div class="talk">
+            <div class="agent"><b>Claude</b>
+              <p>PR #131 is merged and deployed, and the three probes pass.</p>
+              <p><strong>In production.</strong> I read the first order that a gift card paid. The card paid €25, its
+                balance is now €0, and the credit card paid the rest.</p>
+              <p>Nothing is left for you to do.</p>
+            </div>
+          </div>
+          <figcaption>An illustration of the note at the end of the task.</figcaption>
+        </figure>
+      </div>
+
+      <div class="scene wide">
+        <div class="tell">
+          <h3><span class="step">5</span> You can monitor your Claude subscription usage</h3>
+          <p>The Usage tab shows how much of your weekly limit is used. Above the red line, YesMerge starts no new
+            task, so a part of the limit stays yours.</p>
+        </div>
+        <figure class="shot">
+        <picture>
+          <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="demo/usage-phone-dark.webp" width="2156" height="870">
+          <source media="(max-width: 40rem)" srcset="demo/usage-phone-light.webp" width="2156" height="870">
+          <source media="(prefers-color-scheme: dark)" srcset="demo/usage-dark.webp">
+          <img src="demo/usage-light.webp" width="2156" height="870" loading="lazy" alt="A chart of one week. The blue line of used percent rises to 54 percent on the fifth day, and stays below the red dashed limit. Green diamonds mark thirteen merged PRs.">
+        </picture>
+          <figcaption>Blue: used so far. Red: the limit for a new task. Yellow: where the last six hours lead. Green:
+            each merged PR.</figcaption>
+        </figure>
+      </div>
+      <p class="note">The screens are the real dashboard with the data of an invented shop.</p>
+    </section>
+
+    <section id="cycle">
+      <h2>One development cycle, eight stages</h2>
+      <p>This is the cycle that any software team knows. Pick a stage to see what YesMerge does there, what
+        is left for you, and which features do the work.</p>
+      <div class="cycle">
+        <div class="wheel">
+      <svg viewBox="0 0 500 500" aria-label="The eight stages of the cycle">
+        <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z"/></marker></defs>
+        <path class="arc" d="M367.4,100.6 A190,190 0 0 1 399.4,132.6" marker-end="url(#arrow)"/>
+        <path class="arc" d="M438.7,227.4 A190,190 0 0 1 438.7,272.6" marker-end="url(#arrow)"/>
+        <path class="arc" d="M399.4,367.4 A190,190 0 0 1 367.4,399.4" marker-end="url(#arrow)"/>
+        <path class="arc" d="M272.6,438.7 A190,190 0 0 1 227.4,438.7" marker-end="url(#arrow)"/>
+        <path class="arc" d="M132.6,399.4 A190,190 0 0 1 100.6,367.4" marker-end="url(#arrow)"/>
+        <path class="arc" d="M61.3,272.6 A190,190 0 0 1 61.3,227.4" marker-end="url(#arrow)"/>
+        <path class="arc" d="M100.6,132.6 A190,190 0 0 1 132.6,100.6" marker-end="url(#arrow)"/>
+        <path class="arc back" d="M227.4,61.3 A190,190 0 0 1 272.6,61.3" marker-end="url(#arrow)"/>
+        <a class="stage" href="#stage-plan"><circle cx="322.7" cy="74.5" r="45"/><text class="number" x="322.7" y="65.5">1</text><text x="322.7" y="85.5">Plan</text></a>
+        <a class="stage yes" href="#stage-design"><circle cx="425.5" cy="177.3" r="45"/><text class="number" x="425.5" y="168.3">2</text><text x="425.5" y="188.3">Design</text></a>
+        <a class="stage" href="#stage-build"><circle cx="425.5" cy="322.7" r="45"/><text class="number" x="425.5" y="313.7">3</text><text x="425.5" y="333.7">Build</text></a>
+        <a class="stage" href="#stage-test"><circle cx="322.7" cy="425.5" r="45"/><text class="number" x="322.7" y="416.5">4</text><text x="322.7" y="436.5">Test</text></a>
+        <a class="stage" href="#stage-review"><circle cx="177.3" cy="425.5" r="45"/><text class="number" x="177.3" y="416.5">5</text><text x="177.3" y="436.5">Review</text></a>
+        <a class="stage yes" href="#stage-merge"><circle cx="74.5" cy="322.7" r="45"/><text class="number" x="74.5" y="313.7">6</text><text x="74.5" y="333.7">Merge</text></a>
+        <a class="stage" href="#stage-deploy"><circle cx="74.5" cy="177.3" r="45"/><text class="number" x="74.5" y="168.3">7</text><text x="74.5" y="188.3">Deploy</text></a>
+        <a class="stage" href="#stage-operate"><circle cx="177.3" cy="74.5" r="45"/><text class="number" x="177.3" y="65.5">8</text><text x="177.3" y="85.5">Operate</text></a>
+      </svg>
+          <p class="legend"><span class="dot"></span> a PR can wait for your yes <span class="dash"></span> defects and new
+            errors go back as issues</p>
+        </div>
+        <div class="panels">
+      <section class="panel" id="stage-plan" aria-labelledby="title-plan">
+        <h3 id="title-plan"><span class="step">1</span> Plan</h3>
+        <h4>What YesMerge does</h4>
+        <p>An agent proposes a plan of small tasks, and files them as GitHub issues. YesMerge starts an agent for
+          each task when the tasks it depends on are done.</p>
+        <h4>What you do</h4>
+        <p class="you">You say what you want, and approve the plan that the agent proposes.</p>
+        <h4>Features behind it</h4>
+        <ul class="features">
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#backlog-on-github">Backlog on GitHub</a></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#runner">Runner</a></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#usage-pacing">Usage pacing</a></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#goals-and-sub-issues">Goals and sub-issues</a></li>
+        </ul>
+      </section>
+      <section class="panel" id="stage-design" aria-labelledby="title-design">
+        <h3 id="title-design"><span class="step">2</span> Design</h3>
+        <h4>What YesMerge does</h4>
+        <p>For a large change, an agent first writes a short design: the direction, the parts and the open
+          questions. When an approach keeps failing, a fresh agent checks whether the direction is wrong.</p>
+        <h4>What you do</h4>
+        <p class="you">You read the first part of the design, approve it, and answer the questions if there are any. Most
+          tasks need no design.</p>
+        <h4>Features behind it</h4>
+        <ul class="features">
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#design-spec-and-plan">Design spec and plan</a></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#direction-check">Direction check</a></li>
+        </ul>
+      </section>
+      <section class="panel" id="stage-build" aria-labelledby="title-build">
+        <h3 id="title-build"><span class="step">3</span> Build</h3>
+        <h4>What YesMerge does</h4>
+        <p>Each agent builds one task in its own worktree (its own copy of the code), so several agents work at the same time without
+          disturbing each other. The guard checks each command, stops a wrong one, and shows the agent the right
+          way.</p>
+        <h4>What you do</h4>
+        <p class="you nothing"><strong>Nothing</strong>.</p>
+        <h4>Features behind it</h4>
+        <ul class="features">
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#workers">Background agents</a></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#guard">Guard</a></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#standards-and-skills">Standards and skills</a></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#complexity-budget">Complexity budget</a></li>
+        </ul>
+      </section>
+      <section class="panel" id="stage-test" aria-labelledby="title-test">
+        <h3 id="title-test"><span class="step">4</span> Test</h3>
+        <h4>What YesMerge does</h4>
+        <p>YesMerge runs your linter, your tests and the coverage itself, so an agent cannot just claim that they
+          passed. An agent also tries the change as a user would. When the code changes afterwards, the checks must
+          run again before the merge.</p>
+        <h4>What you do</h4>
+        <p class="you nothing"><strong>Nothing</strong>.</p>
+        <h4>Features behind it</h4>
+        <ul class="features">
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#evidence">Evidence</a></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#end-to-end-check">End-to-end check</a></li>
+        </ul>
+      </section>
+      <section class="panel" id="stage-review" aria-labelledby="title-review">
+        <h3 id="title-review"><span class="step">5</span> Review</h3>
+        <h4>What YesMerge does</h4>
+        <p>Independent agents, optionally from different vendors, review the code. They did not write it, and
+          they start without the author's view. The author then answers every finding: fixed, or declined with a
+          reason.</p>
+        <h4>What you do</h4>
+        <p class="you nothing"><strong>Nothing</strong>. You can read each finding and its answer on the PR.</p>
+        <h4>Features behind it</h4>
+        <ul class="features">
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#independent-reviewers">Independent reviewers</a></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#triage-of-findings">Triage of findings</a></li>
+        </ul>
+      </section>
+      <section class="panel" id="stage-merge" aria-labelledby="title-merge">
+        <h3 id="title-merge"><span class="step">6</span> Merge</h3>
+        <h4>What YesMerge does</h4>
+        <p>The gate, a list of checks in code, decides whether a PR may merge. A safe PR merges automatically. A
+          risky PR, such as a schema migration, waits for you.</p>
+        <h4>What you do</h4>
+        <p class="you">You read the risky PRs, and answer in your own words, such as “yes, merge #4”. You decide what counts as risky.</p>
+        <h4>Features behind it</h4>
+        <ul class="features">
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#gate">Gate</a></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#two-tiers">Two tiers</a></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#yes-in-your-own-words">Yes in your own words</a></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#hold">Hold</a></li>
+        </ul>
+      </section>
+      <section class="panel" id="stage-deploy" aria-labelledby="title-deploy">
+        <h3 id="title-deploy"><span class="step">7</span> Deploy</h3>
+        <h4>What YesMerge does</h4>
+        <p>One command tests the merged result, merges, deploys, migrates the database and runs your probes, the
+          commands that check production. After a failed deploy, the next PR waits until an agent has dealt with the
+          failure.</p>
+        <h4>What you do</h4>
+        <p class="you nothing"><strong>Nothing</strong>.</p>
+        <h4>Features behind it</h4>
+        <ul class="features">
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#delivery">Delivery</a></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#stop-at-a-broken-deploy">Stop at a broken deploy</a></li>
+        </ul>
+      </section>
+      <section class="panel" id="stage-operate" aria-labelledby="title-operate">
+        <h3 id="title-operate"><span class="step">8</span> Operate</h3>
+        <h4>What YesMerge does</h4>
+        <p>An agent confirms in production that the change does its job. YesMerge also reads your logs: a new
+          error becomes an issue, and an agent starts to fix it. Each repair names the PR that brought the
+          defect.</p>
+        <h4>What you do</h4>
+        <p class="you nothing"><strong>Nothing</strong>.</p>
+        <h4>Features behind it</h4>
+        <ul class="features">
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#production-check">Production check</a></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#health-monitor">Health monitor</a></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#escape-tracking">Escape tracking</a></li>
+        </ul>
+      </section>
+        </div>
+      </div>
+      <p><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md">The feature reference</a> says how
+        each feature works, what you control and where it stops. It also lists the features that work in every stage, such
+        as the dashboard and the notices.</p>
+    </section>
+
+    <section id="numbers">
+      <h2>What you get, in numbers</h2>
+      <div class="benefits">
+        <div><strong>68%</strong><h3>You read fewer PRs</h3><p>In YesMerge's own repository, 810 of 1,187 PRs merged
+          automatically, with no human approval. Only the rest waited for a human.</p></div>
+        <div><strong>4 checks</strong><h3>“Done” means it works in production</h3><p>No single check finds every
+          defect. So a code change passes your tests, an end-to-end check and a review before the merge. After the deploy, an
+          agent checks in production that the change does its job.</p></div>
+        <div><strong>36 minutes</strong><h3>An error at 3:00, a fix before you wake up</h3><p>YesMerge reads your logs
+          every five minutes, and an agent starts to fix a new error. Half of 37 such fixes were live within 36 minutes
+          of the first log line, with no human approval. At night, 10 of 11 errors were fixed within an hour. A risky
+          fix still waits for you.</p></div>
+        <div><strong>7.8%</strong><h3>You know how often it fails</h3><p>Of 824 reviewed PRs, 64 later turned out to bring
+          a defect. YesMerge itself found at least 33 of these defects: 17 in the logs, and 16 while agents worked on
+          something else. Each repair names the PR that brought the defect, so you can decide what may merge
+          alone.</p></div>
+      </div>
+      <div class="scene records">
+        <div class="tell">
+          <h3>Every step leaves a record, so you can ask</h3>
+          <p>YesMerge writes each test run, review finding, approval, deploy and defect into
+            <a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#local-records">a database on your
+            machine</a>. So you can ask how well your process works, and get an answer from your own numbers.</p>
+          <p>For example: which checks find the defects? How long does a fix take? Is it safe to let more PRs merge
+            automatically?</p>
+        </div>
+        <figure class="session">
+          <div class="talk">
+            <p class="me"><b>You</b>Do PRs that I approve bring fewer defects than PRs that merge automatically?</p>
+            <div class="agent"><b>Claude</b>
+              <p>The records show no such effect. Of 353 PRs with your yes, 10.8% brought a defect. Of 931 automatic PRs,
+                it was 7.4%.</p>
+              <p>The comparison is not fair yet, because you get the larger and riskier PRs. Without the 36 most complex
+                PRs, the rates are almost equal: 7.2% and 7.0%.</p>
+              <p>Complexity matters more: 19 of those 36 PRs brought a defect. So look first at how much complexity
+                your PRs add.</p>
+            </div>
+          </div>
+          <figcaption>An illustration of a session, with the real numbers of YesMerge's own repository.</figcaption>
+        </figure>
+      </div>
+      <p class="note">The numbers come from one operator's own projects, up to 1 January 2027. No outside project took part.
+        <a href="https://github.com/yesmerge/yesmerge/blob/main/docs/numbers.md">How we counted</a></p>
+    </section>
+
+    <section id="rules">
+      <h2>Agents make mistakes. YesMerge catches some of them in code.</h2>
+      <p>A rule in a prompt is only a request: an agent follows it most of the time, and not every time. So YesMerge
+        checks the important rules that it can verify in code, at two points: before a command runs, and before a PR
+        merges.</p>
+      <div class="scene">
+        <div class="tell">
+          <h3>The guard blocks a command that nothing can undo</h3>
+          <p>The command does not run, whatever reason the agent gives. Only you can run it.</p>
+        </div>
+        <pre tabindex="0"><code><b>docker volume rm shop-data</b>
+
+<b class="stop">REFUSED</b> The command deletes Docker volumes, which hold
+databases and logs. Nothing brings the deleted data back.
+Usual route: Restart the containers.</code></pre>
+      </div>
+      <div class="scene">
+        <div class="tell">
+          <h3>The guard warns about a risky command, and names the right way</h3>
+          <p>The command stops. The agent takes the right way, or gives a reason, which YesMerge records. With a
+            reason, the command runs once.</p>
+          <p>In our own projects, the guard warned 685 times in three months. In 593 of these cases, the agent did not
+            repeat the command.</p>
+        </div>
+        <pre tabindex="0"><code><b>gh pr merge 131</b>
+
+<b class="warn">WARNING</b> The call merges the pull request without the gate's
+checks and without the delivery steps.
+Usual route: yesmerge deliver 131</code></pre>
+      </div>
+      <div class="scene">
+        <div class="tell">
+          <h3>The gate lets no PR merge without proof</h3>
+          <p>The agent cannot just say that it is done. The gate reads the stored results for the last commit, and one
+            failed check stops the merge. Here only your yes is missing.</p>
+        </div>
+        <pre tabindex="0"><code><b>yesmerge gate check 131</b>
+
+<b class="pass">PASS</b> the linter, the tests and the coverage
+<b class="pass">PASS</b> the end-to-end check
+<b class="pass">PASS</b> the CI jobs on GitHub
+<b class="pass">PASS</b> every serious review finding is answered
+<b class="pass">PASS</b> no merge conflict
+<b class="pass">PASS</b> the last deploy is healthy
+<b class="stop">FAIL</b> a risky PR, and no yes from you</code></pre>
+      </div>
+      <p class="note">The examples are shorter than the real messages. The feature reference describes
+        <a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#guard">the guard</a> and
+        <a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#gate">the gate</a>.</p>
+    </section>
+
+    <section id="fit">
+      <h2>Is it for you?</h2>
+      <p>YesMerge is a process, and a process costs time and tokens. It pays off when a project lives long and a
+        broken change hurts.</p>
+      <div class="fit">
+        <div class="good">
+          <h3>Use it when</h3>
+          <ul>
+            <li>You are a developer, alone or in a small team, and Claude Code already writes much of your code.</li>
+            <li>The project runs in production and will live for months or years.</li>
+            <li>You have a backlog of many small tasks, such as fixes, upgrades and features.</li>
+            <li>Reading every PR has become your bottleneck.</li>
+          </ul>
+        </div>
+        <div class="bad">
+          <h3>Skip it when</h3>
+          <ul>
+            <li>You build a prototype, a weekend project or a script that you throw away. Claude Code alone is
+              faster.</li>
+            <li>You have little experience with software, and want an app without thinking about its code. A vibe-coding
+              tool fits you better, because YesMerge asks you to judge risky changes.</li>
+            <li>A person must check every change, because a regulator asks for it or because one mistake costs too
+              much. YesMerge can wait for your yes on every PR, but then you lose its main advantage: the work that
+              needs nobody.</li>
+            <li>You have no Claude plan, your code is not on GitHub, or your code may not go to an AI vendor such as
+              Anthropic.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="limits">
+      <h2>What YesMerge does not do</h2>
+      <ul>
+        <li><strong>It does not run in a cloud.</strong> Your machine must be on, and only one machine per
+          project may start agents automatically.</li>
+        <li><strong>It does not replace your CI/CD.</strong> It calls your deploy command, and can wait for your CI
+          jobs. When you have no CI/CD yet, ask for it: an agent builds it like any other task.</li>
+      </ul>
+      <p>Agents run commands on your machine and merge code for you. <a
+        href="https://github.com/yesmerge/yesmerge/blob/main/SECURITY.md">Read what protects you, and where your code
+        goes</a>.</p>
+    </section>
+
+    <section id="start">
+      <h2>Start</h2>
+      <p>You need a GitHub repository, a Claude plan such as Pro or Max, and macOS, Linux or Windows. When the
+        project has no tests yet, the setup files them as the first task. Open Claude Code in the folder of your project, and type this sentence:</p>
+      <blockquote>Set up YesMerge for this project as
+        https://github.com/yesmerge/yesmerge/blob/release/docs/setup.md says.</blockquote>
+      <p>Claude installs what is missing, and asks you what it cannot read from the project. In a new project,
+        every PR waits for your yes until you remove one line. So you can watch the cycle before you let it merge.</p>
+      <p>Do you want to see it first? <a href="https://github.com/yesmerge/yesmerge/blob/release/docs/manual.md#try-the-sample-project">Try the sample
+        project</a>: a small fix merges alone, and a schema migration waits for you.</p>
+    </section>
   </main>
   <footer>
     <p><a href="https://github.com/yesmerge/yesmerge">GitHub</a> ·
+      <a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md">Features</a> ·
+      <a href="https://github.com/yesmerge/yesmerge/blob/release/docs/manual.md">Manual</a> ·
+      <a href="https://github.com/yesmerge/yesmerge/discussions">Questions</a> ·
       <a href="mailto:hello@yesmerge.dev">hello@yesmerge.dev</a></p>
     <p>YesMerge is operated by Michael Soikis, a registered sole proprietor.</p>
     <p>YesMerge is not affiliated with Anthropic, OpenAI, Google or GitHub.</p>

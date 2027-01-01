@@ -1230,7 +1230,7 @@ def test_a_filter_that_matches_nothing_says_so(board_client: TestClient) -> None
         (
             "background",
             "busy",
-            ("Running a background session in a turn holds the branch · 1 check fails", "active now"),
+            ("Running an agent works on it in the background · 1 check fails", "active now"),
         ),
         (
             "interactive",

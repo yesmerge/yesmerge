@@ -35,3 +35,8 @@ strangers in a sandbox, such as a container or a virtual machine. A command that
 stranger makes an agent run is a security hole, also when the guard should have caught it: report
 it in private. Every other command that the guard should have caught is a bug: report it as an
 issue.
+
+## Where your code goes
+
+The agents that build and review send your code to their vendors: Anthropic, and OpenAI or Google
+when you use their agents. YesMerge itself sends no telemetry.

@@ -18,8 +18,15 @@ tests = "uv run pytest -n auto --cov=yesmerge --cov=scripts --cov-report=xml:cov
 coverage = "uv run diff-cover coverage.xml --compare-branch=origin/main"
 # tests/test_architecture.py and tests/test_instruction_documents.py read docs/architecture.md, and
 # tests/test_challenge.py and tests/test_document_thresholds.py read docs/manual.md, and
-# tests/test_setup_guide.py reads docs/setup.md, so a PR that changes one of them runs the tests.
-tested_documents = ["docs/architecture.md", "docs/manual.md", "docs/setup.md"]
+# tests/test_setup_guide.py reads docs/setup.md, and tests/test_features_document.py reads
+# docs/features.md and docs/how-devcycle-decides.md, so a PR that changes one of them runs the tests.
+tested_documents = [
+  "docs/architecture.md",
+  "docs/features.md",
+  "docs/how-devcycle-decides.md",
+  "docs/manual.md",
+  "docs/setup.md",
+]
 # The jobs of .github/workflows/tests.yml, on each platform of their matrix: Linux and Windows at a
 # PR's head, because only a push to main runs the jobs on macOS. The slowest runs are the two halves
 # of the Windows tests, `tests (windows-latest, 1/2)` and `tests (windows-latest, 2/2)`. Naming only
