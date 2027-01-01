@@ -7,13 +7,25 @@ development cycle, from a GitHub issue to a check in production. A safe change m
 its tests, its end-to-end check and its reviews pass. A risky change, such as a schema migration or a
 secret, waits for your yes. You decide what is safe and what is risky.
 
+<br>
+
+<h2 align="center"><a href="https://yesmerge.dev">See YesMerge at work on yesmerge.dev →</a></h2>
+
+<p align="center">
+  <b><a href="https://yesmerge.dev/#demo">Follow one feature in pictures</a></b>, from your request to production.<br>
+  See the plan, the agents at work, and the moments that need your yes.
+</p>
+
+<a href="https://yesmerge.dev/#demo">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="website/demo/board-dark.webp">
   <img alt="The Tasks tab of the dashboard. One task waits for your approval, two tasks run at the same time, one comes next, three wait and two are done." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/website/demo/board-light.webp">
 </picture>
+</a>
 
-**[See one feature go from a request to production on yesmerge.dev](https://yesmerge.dev/#demo)**, with
-the eight stages of the cycle. YesMerge is an alpha: commands and settings still change.
+<br>
+
+YesMerge is an alpha: commands and settings still change.
 
 ## Highlights
 
@@ -26,10 +38,10 @@ the eight stages of the cycle. YesMerge is an alpha: commands and settings still
   error in your logs into an issue, and an agent starts to fix it. A risky fix still waits for you.
 - **Agents make mistakes. YesMerge catches some of them in code.** [The guard](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#guard) checks each
   command before it runs, and [the gate](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#gate) lets no PR merge without proof.
-- **You know how often it fails.** Of 824 reviewed PRs, 7.8% later turned out to bring a defect. Each
-  repair [names the PR](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#escape-tracking) that brought it.
 - **Every step leaves a record, so you can ask.** [A database on your machine](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#local-records) holds
-  each test run, finding, approval, deploy and defect.
+  each test run, finding, approval, deploy and defect. For example, ask how often a merge goes wrong. In
+  YesMerge's own repository, 7.8% of 824 reviewed PRs later turned out to bring a defect. Each repair
+  [names the PR](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#escape-tracking) that brought it.
 
 The numbers come from one operator's own projects. [How we counted](https://github.com/yesmerge/yesmerge/blob/main/docs/numbers.md)
 
