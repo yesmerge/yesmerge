@@ -19,9 +19,9 @@
     <a class="brand" href="#top"><img src="logo.svg" alt="" width="28" height="28">YesMerge</a>
     <nav aria-label="Sections">
       <a href="#demo">See it work</a>
+      <a href="#cycle">The cycle</a>
       <a href="#numbers">What you get</a>
       <a href="#rules">The guard and the gate</a>
-      <a href="#cycle">The cycle</a>
       <a href="#fit">Is it for you?</a>
       <a href="#start">Start</a>
       <a href="https://github.com/yesmerge/yesmerge">GitHub</a>
@@ -195,101 +195,6 @@
       <p class="note">The screens are the real dashboard with the data of an invented shop.</p>
     </section>
 
-    <section id="numbers">
-      <h2>What you get, in numbers</h2>
-      <div class="benefits">
-        <div><strong>68%</strong><h3>You read fewer PRs</h3><p>In YesMerge's own repository, 810 of 1,187 PRs merged
-          automatically, with no human approval. Only the rest waited for a human.</p></div>
-        <div><strong>4 checks</strong><h3>“Done” means it works in production</h3><p>No single check finds every
-          defect. So a change passes your tests, an end-to-end check and a review before the merge. After the deploy, an
-          agent checks in production that the change does its job.</p></div>
-        <div><strong>36 minutes</strong><h3>An error at 3:00, a fix before you wake up</h3><p>YesMerge reads your logs
-          every five minutes, and an agent starts to fix a new error. Half of 37 such fixes were live within 36 minutes
-          of the first log line, with no human approval. At night, 10 of 11 errors were fixed within an hour. A risky
-          fix still waits for you.</p></div>
-        <div><strong>7.8%</strong><h3>You know how often it fails</h3><p>Of 824 reviewed PRs, 64 later turned out to bring
-          a defect. YesMerge itself found at least 33 of these defects: 17 in the logs, and 16 while agents worked on
-          something else. Each repair names the PR that brought the defect, so you can decide what may merge
-          alone.</p></div>
-      </div>
-      <div class="scene records">
-        <div class="tell">
-          <h3>Every step leaves a record, so you can ask</h3>
-          <p>YesMerge writes each test run, review finding, approval, deploy and defect into
-            <a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#local-records">a database on your
-            machine</a>. So you can ask how well your process works, and get an answer from your own numbers.</p>
-          <p>For example: which checks find the defects? How long does a fix take? Is it safe to let more PRs merge
-            automatically?</p>
-        </div>
-        <figure class="session">
-          <div class="talk">
-            <p class="me"><b>You</b>Do PRs that I approve bring fewer defects than PRs that merge automatically?</p>
-            <div class="agent"><b>Claude</b>
-              <p>The records show no such effect. Of 353 PRs with your yes, 10.8% brought a defect. Of 931 automatic PRs,
-                it was 7.4%.</p>
-              <p>The comparison is not fair yet, because you get the larger and riskier PRs. Without the 36 most complex
-                PRs, the rates are almost equal: 7.2% and 7.0%.</p>
-              <p>Size matters more: 19 of those 36 PRs brought a defect. So look at the size of your PRs
-                first.</p>
-            </div>
-          </div>
-          <figcaption>An illustration of a session, with the real numbers of YesMerge's own repository.</figcaption>
-        </figure>
-      </div>
-      <p class="note">The numbers come from one operator's own projects, up to 1 January 2027. No outside project took part.
-        <a href="https://github.com/yesmerge/yesmerge#the-numbers">How we counted</a></p>
-    </section>
-
-    <section id="rules">
-      <h2>Agents make mistakes. YesMerge catches them in code.</h2>
-      <p>A rule in a prompt is only a request: an agent follows it most of the time, and not every time. So YesMerge
-        checks the important rules in code, at two points: before a command runs, and before a PR merges.</p>
-      <div class="scene">
-        <div class="tell">
-          <h3>The guard blocks a command that nothing can undo</h3>
-          <p>The command does not run, whatever reason the agent gives. Only you can run it.</p>
-        </div>
-        <pre tabindex="0"><code><b>docker volume rm shop-data</b>
-
-<b class="stop">REFUSED</b> The command deletes Docker volumes, which hold
-databases and logs. Nothing brings the deleted data back.
-Usual route: Restart the containers.</code></pre>
-      </div>
-      <div class="scene">
-        <div class="tell">
-          <h3>The guard warns about a risky command, and names the right way</h3>
-          <p>The command stops. The agent takes the right way, or gives a reason, which YesMerge records. With a
-            reason, the command runs once.</p>
-          <p>In our own projects, the guard warned 685 times in three months. In 593 of these cases, the agent did not
-            repeat the command.</p>
-        </div>
-        <pre tabindex="0"><code><b>gh pr merge 131</b>
-
-<b class="warn">WARNING</b> The call merges the pull request without the gate's
-checks and without the delivery steps.
-Usual route: yesmerge deliver 131</code></pre>
-      </div>
-      <div class="scene">
-        <div class="tell">
-          <h3>The gate lets no PR merge without proof</h3>
-          <p>The agent cannot just say that it is done. The gate reads the stored results for the last commit, and one
-            failed check stops the merge. Here only your yes is missing.</p>
-        </div>
-        <pre tabindex="0"><code><b>yesmerge gate check 131</b>
-
-<b class="pass">PASS</b> the linter, the tests and the coverage
-<b class="pass">PASS</b> the end-to-end check
-<b class="pass">PASS</b> the CI jobs on GitHub
-<b class="pass">PASS</b> every serious review finding is answered
-<b class="pass">PASS</b> no merge conflict
-<b class="pass">PASS</b> the last deploy is healthy
-<b class="stop">FAIL</b> a risky PR, and no yes from you</code></pre>
-      </div>
-      <p class="note">The examples are shorter than the real messages. The feature reference describes
-        <a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#guard">the guard</a> and
-        <a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#gate">the gate</a>.</p>
-    </section>
-
     <section id="cycle">
       <h2>One development cycle, eight stages</h2>
       <p>This is the cycle that any software team knows. Pick a stage to see what YesMerge does there, what
@@ -314,7 +219,6 @@ Usual route: yesmerge deliver 131</code></pre>
         <a class="stage yes" href="#stage-merge"><circle cx="74.5" cy="322.7" r="45"/><text class="number" x="74.5" y="313.7">6</text><text x="74.5" y="333.7">Merge</text></a>
         <a class="stage" href="#stage-deploy"><circle cx="74.5" cy="177.3" r="45"/><text class="number" x="74.5" y="168.3">7</text><text x="74.5" y="188.3">Deploy</text></a>
         <a class="stage" href="#stage-operate"><circle cx="177.3" cy="74.5" r="45"/><text class="number" x="177.3" y="65.5">8</text><text x="177.3" y="85.5">Operate</text></a>
-        <a class="stage centre" href="#stage-every"><circle cx="250" cy="250" r="72"/><text x="250" y="246">In every</text><text x="250" y="266">stage</text></a>
       </svg>
           <p class="legend"><span class="dot"></span> a PR can wait for your yes <span class="dash"></span> defects and new
             errors go back as issues</p>
@@ -437,27 +341,107 @@ Usual route: yesmerge deliver 131</code></pre>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#escape-tracking">Escape tracking</a></li>
         </ul>
       </section>
-      <section class="panel" id="stage-every" aria-labelledby="title-every">
-        <h3 id="title-every">In every stage</h3>
-        <h4>What YesMerge does</h4>
-        <p>One page shows each task and each question for you, and you get one message per question. When work
-          stops moving, YesMerge restarts it or tells you. Each step leaves a record in a database on your machine.</p>
-        <h4>What you do</h4>
-        <p class="you">You answer when something needs you. Ask Claude Code “what needs me?” at any time.</p>
-        <h4>Features behind it</h4>
-        <ul class="features">
-          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#dashboard-and-inbox">Dashboard and inbox</a></li>
-          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#notices">Notices</a></li>
-          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#supervisor">Supervisor</a></li>
-          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#protection-against-strangers-text">Protection against strangers' text</a></li>
-          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#private-text-filter">Private text filter</a></li>
-          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#local-records">Local records</a></li>
-        </ul>
-      </section>
         </div>
       </div>
       <p><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md">The feature reference</a> says how
-        each feature works, what you control and where it stops.</p>
+        each feature works, what you control and where it stops. It also lists the features that work in every stage, such
+        as the dashboard and the notices.</p>
+    </section>
+
+    <section id="numbers">
+      <h2>What you get, in numbers</h2>
+      <div class="benefits">
+        <div><strong>68%</strong><h3>You read fewer PRs</h3><p>In YesMerge's own repository, 810 of 1,187 PRs merged
+          automatically, with no human approval. Only the rest waited for a human.</p></div>
+        <div><strong>4 checks</strong><h3>“Done” means it works in production</h3><p>No single check finds every
+          defect. So a change passes your tests, an end-to-end check and a review before the merge. After the deploy, an
+          agent checks in production that the change does its job.</p></div>
+        <div><strong>36 minutes</strong><h3>An error at 3:00, a fix before you wake up</h3><p>YesMerge reads your logs
+          every five minutes, and an agent starts to fix a new error. Half of 37 such fixes were live within 36 minutes
+          of the first log line, with no human approval. At night, 10 of 11 errors were fixed within an hour. A risky
+          fix still waits for you.</p></div>
+        <div><strong>7.8%</strong><h3>You know how often it fails</h3><p>Of 824 reviewed PRs, 64 later turned out to bring
+          a defect. YesMerge itself found at least 33 of these defects: 17 in the logs, and 16 while agents worked on
+          something else. Each repair names the PR that brought the defect, so you can decide what may merge
+          alone.</p></div>
+      </div>
+      <div class="scene records">
+        <div class="tell">
+          <h3>Every step leaves a record, so you can ask</h3>
+          <p>YesMerge writes each test run, review finding, approval, deploy and defect into
+            <a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#local-records">a database on your
+            machine</a>. So you can ask how well your process works, and get an answer from your own numbers.</p>
+          <p>For example: which checks find the defects? How long does a fix take? Is it safe to let more PRs merge
+            automatically?</p>
+        </div>
+        <figure class="session">
+          <div class="talk">
+            <p class="me"><b>You</b>Do PRs that I approve bring fewer defects than PRs that merge automatically?</p>
+            <div class="agent"><b>Claude</b>
+              <p>The records show no such effect. Of 353 PRs with your yes, 10.8% brought a defect. Of 931 automatic PRs,
+                it was 7.4%.</p>
+              <p>The comparison is not fair yet, because you get the larger and riskier PRs. Without the 36 most complex
+                PRs, the rates are almost equal: 7.2% and 7.0%.</p>
+              <p>Size matters more: 19 of those 36 PRs brought a defect. So look at the size of your PRs
+                first.</p>
+            </div>
+          </div>
+          <figcaption>An illustration of a session, with the real numbers of YesMerge's own repository.</figcaption>
+        </figure>
+      </div>
+      <p class="note">The numbers come from one operator's own projects, up to 1 January 2027. No outside project took part.
+        <a href="https://github.com/yesmerge/yesmerge#the-numbers">How we counted</a></p>
+    </section>
+
+    <section id="rules">
+      <h2>Agents make mistakes. YesMerge catches some of them in code.</h2>
+      <p>A rule in a prompt is only a request: an agent follows it most of the time, and not every time. So YesMerge
+        checks the important rules that it can verify in code, at two points: before a command runs, and before a PR
+        merges.</p>
+      <div class="scene">
+        <div class="tell">
+          <h3>The guard blocks a command that nothing can undo</h3>
+          <p>The command does not run, whatever reason the agent gives. Only you can run it.</p>
+        </div>
+        <pre tabindex="0"><code><b>docker volume rm shop-data</b>
+
+<b class="stop">REFUSED</b> The command deletes Docker volumes, which hold
+databases and logs. Nothing brings the deleted data back.
+Usual route: Restart the containers.</code></pre>
+      </div>
+      <div class="scene">
+        <div class="tell">
+          <h3>The guard warns about a risky command, and names the right way</h3>
+          <p>The command stops. The agent takes the right way, or gives a reason, which YesMerge records. With a
+            reason, the command runs once.</p>
+          <p>In our own projects, the guard warned 685 times in three months. In 593 of these cases, the agent did not
+            repeat the command.</p>
+        </div>
+        <pre tabindex="0"><code><b>gh pr merge 131</b>
+
+<b class="warn">WARNING</b> The call merges the pull request without the gate's
+checks and without the delivery steps.
+Usual route: yesmerge deliver 131</code></pre>
+      </div>
+      <div class="scene">
+        <div class="tell">
+          <h3>The gate lets no PR merge without proof</h3>
+          <p>The agent cannot just say that it is done. The gate reads the stored results for the last commit, and one
+            failed check stops the merge. Here only your yes is missing.</p>
+        </div>
+        <pre tabindex="0"><code><b>yesmerge gate check 131</b>
+
+<b class="pass">PASS</b> the linter, the tests and the coverage
+<b class="pass">PASS</b> the end-to-end check
+<b class="pass">PASS</b> the CI jobs on GitHub
+<b class="pass">PASS</b> every serious review finding is answered
+<b class="pass">PASS</b> no merge conflict
+<b class="pass">PASS</b> the last deploy is healthy
+<b class="stop">FAIL</b> a risky PR, and no yes from you</code></pre>
+      </div>
+      <p class="note">The examples are shorter than the real messages. The feature reference describes
+        <a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#guard">the guard</a> and
+        <a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#gate">the gate</a>.</p>
     </section>
 
     <section id="fit">

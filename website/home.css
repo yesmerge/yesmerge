@@ -83,14 +83,12 @@ body.home { max-width: none; padding: 0; }
 .stage { cursor: pointer; text-decoration: none; outline: none; }
 .stage circle { fill: var(--green-panel); stroke: var(--green); stroke-width: 2; transition: stroke-width 0.15s; }
 .stage.yes circle { fill: var(--amber-panel); stroke: var(--amber); }
-.stage.centre circle { fill: var(--panel); stroke: var(--muted); }
 .stage text { fill: var(--text); font-size: 17px; font-weight: 600; text-anchor: middle; }
 .stage .number { fill: var(--muted); font-size: 13px; font-weight: 400; }
 .stage:hover circle { stroke-width: 4; }
 .stage:focus-visible circle { stroke: var(--link); stroke-width: 5; }
 .stage[aria-selected="true"] circle { fill: var(--green); }
 .stage.yes[aria-selected="true"] circle { fill: var(--amber); }
-.stage.centre[aria-selected="true"] circle { fill: var(--muted); }
 .stage[aria-selected="true"] text { fill: var(--background); }
 .legend { margin: 0.75rem 0 0; color: var(--muted); font-size: 0.875rem; text-align: center; }
 .dot { display: inline-block; width: 0.75rem; height: 0.75rem; border: 2px solid var(--amber); border-radius: 50%; background: var(--amber-panel); vertical-align: -0.1rem; }

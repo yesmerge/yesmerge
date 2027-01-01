@@ -58,11 +58,11 @@ commands and settings still change.
 [The feature reference](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md) explains each
 feature, what you control and where it stops.
 
-## Agents make mistakes. YesMerge catches them in code.
+## Agents make mistakes. YesMerge catches some of them in code.
 
 A rule in a prompt is only a request: an agent follows it most of the time, and not every time. So
-YesMerge checks the important rules in code, at two points: before a command runs, and before a PR
-merges.
+YesMerge checks the important rules that it can verify in code, at two points: before a command runs,
+and before a PR merges.
 
 - **[The guard](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#guard) blocks a command that
   nothing can undo**, such as `docker volume rm`. Only you can run it.
