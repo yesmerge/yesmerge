@@ -73,8 +73,9 @@ Usage pacing keeps a share of your weekly Claude limit for you.
   reaches the reserve or the five-hour ceiling.
 - **You control**: `[usage]` of the machine config sets the reserve, 20% of the remaining week by
   default, the pace and the five-hour ceiling.
-- **Limits**: When the newest reading is older than an hour, only an answer of Anthropic that the limit is
-  reached still stops a launch.
+- **Limits**: Without a fresh reading, only an answer of Anthropic that the limit is reached still
+  stops a launch. This holds when the newest reading is older than `[usage] stale_sample_minutes`, 60
+  by default, and after the weekly reset until a new reading comes.
 - **More**: *[Usage pacing](manual.md#usage-pacing)* of the manual.
 
 ### Goals and sub-issues
@@ -203,8 +204,8 @@ The evidence is the stored result of each check, tied to one commit of the PR.
 - **You control**: `[checks]` of `yesmerge.toml` names the commands. The gate asks for 80% coverage of the
   changed lines by default. `[checks] ci_jobs` adds GitHub Actions jobs that must be green.
 - **Limits**: The evidence is as good as your tests. A project without tests gets little from the gate.
-  A PR that changes only documents under `docs/` needs no evidence, unless `[checks] tested_documents`
-  names a changed file.
+  A PR that only adds, changes or removes `.md` files under `docs/` needs no evidence, unless
+  `[checks] tested_documents` names a changed file.
 - **More**: *[Evidence](manual.md#evidence)* of the manual.
 
 ### End-to-end check
@@ -233,8 +234,8 @@ Reviewers with a fresh context read the PR. They come from up to three vendors.
   code. The reviewers do not see each other's findings. A serious accepted finding starts a second round.
 - **You control**: `[review.round1]` of `yesmerge.toml` picks the vendors. Codex and Gemini need their
   own command-line tools and plans.
-- **Limits**: At [tier auto](#two-tiers), a PR that changes only documents under `docs/` gets no review, unless it is
-  a design spec or `[checks] tested_documents` names a changed file. With Claude alone, a model reviews
+- **Limits**: At [tier auto](#two-tiers), a PR that only adds, changes or removes `.md` files under `docs/`
+  gets no review, unless it is a design spec or `[checks] tested_documents` names a changed file. With Claude alone, a model reviews
   its own family. In our own data, three reviewers together named 12 of 41 code defects that later
   escaped.
 - **More**: *[Reviews](manual.md#reviews)* of the manual.

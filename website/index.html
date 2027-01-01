@@ -46,7 +46,7 @@
           <img src="demo/board-light.webp" width="2212" height="1726" alt="The Tasks tab of the dashboard, with the tasks in five groups. Needs you: “Pay with a gift card at the checkout”, with the button Approve, which opens the agent’s Claude Code session. Running: two tasks at the same time. Up next: one task. Waiting: three. Done: two. The number of an issue or a PR opens it on GitHub.">
         </picture>
         <figcaption>The dashboard on your own machine: what needs you, what runs, and what comes next. The shop is
-          invented, and the screen is real.<span class="on-phone"> This picture leaves out some columns.</span></figcaption>
+          invented, and the screen is real.<span class="on-phone"> This picture leaves out some columns and the groups Waiting and Done.</span></figcaption>
       </figure>
     </section>
 
@@ -256,15 +256,15 @@
         <path class="arc" d="M61.3,272.6 A190,190 0 0 1 61.3,227.4" marker-end="url(#arrow)"/>
         <path class="arc" d="M100.6,132.6 A190,190 0 0 1 132.6,100.6" marker-end="url(#arrow)"/>
         <path class="arc back" d="M227.4,61.3 A190,190 0 0 1 272.6,61.3" marker-end="url(#arrow)"/>
-        <a class="stage" id="tab-plan" href="#stage-plan"><circle cx="322.7" cy="74.5" r="45"/><text class="number" x="322.7" y="65.5">1</text><text x="322.7" y="85.5">Plan</text></a>
-        <a class="stage yes" id="tab-design" href="#stage-design"><circle cx="425.5" cy="177.3" r="45"/><text class="number" x="425.5" y="168.3">2</text><text x="425.5" y="188.3">Design</text></a>
-        <a class="stage" id="tab-build" href="#stage-build"><circle cx="425.5" cy="322.7" r="45"/><text class="number" x="425.5" y="313.7">3</text><text x="425.5" y="333.7">Build</text></a>
-        <a class="stage" id="tab-test" href="#stage-test"><circle cx="322.7" cy="425.5" r="45"/><text class="number" x="322.7" y="416.5">4</text><text x="322.7" y="436.5">Test</text></a>
-        <a class="stage" id="tab-review" href="#stage-review"><circle cx="177.3" cy="425.5" r="45"/><text class="number" x="177.3" y="416.5">5</text><text x="177.3" y="436.5">Review</text></a>
-        <a class="stage yes" id="tab-merge" href="#stage-merge"><circle cx="74.5" cy="322.7" r="45"/><text class="number" x="74.5" y="313.7">6</text><text x="74.5" y="333.7">Merge</text></a>
-        <a class="stage" id="tab-deploy" href="#stage-deploy"><circle cx="74.5" cy="177.3" r="45"/><text class="number" x="74.5" y="168.3">7</text><text x="74.5" y="188.3">Deploy</text></a>
-        <a class="stage" id="tab-operate" href="#stage-operate"><circle cx="177.3" cy="74.5" r="45"/><text class="number" x="177.3" y="65.5">8</text><text x="177.3" y="85.5">Operate</text></a>
-        <a class="stage centre" id="tab-every" href="#stage-every"><circle cx="250" cy="250" r="72"/><text x="250" y="246">In every</text><text x="250" y="266">stage</text></a>
+        <a class="stage" href="#stage-plan"><circle cx="322.7" cy="74.5" r="45"/><text class="number" x="322.7" y="65.5">1</text><text x="322.7" y="85.5">Plan</text></a>
+        <a class="stage yes" href="#stage-design"><circle cx="425.5" cy="177.3" r="45"/><text class="number" x="425.5" y="168.3">2</text><text x="425.5" y="188.3">Design</text></a>
+        <a class="stage" href="#stage-build"><circle cx="425.5" cy="322.7" r="45"/><text class="number" x="425.5" y="313.7">3</text><text x="425.5" y="333.7">Build</text></a>
+        <a class="stage" href="#stage-test"><circle cx="322.7" cy="425.5" r="45"/><text class="number" x="322.7" y="416.5">4</text><text x="322.7" y="436.5">Test</text></a>
+        <a class="stage" href="#stage-review"><circle cx="177.3" cy="425.5" r="45"/><text class="number" x="177.3" y="416.5">5</text><text x="177.3" y="436.5">Review</text></a>
+        <a class="stage yes" href="#stage-merge"><circle cx="74.5" cy="322.7" r="45"/><text class="number" x="74.5" y="313.7">6</text><text x="74.5" y="333.7">Merge</text></a>
+        <a class="stage" href="#stage-deploy"><circle cx="74.5" cy="177.3" r="45"/><text class="number" x="74.5" y="168.3">7</text><text x="74.5" y="188.3">Deploy</text></a>
+        <a class="stage" href="#stage-operate"><circle cx="177.3" cy="74.5" r="45"/><text class="number" x="177.3" y="65.5">8</text><text x="177.3" y="85.5">Operate</text></a>
+        <a class="stage centre" href="#stage-every"><circle cx="250" cy="250" r="72"/><text x="250" y="246">In every</text><text x="250" y="266">stage</text></a>
       </svg>
           <p class="legend"><span class="dot"></span> a PR can wait for your yes <span class="dash"></span> defects and new
             errors go back as issues</p>
@@ -390,8 +390,8 @@
       <section class="panel" id="stage-every" aria-labelledby="title-every">
         <h3 id="title-every">In every stage</h3>
         <h4>What YesMerge does</h4>
-        <p>One page shows each task and each question for you, and you get one message per question. Work that
-          stopped moving starts again. Each step leaves a record in a database on your machine.</p>
+        <p>One page shows each task and each question for you, and you get one message per question. When work
+          stops moving, YesMerge restarts it or tells you. Each step leaves a record in a database on your machine.</p>
         <h4>What you do</h4>
         <p class="you">You answer when something needs you. Ask Claude Code “what needs me?” at any time.</p>
         <h4>Features behind it</h4>
@@ -457,7 +457,7 @@
           <tr><th scope="row">Starts waiting tasks without you</th><td class="yes ours"><b>Yes</b><span>on your machine</span></td><td class="yes"><b>Yes</b><span>cloud tasks that you configure</span></td><td class="yes"><b>Yes</b><span>the same cloud tasks</span></td><td class="no"><b>No</b><span>works on PRs</span></td><td class="yes"><b>Yes</b><span>automations, in private repositories</span></td><td class="yes"><b>Yes</b><span>from Linear, GitHub or Jira</span></td></tr>
           <tr><th scope="row">Design before the code</th><td class="partly ours"><b>Partly</b><span>only for architectural changes</span></td><td class="partly"><b>Partly</b><span>plan mode, when you choose it</span></td><td class="yes"><b>Yes</b><span>except for quick, clear tasks</span></td><td class="unknown"><b>Not found</b></td><td class="partly"><b>Partly</b><span>on request</span></td><td class="partly"><b>Partly</b><span>plans from issues, optional</span></td></tr>
           <tr><th scope="row">Review by a fresh agent</th><td class="yes ours"><b>Yes</b><span>up to three vendors, each on its own</span></td><td class="yes"><b>Yes</b><span>Claude; Codex by a plugin</span></td><td class="yes"><b>Yes</b><span>Claude; Codex by a plugin</span></td><td class="yes"><b>Yes</b><span>several Claude agents</span></td><td class="yes"><b>Yes</b><span>a mix of models</span></td><td class="yes"><b>Yes</b><span>several models</span></td></tr>
-          <tr><th scope="row">No merge without tests and an end-to-end check of the last commit</th><td class="yes ours"><b>Yes</b><span>both are stored records; a PR that changes only documents needs neither</span></td><td class="partly"><b>Partly</b><span>when you build it with hooks</span></td><td class="partly"><b>Partly</b><span>as instructions to the agent</span></td><td class="partly"><b>Partly</b><span>with GitHub's required checks</span></td><td class="yes"><b>Yes</b><span>when your CI has an end-to-end job</span></td><td class="partly"><b>Partly</b><span>Verify tests the running app, and never blocks a merge</span></td></tr>
+          <tr><th scope="row">No merge without tests and an end-to-end check of the last commit</th><td class="yes ours"><b>Yes</b><span>both are stored records; a PR with only .md files under docs/ may skip them</span></td><td class="partly"><b>Partly</b><span>when you build it with hooks</span></td><td class="partly"><b>Partly</b><span>as instructions to the agent</span></td><td class="partly"><b>Partly</b><span>with GitHub's required checks</span></td><td class="yes"><b>Yes</b><span>when your CI has an end-to-end job</span></td><td class="partly"><b>Partly</b><span>Verify tests the running app, and never blocks a merge</span></td></tr>
           <tr><th scope="row">Safe PRs merge alone, risky PRs wait</th><td class="yes ours"><b>Yes</b><span>by a list that you edit</span></td><td class="partly"><b>Partly</b><span>no tiers; auto mode stops a merge that nobody approved</span></td><td class="partly"><b>Partly</b><span>Superpowers asks you about each merge</span></td><td class="yes"><b>Yes</b><span>by a policy file, with GitHub auto-merge</span></td><td class="partly"><b>Partly</b><span>by file path</span></td><td class="yes"><b>Yes</b><span>by a risk level</span></td></tr>
           <tr><th scope="row">An agent's record of your yes must match your words</th><td class="yes ours"><b>Yes</b><span>a whole message that you typed</span></td><td class="partly"><b>Partly</b><span>a model judges what you said</span></td><td class="partly"><b>Partly</b><span>a model judges what you said</span></td><td class="partly"><b>Partly</b><span>a GitHub review or a command</span></td><td class="partly"><b>Partly</b><span>a GitHub review</span></td><td class="partly"><b>Partly</b><span>a review or a Slack button</span></td></tr>
           <tr><th scope="row">Deploy, probes, and a stop until they pass</th><td class="yes ours"><b>Yes</b><span>with your own commands</span></td><td class="partly"><b>Partly</b><span>a task can run checks after a deploy</span></td><td class="partly"><b>Partly</b><span>a task can run checks after a deploy</span></td><td class="unknown"><b>Not found</b></td><td class="partly"><b>Partly</b><span>environments control the deploy</span></td><td class="partly"><b>Partly</b><span>actions after the merge</span></td></tr>
@@ -486,8 +486,8 @@
     <section id="limits">
       <h2>What YesMerge does not do</h2>
       <ul>
-        <li><strong>It does not run in a cloud.</strong> Your machine must be on, and only one machine may start the
-          agents.</li>
+        <li><strong>It does not run in a cloud.</strong> Your machine must be on, and only one machine per
+          project may start agents automatically.</li>
         <li><strong>It does not replace your CI/CD.</strong> It calls your deploy command, and can wait for your CI
           jobs. When you have no CI/CD yet, ask for it: an agent builds it like any other task.</li>
       </ul>

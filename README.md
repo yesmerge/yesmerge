@@ -159,7 +159,8 @@ own projects. No team and no outside project took part.
 
 ## What YesMerge does not do
 
-- **It does not run in a cloud.** Your machine must be on, and only one machine may start the agents.
+- **It does not run in a cloud.** Your machine must be on, and only one machine per project may start
+  agents automatically.
 - **It does not replace your CI/CD.** It calls your deploy command, and can wait for your CI jobs. When
   you have no CI/CD yet, ask for it: an agent builds it like any other task.
 
