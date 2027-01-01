@@ -26,12 +26,13 @@ def command_defects(words: list[str]) -> list[str]:
     each flag that the named command lacks."""
     parser = command_parser()
     position = 0
-    while (choices := subcommands(parser)) and position < len(words) and not words[position].startswith(FLAG_PREFIX):
-        if words[position] not in choices:
-            return [f"yesmerge {' '.join(words)}: {words[position]} is no command"]
-        parser = choices[words[position]]
+    names = [word for word in words if not word.startswith(FLAG_PREFIX)]
+    while (choices := subcommands(parser)) and position < len(names):
+        if names[position] not in choices:
+            return [f"yesmerge {' '.join(words)}: {names[position]} is no command"]
+        parser = choices[names[position]]
         position += 1
-    flags = {word.split("=", 1)[0] for word in words[position:] if word.startswith(FLAG_PREFIX)}
+    flags = {word.split("=", 1)[0] for word in words if word.startswith(FLAG_PREFIX)}
     return [f"yesmerge {' '.join(words)}: {flag} is no flag" for flag in sorted(flags - parser_options(parser).keys())]
 
 
@@ -54,6 +55,7 @@ def test_each_command_of_the_guide_exists_in_the_parser() -> None:
         (["project", "launch"], ["yesmerge project launch: launch is no command"]),
         (["doctor", "--projects", "."], ["yesmerge doctor --projects .: --projects is no flag"]),
         (["inbox", "--all"], []),
+        (["inbox", "--all", "launch"], ["yesmerge inbox --all launch: launch is no command"]),
         (["inbox", "--every"], ["yesmerge inbox --every: --every is no flag"]),
         (["setup"], ["yesmerge setup: setup is no command"]),
     ],
