@@ -310,7 +310,7 @@
         <p class="goal"><strong>The goal.</strong> The change does its job for real users, and a new error gets fixed soon.</p>
         <ul class="features">
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#production-check">Production check</a><span>An agent looks at the real page, rows or logs, and records whether the change works.</span></li>
-          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#health-monitor">Health monitor</a><span>Each new kind of error in your logs becomes an issue, and an agent starts to fix it.</span></li>
+          <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#health-monitor">Health monitor</a><span>New kinds of error in your logs become an issue, and an agent starts to fix it.</span></li>
           <li><a href="https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#escape-tracking">Escape tracking</a><span>Each repair names the PR that brought the defect, so you see how often a merge goes wrong.</span></li>
         </ul>
         <p class="you"><strong>Your part.</strong> You see how often a merge went wrong, and decide what may merge alone.</p>
@@ -413,15 +413,15 @@
       <div class="numbers">
         <div><strong>1,187</strong> PRs merged through the gate in eleven weeks</div>
         <div><strong>68%</strong> of them merged automatically, with no human approval</div>
-        <div><strong>7.8%</strong> of 824 reviewed PRs, 64 in all, later turned out to bring a defect. The log monitor
-          found 17 of these defects, and agents found at least 16 more while they tested, reviewed or checked other
+        <div><strong>7.8%</strong> of 824 reviewed PRs, 64 in all, later turned out to bring a defect. The health
+          monitor found 17 of these defects, and agents found at least 16 more while they tested, reviewed or checked other
           work. The true rate is at least 7.8%</div>
         <div><strong>36 minutes</strong> from the first log line of an error to its fix in production, the median of 37
           fixes with no human approval. Of the 11 errors that came between midnight and 6:00, 10 were fixed within an
           hour</div>
       </div>
       <p>No single check finds every defect, and an AI review does not either. So a change passes your tests, an
-        end-to-end check and a review before the merge, and a check in production after it. The log monitor then
+        end-to-end check and a review before the merge, and a check in production after it. The health monitor then
         watches for what they all missed.</p>
       <h3>What YesMerge does not do</h3>
       <ul>

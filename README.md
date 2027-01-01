@@ -53,7 +53,7 @@ stops a merge without proof.
 | **Help for an agent that is stuck** | A signal, such as the third failed fix, starts [a fresh agent](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#direction-check) that asks whether the approach is wrong. |
 | **A deploy that stops the line** | The next PR merges only after [the probes](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#stop-at-a-broken-deploy) of the last one pass, or after an agent closes the failed delivery. A probe is one check of production that your own command runs. |
 | **A check that the change works** | After the deploy, an agent [looks in production](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#production-check) at whether the change does what its issue asked for. |
-| **Errors that get fixed** | [The health monitor](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#health-monitor) reads your logs every five minutes, and files an issue for each new kind of error. An agent starts to fix it, also at night. |
+| **Errors that get fixed** | [The health monitor](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#health-monitor) reads your logs every five minutes, and files an issue for the new kinds of error. An agent starts to fix it, also at night. |
 | **An honest count of the defects** | An escape is a defect that a merged PR brought, and that a later PR repaired. Each repair names the PR that brought it. So YesMerge prints its own [escape rate](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md#escape-tracking), the share of PRs that brought one. |
 
 [The feature reference](https://github.com/yesmerge/yesmerge/blob/main/docs/features.md) explains each

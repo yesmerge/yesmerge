@@ -86,7 +86,8 @@ A goal is a change that needs two or more PRs. YesMerge splits the goal into sub
   them as sub-issues of the goal. A yes on the goal covers the PRs of its sub-issues.
 - **You control**: You approve the goal once, or each PR on its own.
 - **Limits**: Some items always ask again on the PR, such as a design spec that needs your choice. A
-  yes on a goal covers a destructive operation or a secret only when your yes names it.
+  yes on a goal covers a destructive operation or a secret only when your yes names it. While
+  `approve_every_pr` is true, as in a new project, a yes on a goal covers no PR.
 - **More**: *[A yes on an issue](manual.md#a-yes-on-an-issue)* of the manual.
 
 ### Project checkup
@@ -230,7 +231,7 @@ Reviewers with a fresh context read the PR. They come from up to three vendors.
 - **You control**: `[review.round1]` of `yesmerge.toml` picks the vendors. Codex and Gemini need their
   own command-line tools and plans.
 - **Limits**: At tier auto, a PR that changes only documents under `docs/` gets no review, unless it is a
-  design spec. With Claude alone, a model reviews its own family. In our own data, three reviewers
+  design spec or `[checks] tested_documents` names a changed file. With Claude alone, a model reviews its own family. In our own data, three reviewers
   together named 12 of 41 code defects that later escaped.
 - **More**: *[Reviews](manual.md#reviews)* of the manual.
 
@@ -289,6 +290,7 @@ An agent can record your yes only by quoting a whole message that you typed.
   session never counts, and neither does a message older than 24 hours.
 - **You control**: A yes covers each PR that your message approves, or a goal with its sub-issues.
 - **Limits**: YesMerge knows one human per machine. It has no named approvers and no second approver.
+  While `approve_every_pr` is true, each PR needs a yes of its own.
 - **More**: *[Approvals and holds](manual.md#approvals-and-holds)* of the manual.
 
 ### Hold
@@ -349,7 +351,7 @@ After the deploy, an agent checks in production that the change does what its is
 
 ### Health monitor
 
-The health monitor reads the logs of your project and files an issue for each new kind of error.
+The health monitor reads the logs of your project and files an issue for the new kinds of error.
 
 - **Why**: An error in a log helps nobody until somebody reads it.
 - **How it works**: The monitor is a step of the runner's pass. It removes ids, paths and numbers from the
