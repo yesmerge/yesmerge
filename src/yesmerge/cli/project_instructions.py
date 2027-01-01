@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from yesmerge.cli import plugin_check
 from yesmerge.config import load_machine_config
-from yesmerge.config.claude_settings import read_settings
+from yesmerge.config.claude_settings import OUTPUT_STYLE_KEY, read_settings
 from yesmerge.config.files import load_toml_model_without_unknown_keys
 from yesmerge.domain.instruction_text import (
     INSTALLED_ROOT,
@@ -55,8 +55,6 @@ _BACKTICKED_FILE = re.compile(r"`([\w./-]+\.md)`")
 #: A basic or a literal TOML string on one line, whose `#` starts no comment.
 _TOML_STRING = re.compile(r'"(?:[^"\\]|\\.)*"|\'[^\']*\'')
 _KEY_IN_COMMENT = re.compile(r"(?<![\w./$-])[a-z]+(?:_[a-z0-9]+)+(?![\w./(-])")
-#: The key of a Claude Code settings file that names the output style.
-_OUTPUT_STYLE_KEY = "outputStyle"
 #: The warning of a project without `[checks]`, with `{path}` for the path of its `yesmerge.toml`.
 NO_CHECKS_LINE = (
     f"warning: {{path}} sets no [checks], so `{TOOL_NAME} evidence run` refuses every PR of the project; write the "
@@ -134,10 +132,10 @@ def _output_style_warnings(checkout: Path) -> list[str]:
     """One line while the settings file of `checkout` names another output style than the template of
     `yesmerge init`, or none. A file that cannot be read or is no settings file gives one line with the
     reason."""
-    expected = read_settings(SETTINGS_TEMPLATE)[_OUTPUT_STYLE_KEY]
+    expected = read_settings(SETTINGS_TEMPLATE)[OUTPUT_STYLE_KEY]
     settings = checkout / TEMPLATE_TARGETS[SETTINGS_TEMPLATE]
     try:
-        found = read_settings(settings).get(_OUTPUT_STYLE_KEY)
+        found = read_settings(settings).get(OUTPUT_STYLE_KEY)
     except (YesMergeError, OSError) as error:
         return [f"warning: the check of the output style failed: {error}"]
     if found == expected:
@@ -145,7 +143,7 @@ def _output_style_warnings(checkout: Path) -> list[str]:
     named = "no outputStyle" if found is None else f"the outputStyle {json.dumps(found)}"
     return [
         f"warning: {settings} names {named}, so a session of the project gets the standards only when it "
-        f'follows the reading list of AGENTS.md; set "{_OUTPUT_STYLE_KEY}": {json.dumps(expected)} in the file'
+        f'follows the reading list of AGENTS.md; set "{OUTPUT_STYLE_KEY}": {json.dumps(expected)} in the file'
     ]
 
 
