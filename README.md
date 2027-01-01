@@ -40,7 +40,7 @@ commands and settings still change.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/cycle-dark.svg">
-  <img alt="The development cycle as a ring of eight stages. Plan: GitHub issues hold the tasks, and the runner starts an agent for each one. Design: only for an architectural change. Build: one agent, one branch, one worktree, and a guard that stops shortcuts. Test: the tests, the coverage and an end-to-end check, stored for the exact commit. Review: fresh agents of up to three vendors. Merge: a safe PR merges alone, and a risky PR waits for your yes. Deploy: your deploy and your probes, and the next merge waits for them. Operate: a check in production, and new errors go back to the plan as issues. A PR can wait for your yes at Design and Merge." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/cycle-light.svg">
+  <img alt="The development cycle as a ring of eight stages. Plan: GitHub issues hold the tasks, and the runner starts an agent for each one. Design: only for an architectural change. Build: one agent, one branch, one worktree, and a guard that stops shortcuts. Test: the tests, the coverage and an end-to-end check, stored for the exact commit. Review: fresh agents of up to three vendors. Merge: a safe PR merges alone, and a risky PR waits for your yes. Deploy: your deploy and your probes, and a failed deploy stops the next merge until an agent closes it. Operate: a check in production, and new errors go back to the plan as issues. A PR can wait for your yes at Design and Merge." src="https://raw.githubusercontent.com/yesmerge/yesmerge/main/docs/images/cycle-light.svg">
 </picture>
 
 | What you get | How it works |

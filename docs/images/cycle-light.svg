@@ -55,8 +55,8 @@
 <text x="368.9" y="190.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#59636e">7</text>
 <text x="368.9" y="208.0" font-size="15" font-weight="600" text-anchor="middle" fill="#1f2328">Deploy</text>
 <text x="290.0" y="182.0" font-size="13.5" font-weight="normal" text-anchor="end" fill="#1f2328">Your deploy and your probes run.</text>
-<text x="290.0" y="199.0" font-size="13.5" font-weight="normal" text-anchor="end" fill="#1f2328">The next merge waits until</text>
-<text x="290.0" y="216.0" font-size="13.5" font-weight="normal" text-anchor="end" fill="#1f2328">the probes pass.</text>
+<text x="290.0" y="199.0" font-size="13.5" font-weight="normal" text-anchor="end" fill="#1f2328">A failed deploy stops the next</text>
+<text x="290.0" y="216.0" font-size="13.5" font-weight="normal" text-anchor="end" fill="#1f2328">merge until an agent closes it.</text>
 <path d="M432.0,88.9 L298,88.9" fill="none" stroke="#d1d9e0" stroke-width="1.5"/>
 <circle cx="475.0" cy="88.9" r="43" fill="#dafbe1" stroke="#1a7f37" stroke-width="2"/>
 <text x="475.0" y="83.9" font-size="12" font-weight="normal" text-anchor="middle" fill="#59636e">8</text>

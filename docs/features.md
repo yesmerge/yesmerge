@@ -58,7 +58,8 @@ The runner is a scheduled job on your machine that starts a worker for each task
   why.
 - **You control**: The runner switch and the backlog switch both start off. The daily cap limits the
   new tasks of one day, 30 by default. Without the runner, `yesmerge runner launch` starts one worker.
-- **Limits**: Your machine must be on. Only one machine may run the runner. A launch leaves 3 GB of
+- **Limits**: Your machine must be on. Only one machine per project may run the
+  runner. A launch leaves 3 GB of
   memory free by default, beside the memory that each running worker can still take.
 - **More**: *[The runner switch, the backlog switch and the daily
   cap](manual.md#the-runner-switch-the-backlog-switch-and-the-daily-cap)* of the manual.
@@ -116,8 +117,8 @@ For an architectural change, an agent writes a design spec and a plan before any
   parts, the size and the open questions. Reviewers read the spec as they read code. After the merge,
   each task of the plan becomes an issue.
 - **You control**: You read only the head. The spec waits for you when you agreed on no direction
-  before it. It also waits when it holds an open question, a mockup or a new component that you did not
-  agree to.
+  before it. It also waits when it holds an open question, a mockup, a change of the agreed
+  direction, or a new part that you did not agree to, such as a component or a table.
 - **Limits**: The agent decides whether a change is architectural, by the rule of the cycle standard.
 - **More**: The skill [writing-design-specs](../plugin/skills/writing-design-specs/SKILL.md).
 
@@ -235,9 +236,9 @@ Reviewers with a fresh context read the PR. They come from up to three vendors.
 - **You control**: `[review.round1]` of `yesmerge.toml` picks the vendors. Codex and Gemini need their
   own command-line tools and plans.
 - **Limits**: At [tier auto](#two-tiers), a PR that only adds, changes or removes `.md` files under `docs/`
-  gets no review, unless it is a design spec or `[checks] tested_documents` names a changed file. With Claude alone, a model reviews
-  its own family. In our own data, three reviewers together named 12 of 41 code defects that later
-  escaped.
+  gets no review. A design spec and a file of `[checks] tested_documents` still get one. With Claude
+  alone, a model reviews its own family. In our own data, three reviewers together named 12 of 41 code
+  defects that later escaped.
 - **More**: *[Reviews](manual.md#reviews)* of the manual.
 
 ### Triage of findings
@@ -350,6 +351,8 @@ After the deploy, an agent checks in production that the change does what its is
 - **Why**: Probes show that the service answers. They do not show that this change works.
 - **How it works**: The agent looks at the real page, the rows or the log lines, and records what it saw.
   When the change shows only at a later run, such as a nightly job, a new issue checks it after that run.
+  When it shows only at an event without a schedule, such as the return of a failure, the agent records
+  that the event has not come yet, and no later check follows.
 - **You control**: `[guard.production] read_commands` names the commands that may read production.
 - **Limits**: The agent writes this record. The check is one look, and no monitoring over time.
 - **More**: The skill [production-check-issue](../plugin/skills/production-check-issue/SKILL.md).
@@ -377,7 +380,7 @@ An escape is a defect that a merged PR brought, and that a later PR repaired.
   `log-error` without this line. `yesmerge escapes` prints the rate per tier, the causes and the stages.
 - **You control**: Compare the rate of tier auto with the rate of tier human. Then read the PRs that
   brought the defects, and decide which items of the tier list to switch.
-- **Limits**: A defect that nobody noticed is not counted, so the true rate is at least the printed rate.
+- **Limits**: YesMerge cannot count a defect that nobody noticed, so the true rate is at least the printed rate.
 - **More**: *[Deliveries](manual.md#deliveries)* of the manual.
 
 ## In every stage
