@@ -14,7 +14,7 @@ COUNTER = (
 )
 NOTICE = (
     'This site counts its visits with <a href="https://www.goatcounter.com/help/privacy">GoatCounter</a>,'
-    " without cookies: the page, the site that led here, the browser, the system, the screen width and the country."
+    " without cookies: the page, the site that led here, the browser, the system, the screen width and the country or region."
 )
 
 
