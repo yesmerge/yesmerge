@@ -29,6 +29,7 @@ from pydantic import JsonValue
 from yesmerge.config import load_machine_config
 from yesmerge.config.github_apps import app_folder
 from yesmerge.models import FrozenModel, YesMergeError
+from yesmerge.models.github import same_repository
 from yesmerge.origins import git, github_app
 from yesmerge.origins.github_app import AppKey, TokenScope
 from yesmerge.origins.log_sources import CommandLine
@@ -61,7 +62,7 @@ def traffic_lines() -> int:
     now = datetime.now(UTC)
     try:
         save_traffic(now)
-    except YesMergeError as error:
+    except (YesMergeError, OSError) as error:
         level = "WARNING" if isinstance(error, RetryLaterError) else "ERROR"
         message = f"the copy of the GitHub traffic failed: {error}"
         print(CommandLine(at=now, level=level, message=message, service=TRAFFIC_LOG, text=message).model_dump_json())
@@ -74,7 +75,7 @@ def save_traffic(now: datetime) -> None:
     timeout = load_machine_config().call_timeout_seconds
     repo = git.origin_repository(Path.cwd(), timeout)
     recent = logged_between(TRAFFIC_LOG, _LoggedCopy, now - _COPY_INTERVAL, now)
-    if not any(copy.repo == repo for copy in recent):
+    if not any(same_repository(copy.repo, repo) for copy in recent):
         append_log_line(TRAFFIC_LOG, now, "INFO", _traffic(repo, timeout))
 
 

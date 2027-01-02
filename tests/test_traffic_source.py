@@ -90,12 +90,19 @@ def test_a_copy_of_the_last_week_holds_back_the_next_one(age: timedelta, expecte
     assert len(copies()) == expected_copies
 
 
+@pytest.mark.parametrize(
+    ("repo", "expected_copies"),
+    [("yesmerge/website", 2), ("YesMerge/YesMerge", 1)],
+    ids=["another-repository", "another-spelling"],
+)
 @pytest.mark.usefixtures("asked")
-def test_a_copy_of_another_repository_holds_back_no_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_copy_holds_back_only_the_copy_of_its_own_repository(
+    monkeypatch: pytest.MonkeyPatch, repo: str, expected_copies: int
+) -> None:
     traffic_source.save_traffic(NOW - timedelta(minutes=5))
-    _in_checkout_of(monkeypatch, "yesmerge/website")
+    _in_checkout_of(monkeypatch, repo)
     traffic_source.save_traffic(NOW)
-    assert [copy["repo"] for copy in copies()] == ["yesmerge/yesmerge", "yesmerge/website"]
+    assert len(copies()) == expected_copies
 
 
 @pytest.mark.parametrize(
@@ -103,14 +110,15 @@ def test_a_copy_of_another_repository_holds_back_no_copy(monkeypatch: pytest.Mon
     [
         (YesMergeError("GitHub refused it with 422: The permissions requested are not granted"), "ERROR"),
         (RetryLaterError("GitHub gave no answer"), "WARNING"),
+        (OSError("No space left on device"), "ERROR"),
     ],
-    ids=["a-refusal", "no-answer"],
+    ids=["a-refusal", "no-answer", "a-full-disk"],
 )
 def test_a_failed_read_prints_its_level_and_saves_no_copy(  # noqa: PLR0913 -- the fixtures and the values of the cases
     asked: list[object],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    failure: YesMergeError,
+    failure: Exception,
     level: str,
 ) -> None:
     def refused(path: str, _token: SecretStr, _timeout: float) -> JsonValue:
