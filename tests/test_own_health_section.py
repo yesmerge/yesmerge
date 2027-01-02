@@ -190,12 +190,14 @@ def test_each_command_source_runs_a_command_that_the_parser_takes(own_section: H
         "yesmerge health agent-cli-upgrades",
         "yesmerge health agent-cli-sign-ins",
         "yesmerge health public-texts --replace",
+        "uv run --no-sync python scripts/save_traffic.py",
     ]
-    for run in commands:
+    for run in commands[:-1]:
         assert run is not None
         program, *arguments = shlex.split(run)
         parsed = command_parser().parse_args([*arguments, "--since", NOW.isoformat()])
         assert (program, parsed.command, parsed.action, parsed.since) == ("yesmerge", "health", arguments[1], NOW)
+    assert (ROOT / "scripts" / "save_traffic.py").is_file()
 
 
 def test_the_issue_of_a_failed_sign_in_and_of_a_file_that_fails_its_signature_check_waits_for_the_human(

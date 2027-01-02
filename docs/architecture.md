@@ -115,6 +115,10 @@ standard, a skill or a prompt gives to `--label`.
   merge on the maintainer's machine, with each add-on that the installed tool holds, and install or
   update the plugin in each project that enables it. Its command `reinstall` installs the installed
   release again with the newest commit of each add-on.
+- `scripts/save_traffic.py`: a `command` source of the `[health]` section of this repository. Once a
+  week, it copies the GitHub traffic of `yesmerge/yesmerge` into the log `repository-traffic` beside
+  the database, because GitHub keeps the traffic for 14 days. It asks for a token of its own with
+  only the permission `administration: read`, by `scoped_token` of `src/yesmerge/origins/github_app.py`.
 - `scripts/leak_check.py`: the leak check, which refuses a file, a path or a commit message that
   holds a name of the maintainer's names file or the home folder. Two pre-commit hooks run the script,
   one on the staged files and one on the commit message.
