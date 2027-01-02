@@ -251,14 +251,13 @@ kind = "command"
 run = "yesmerge health public-texts --replace"
 
 [[health.sources]]
-# Once a week, a copy of the GitHub traffic of yesmerge/yesmerge, which GitHub deletes after 14 days. The
-# copies stay on this machine, in the log repository-traffic. Only a failed copy prints a line. A refusal
-# of GitHub, such as of the permission `administration: read`, is ERROR, and a failure that a later pass
-# repairs is WARNING. `--no-sync` keeps each pass from building YesMerge again in the primary checkout, whose
-# environment the deploy of scripts/release.py brings up to date.
+# Once a week, a copy of the repository's GitHub traffic, which GitHub keeps for 14 days. The copies stay on
+# this machine, in the log repository-traffic. Only a failed copy prints a line: at WARNING when a later
+# pass repairs the failure, such as a lost connection, and at ERROR otherwise, such as an App without the
+# permission `administration: read`.
 name = "repository-traffic"
 kind = "command"
-run = "uv run --no-sync python scripts/save_traffic.py"
+run = "yesmerge health repository-traffic"
 
 [[health.sources]]
 # The runner job's raw standard error: each traceback, and the line of a log that could not be

@@ -1,15 +1,16 @@
-"""The weekly copy of the GitHub traffic, in `scripts/save_traffic.py`."""
+"""The weekly copy of the GitHub traffic, `yesmerge health repository-traffic`."""
 
 import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
-import save_traffic
 from pydantic import JsonValue, SecretStr
 
+from yesmerge.cli import main, traffic_source
 from yesmerge.config.github_apps import RegisteredApp, app_folder, write_private
 from yesmerge.models import YesMergeError
-from yesmerge.origins import github_app
+from yesmerge.origins import git, github_app
 from yesmerge.origins.github_app import AppKey, InstallationToken, TokenScope
 from yesmerge.origins.log_sources import CommandLine
 from yesmerge.origins.webhooks import RetryLaterError
@@ -17,8 +18,20 @@ from yesmerge.store.logs import log_folder
 
 NOW = datetime(2027, 1, 30, 5, 0, tzinfo=UTC)
 TOKEN = SecretStr("a made-up token")
-#: The arguments that the health monitor gives the script.
-SINCE = ["--since", "2027-01-30T05:00:00+00:00"]
+#: The command as the health monitor runs it.
+COMMAND = ["health", "repository-traffic", "--since", "2027-01-30T05:00:00+00:00"]
+
+
+def _in_checkout_of(monkeypatch: pytest.MonkeyPatch, repo: str) -> None:
+    def origin_repository(_folder: Path, _timeout: float) -> str:
+        return repo
+
+    monkeypatch.setattr(git, "origin_repository", origin_repository)
+
+
+@pytest.fixture(autouse=True)
+def yesmerge_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
+    _in_checkout_of(monkeypatch, "yesmerge/yesmerge")
 
 
 @pytest.fixture
@@ -54,7 +67,7 @@ def copies() -> list[dict[str, JsonValue]]:
 def test_the_first_run_copies_the_traffic_and_prints_nothing(
     asked: list[object], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert save_traffic.main(SINCE) == 0
+    assert main(COMMAND) == 0
     traffic = "/repos/yesmerge/yesmerge/traffic"
     reads = [f"{traffic}/views", f"{traffic}/clones", f"{traffic}/popular/referrers", f"{traffic}/popular/paths"]
     scope = TokenScope(installation_id=7, permissions={"administration": "read"}, repositories=["yesmerge"])
@@ -72,9 +85,17 @@ def test_the_first_run_copies_the_traffic_and_prints_nothing(
 )
 @pytest.mark.usefixtures("asked")
 def test_a_copy_of_the_last_week_holds_back_the_next_one(age: timedelta, expected_copies: int) -> None:
-    save_traffic.save_traffic(NOW - age)
-    save_traffic.save_traffic(NOW)
+    traffic_source.save_traffic(NOW - age)
+    traffic_source.save_traffic(NOW)
     assert len(copies()) == expected_copies
+
+
+@pytest.mark.usefixtures("asked")
+def test_a_copy_of_another_repository_holds_back_no_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+    traffic_source.save_traffic(NOW - timedelta(minutes=5))
+    _in_checkout_of(monkeypatch, "yesmerge/website")
+    traffic_source.save_traffic(NOW)
+    assert [copy["repo"] for copy in copies()] == ["yesmerge/yesmerge", "yesmerge/website"]
 
 
 @pytest.mark.parametrize(
@@ -98,14 +119,14 @@ def test_a_failed_read_prints_its_level_and_saves_no_copy(  # noqa: PLR0913 -- t
         return {}
 
     monkeypatch.setattr(github_app, "read", refused)
-    assert save_traffic.main(SINCE) == 0
+    assert main(COMMAND) == 0
     line = CommandLine.model_validate_json(capsys.readouterr().out)
     assert (line.level, line.message) == (level, f"the copy of the GitHub traffic failed: {failure}")
     assert copies() == []
 
 
 def test_a_machine_without_the_app_prints_an_error(capsys: pytest.CaptureFixture[str]) -> None:
-    save_traffic.main(SINCE)
+    main(COMMAND)
     line = CommandLine.model_validate_json(capsys.readouterr().out)
     assert line.level == "ERROR"
     assert "registered no GitHub App of yesmerge" in line.message
