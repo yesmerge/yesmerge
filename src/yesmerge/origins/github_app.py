@@ -1,9 +1,9 @@
 """The requests of a GitHub App to GitHub's REST API: the read of the App and of its installations,
-the request for a token of an installation, and the read of the repositories that such a token
-reaches. A request as the App carries a signed request, a JSON Web Token that `openssl` signs by
-RS256 with the App's private key. Each request goes by `urllib.request`, because `gh api` takes a
-header only as an argument of its command line, where every program of the machine can read it. No
-error and no output holds the key, a signed request or a token."""
+the request for a token of an installation, and each read that such a token allows, such as the
+repositories that it reaches. A request as the App carries a signed request, a JSON Web Token that
+`openssl` signs by RS256 with the App's private key. Each request goes by `urllib.request`, because
+`gh api` takes a header only as an argument of its command line, where every program of the machine
+can read it. No error and no output holds the key, a signed request or a token."""
 
 import base64
 import http.client
@@ -26,7 +26,7 @@ from yesmerge.platform import openssl_program
 API_ROOT = "https://api.github.com"
 #: The version of the REST API that each request names.
 _API_VERSION = "2022-11-28"
-#: The permissions of each token, the limit of section 3.1 of the design of the agents' GitHub App.
+#: The permissions of each token of the agents, the limit of section 3.1 of the design of their GitHub App.
 #: A request names exactly these, so that a wider grant of the App never reaches the agents.
 TOKEN_PERMISSIONS = {
     "contents": "write",
@@ -76,6 +76,15 @@ class Installation(FrozenModel):
     permissions: dict[str, str]
 
 
+class TokenScope(FrozenModel):
+    """What a new token may do: the installation that it acts for, its permissions, and the names of
+    its repositories without their owner, or None for every repository of the installation."""
+
+    installation_id: int
+    permissions: dict[str, str]
+    repositories: list[str] | None = None
+
+
 class InstallationToken(FrozenModel):
     """A token of an installation, and the permissions that GitHub gave it."""
 
@@ -110,11 +119,22 @@ def installations(app: AppKey, timeout: float) -> list[Installation]:
 
 
 def new_token(app: AppKey, installation_id: int, timeout: float) -> InstallationToken:
-    """A new token of the installation, for exactly the permissions of `TOKEN_PERMISSIONS`. GitHub
-    refuses the request when the installation lacks one of them."""
-    path = f"/app/installations/{installation_id}/access_tokens"
-    body = {"permissions": TOKEN_PERMISSIONS}
+    """A new token of the agents for the installation, with exactly the permissions of
+    `TOKEN_PERMISSIONS`."""
+    return scoped_token(app, TokenScope(installation_id=installation_id, permissions=TOKEN_PERMISSIONS), timeout)
+
+
+def scoped_token(app: AppKey, scope: TokenScope, timeout: float) -> InstallationToken:
+    """A new token for exactly `scope`. GitHub refuses the request when the installation lacks one of the
+    permissions or the repositories."""
+    path = f"/app/installations/{scope.installation_id}/access_tokens"
+    body = scope.model_dump(exclude={"installation_id"}, exclude_none=True)
     return _parsed(InstallationToken, _answer(_api_request(path, _as_app(app, timeout), body), timeout))
+
+
+def read(path: str, token: SecretStr, timeout: float) -> JsonValue:
+    """GitHub's JSON answer to a GET of `path` of the REST API with `token`."""
+    return _answer(_api_request(path, f"Bearer {token.get_secret_value()}"), timeout)
 
 
 def installation_repositories(token: SecretStr, timeout: float) -> list[str]:
@@ -123,8 +143,7 @@ def installation_repositories(token: SecretStr, timeout: float) -> list[str]:
     page = 1
     while True:
         path = f"/installation/repositories?per_page={_PAGE_SIZE}&page={page}"
-        request = _api_request(path, f"Bearer {token.get_secret_value()}")
-        answer = _parsed(_RepositoryPage, _answer(request, timeout))
+        answer = _parsed(_RepositoryPage, read(path, token, timeout))
         names += [repository.full_name for repository in answer.repositories]
         if len(names) >= answer.total_count or not answer.repositories:
             return names
@@ -161,9 +180,7 @@ def _base64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
-def _api_request(
-    path: str, authorization: str, body: dict[str, dict[str, str]] | None = None
-) -> urllib.request.Request:
+def _api_request(path: str, authorization: str, body: dict[str, JsonValue] | None = None) -> urllib.request.Request:
     """A GET of `path` of the REST API, or a POST of `body` when `body` is given."""
     headers = {
         "Accept": "application/vnd.github+json",

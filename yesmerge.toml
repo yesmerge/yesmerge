@@ -251,6 +251,15 @@ kind = "command"
 run = "yesmerge health public-texts --replace"
 
 [[health.sources]]
+# Once a week, a copy of the repository's GitHub traffic, which GitHub keeps for 14 days. The copies stay on
+# this machine, in the log repository-traffic. Only a failed copy prints a line: at WARNING when a later
+# pass repairs the failure, such as a lost connection, and at ERROR otherwise, such as an App without the
+# permission `administration: read`.
+name = "repository-traffic"
+kind = "command"
+run = "yesmerge health repository-traffic"
+
+[[health.sources]]
 # The runner job's raw standard error: each traceback, and the line of a log that could not be
 # written: the runner's error log, the log of tool runs, the log of quarantine flags, the log of
 # dropped GitHub items or the log of masked GitHub texts.

@@ -60,6 +60,8 @@ class FakeAppGithub:
         self.refusal = "Forbidden"
         self.repositories = ["msoikis/devcycle", "msoikis/website"]
         self.issued: list[str] = []
+        #: The body of each request for a token.
+        self.asked: list[dict[str, object]] = []
         self.lock = threading.Lock()
 
     def answer(self, request: BaseHTTPRequestHandler, body: bytes) -> tuple[int, object]:
@@ -76,6 +78,7 @@ class FakeAppGithub:
         if path.startswith("/app/installations?"):
             return 200, [{"id": 7, "account": {"login": self.account}, "permissions": self.permissions}]
         if request.command == "POST" and path == "/app/installations/7/access_tokens":
+            self.asked.append(json.loads(body))
             return self._token(json.loads(body)["permissions"])
         return 404, {"message": "Not Found"}
 
@@ -239,6 +242,23 @@ def test_add_reads_every_page_of_repositories(
     assert _add(OWNER, downloaded_key) == 0
     first_line = capsys.readouterr().out.splitlines()[0]
     assert first_line == f"{SLUG}[bot] can write to 101 repositories: {', '.join(fake_app_github.repositories)}"
+
+
+def test_a_token_of_a_scope_asks_for_the_scope_alone_and_reads(
+    fake_app_github: FakeAppGithub, downloaded_key: Path
+) -> None:
+    """A token of the agents never asks for the wider permission, also when the App grants it."""
+    fake_app_github.permissions |= {"administration": "read"}
+    credentials = github_app.AppKey(app_id=APP_ID, key=downloaded_key)
+    scope = github_app.TokenScope(installation_id=7, permissions={"administration": "read"}, repositories=["devcycle"])
+    token = github_app.scoped_token(credentials, scope, TIMEOUT).token
+    github_app.new_token(credentials, 7, TIMEOUT)
+    assert fake_app_github.asked == [
+        {"permissions": {"administration": "read"}, "repositories": ["devcycle"]},
+        {"permissions": github_app.TOKEN_PERMISSIONS},
+    ]
+    answer = github_app.read("/installation/repositories?per_page=1&page=1", token, TIMEOUT)
+    assert answer == {"total_count": 2, "repositories": [{"full_name": "msoikis/devcycle"}]}
 
 
 def test_an_openssl_output_without_hex_raises(

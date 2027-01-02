@@ -60,6 +60,7 @@ from yesmerge.cli import (
     standards,
     sweep,
     tier,
+    traffic_source,
     uninstall,
     upgrade,
     usage,
@@ -257,6 +258,15 @@ def add_health_actions(health_parser: argparse.ArgumentParser) -> None:
         source_parser = health_actions.add_parser(action, help=_command_source_help(what_it_does))
         _add_since(source_parser)
         set_run(source_parser, lambda arguments, lines=lines: lines(arguments.since))
+    traffic_parser = health_actions.add_parser(
+        "repository-traffic",
+        help=(
+            "a command source of the health monitor: a week after its last copy, copy the GitHub traffic of the "
+            "current folder's repository into the log repository-traffic, and print a JSON line only for a failure"
+        ),
+    )
+    _add_since(traffic_parser)
+    set_run(traffic_parser, lambda _arguments: traffic_source.traffic_lines())
     texts_parser = health_actions.add_parser(
         "public-texts",
         help=_command_source_help(

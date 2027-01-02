@@ -488,7 +488,9 @@ Commands of the runner and the jobs:
   `agent-cli-upgrades` and `agent-cli-sign-ins` upgrade the agent CLIs, such as Codex, and run one
   headless prompt on each. `public-texts` scans the new texts of a public repository once a day for a
   private name, the home folder and a secret. With `--replace`, it writes a mask in their place, and
-  files the list of the old versions for the human in the private issue repository.
+  files the list of the old versions for the human in the private issue repository. `repository-traffic`
+  copies the GitHub traffic of a repository into the log `repository-traffic` once a week, with a token
+  of its own that has only the permission `administration: read`.
 - `yesmerge backup`: the daily copy of the database, which also trims the output logs of the
   scheduled jobs. With `--to`, it writes one copy to a file that the caller names, and nothing else.
 - `yesmerge dashboard`: `serve` serves the dashboard.
