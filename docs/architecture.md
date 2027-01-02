@@ -163,6 +163,12 @@ standard, a skill or a prompt gives to `--label`.
   `tests/website_demo.py` to take them again after a change of the dashboard's look. A post is the file
   `website/posts/<the post's name>/index.html`, with a link on the home page `website/index.html`.
   Links between the pages are relative, so that the site also works below `yesmerge.github.io/yesmerge/`.
+  Each page holds the script of the visitor counter GoatCounter and the footer's sentence on what it
+  counts, and `tests/test_website_counter.py` checks each page. The counts are at
+  `yesmerge.goatcounter.com`. A link with `?utm_source=<the channel>`, such as
+  `https://yesmerge.dev/?utm_source=reddit`, shows its channel there. GoatCounter leaves out a page on
+  `localhost` and a browser that a program drives, such as by Playwright. To leave out your own browser,
+  open `https://yesmerge.dev/#toggle-goatcounter` once. A second visit to this address counts the browser again.
 - `.github/workflows/website.yml`: publishes `website/` to GitHub Pages at each push to main that
   changes the folder.
 
